@@ -1,0 +1,51 @@
+# `maps.each` on a GPU ran every vector as tiles of the vendor's run, 4096 values on Apple and 1024 on NVIDIA, and every
+# lane of a tile computes the function: a 4096-wide tile of `cos` kept the M4 GPU busy 12.9 us for one element, against
+# 6 to 7 us at runs of 32 to 1024, and its steady call took 5.8 us against 4.2 (`tests/hardware/floor/tiles.py gpu 4096
+# 1024 256 32`). A vector shorter than the vendor's run now takes the power of two that covers it, from 32 (a SIMD group
+# or a warp), with no more threads than its run on NVIDIA; a long vector keeps the measured run.
+# M4 Pro GPU, best of 5 batches (`floor_now.py`), two rounds: `each cos` of one element 5.5 to 4.4 us, its device time
+# from 12.5 to between 3.6 and 5.5 us, with vector_add at 3.8; every other floor call is unchanged.
+diff -ruN -x __pycache__ a/src/krn/lib/maps.py b/src/krn/lib/maps.py
+--- a/src/krn/lib/maps.py	2026-12-07 01:39:26
++++ b/src/krn/lib/maps.py	2026-12-07 03:25:56
+@@ -8,6 +8,7 @@
+ # (run, threads) of a block by vendor, 0 threads the default; measured in roadmap board-campaigns.md#board-7.
+ APPLE_RUN = (4096, 0)
+ NV_RUN = (1024, 256)
++SHORTEST = 32  # a SIMD group on Apple and a warp on NV: a narrower tile leaves the same lanes idle
+ 
+ 
+ @kernel
+@@ -28,19 +29,26 @@
+ 
+ 
+ @cache
+-def _launch(length: int, run: int, threads: int) -> Tiles | Blocks:
++def _launch(length: int, run: int, threads: int) -> tuple[int, Tiles | Blocks]:
++    """A tile's run for `length` elements, and its launch.
++
++    The run is the vendor's `run`, or the length's power of two from `SHORTEST` where that is shorter: every lane of a
++    tile computes the function, so a 4096-wide tile of `cos` kept the M4 GPU busy 12.9 us for one element, against 6 to
++    7 us at runs of 32 to 1024 (`tests/hardware/floor/tiles.py`).
++    """
++    run = min(run, max(SHORTEST, 1 << (length - 1).bit_length()))
+     tiles = Tiles((length,), (run,))
+-    return tiles if not threads else Blocks(x=tiles.blocks.x, y=1, z=1, threads=threads)
++    return run, tiles if not threads else Blocks(x=tiles.blocks.x, y=1, z=1, threads=min(threads, run))
+ 
+ 
+ def each[E: T.Scalar, A: T.fp](x: Vector[E], y: Vector[E], fn, acc: type[A]) -> None:
+     """`y[i] = fn(x[i])` for every element, `fn` computed in `acc` and rounded once to the element type.
+ 
+-    `fn` is a kernel or a function of `krn.math`. On a GPU it runs as tiles (`runs`) of the vendor's run, which its
+-    lanes read and write in vector accesses; on the CPU an element a thread (`elements`)."""
++    `fn` is a kernel or a function of `krn.math`. On a GPU it runs as tiles (`runs`) of the vendor's run, or shorter for
++    a short vector, which its lanes read and write in vector accesses; on the CPU an element a thread (`elements`)."""
+     target = x.device.target
+     if (schedule := APPLE_RUN if isinstance(target, Apple) else NV_RUN if isinstance(target, NV) else None) is None:
+         elements(x, y, fn, acc)
+     else:
+-        run, threads = schedule
+-        runs(x, y, fn, acc, run, launch=_launch(x.shape[0], run, threads))
++        run, launch = _launch(x.shape[0], *schedule)
++        runs(x, y, fn, acc, run, launch=launch)

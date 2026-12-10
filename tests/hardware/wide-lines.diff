@@ -1,0 +1,73 @@
+--- a/src/krn/la/lines/shapes.py
++++ b/src/krn/la/lines/shapes.py
+@@ -4,10 +4,13 @@
+ @struct
+ class TileShape:
+     """The values a block's tile holds, the values each thread takes, the fewest threads a block has, the most a tile
+-    of several lines has, and the longest line a tile holds, past which a line goes to the chunked path."""
++    of several lines has, the longest line a tile pads to a power of two, the multiple a longer line pads to, and the
++    widest tile, past which a line goes to the chunked path."""
+ 
+     values: int
+     per_thread: int
+     fewest: int
+     most_shared: int
+     longest: int
++    step: int
++    widest: int
+--- a/src/krn/la/lines/constants.py
++++ b/src/krn/la/lines/constants.py
+@@ -16,8 +16,10 @@
+ SHAPES_KEPT = 128
+ 
+ # `longest`: a softmax stages its padded tile three times at 8 bytes a value (roadmap board-campaigns.md#board-7).
++# `widest` on NVIDIA: rows of 10,000 in one tile of 10,240 took 222 us on GH200, against 450 in the chunked path and
++# 442 in a tile of 16,384 (roadmap anatomy.md#anatomy-softmax).
+ TILE_SHAPES = {
+-    "apple": TileShape(values=256, per_thread=8, fewest=128, most_shared=512, longest=1024),
+-    "nv": TileShape(values=256, per_thread=16, fewest=32, most_shared=256, longest=4096),
++    "apple": TileShape(values=256, per_thread=8, fewest=128, most_shared=512, longest=1024, step=1024, widest=1024),
++    "nv": TileShape(values=256, per_thread=16, fewest=32, most_shared=256, longest=4096, step=2048, widest=10240),
+ }
+-TILE_DEFAULT = TileShape(values=1024, per_thread=8, fewest=128, most_shared=512, longest=4096)
++TILE_DEFAULT = TileShape(values=1024, per_thread=8, fewest=128, most_shared=512, longest=4096, step=4096, widest=4096)
+--- a/src/krn/la/lines/tile.py
++++ b/src/krn/la/lines/tile.py
+@@ -6,6 +6,7 @@
+ from ... import types as T
+ from ...runtime.factories import empty
+ from .constants import SHAPES_KEPT, TILE_DEFAULT, TILE_SHAPES
++from .shapes import TileShape
+ 
+ 
+ @struct
+@@ -49,8 +50,7 @@
+     flat = len(source.shape) == 2 and axes == 1
+     lines = source if flat else source.reshape(-1, host_math.prod(source.shape[len(source.shape) - axes :]))
+     out = empty(lines.shape, dtype=lines.dtype, device=lines.device)
+-    padded = 1 << (lines.shape[1] - 1).bit_length()
+-    if padded <= TILE_SHAPES.get(lines.device.target.vendor, TILE_DEFAULT).longest:
++    if _extent(lines.shape[1], shape := TILE_SHAPES.get(lines.device.target.vendor, TILE_DEFAULT)) <= shape.widest:
+         limits = lines.device.adapter.limits.max_grid
+         short(lines, out, *_tile(*lines.shape, lines.device.target.vendor, None if limits is None else limits[1]))
+     else:
+@@ -66,9 +66,18 @@
+     171 us on the GB10.
+     """
+     shape = TILE_SHAPES.get(vendor, TILE_DEFAULT)
+-    cols = 1 << (length - 1).bit_length()
++    cols = _extent(length, shape)
+     covered = 1 << (count - 1).bit_length()
+     rows = min(max(1, shape.values // cols, -(-count // (count if tall is None else tall))), covered)
+     most = shape.most_shared if rows > 1 else 512
+     threads = min(most, max(shape.fewest, rows * cols // shape.per_thread))
+     return Lines(rows=rows, cols=cols), Blocks(1, -(-count // rows), threads=threads)
++
++
++def _extent(length: int, shape: TileShape) -> int:
++    """The columns of a tile that holds lines of `length`.
++
++    The power of two that covers them up to `shape.longest`, and past it the multiple of `shape.step` that does, which
++    pads a line by less."""
++    power = 1 << (length - 1).bit_length()
++    return power if power <= shape.longest else -(-length // shape.step) * shape.step

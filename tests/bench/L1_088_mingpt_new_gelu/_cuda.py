@@ -1,17 +1,12 @@
-"""MinGPT's tanh GELU in numba-cuda: one thread per element on a grid of columns by rows, 0.5 x (1 + tanh(sqrt(2 / pi)
+"""MinGPT's tanh GELU in Numba-CUDA-MLIR: one thread per element on a columns by rows grid, 0.5 x (1 + tanh(sqrt(2/pi)
 (x + 0.044715 x^3))) in float32 with the device tanhf. The guarded element write of numba-cuda's vecadd doc test."""
 
 import math
 
 import numpy as np
 import pytest
-
-try:
-    from numba_cuda_mlir import cuda
-except ImportError:
-    from numba import cuda
-
 from kbench import setup
+from numba_cuda_mlir import cuda
 
 HALF = np.float32(0.5)
 ONE = np.float32(1.0)
@@ -38,6 +33,6 @@ def new_gelu(x):
 @setup
 def check(data, bench):
     if not cuda.is_available():
-        pytest.skip("unsupported: numba-cuda needs a CUDA device here")
+        pytest.skip("unsupported: Numba-CUDA-MLIR needs a CUDA device here")
     (x,) = data.inputs
     data.check(bench(new_gelu)(cuda.to_device(x)).copy_to_host())

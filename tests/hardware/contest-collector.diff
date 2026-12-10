@@ -1,0 +1,65 @@
+# A `General`'s first call of a problem times each body in batches (`_fastest`), and a full garbage collection that
+# fell inside a batch read as the body's time, so the contest kept the slower body. Measured on a quarter GH200
+# with `tests/hardware/held_routes.py` (PBS 4426591 and 4426611, bfloat16, `lib.attention` held): after a compile the
+# process tracks 1.13 million objects, one generation 2 collection over them takes 274 to 306 ms on a Grace core,
+# and it lands in one group of 64 replays of the 1,024-call batch (291.6 ms of the group against 290.1 ms of the
+# collection). flash_prefill at 100 queries and keys then read `attended` at 393 to 413 us a call where a call takes
+# 77, and kept `products` at 265. A body of 77 us spends its whole budget in one round, so nothing corrected the
+# reading; flash_decode at 1,000 keys had the same collection in a round it could repeat and read right. Whether
+# the collection falls in a batch depends on what the process allocated before (the first process of a job, which
+# compiles, read right; later ones, which load the kept modules, did not). The driver's launch, the markers, the
+# error buffers and the waits were measured first and are not it (4.8, 0.7, 11.9 and 30 ms of 410).
+# Now `_timed` keeps the cyclic collector off for its calls and their wait, as `timeit` does, and puts it back as it
+# was. The collection still happens, after the batch.
+# Alternating two trees in one job on a quarter GH200 (PBS 4426643, `MIG 1g.24gb`, each with `held-attention`):
+# with this diff `attended` is kept in 5 of 5 processes (decode 59 and 60 us, prefill 80); without it `products` is
+# kept in 4 of 5, each with one collection of 343 to 360 ms. tests/integration/test_attention.py, test_general.py
+# and test_general_dispatch.py pass there with both diffs. On the M4 Pro the choice is `attended` in 16 of 16 runs
+# on the GPU and the CPU in both trees, and no contest had a full collection. Written on December 8, 2026.
+diff -ruN a/src/krn/lib/general.py b/src/krn/lib/general.py
+--- a/src/krn/lib/general.py	2026-12-08 07:46:55
++++ b/src/krn/lib/general.py	2026-12-08 07:51:11
+@@ -1,5 +1,7 @@
++import gc
+ import logging
+-from collections.abc import Callable, Hashable, Mapping, Sequence
++from collections.abc import Callable, Generator, Hashable, Mapping, Sequence
++from contextlib import contextmanager
+ from dataclasses import dataclass, field, is_dataclass
+ from functools import partial
+ from time import perf_counter
+@@ -103,12 +105,28 @@
+ 
+ 
+ def _timed[R](run: Callable[[], R], wait: Callable[[], None], calls: int) -> float:
+-    """The seconds `calls` runs take, the device waited for after the last."""
+-    start = perf_counter()
+-    for _ in range(calls):
+-        run()
+-    wait()
+-    return perf_counter() - start
++    """The seconds `calls` runs take, the device waited for after the last and the cyclic collector off."""
++    with _uncollected():
++        start = perf_counter()
++        for _ in range(calls):
++            run()
++        wait()
++        return perf_counter() - start
++
++
++@contextmanager
++def _uncollected() -> Generator[None]:
++    """The cyclic collector off for a timing, as `timeit` keeps it, and back as it was after.
++
++    A full collection walks every object a process tracks, a million after a compile, which takes 0.3 s on a Grace
++    core, and one inside a batch read as the body's time."""
++    collecting = gc.isenabled()
++    gc.disable()
++    try:
++        yield
++    finally:
++        if collecting:
++            gc.enable()
+ 
+ 
+ @dataclass(slots=True, eq=False)

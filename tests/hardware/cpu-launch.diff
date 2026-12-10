@@ -1,0 +1,622 @@
+--- a/src/krn/backends/_cpu.py
++++ b/src/krn/backends/_cpu.py
+@@ -1,11 +1,17 @@
+ import ctypes
++import struct
++from collections import deque
+ from collections.abc import Callable, Sequence
+-from concurrent.futures import Future, ThreadPoolExecutor, wait
++from dataclasses import replace
++from functools import cached_property
+ from typing import TYPE_CHECKING
+ 
++import numpy as np
++
+ from .. import debug
+ from .._internals import jit
+-from .._internals.nvvm.module import GRID
++from .._internals.dataclass import value
++from .._internals.nvvm.module import CHUNK, GRID
+ from .._internals.passes import PASSES
+ from ..compiler import boundary
+ from ..compiler.admission import target_refusal
+@@ -14,19 +20,23 @@
+ from ..compiler.plan import CPU_WORKERS, plan
+ from ..compiler.validity import walk
+ from ..errors import HardwareError, TargetError
+-from ..exceptions.program import PendingLaunch, ProgramErrors
++from ..exceptions.program import PendingLaunch
+ from ..facts.targets import CPU, Target
+ from ..hw.system import System
+ from ..runtime import cpu_graph
+ from ..runtime.compile_options import Opt
+ from ..runtime.completion import Joined
+ from ..runtime.cuda_launch import FORMATS, flatten
++from ..runtime.fan_out import ENTRY, fan_out
+ from ..runtime.launcher import current_origin
+ from ..runtime.settings import current_settings
+ from .backend import Backend, refuse_cluster_launch, refuse_compile_setting, refuse_other_arch
+ from .compiling import Compiling
+ from .lanes import admit_lanes, value_of
+ from .lowered import Lowered, launch_digest
++from .pinned import Pinned
++from .prepared import Prepared
++from .staged import Staged
+ 
+ if TYPE_CHECKING:
+     from llvmlite.binding import ExecutionEngine
+@@ -66,43 +76,29 @@
+     "d": ctypes.c_double,
+ }
+ GEOMETRY = (ctypes.c_int32,) * 6 + (ctypes.c_int64, ctypes.c_int64)
++WORDS: dict[CType, str] = {
++    ctypes.c_bool: "?7x",
++    ctypes.c_uint8: "B7x",
++    ctypes.c_uint16: "H6x",
++    ctypes.c_uint32: "I4x",
++    ctypes.c_uint64: "Q",
++    ctypes.c_int8: "b7x",
++    ctypes.c_int16: "h6x",
++    ctypes.c_int32: "i4x",
++    ctypes.c_int64: "q",
++    ctypes.c_float: "f4x",
++    ctypes.c_double: "d",
++    ctypes.c_void_p: "Q",
++}
++ADDRESS = struct.Struct("<Q")
+ CHUNKS_PER_WORKER = 4
+-_POOL = ThreadPoolExecutor(max_workers=CPU_WORKERS, thread_name_prefix="krn-cpu")
++CHUNK_ITEMS = 1 << 13
+ 
+ 
+-def _run_blocks(program: Program, natives: list[int | float], geometry: tuple[int, int, int, int]) -> None:
+-    """Run every block of the grid, each block once, and wait for all of them. The blocks split into chunks over the
+-    pool, and each chunk's call allocates its own block-shared arrays, so no two chunks share one."""
+-    x, y, z, threads = geometry
+-    blocks = x * y * z
+-    if blocks == 1 or CPU_WORKERS == 1:
+-        program.entry(*natives, x, y, z, threads, 1, 1, 0, blocks)
+-        return
+-    step = -(-blocks // (CPU_WORKERS * CHUNKS_PER_WORKER))
+-    futures: list[Future[None]] = []
+-    try:
+-        for low in range(0, blocks, step):
+-            futures.append(_POOL.submit(program.entry, *natives, x, y, z, threads, 1, 1, low, min(low + step, blocks)))
+-        for future in futures:
+-            future.result()
+-    finally:
+-        for future in futures:
+-            future.cancel()
+-        interrupted = False
+-        while True:
+-            try:
+-                wait(futures)
+-            except KeyboardInterrupt:
+-                interrupted = True
+-            else:
+-                break
+-        if interrupted:
+-            raise KeyboardInterrupt
+-
+-
+ class Program:
+-    """A compiled kernel, independent of any device: the engine that holds its code, the entry it names, and the ctypes
+-    call that passes its arguments in order."""
++    """A compiled kernel, independent of any device: the engine that holds its code, its grid entry with the C types of
++    that entry's arguments, which a graph records, and its chunk entry, which a launch calls with the address of its
++    frame. The frames of quiet launches wait for the next launch."""
+ 
+     def __init__(self, lowered: Lowered, engine: ExecutionEngine, argtypes: tuple[CType, ...]) -> None:
+         self.key = lowered.key
+@@ -110,9 +106,182 @@
+         self.engine = engine
+         self.address = engine.get_function_address(lowered.kernel.name + GRID)
+         self.argtypes = (*argtypes, *GEOMETRY)
+-        self.entry = ctypes.CFUNCTYPE(None, *self.argtypes)(self.address)
++        self.chunk_address = engine.get_function_address(lowered.kernel.name + CHUNK)
++        self.chunk = ENTRY(self.chunk_address)
++        self.words = struct.Struct("<" + "".join(WORDS[kind] for kind in self.argtypes))
++        self.errors_at = 8 * (len(argtypes) - 1)
++        self.frames: deque[Frame] = deque()
+ 
++    def frame(self) -> Frame:
++        """The frame for one launch, kept from a quiet launch or new.
+ 
++        A kept frame serves when its error buffer has the current capacity."""
++        capacity = 0 if self.kernel.errors is None else current_settings().errors.capacity
++        try:
++            frame = self.frames.pop()
++        except IndexError:
++            return Frame(self, capacity)
++        return frame if frame.capacity == capacity else Frame(self, capacity)
++
++
++class Frame:
++    """The words one launch passes the chunk entry (`Program.words`), with the error buffer of a kernel that can fail,
++    whose address is the word after the arguments and whose header counts the failures. A launch that fails nothing
++    leaves the buffer as it was, so the frame serves the next launch, rewritten only for other words."""
++
++    __slots__ = ("address", "capacity", "header", "memory", "packed", "words")
++
++    def __init__(self, program: Program, capacity: int) -> None:
++        errors = program.kernel.errors
++        self.words = ctypes.create_string_buffer(program.words.size)
++        self.address, self.capacity, self.packed = ctypes.addressof(self.words), capacity, b""
++        self.memory = np.zeros(0, dtype=np.uint8) if errors is None else errors.buffer(capacity).zeros()
++        self.header = ctypes.c_uint64.from_buffer(self.memory) if errors is not None else ctypes.c_uint64()
++        if errors is not None:
++            ADDRESS.pack_into(self.words, program.errors_at, self.memory.ctypes.data)
++
++    def load(self, packed: bytes, program: Program) -> None:
++        """Write the words of a launch unless the frame holds them, keeping this frame's error buffer."""
++        if packed is self.packed:
++            return
++        ctypes.memmove(self.address, packed, len(packed))
++        if program.kernel.errors is not None:
++            ADDRESS.pack_into(self.words, program.errors_at, self.memory.ctypes.data)
++        self.packed = packed
++
++
++@value
++class Called(Staged):
++    """One launch as the CPU runs it: the program, its grid and block, the items a thread walks, the native words of the
++    arguments it was encoded for, and the names of the arguments it writes."""
++
++    program: Program
++    arch: str
++    geometry: tuple[int, int, int, int]
++    items: int
++    natives: tuple[int | float, ...]
++    written: frozenset[str]
++
++    @cached_property
++    def chunks(self) -> int:
++        x, y, z, _ = self.geometry
++        return -(-x * y * z // self.step)
++
++    @cached_property
++    def packed(self) -> bytes:
++        """The frame's words, in `Program.words` order.
++
++        They are the arguments, a zero where a frame writes its error buffer's address, the grid and block, then the
++        blocks of a chunk and of the grid."""
++        x, y, z, threads = self.geometry
++        errors = () if self.program.kernel.errors is None else (0,)
++        return self.program.words.pack(*self.natives, *errors, x, y, z, threads, 1, 1, self.step, x * y * z)
++
++    @cached_property
++    def step(self) -> int:
++        """The blocks one chunk runs.
++
++        A chunk walks at least `CHUNK_ITEMS` items, since a fan-out costs more than a smaller chunk's work, and a
++        worker takes `CHUNKS_PER_WORKER` chunks of a larger grid."""
++        x, y, z, threads = self.geometry
++        return max(-(-CHUNK_ITEMS // (threads * self.items)), -(-x * y * z // (CPU_WORKERS * CHUNKS_PER_WORKER)))
++
++    def _execute(self, stream: Stream) -> None:
++        """Run every chunk of blocks in a frame, kept for the next launch unless a block failed."""
++        program, frame = self.program, self.program.frame()
++        frame.load(self.packed, program)
++        if self.chunks == 1:
++            program.chunk(frame.address, 0)
++        else:
++            fan_out()(program.chunk_address, frame.address, self.chunks)
++        if (errors := program.kernel.errors) is not None and frame.header.value:
++            stream.expect(PendingLaunch(errors=errors, memory=frame.memory, origin=current_origin()))
++        else:
++            program.frames.append(frame)
++
++    def _produced(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
++        abi = self.program.kernel.abi
++        stream.produced(argument for (name, _), argument in zip(abi, arguments, strict=True) if name in self.written)
++        stream.keep_launch(self.program.kernel.name, tuple(arguments))
++
++    def _record(self, recording: cpu_graph.Recording, arguments: Sequence[HostArgument]) -> None:
++        """Append the launch to `recording`, with an error buffer of its own when the kernel can fail."""
++        natives, pending = [*self.natives], None
++        if (errors := self.program.kernel.errors) is not None:
++            memory = errors.buffer(current_settings().errors.capacity).zeros()
++            pending = PendingLaunch(errors=errors, memory=memory, origin=current_origin())
++            natives.append(memory.ctypes.data)
++        x, y, z, _ = self.geometry
++        values = (*natives, *self.geometry, 1, 1, 0, x * y * z)
++        recording.append(self.program, values, arguments, self.written, pending)
++
++    def _run(self, stream: Stream, arguments: Sequence[HostArgument]) -> bool:
++        """Whether the launch ran: one on a stream a graph records joins the graph and runs nothing yet."""
++        if (recording := cpu_graph.active.get()) is not None and recording.stream is not stream:
++            raise TargetError(
++                self.program.kernel.name,
++                self.arch,
++                "the launch left its graph's recording stream",
++                "capture a single stream",
++            )
++        if 0 in self.geometry:
++            return recording is None
++        if recording is not None:
++            self._record(recording, arguments)
++            return False
++        self._execute(stream)
++        return True
++
++    def prepare(self) -> Prepared:
++        return PreparedCall(self)
++
++    def rebound(self, arguments: Sequence[HostArgument]) -> Called:
++        return replace(self, natives=tuple(_natives(self.program.kernel.abi, arguments)))
++
++    def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
++        if self._run(stream, arguments):
++            self._produced(stream, arguments)
++
++    def submit(self, stream: Stream, arguments: Sequence[HostArgument]) -> Event:
++        if not self._run(stream, arguments):
++            return Joined(())
++        self._produced(stream, arguments)
++        return stream.record()
++
++
++class PreparedCall(Prepared):
++    """A CPU launch queued for other tensors of the views it was encoded for, with their words in place of its own."""
++
++    def __init__(self, called: Called) -> None:
++        super().__init__(called.program.kernel.errors)
++        self._called = called
++
++    def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> PinnedCall:
++        return PinnedCall(self._called.rebound(arguments), stream)
++
++    def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
++        self._called.rebound(arguments).start(stream, arguments)
++
++
++class PinnedCall(Pinned):
++    """A CPU launch held to one call's tensors on one stream (`PreparedCall.pin`), whose words it read once."""
++
++    __slots__ = ("_called", "_stream")
++
++    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
++        self._called.start(self._stream, arguments)
++
++    def __init__(self, called: Called, stream: Stream) -> None:
++        self._called, self._stream = called, stream
++
++    def hold(self, arguments: Sequence[HostArgument]) -> None:
++        self._called = self._called.rebound(arguments)
++
++    def takes(self, arguments: Sequence[HostArgument]) -> bool:
++        """Always: a host call takes any address."""
++        return True
++
++
+ class CPUBackend(Compiling[Program]):
+     """Lowers each kernel to the host's LLVM IR once per key, JIT-compiles it, and calls the entry of each launch on the
+     calling thread. Its state is the program of each key, which no device owns."""
+@@ -179,53 +348,33 @@
+     def decisions(self, lowered: Lowered) -> tuple[tuple[str, str, str], ...]:
+         return (
+             ("route", "llvmlite", "the host LLVM IR is JIT-compiled in process and called through ctypes"),
+-            ("threads", str(lowered.threads), "threads per block, run one after another on the calling thread"),
++            ("threads", str(lowered.threads), "threads per block, run one after another in each chunk of blocks"),
+             *lowered.decisions,
+         )
+ 
+     def launch(self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream) -> Event:
++        stream.admit(lowered.kernel.name, tuple(arguments))
++        return self.stage(lowered, arguments, geometry, stream).submit(stream, arguments)
++
++    def stage(self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream) -> Called:
++        """The launch of these arguments, encoded once.
++
++        A call of the same arguments runs it again without planning its grid or reading its tensors' words anew."""
+         program = self._program(lowered)
+         kernel = program.kernel
+-        stream.admit(kernel.name, tuple(arguments))
+         planned = plan(kernel, geometry, lowered.target)
+-        x, y, z = planned.grid
+-        threads = planned.threads
+-        written = {path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}
+-        recording = cpu_graph.active.get()
+-        if recording is not None and recording.stream is not stream:
+-            raise TargetError(
+-                kernel.name,
+-                lowered.target.arch,
+-                "the launch left its graph's recording stream",
+-                "capture a single stream",
+-            )
+-        if 0 not in (x, y, z, threads):
+-            pending = None if kernel.errors is None else self._pending(kernel.errors)
+-            natives = _natives(kernel.abi, arguments)
+-            if pending is not None:
+-                natives.append(pending.memory.ctypes.data)
+-            if recording is not None:
+-                values = (*natives, x, y, z, threads, 1, 1, 0, x * y * z)
+-                recording.append(program, values, arguments, written, pending)
+-                return Joined(())
+-            _run_blocks(program, natives, (x, y, z, threads))
+-            if pending is not None:
+-                stream.expect(pending)
+-        elif recording is not None:
+-            return Joined(())
+-        stream.produced(argument for (name, _), argument in zip(kernel.abi, arguments, strict=True) if name in written)
+-        stream.keep_launch(kernel.name, tuple(arguments))
+-        return stream.record()
++        return Called(
++            program=program,
++            arch=lowered.target.arch,
++            geometry=(*planned.grid, planned.threads),
++            items=planned.items,
++            natives=tuple(_natives(kernel.abi, arguments)),
++            written=frozenset({path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}),
++        )
+ 
+     def graph[**P](self, device: Device, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
+         return cpu_graph.capture(device, fn, *args, **kwargs)
+ 
+-    @staticmethod
+-    def _pending(errors: ProgramErrors) -> PendingLaunch:
+-        """One launch of a kernel that can fail, with a zeroed error buffer of the current capacity."""
+-        memory = errors.buffer(current_settings().errors.capacity).zeros()
+-        return PendingLaunch(errors=errors, memory=memory, origin=current_origin())
+-
+     def _built(self, lowered: Lowered) -> Program:
+         """The program of a lowered kernel, JIT-compiled."""
+         argtypes = _argument_types(lowered.kernel)
+--- a/src/krn/_internals/nvvm/module.py
++++ b/src/krn/_internals/nvvm/module.py
+@@ -45,9 +45,43 @@
+ 
+ THREAD = ".thread"
+ GRID = ".grid"
++CHUNK = ".chunk"
+ EXTENTS = ("krn.nctaid.x", "krn.nctaid.y", "krn.nctaid.z", "krn.ntid.x", "krn.ntid.y", "krn.ntid.z")
+ 
+ 
++def _chunk_entry(thread: Function) -> str:
++    """The kernel as a host fan-out calls it, on chunk `krn.i` of the grid's blocks.
++
++    Each argument of the grid entry is read from the launch's frame of 8-byte words, followed by the blocks of a chunk
++    and the blocks of the grid."""
++    name = thread.name.removesuffix(THREAD)
++    kinds = [p.type for p in thread.parameters] + ["i32"] * len(EXTENTS)
++    words = [
++        line
++        for index, kind in enumerate([*kinds, "i64", "i64"])
++        for line in (
++            f"  %krn.w{index}.at = getelementptr i8, ptr %krn.frame, i64 {8 * index}",
++            f"  %krn.w{index} = load {kind}, ptr %krn.w{index}.at, align 8",
++        )
++    ]
++    step, blocks = f"%krn.w{len(kinds)}", f"%krn.w{len(kinds) + 1}"
++    passed = [f"{kind} %krn.w{index}" for index, kind in enumerate(kinds)] + ["i64 %krn.lo", "i64 %krn.hi"]
++    return "\n".join(
++        [
++            f"define void @{llvm_name(name + CHUNK)}(ptr %krn.frame, i64 %krn.i) {{",
++            "entry:",
++            *words,
++            f"  %krn.lo = mul i64 %krn.i, {step}",
++            f"  %krn.end = add i64 %krn.lo, {step}",
++            f"  %krn.past = icmp ugt i64 %krn.end, {blocks}",
++            f"  %krn.hi = select i1 %krn.past, i64 {blocks}, i64 %krn.end",
++            f"  call void @{llvm_name(name + GRID)}({', '.join(passed)})",
++            "  ret void",
++            "}",
++        ]
++    )
++
++
+ def _chunk_arrays(chunks: tuple[tuple[int, int], ...]) -> tuple[list[str], list[str]]:
+     """The stack arrays a grid loop allocates for one chunk of blocks, each cast to the shared space, and the operands
+     that pass them to the thread."""
+@@ -300,6 +334,7 @@
+             chunks = self._shared.chunk()
+             kernels += [
+                 f"\n{_resumable_grid_entry(kernel, chunks) if kernel.resumable else _grid_entry(kernel, chunks)}"
++                f"\n{_chunk_entry(kernel)}"
+                 for kernel in self._kernels
+             ]
+         reporting = [] if self._record is None else [self._record.definition(), self._record.report()]
+--- a/src/krn/compiler/plan.py
++++ b/src/krn/compiler/plan.py
+@@ -9,27 +9,27 @@
+ from .heuristics import DEFAULTS, admit_whole_warps
+ from .heuristics import threads as default_threads
+ from .ir import Kernel
++from .space import joins
+ 
+ CPU_WORKERS = os.process_cpu_count() or 1
+ 
+ 
+ @value
+ class Plan:
+-    """The schedule of one launch: `launch` as asked, `grid` the blocks along x, y and z, `threads` per block, and
+-    `rows` the choices as (what, value, what decided it)."""
++    """The schedule of one launch: `launch` as asked, `grid` the blocks along x, y and z, `threads` per block, `items`
++    each thread walks, and `rows` the choices as (what, value, what decided it)."""
+ 
+     launch: Geometry
+     grid: tuple[int, int, int]
+     threads: int
++    items: int
+     rows: tuple[tuple[str, str, str], ...]
+ 
+ 
+ def plan(kernel: Kernel, launch: Geometry, target: Target, *, tile_threads: int | None = None) -> Plan:
+     """The grid and the threads per block of `launch` on `target`."""
+     settings = current_settings()
+-    pinned = tile_threads if tile_threads is not None else 1 if target.loop_blocks else None
+-    threads = pinned if kernel.tiled and pinned is not None else default_threads(kernel, settings)
+-    threads_why = _threads_why(kernel, target, tile_threads, settings)
++    threads, threads_why = _threads(kernel, target, tile_threads, settings)
+     per_thread = settings.schedule.unroll or DEFAULTS.unroll
+     per_thread_why = "settings schedule.unroll" if settings.schedule.unroll else "the default"
+     if not any(axis.strided for axis in kernel.space):
+@@ -52,15 +52,40 @@
+         ("items per thread", str(per_thread), per_thread_why),
+         ("grid", " x ".join(map(str, grid)), grid_why),
+     )
+-    return Plan(launch=launch, grid=grid, threads=threads, rows=rows)
++    return Plan(launch=launch, grid=grid, threads=threads, items=per_thread, rows=rows)
+ 
+ 
++def _walks_alone(kernel: Kernel) -> bool:
++    """Whether each thread walks its own run of an `items` loop and meets no other thread.
++
++    Such a kernel shares no array and joins no barrier or collective. A kernel that indexes by its thread's rank alone
++    covers what its block covers, and one that can fail keeps a block of threads, since a failure ends its thread's
++    run and each item is a lane."""
++    return (
++        any(axis.strided for axis in kernel.space)
++        and kernel.errors is None
++        and not kernel.shared
++        and kernel.whole_warps is None
++        and kernel.single_block is None
++        and not any(joins(body) for body in (kernel.body, *(function.body for function in kernel.functions)))
++    )
++
++
+ def _run(count: int, threads: int, longest: int) -> int:
+     """The items one thread of an `items` loop walks on a target whose threads walk runs, for a launch of `count`."""
+     blocks = 4 * CPU_WORKERS
+     return max(16, min(longest, count // (threads * blocks)))
+ 
+ 
++def _threads(kernel: Kernel, target: Target, tile_threads: int | None, settings: Settings) -> tuple[int, str]:
++    """The threads of a block when the launch does not name them, and what decided them."""
++    if target.loop_blocks and not kernel.tiled and not settings.schedule.element_threads and _walks_alone(kernel):
++        return 1, "a CPU runs a block's threads one after another, and no two of them meet"
++    pinned = tile_threads if tile_threads is not None else 1 if target.loop_blocks else None
++    threads = pinned if kernel.tiled and pinned is not None else default_threads(kernel, settings)
++    return threads, _threads_why(kernel, target, tile_threads, settings)
++
++
+ def _threads_why(kernel: Kernel, target: Target, tile_threads: int | None, settings: Settings) -> str:
+     """Why `plan` gives a block the threads it does when the launch does not name them."""
+     if kernel.tiled and tile_threads is not None:
+--- /dev/null
++++ b/src/krn/runtime/fan_out.py
+@@ -0,0 +1,124 @@
++"""How a CPU launch runs the chunks of its grid at once on the host's cores.
++
++A chunk entry takes a launch's frame and a chunk's index (`krn._internals.nvvm.module.CHUNK`). Each call allocates its
++own block-shared arrays, so no two chunks share one, and a fan-out returns once every chunk has run."""
++
++import ctypes
++from abc import ABC, abstractmethod
++from collections.abc import Callable
++from concurrent.futures import Future, ThreadPoolExecutor, wait
++from functools import cache
++
++from .._internals import jit
++from ..compiler.plan import CPU_WORKERS
++
++ENTRY = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int64)
++OPENMP = "libgomp.so.1"
++TEAM = """define void @krn.team(ptr %claims) {
++entry:
++  %fn = load ptr, ptr %claims, align 8
++  %frame.at = getelementptr i8, ptr %claims, i64 8
++  %frame = load ptr, ptr %frame.at, align 8
++  %chunks.at = getelementptr i8, ptr %claims, i64 16
++  %chunks = load i64, ptr %chunks.at, align 8
++  %next = getelementptr i8, ptr %claims, i64 24
++  br label %claim
++claim:
++  %i = atomicrmw add ptr %next, i64 1 monotonic
++  %more = icmp ult i64 %i, %chunks
++  br i1 %more, label %run, label %done
++run:
++  call void %fn(ptr %frame, i64 %i)
++  br label %claim
++done:
++  ret void
++}
++"""
++
++
++class FanOut(ABC):
++    """A way to run `chunks` calls of the chunk entry at address `entry` on the frame at `frame`."""
++
++    @abstractmethod
++    def __call__(self, entry: int, frame: int, chunks: int) -> None: ...
++
++
++class Dispatched(FanOut):
++    """libdispatch's `dispatch_apply_f`, on its pool of the host's cores and the calling thread.
++
++    No Python runs between the chunks."""
++
++    def __call__(self, entry: int, frame: int, chunks: int) -> None:
++        self._apply(chunks, None, frame, entry)
++
++    def __init__(self, apply: Callable[[int, None, int, int], None]) -> None:
++        self._apply = apply
++
++
++class Pooled(FanOut):
++    """A pool of Python threads, for a host with neither libdispatch nor libgomp.
++
++    Each chunk is one submitted call, which the calling thread waits on."""
++
++    @staticmethod
++    def _drain(futures: list[Future[None]]) -> None:
++        """Cancel the chunks not started and wait out the running ones, even through Ctrl-C.
++
++        A running chunk writes the frame a later launch reuses, so an interrupt is raised again once none runs."""
++        for future in futures:
++            future.cancel()
++        try:
++            wait(futures)
++        except KeyboardInterrupt:
++            Pooled._drain(futures)
++            raise
++
++    def __call__(self, entry: int, frame: int, chunks: int) -> None:
++        futures: list[Future[None]] = []
++        try:
++            self._submit(futures, ENTRY(entry), frame, chunks)
++        finally:
++            self._drain(futures)
++
++    def __init__(self) -> None:
++        self._pool = ThreadPoolExecutor(max_workers=CPU_WORKERS, thread_name_prefix="krn-cpu")
++
++    def _submit(self, futures: list[Future[None]], call: Callable[[int, int], None], frame: int, chunks: int) -> None:
++        """Submit every chunk into `futures`, then wait for them all."""
++        futures.extend(self._pool.submit(call, frame, index) for index in range(chunks))
++        wait(futures)
++
++
++class Teamed(FanOut):
++    """libgomp's `GOMP_parallel`, which runs `TEAM` on a team of the calling thread and one core a chunk.
++
++    Each member claims chunks from one counter until none is left. A team no larger than the chunks, and no larger than
++    the host's cores, keeps a launch from waiting on cores it has no work for."""
++
++    def __call__(self, entry: int, frame: int, chunks: int) -> None:
++        claims = (ctypes.c_uint64 * 4)(entry, frame, chunks, 0)
++        self._parallel(self._team, ctypes.addressof(claims), min(chunks, CPU_WORKERS), 0)
++
++    def __init__(self, parallel: Callable[[int, int, int, int], None]) -> None:
++        layout = jit.host()
++        text = f'target datalayout = "{layout.datalayout}"\ntarget triple = "{layout.triple}"\n{TEAM}'
++        self._parallel, self._engine = parallel, jit.compile(text, "krn.team", 1, jit.OPTIMIZATION)
++        self._team = self._engine.get_function_address("krn.team")
++
++
++@cache
++def fan_out() -> FanOut:
++    """The host's fastest fan-out: libdispatch's (macOS), else libgomp's (Linux), else Python threads."""
++    try:
++        apply = ctypes.CDLL(None).dispatch_apply_f
++    except AttributeError:
++        try:
++            parallel = ctypes.CDLL(OPENMP).GOMP_parallel
++        except OSError:
++            return Pooled()
++        parallel.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint)
++        parallel.restype = None
++        return Teamed(parallel)
++    apply.argtypes = (ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
++    apply.restype = None
++    return Dispatched(apply)

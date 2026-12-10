@@ -4,6 +4,8 @@ The list the owner gave on 2026-11-28, with its state as the front page held it 
 The front page's order names the open items; this page keeps each item's detail and its open parts, so nothing
 to do is lost. A state changed since is noted under the list.
 
+For the current implementation priorities and their verification criteria, see the [December 4 roadmap](README.md#the-order-from-here).
+
 **The owner's tasks of 2026-11-28, in order** ("reorganize the code and ensure that everything is kept simple and
 neat", "I don't want any lost features", "the goal here is to reduce the number of tokens", "ensure that you are
 aware of all the tasks that I've given you"). Marks: `[x]` done, `[~]` in progress, `[ ]` not started.
@@ -29,7 +31,7 @@ aware of all the tasks that I've given you"). Marks: `[x]` done, `[~]` in progre
    attention), an element packed below a byte 2 (196, 197), `Conv` 1 (510), `Relayout` 1 (570), a tile held in
    registers and read elsewhere 1 (655 online attention). silo's RTX 5080 ran the same tree (`806215d`): 2,616
    passed, 70 expected failures, 35 failed, of which 26 are examples (the 23 above less 620, which the card runs,
-   plus 4 of its own, now planned too: 645 `async_copy`, 910 `breakpoint()`, and the notebooks 115 and 900 with a
+   plus 4 of its own, now planned too: 645 `acopy`, 910 `breakpoint()`, and the notebooks 115 and 900 with a
    tile form and `print`) and 9 are the tests of item 5. The leaderboard's krn versions ran at small on the cut
    tree (152 of 169 folders have a correct krn row on the M4 Pro): 7 version files a waiting form stops are removed
    ("you can remove the things that are not implemented from the benchmark") and return with their form: `tile.pad`
@@ -41,7 +43,7 @@ aware of all the tasks that I've given you"). Marks: `[x]` done, `[~]` in progre
    waiting form built on the IL, a task of its own under milestone 3, in this order by builds on the M4 Pro (92 of
    2,897 before the cut): exception regions (`Try`, 30), block templates (`Blocked`, 16, pooling), `tile.reshape`
    (12, matvec and vecmat), cache hints (8), an element packed below a byte (6), a collective under a run-time
-   lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3), `async_copy` (2), a
+   lane mask (5), a block-scope atomic (4), a constant in a tile (4), `print` in a kernel (3), `acopy` (2), a
    complex lane exchange (2).
 5. `[x]` The hardware tests that failed (5 on the M4 Pro, 9 on silo's RTX 5080, 4 shared). All 10 are edited; the
    evening's full run passes them on both machines but one, the portability expectation, which assumed that only
@@ -59,8 +61,8 @@ aware of all the tasks that I've given you"). Marks: `[x]` done, `[~]` in progre
    at 240 characters by rewriting (77k), `j0` and `j1` excepted, whose docstrings carry the origin of their
    constants. Open: `tests/examples` and `examples` (an example's header is read by a test).
 7. `[~]` Shorter names, close to PyTorch, CUDA and NumPy. Done: `polyval` is `poly` and `chebval` is `cheb`
-   (120 uses in 40 files). Open: `async_copy` becomes `copy` when its form lands in the IL, since capture reads
-   the dotted name a kernel writes and the form is refused today, so the new spelling could not be run.
+   (120 uses in 40 files). Done 2026-12-02 (owner: "start async functions with a like acopy"): `nv.async_copy` is
+   `nv.acopy` and the cooperative groups' `memcpy_async` is `amemcpy` (CONTRIBUTING rule 55).
 7b. `[x]` Conditionals as Python writes them (owner, 2026-11-28: "is there a way to replace math.where for
    inline ternary if else"). `x if c else y` compiles to the same select on scalars and tiles, and a tile ternary
    now takes arms that hold statements, as `where` does. 793 `where` calls of `krn.math` are ternaries; 248 stay,
@@ -100,10 +102,11 @@ aware of all the tasks that I've given you"). Marks: `[x]` done, `[~]` in progre
    5080 (73 rows pass on the card), torch and NumPy on the M4 Pro, MLX in bench-metal, Triton and Helion on the
    card. Open: the next families (matrix products 16
    folders, reductions and pooling 12, losses 7, scans 5); `common.toml` (95k tokens, 939 a folder: provenance
-   text and comments); the 8 strided convolution folders with a written krn kernel, which join the family once
-   `Conv` takes a stride (a strided tile read, a waiting form; groups already work); the 5 depthwise folders, which have no krn version until `tile.pad`
-   lands; scipy in the julia environment; the environments installed from `tests/bench/harness` and
-   `packages/kbench` removed; the folders under topics; the 6 narrow types; first-call and warm-up times kept
+   text and comments); optimizing strided tile reads (all eight strided convolution cases now use the public
+   `Conv` family); scipy in the julia environment; consolidating the environments installed from `tests/bench/harness`
+   and `packages/kbench` so resume and reporting can load in the same pytest process
+   ([reproduction](../docs/leaderboard-bugs.md#collecting-the-two-benchmark-harnesses-together)); the folders
+   under topics; the 6 narrow types; first-call and warm-up times kept
    beside the run time, each measured several times; a Bayesian comparison with plots (PyMC or a small library,
    outside the harness); easy to point at a new host or a new type through mainboard.
 10. `[ ]` The history of the leaderboard: small files (one a release or a round, medians only) that the site
@@ -155,13 +158,36 @@ aware of all the tasks that I've given you"). Marks: `[x]` done, `[~]` in progre
       `krn._internals.compat` (17k, the receipts of test evidence) stays once record and replay has its own
       receipt.
 
+## December 2 priorities
+
+All 16 whole-Hopper Board 8 jobs returned shell status zero. The krn receipts cover 63 of 64 folders and the competitor receipts cover 39. The original pipelines masked pytest failures. The Mac folder-by-folder pass recorded 555 correct krn cells. Julia and Mojo coverage remains open. Separately, all 37 RNG integration checks passed on the M4 Pro CPU/Metal GPU and the Grace CPU/Hopper MIG slice. [Evidence and bug log](../docs/leaderboard-bugs.md)
+
+1. Replicate the leaderboard on the M4 Pro, Grace and whole Hopper. Carry forward each reproducible failure in the [campaign log](../docs/leaderboard-bugs.md). Resume other mb hosts as capacity opens. Additional backend implementations are deferred.
+2. Grace and Hopper verified 4,097 lookups from a fully initialized 23.5 GiB host table on a 23 GiB MIG slice. Compare the staged version with direct coherent reads and a hot-row cache. Measure repeated latency, throughput and peak HBM allocation. [GH200 plan and evidence](02-runtime/superchip.md#superchip-larger)
+3. The typed Philox key supports labelled and split streams. Uniform, Bernoulli and standard Normal have indexed host and kernel draws. Next add exact bounded integers, broadcastable parameters, and shared-tile and strided destination draws. Measure sequential and counter-based generators through the leaderboard. [Distribution and tensor plan](04-primitives/random-distributions.md)
+4. Consolidate the 39 memory notes by topic while reducing the roadmap to its size budget. Move the ten remaining module docstrings during the corresponding file cleanups. Keep the existing Neural Engine API findings with that module's design work. The Airy tests now pass on the M4 Pro and on Grace and Hopper within the original timeout. The Mac two-case runtime went from 168 to 130 seconds. [Compiler measurements](../evidence/bench/gh-products-1202/compiler/) · [Miyabi replay](../evidence/bench/gh-products-1202/mig-compiler-rng/airy.log)
+5. Pair krn and vendor matrix products, including cuBLAS, across sizes and types. Revisit occupied hosts. The standalone M4 Neural Engine product passed with nine synchronized samples. Add the engine placement to kbench and time it in independent processes. Philox has a four-device, four-replicate comparison on the native multiply-high implementation. [Neural Engine probe](../evidence/bench/board8-repair/npu/) · [Philox measurements](../evidence/bench/philox-native-1202/report/philox.md)
+6. Mainboard handles the GPU count that Miyabi’s MIG queue supplies and isolates editable dependency solves from installed environments. MIG jobs now inherit the selected queue’s memory and walltime limits. A paused Pueue group is visible in job logs. Migrate existing finding identities before changing line-one anchors.
+7. Simplify leaderboard campaigns by defining cells and replicate order once, recording the mb job and source snapshot with each result, and sending completed runs to BEST. The supported entry point today is `mb run pytest` on one benchmark folder. [Campaign workflow](../docs/leaderboard-bugs.md#environment-and-next-runs)
+8. Check the Apple and CUDA whole-generator interfaces against krn's counter, word order and offset rules. The native multiply-high primitives already serve Philox on both GPU vendors. The Apple graph probe returned a different stream, and the optional cuRANDDx header was absent on Miyabi. [Vendor interface findings](04-primitives/random-distributions.md#apple-and-cuda-interfaces)
+
+Board 8 recovery accounts for 63 of the 64 whole-Hopper krn folders. Job 4360019 passed the original-size pointwise convolution on the full GPU. Job 4360139 recovered the 64th folder, normalization. It recorded 39 correct rows, five timing-only and six timeouts. Job 4361778 replays the 11 unresolved cases on whole Hopper. The original product coverage contains both krn and cuBLAS measurements in two of 28 cells. Jobs 4360450 and 4360454 request four independent processes per implementation on whole Hopper. Confirm the receipts and measure the other reference cells before calculating the target win share. BEST and the scaling grid now recover the longest compatible snapshot per session. [Receipt audit and individual repairs](../docs/leaderboard-bugs.md#board-8-receipt-audit-and-replays)
+
 ## Changed since, 2026-11-30
 
 - Item 4: the planned examples are 21 (205 work). Every leaderboard kernel takes the IL path at the small size on the
   RTX 5080; the count over the tests and the examples is still to make, then the deletion
-  ([#old-printer](03-compiler/pipeline-debugging.md#old-printer)). `async_copy` is no longer a waiting form for a
+  ([#old-printer](03-compiler/pipeline-debugging.md#old-printer)). `acopy` is no longer a waiting form for a
   staged product: `pipelined(..., stages=n)` builds the asynchronous ring itself (`2828988`).
 - Item 12: done on 2026-11-30. The front page is the goals, the state and one ordered list; this list lives here.
 - Item 18: steps 1 to 4 of record and replay are built (`e8ee1fc` to `29f7e30`); step 5, deleting the mode system,
   is open.
 - Item 19: normalization over any run of axes is built (`e8ee1fc` to `29f7e30`); removing `krn.lib.norms` is open.
+
+### Leaderboard, attention and debugging
+
+1. Fill the distinct case, format and size cells on M4 CPU/Metal, Grace, whole Hopper and each MIG profile. The report shows each execution target within its system. The separate historical totals count retries. [Current coverage](../evidence/bench/leaderboard/README.md) · [Confirmed bugs and hardware replays](../docs/leaderboard-bugs.md#gh200-and-m4-verification-on-december-2)
+2. Dense forward prefill and single-query KV-cache decoding have working KRN implementations and independent references. Finish the larger-size sweeps, compare SDPA, FlexAttention, Triton and upstream FlashAttention versions on supported hardware, then qualify jagged inputs. [Attention cases and comparison conditions](13-attention-decoding/attention.md)
+   Whole Hopper and MIG both passed every eligible decoding rung through one million keys. Prefill timing above 10,000 tokens remains open. Original FA2 and FA3 passed FP16 prefill and decoding at 1,024 keys on MIG. Both native BF16 implementations exceeded the shared tolerance there. On M4, keeping one cooperative projection per active length reduced input staging in both processes with changing requests. [Hopper coverage](05-profiling/board-campaigns.md#leaderboard-cases) · [Attention measurements](13-attention-decoding/attention.md)
+3. Carry the TLX study into a Hopper pipeline experiment. Verify participating warp groups and stage ownership in the compiler, then measure overlap of transfers, QK, softmax and PV on hardware. [Device pipeline study](07-async/device-pipelines.md)
+4. The source breakpoint works in CUDA-GDB on whole Hopper. The joint host/device LLDB session needs an accelerator plugin and a demonstrated stop/resume on each target. [Debugger evidence and adoption plan](05-profiling/debugging.md)

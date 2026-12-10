@@ -1,0 +1,125 @@
+# The stacked product's tile fitted to its matrices, and attention's stacked products contested on the CPU. Grace took
+# L1_097 about 1 s a warm call at a sequence of 10 (kbench overrun, every type): the CPU has no matrix unit, so
+# `attended` ran its fused body, whose items read all of a head's keys and values again for each query. `products`
+# (NV and Apple) stores the scores instead, but on the CPU it lost at a sequence of 1 (7.5 against 1.5 ms on the M4
+# Pro): the portable `batched_matmul` took a fixed 16 x 16 x 16 tile, which a block of one lane works whole, so 1,024
+# products of 1 x 1,024 by 1,024 x 1 did 256 times their work (3.4 ms) and those of 1 x 1 by 1 x 1,024 took 65,536
+# blocks of one step (3.9 ms), and `General` keeps the first body past 5 ms. `_fitted` cuts the tile to the matrices
+# and widens its columns while it holds 256 values, and the kernel takes it as three ints with the old tile as their
+# defaults, keyed as constants (same IL for the shapes it fits). On the M4 Pro CPU those two went from 3.4 to 0.20 and
+# 0.18 ms, 4 x 1 x 4,096 x 4,096 from 19.6 to 8.4 ms; on its GPU from 2.0 to 2.8 ms to 0.72 to 1.0, 3.8 to 1.35 and
+# 8.7 to 1.3 to 2.2. The CPU's attention contest then keeps `products` at every sequence (M4 Pro, 32 x 32 heads of
+# 1,024: 1 from 1.46 to 1.11 ms, 10 from 87 to 9.1, 100 from 1,500 to 416), with errors equal to the fused body's.
+# Attention, stacked products, the General and the softmax rows pass on the M4 Pro's GPU and CPU.
+--- a/src/krn/lib/attention.py
++++ b/src/krn/lib/attention.py
+@@ -3,7 +3,7 @@
+ 
+ from .. import Blocks, T, arange, full, items, kernel, math, pipelined, zeros
+ from .._internals.arithmetic import ceildiv
+-from ..facts.targets import NV, Apple, MatrixUnit
++from ..facts.targets import CPU, NV, Apple, MatrixUnit
+ from ..frontend.memory import Tensor
+ from ..layout import layout_of
+ from ..math import exp
+@@ -124,8 +124,9 @@
+     With `causal=True`, query row i admits keys 0 through i, including when Q and K have different lengths.
+     Prefill streams keys through an online softmax. CPUs and small M4 launches use independent query rows.
+     A one-token query splits a long KV sequence across independent work items before merging their outputs.
+-    On a GPU the first call of a size class also times two stacked products around a row softmax (`products`), which
+-    store the scores the prefill recomputes for each 16 columns of V, and keeps the faster. Accumulation uses float32.
++    The first call of a size class also times two stacked products around a row softmax (`products`), which store the
++    scores the prefill recomputes for each 16 columns of V and the CPU reads again for each query, and keeps the faster.
++    Accumulation uses float32.
+     The result has the query's dtype and the value's width.
+     """
+     out = _output(q, k, v)
+@@ -152,7 +153,7 @@
+     _fused(q, k, v, out, causal, None)
+ 
+ 
+-@attended.on(NV | Apple, label="products")
++@attended.on(NV | Apple | CPU, label="products")
+ def products(q: Tensor, k: Tensor, v: Tensor, out: Tensor, causal: bool) -> None:
+     """Attention as Q K^T by the library's stacked product, a softmax of its rows and their product with V.
+ 
+--- a/src/krn/lib/lib.py
++++ b/src/krn/lib/lib.py
+@@ -660,9 +660,10 @@
+ 
+ @partial(General, key=_class_of, pin=_pinned, prepare=_prepared_portable, device=_placed)
+ def multiplied(operands: Operands, problem: Problem, stream: Stream | None) -> None:
+-    """The product of `operands`, queued on `stream`: the library's candidates for the target, krn's own kernel and
+-    the vendor's (`dispatcher`), or on a device with a matrix engine of its own the body that is fastest for the
+-    problem, measured once on its first call."""
++    """The product of `operands`, queued on `stream`.
++
++    It runs the library's candidates for the target, krn's own kernel and the vendor's (`dispatcher`), or on a device
++    with a matrix engine of its own the body that is fastest for the problem, measured once on its first call."""
+     stream = stream or operands.out.device.launch_stream()
+     try:
+         dispatcher(operands.out.device.target).launch(MatmulCandidate, problem, operands, stream)
+@@ -908,14 +909,26 @@
+     batches = prod(a.shape[:-2])
+     rows, inner = a.shape[-2:]
+     cols = b.shape[-1]
+-    tile = lib_kernels.PRODUCT_TILE
++    high, wide, step = _fitted(rows, cols, inner)
+     left, right = a.reshape(batches, rows, inner), b.reshape(batches, inner, cols)
+     result = out.reshape(batches, rows, cols)
+-    count = batches * ceildiv(rows, tile) * ceildiv(cols, tile)
++    count = batches * ceildiv(rows, high) * ceildiv(cols, wide)
+     for first, grid in launches(count, a.device.adapter.limits.max_grid):
+-        lib_kernels.batched_matmul(left, right, result, first, launch=grid)
++        lib_kernels.batched_matmul[grid, high, wide, step](left, right, result, first)
+ 
+ 
++def _fitted(rows: int, cols: int, inner: int) -> tuple[int, int, int]:
++    """The rows, columns and depth of a stacked product's tile.
++
++    It is 16 by 16 by 16 cut to the matrices, its columns widened while it holds 256 values. A block of one lane works
++    its whole tile, so the fixed tile made a CPU's 1,024 products of 1 by 1,024 and 1,024 by 1 256 times their work,
++    3.4 ms on the M4 Pro against 0.20 fitted, and those of 1 by 1 and 1 by 1,024 65,536 blocks of one step, 3.4 ms
++    against 0.18. The Apple GPU's took 2.0 to 2.8 ms against 0.72 to 1.0, and shapes the fixed tile fits keep it."""
++    side = lib_kernels.PRODUCT_TILE
++    high = min(side, 1 << (rows - 1).bit_length())
++    return high, min(side * side // high, 1 << (cols - 1).bit_length()), min(side, 1 << (inner - 1).bit_length())
++
++
+ @stacked.on(NV)
+ def cublas_batch(a: Tensor, b: Tensor, out: Tensor) -> None:
+     """cuBLAS's strided batch."""
+--- a/src/krn/lib/lib_kernels.py
++++ b/src/krn/lib/lib_kernels.py
+@@ -16,16 +16,23 @@
+ 
+ @kernel
+ def batched_matmul[E: T.fp, D: T.fp](
+-    a: Tensor[E, T.L[3]], b: Tensor[E, T.L[3]], out: Tensor[D, T.L[3]], first: T.i64
++    a: Tensor[E, T.L[3]],
++    b: Tensor[E, T.L[3]],
++    out: Tensor[D, T.L[3]],
++    first: T.i64,
++    high=PRODUCT_TILE,
++    wide=PRODUCT_TILE,
++    step=PRODUCT_TILE,
+ ) -> None:
+-    row_tiles = (a.shape[1] + PRODUCT_TILE - 1) // PRODUCT_TILE
+-    col_tiles = (b.shape[2] + PRODUCT_TILE - 1) // PRODUCT_TILE
++    """One `high` by `wide` tile of a product a block, `step` of the depth a product."""
++    row_tiles = (a.shape[1] + high - 1) // high
++    col_tiles = (b.shape[2] + wide - 1) // wide
+     tx, ty, batch = coordinates(first, col_tiles, row_tiles)
+-    row, col = ty * PRODUCT_TILE, tx * PRODUCT_TILE
+-    acc = zeros(PRODUCT_TILE, PRODUCT_TILE)
+-    for ks in pipelined(a.shape[2], PRODUCT_TILE):
+-        acc += a[batch, row : row + PRODUCT_TILE, ks] @ b[batch, ks, col : col + PRODUCT_TILE]
+-    out[batch, row : row + PRODUCT_TILE, col : col + PRODUCT_TILE] = acc.to(out.dtype)
++    row, col = ty * high, tx * wide
++    acc = zeros(high, wide)
++    for ks in pipelined(a.shape[2], step):
++        acc += a[batch, row : row + high, ks] @ b[batch, ks, col : col + wide]
++    out[batch, row : row + high, col : col + wide] = acc.to(out.dtype)
+ 
+ 
+ @kernel

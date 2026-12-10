@@ -68,7 +68,7 @@ def main() -> None:
     level = f"[device {device.target.arch}]"
     if device.target.vendor == "apple":
         try:
-            saxpy_with_breakpoint[device](2.0, np.ones(4, np.float32), np.zeros(4, np.float32), launch=Items(4))
+            saxpy_with_breakpoint(2.0, np.ones(4, np.float32), np.zeros(4, np.float32), launch=Items(4))
         except TargetError as refusal:
             log.info("%s the breakpoint is refused by name: %s", level, refusal)
         else:
@@ -86,7 +86,7 @@ def main() -> None:
     with patch.dict(os.environ, {"PYTHONBREAKPOINT": "0"}):
         for values in ([1.0, 2.5, 0.5, 4.0], [0.5, 1.0, 2.0, 0.25]):
             x, y = np.array(values, np.float32), np.ones(len(values), np.float32)
-            saxpy_with_breakpoint[device](2.0, x, y, launch=Items(len(values)))
+            saxpy_with_breakpoint(2.0, x, y, launch=Items(len(values)))
             assert np.array_equal(y, np.float32(2) * x + 1), y
             log.info("%s with PYTHONBREAKPOINT=0 the breakpoints are dropped: y = %s", level, y.tolist())
 

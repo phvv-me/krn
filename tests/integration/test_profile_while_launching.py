@@ -14,7 +14,7 @@ N = 1 << 18
 
 @kernel
 def affine(x: Vector[T.f32], y: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = 2.0 * x[i] + 1.0
 
 

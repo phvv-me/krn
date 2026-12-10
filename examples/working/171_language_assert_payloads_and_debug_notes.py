@@ -24,15 +24,15 @@ log = logging.getLogger("171_language_assert_payloads_and_debug_notes")
 
 
 @kernel
-def checked_assert(x: T.vf32, out: T.vf32) -> None:
-    for i in items(out.shape[0]):
+def checked_assert(x, out) -> None:
+    for i in items(out):
         assert x[i] != 0.0, "x must not be zero"
         out[i] = 1.0 / x[i]
 
 
 @kernel
-def negative_rows(x: T.vf32, out: T.vf32) -> None:
-    for i in items(out.shape[0]):
+def negative_rows(x, out) -> None:
+    for i in items(out):
         if x[i] < 0.0:
             raise ValueError(f"row {i} value {x[i]:g}")
         out[i] = x[i]
@@ -55,36 +55,37 @@ def delivered(device: host.Device, error_class: type[BaseException], launch: par
 
 def main() -> None:
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        name = Path(__file__).name
+        with device:
+            level = f"[device {device.target.arch}]"
+            name = Path(__file__).name
 
-        x = krn.tensor(np.array([2, 0, 4], np.float32), device=device)  # lane 1 fails the assert
-        out = krn.zeros(3, dtype=T.f32, device=device)
-        error = delivered(device, AssertionError, partial(checked_assert[device], x, out))
-        assert str(error) == "x must not be zero", str(error)
-        line = line_of("assert x[i] != 0.0")
-        assert any("checked_assert at " in note and f"{name}:{line}:" in note for note in error.__notes__), (
-            error.__notes__
-        )
-        assert "item 1 (block 0, thread 1)" in error.__notes__, error.__notes__
-        np.testing.assert_array_equal(out.numpy(), np.array([0.5, 0.0, 0.25], np.float32))
-        log.info(
-            "%s assert delivered as AssertionError(%r) with its line and item; lanes 0 and 2 kept their writes",
-            level,
-            str(error),
-        )
+            x = krn.tensor(np.array([2, 0, 4], np.float32))  # lane 1 fails the assert
+            out = krn.zeros(3, dtype=T.f32)
+            error = delivered(device, AssertionError, partial(checked_assert, x, out))
+            assert str(error) == "x must not be zero", str(error)
+            line = line_of("assert x[i] != 0.0")
+            assert any("checked_assert at " in note and f"{name}:{line}:" in note for note in error.__notes__), (
+                error.__notes__
+            )
+            assert "item 1 (block 0, thread 1)" in error.__notes__, error.__notes__
+            np.testing.assert_array_equal(out.numpy(), np.array([0.5, 0.0, 0.25], np.float32))
+            log.info(
+                "%s assert delivered as AssertionError(%r) with its line and item; lanes 0 and 2 kept their writes",
+                level,
+                str(error),
+            )
 
-        x = krn.tensor(np.array([1, -2, 3], np.float32), device=device)  # lane 1 raises with the value it read
-        out = krn.zeros(3, dtype=T.f32, device=device)
-        error = delivered(device, ValueError, partial(negative_rows[device], x, out))
-        assert str(error) == "row 1 value -2", str(error)
-        line = line_of('raise ValueError(f"row')
-        assert any("negative_rows at " in note and f"{name}:{line}:" in note for note in error.__notes__), (
-            error.__notes__
-        )
-        assert "item 1 (block 0, thread 1)" in error.__notes__, error.__notes__
-        np.testing.assert_array_equal(out.numpy(), np.array([1, 0, 3], np.float32))
-        log.info("%s payload read from device memory: %s; notes %s", level, str(error), error.__notes__)
+            x = krn.tensor(np.array([1, -2, 3], np.float32))  # lane 1 raises with the value it read
+            out = krn.zeros(3, dtype=T.f32)
+            error = delivered(device, ValueError, partial(negative_rows, x, out))
+            assert str(error) == "row 1 value -2", str(error)
+            line = line_of('raise ValueError(f"row')
+            assert any("negative_rows at " in note and f"{name}:{line}:" in note for note in error.__notes__), (
+                error.__notes__
+            )
+            assert "item 1 (block 0, thread 1)" in error.__notes__, error.__notes__
+            np.testing.assert_array_equal(out.numpy(), np.array([1, 0, 3], np.float32))
+            log.info("%s payload read from device memory: %s; notes %s", level, str(error), error.__notes__)
 
 
 if __name__ == "__main__":

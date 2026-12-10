@@ -1,6 +1,11 @@
+operation = "Packing and decoding"
+case_label = "FP4 · decode two E2M1 values per byte"
+native_only = true
+fixed_size = "small"
 # Correctness folder F9 (fp4 pairs): every byte of kbench's `codes` distribution on uint8 (256 bytes), each holding two E2M1
 # codes, low nibble first. Each row decodes the two codes. The device holds fp4 one code to a byte, so the byte's pair is
 # read by integer arithmetic in the kernel (bitcast refuses 4-bit floats), and the decode is the OCP closed form of common.py.
+decade_axes = ["codes"]
 title = "Decode both E2M1 codes of every packed byte, low nibble first, against the OCP MX closed form"
 topics = ["fp4", "E2M1", "packed pairs", "signed zero", "exhaustive"]
 seed = 20261113

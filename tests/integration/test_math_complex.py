@@ -99,205 +99,205 @@ ENDS = {
 
 @kernel
 def sqrt_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.sqrt(a[i])
 
 
 @kernel
 def exp_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.exp(a[i])
 
 
 @kernel
 def expm1_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.expm1(a[i])
 
 
 @kernel
 def exp2_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.exp2(a[i])
 
 
 @kernel
 def log_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.log(a[i])
 
 
 @kernel
 def log2_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.log2(a[i])
 
 
 @kernel
 def log10_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.log10(a[i])
 
 
 @kernel
 def log1p_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.log1p(a[i])
 
 
 @kernel
 def sin_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.sin(a[i])
 
 
 @kernel
 def cos_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.cos(a[i])
 
 
 @kernel
 def tan_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.tan(a[i])
 
 
 @kernel
 def sinh_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.sinh(a[i])
 
 
 @kernel
 def cosh_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.cosh(a[i])
 
 
 @kernel
 def tanh_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.tanh(a[i])
 
 
 @kernel
 def asin_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.asin(a[i])
 
 
 @kernel
 def acos_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.acos(a[i])
 
 
 @kernel
 def atan_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.atan(a[i])
 
 
 @kernel
 def asinh_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.asinh(a[i])
 
 
 @kernel
 def acosh_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.acosh(a[i])
 
 
 @kernel
 def atanh_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.atanh(a[i])
 
 
 @kernel
 def square_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.square(a[i])
 
 
 @kernel
 def recip_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.recip(a[i])
 
 
 @kernel
 def sign_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.sign(a[i])
 
 
 @kernel
 def conj_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.conj(a[i])
 
 
 @kernel
 def round_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.round(a[i])
 
 
 @kernel
 def exp10_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.exp10(a[i])
 
 
 @kernel
 def sinpi_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.sinpi(a[i])
 
 
 @kernel
 def cospi_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.cospi(a[i])
 
 
 @kernel
 def tanpi_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.tanpi(a[i])
 
 
 @kernel
 def sinc_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.sinc(a[i])
 
 
 @kernel
 def deg2rad_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.deg2rad(a[i])
 
 
 @kernel
 def rad2deg_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.rad2deg(a[i])
 
 
 @kernel
 def rsqrt_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.rsqrt(a[i])
 
 
 @kernel
 def cosm1_of[C: T.cfp](a: Vector[C], out: Vector[C]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.cosm1(a[i])
 
 
@@ -313,7 +313,7 @@ KERNELS = {
 
 @kernel
 def operators(a: Vector[T.c64], b: Vector[T.c64], r: Vector[T.f32], out: Vector[T.c64], op: int) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         if op == 0:
             out[i] = a[i] + b[i]
         elif op == 1:
@@ -336,7 +336,7 @@ def operators(a: Vector[T.c64], b: Vector[T.c64], r: Vector[T.f32], out: Vector[
 def examined(
     a: Vector[T.c64], nan: Vector[T.u1], infinite: Vector[T.u1], finite: Vector[T.u1], size: Vector[T.f32]
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         nan[i] = math.isnan(a[i])
         infinite[i] = math.isinf(a[i])
         finite[i] = math.isfinite(a[i])
@@ -345,7 +345,7 @@ def examined(
 
 @kernel
 def raised(a: Vector[T.c64], b: Vector[T.c64], out: Vector[T.c64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.pow(a[i], b[i])
 
 
@@ -418,62 +418,74 @@ def test_the_operators_give_the_bits_of_their_formulas_in_real_arithmetic_on_eve
         wants = [a + b, a - b, product, None, -a, np.conj(a), scaled, joined(ai, br)]
         quotient = (a.astype(np.complex128) / b.astype(np.complex128)).astype(np.complex64)
     for device in krn.devices():
-        for op, want in enumerate(wants):
-            out = np.zeros_like(a)
-            operators[device](a, b, r, out, op)
-            if want is None:
-                finite = np.isfinite(quotient.real) & np.isfinite(quotient.imag)
-                assert last_places(out[finite], quotient[finite], np.float32).max() <= 4, (device.target.arch, op)
-                continue
-            wrong = np.flatnonzero(~same_bits(out, want.astype(np.complex64)))
-            assert wrong.size == 0, (
-                device.target.arch,
-                op,
-                a[wrong[:3]],
-                b[wrong[:3]],
-                out[wrong[:3]],
-                want[wrong[:3]],
-            )
+        with device:
+            for op, want in enumerate(wants):
+                out = np.zeros_like(a)
+                operators(a, b, r, out, op)
+                if want is None:
+                    finite = np.isfinite(quotient.real) & np.isfinite(quotient.imag)
+                    assert last_places(out[finite], quotient[finite], np.float32).max() <= 4, (device.target.arch, op)
+                    continue
+                wrong = np.flatnonzero(~same_bits(out, want.astype(np.complex64)))
+                assert wrong.size == 0, (
+                    device.target.arch,
+                    op,
+                    a[wrong[:3]],
+                    b[wrong[:3]],
+                    out[wrong[:3]],
+                    want[wrong[:3]],
+                )
 
 
 @pytest.mark.parametrize("name", sorted(FUNCTIONS))
 def test_a_function_of_a_complex_value_is_within_its_bound_of_numpy_on_every_device(name: str) -> None:
     reference, bound = FUNCTIONS[name]
     for device in krn.devices():
-        wide = Feature.FLOAT64 in device.target.features
-        for dtype, part in ((np.complex64, np.float32), (np.complex128, np.float64)):
-            operands = sample(6000 if dtype is np.complex64 else 250).astype(dtype)
-            out = np.zeros_like(operands)
-            if dtype is np.complex128 and not wide:
-                with pytest.raises(TargetError, match="64-bit float"):
-                    KERNELS[name][device](operands, out)
-                continue
-            KERNELS[name][device](operands, out)
-            with np.errstate(all="ignore"):
-                want = reference(operands.astype(np.complex128)) if dtype is np.complex64 else exact(name, operands)
-            size = np.maximum(np.abs(want.real), np.abs(want.imag))
-            kept = np.isfinite(size) & (size < np.finfo(part).max / 4) & (size > np.finfo(part).tiny * 1e8)
-            error = last_places(out.astype(np.complex128)[kept], want[kept], part)
-            worst = int(np.argmax(error)) if error.size else 0
-            assert error.size and error.max() <= bound, (
-                device.target.arch, name, dtype.__name__, float(error.max()), operands[kept][worst],
-            )  # fmt: skip
+        with device:
+            wide = Feature.FLOAT64 in device.target.features
+            for dtype, part in ((np.complex64, np.float32), (np.complex128, np.float64)):
+                operands = sample(6000 if dtype is np.complex64 else 250).astype(dtype)
+                out = np.zeros_like(operands)
+                if dtype is np.complex128 and not wide:
+                    with pytest.raises(TargetError, match="64-bit float"):
+                        KERNELS[name](operands, out)
+                    continue
+                KERNELS[name](operands, out)
+                with np.errstate(all="ignore"):
+                    want = reference(operands.astype(np.complex128)) if dtype is np.complex64 else exact(name, operands)
+                size = np.maximum(np.abs(want.real), np.abs(want.imag))
+                kept = np.isfinite(size) & (size < np.finfo(part).max / 4) & (size > np.finfo(part).tiny * 1e8)
+                error = last_places(out.astype(np.complex128)[kept], want[kept], part)
+                worst = int(np.argmax(error)) if error.size else 0
+                assert error.size and error.max() <= bound, (
+                    device.target.arch, name, dtype.__name__, float(error.max()), operands[kept][worst],
+                )  # fmt: skip
 
 
 @pytest.mark.parametrize("name", sorted(CUTS))
 def test_a_branch_cut_and_an_infinity_follow_c99_on_every_device(name: str) -> None:
     for device in krn.devices():
-        wide = Feature.FLOAT64 in device.target.features
-        for dtype, bound in ((np.complex64, 2e-6), (np.complex128, 4e-15)) if wide else ((np.complex64, 2e-6),):
-            operands = np.array([operand for operand, _ in CUTS[name]], dtype)
-            want = np.array([value for _, value in CUTS[name]], dtype)
-            out = np.zeros_like(operands)
-            KERNELS[name][device](operands, out)
-            close = np.isclose(out.real, want.real, rtol=bound, atol=0, equal_nan=True)
-            close &= np.isclose(out.imag, want.imag, rtol=bound, atol=0, equal_nan=True)
-            signed = (np.signbit(out.real) == np.signbit(want.real)) & (np.signbit(out.imag) == np.signbit(want.imag))
-            wrong = np.flatnonzero(~(close & signed))
-            assert wrong.size == 0, (device.target.arch, name, dtype.__name__, operands[wrong], out[wrong], want[wrong])
+        with device:
+            wide = Feature.FLOAT64 in device.target.features
+            for dtype, bound in ((np.complex64, 2e-6), (np.complex128, 4e-15)) if wide else ((np.complex64, 2e-6),):
+                operands = np.array([operand for operand, _ in CUTS[name]], dtype)
+                want = np.array([value for _, value in CUTS[name]], dtype)
+                out = np.zeros_like(operands)
+                KERNELS[name](operands, out)
+                close = np.isclose(out.real, want.real, rtol=bound, atol=0, equal_nan=True)
+                close &= np.isclose(out.imag, want.imag, rtol=bound, atol=0, equal_nan=True)
+                signed = (np.signbit(out.real) == np.signbit(want.real)) & (
+                    np.signbit(out.imag) == np.signbit(want.imag)
+                )
+                wrong = np.flatnonzero(~(close & signed))
+                assert wrong.size == 0, (
+                    device.target.arch,
+                    name,
+                    dtype.__name__,
+                    operands[wrong],
+                    out[wrong],
+                    want[wrong],
+                )
 
 
 def below_normal(values: np.ndarray, part: type[np.floating]) -> np.ndarray:
@@ -487,23 +499,33 @@ def below_normal(values: np.ndarray, part: type[np.floating]) -> np.ndarray:
 @pytest.mark.parametrize("name", sorted(ENDS))
 def test_a_value_at_the_ends_of_its_type_keeps_its_exact_result_on_every_device(name: str) -> None:
     for device in krn.devices():
-        wide = Feature.FLOAT64 in device.target.features
-        types = ((np.complex64, np.float32, 2e-6), (np.complex128, np.float64, 2e-14))
-        for dtype, part, bound in types if wide else types[:1]:
-            with np.errstate(over="ignore"):
-                operands = np.array([operand for operand, _ in ENDS[name]], dtype)
-                want = np.array([value for _, value in ENDS[name]], dtype)
-            out = np.zeros_like(operands)
-            KERNELS[name][device](operands, out)
-            close = np.isclose(out.real, want.real, rtol=bound, atol=0, equal_nan=True)
-            close &= np.isclose(out.imag, want.imag, rtol=bound, atol=0, equal_nan=True)
-            signed = (np.signbit(out.real) == np.signbit(want.real)) & (np.signbit(out.imag) == np.signbit(want.imag))
-            flushed = below_normal(operands, part) | below_normal(want, part)
-            if part is np.float32:
-                flushed |= np.array([(name, operand) in THROUGH_SUBNORMAL for operand, _ in ENDS[name]])
-            asked = ~flushed if device.target.denormal_flushes else np.ones_like(flushed)
-            wrong = np.flatnonzero(~(close & signed) & asked)
-            assert wrong.size == 0, (device.target.arch, name, dtype.__name__, operands[wrong], out[wrong], want[wrong])
+        with device:
+            wide = Feature.FLOAT64 in device.target.features
+            types = ((np.complex64, np.float32, 2e-6), (np.complex128, np.float64, 2e-14))
+            for dtype, part, bound in types if wide else types[:1]:
+                with np.errstate(over="ignore"):
+                    operands = np.array([operand for operand, _ in ENDS[name]], dtype)
+                    want = np.array([value for _, value in ENDS[name]], dtype)
+                out = np.zeros_like(operands)
+                KERNELS[name](operands, out)
+                close = np.isclose(out.real, want.real, rtol=bound, atol=0, equal_nan=True)
+                close &= np.isclose(out.imag, want.imag, rtol=bound, atol=0, equal_nan=True)
+                signed = (np.signbit(out.real) == np.signbit(want.real)) & (
+                    np.signbit(out.imag) == np.signbit(want.imag)
+                )
+                flushed = below_normal(operands, part) | below_normal(want, part)
+                if part is np.float32:
+                    flushed |= np.array([(name, operand) in THROUGH_SUBNORMAL for operand, _ in ENDS[name]])
+                asked = ~flushed if device.target.denormal_flushes else np.ones_like(flushed)
+                wrong = np.flatnonzero(~(close & signed) & asked)
+                assert wrong.size == 0, (
+                    device.target.arch,
+                    name,
+                    dtype.__name__,
+                    operands[wrong],
+                    out[wrong],
+                    want[wrong],
+                )
 
 
 def test_the_predicates_the_modulus_and_the_power_match_numpy_on_every_device() -> None:
@@ -516,16 +538,17 @@ def test_the_predicates_the_modulus_and_the_power_match_numpy_on_every_device() 
         power = np.power(base.astype(np.complex128), exponent.astype(np.complex128))
         modulus = np.abs(a.astype(np.complex128))
     for device in krn.devices():
-        flags = [np.zeros(a.size, np.bool_) for _ in range(3)]
-        size = np.zeros(a.size, np.float32)
-        examined[device](a, *flags, size)
-        assert np.array_equal(flags[0], np.isnan(a)), device.target.arch
-        assert np.array_equal(flags[1], np.isinf(a)), device.target.arch
-        assert np.array_equal(flags[2], np.isfinite(a)), device.target.arch
-        assert np.allclose(size, modulus, rtol=5e-7, atol=0, equal_nan=True), device.target.arch
-        out = np.zeros_like(base)
-        raised[device](base, exponent, out)
-        assert np.array_equal(out[:4], np.array([0, 1, 1, 8], np.complex64)), (device.target.arch, out[:4])
-        larger = np.maximum(np.abs(power.real), np.abs(power.imag))
-        kept = np.isfinite(larger) & (larger < 1e37) & (larger > 1e-30)
-        assert last_places(out.astype(np.complex128)[kept], power[kept], np.float32).max() <= 64, device.target.arch
+        with device:
+            flags = [np.zeros(a.size, np.bool_) for _ in range(3)]
+            size = np.zeros(a.size, np.float32)
+            examined(a, *flags, size)
+            assert np.array_equal(flags[0], np.isnan(a)), device.target.arch
+            assert np.array_equal(flags[1], np.isinf(a)), device.target.arch
+            assert np.array_equal(flags[2], np.isfinite(a)), device.target.arch
+            assert np.allclose(size, modulus, rtol=5e-7, atol=0, equal_nan=True), device.target.arch
+            out = np.zeros_like(base)
+            raised(base, exponent, out)
+            assert np.array_equal(out[:4], np.array([0, 1, 1, 8], np.complex64)), (device.target.arch, out[:4])
+            larger = np.maximum(np.abs(power.real), np.abs(power.imag))
+            kept = np.isfinite(larger) & (larger < 1e37) & (larger > 1e-30)
+            assert last_places(out.astype(np.complex128)[kept], power[kept], np.float32).max() <= 64, device.target.arch

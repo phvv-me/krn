@@ -35,6 +35,6 @@ class CuTileKernel:
 
 
 def takes_argument(kind: ParamType) -> bool:
-    """Whether the printed function takes a launch argument for the parameter: a struct of `Const` fields is folded at
+    """Whether the printed function takes a launch argument for the parameter: a struct's folded fields are folded at
     capture, so it has none."""
     return not (isinstance(kind, StructType) and not kind.fields)

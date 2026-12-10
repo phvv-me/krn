@@ -1,0 +1,17 @@
+# krn's middle-axis reductions on GH200 without and with tile-cells.diff, in turn on one node (docs/leaderboard-bugs.md).
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1205-tile-cells"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+# L1_047 and L1_reduction in float32 and bfloat16; a/ is the tree, b/ applies tile-cells.diff.
+[[jobs]]
+name = "krn-check-gh200-tile-cells"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1205/tile-cells"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1205/tile-cells && rm -rf $o/a $o/b && mkdir -p $o/a $o/b && for side in a b; do k=${LOCALDIR:-/tmp}/krn-tile-cells-$side && rm -rf $k && mkdir -p $k && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && cd $k && if [ $side = b ]; then patch -p1 -s < tests/hardware/tile-cells.diff; fi && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 780 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_047_sum_over_a_dimension tests/bench/L1_reduction -m "float32 or bfloat16" --bench-languages krn --bench-places sm_90a --bench-size decades --bench-run-seconds 3 --timeout 300 -q -W ignore --bench-json $o/$side/ > $o/$side/pytest.log 2>&1; echo "$side pytest_exit=$?"; cd - > /dev/null; done' '''

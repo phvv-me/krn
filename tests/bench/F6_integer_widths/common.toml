@@ -1,7 +1,11 @@
+operation = "Numeric conversions"
+native_only = true
+fixed_size = "small"
 # Correctness folder F6: the integer widths 2, 4 and 8 bits, signed and unsigned, over every byte (256 codes, kbench's
 # `codes` distribution on uint8). Each row is one byte and the columns are its low bits read as i8, u8, i4, u4, i2 and u2.
 # The sub-byte widths have no device element type in krn (a named refusal); the krn version checks i8 and u8 and reports
 # the other four widths as unsupported, a distinct state. The numpy version checks all six through ml_dtypes.
+decade_axes = ["codes"]
 title = "Integer widths 2, 4 and 8, signed and unsigned, over every byte: low bits and sign extension"
 topics = ["integer widths", "sign extension", "sub-byte types", "exhaustive"]
 seed = 20261113

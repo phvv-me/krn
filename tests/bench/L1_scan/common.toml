@@ -1,3 +1,5 @@
+operation = "Prefix scans"
+decade_axes = ["batch", "length"]
 # KernelBench level 1, the scans along the rows of a float32 (batch, length) matrix that `params.scan` names: the
 # running product, the running sum from the right (reverse), the running sum of the elements before each one
 # (exclusive), and the running sum of the elements a second input keeps (masked). The plain running sum is L1_089,
@@ -27,6 +29,9 @@ distribution = "uniform"
 
 [work]
 unit = "FLOP"
+
+[provenance.krn]
+source = "Tensor.cumprod and Tensor.cumsum over axis 1, with reverse, exclusive or where as appropriate. The masked version times the comparison with 0.5 and the scan."
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
@@ -134,3 +139,7 @@ bytes = "12 * batch * length"
 [problems.L1_093_masked_cumsum.params]
 scan = "masked"
 
+[types]
+names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn"]

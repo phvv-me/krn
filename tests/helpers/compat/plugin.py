@@ -1,4 +1,3 @@
-import os
 import platform
 import socket
 import subprocess
@@ -15,12 +14,13 @@ import pytest
 import krn
 from krn._devices import DeviceSession
 from krn._internals.compat import Level, Reproducibility, Result, Scope, Status, dumps, measured, site
-from krn._internals.compat.docstrings import DEFAULT_MATRIX
+from krn._internals.compat.model import DEFAULT_MATRIX
 from krn._internals.compat.receipt import Environment, Receipt, ReceiptDevice, slug
 from krn._internals.compat.receipt import dumps as receipt_dumps
 from krn._internals.compat.tree_digest import tree_digest
 from krn.compiler.touched import recording
 from krn.runtime.api import Device, device_session
+from krn.runtime.settings import current_settings
 
 from ..marks import DEVICE_FIXTURES
 from .matrix import analyzed
@@ -205,7 +205,7 @@ def _build(
             krn=krn.__version__,
             tree=tree_digest(),
             lock=_lock(),
-            variables=tuple(sorted((k, v) for k, v in os.environ.items() if k.startswith("KRN_"))),
+            settings=current_settings().key,
         ),
         device=device,
         command=tuple(sys.argv),

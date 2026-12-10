@@ -1,0 +1,80 @@
+--- a/src/krn/lib/attention.py
++++ b/src/krn/lib/attention.py
+@@ -164,7 +164,7 @@
+     """
+     b, h, rows, width = q.shape
+     keys = k.shape[2]
+-    device = place((q, k, v))
++    device = out.device
+     if causal:
+         raise Declined("a future NaN value would enter the second product with zero weight")
+     if not all(layout_of(each).row_major for each in (q, k, v)):
+@@ -231,7 +231,7 @@
+         else:
+             plans.append(fn.explain(*args, launch=launch))
+ 
+-    device = place((q, k, v))
++    device = out.device
+     b, h, rows, width = q.shape
+     keys, values = k.shape[2], v.shape[3]
+     small_m4 = device.target.arch == "apple_m4" and b * h * rows <= 128
+--- a/src/krn/lib/general.py
++++ b/src/krn/lib/general.py
+@@ -9,7 +9,7 @@
+ from ..errors import CaptureError
+ from ..facts.targets import Condition, Level, Vendor
+ from ..frontend.tensor import Tensor
+-from ..runtime.api import Device, current_stream, place
++from ..runtime.api import Device, current_device, current_stream, place
+ from ..runtime.settings import current_settings
+ from .candidates import Declined
+ from .constants import CONTEST_MILLISECONDS, MILLISECONDS_PER_SECOND
+@@ -96,8 +96,9 @@
+     leaves the call to the portable body, which refuses what it does not know. A call under graph capture runs the
+     portable body, since nothing is timed or run twice while a graph records.
+ 
+-    A call runs on the device its tensors live on, as a launch is placed (`place`), unless `device` names it from the
+-    arguments: a library call that placed its operands already passes the one their result lives on."""
++    A call runs where the library function that makes it placed its operands (`place` checked them there): on the
++    device scope's device, else on the one its first tensor lives on. `device` names it from the arguments instead,
++    as `matmul` does for its struct of operands."""
+ 
+     portable: Callable[P, R]
+     key: Callable[P, Hashable] | None = None
+@@ -130,20 +131,25 @@
+         return register
+ 
+     def _site(self, *args: P.args, **kwargs: P.kwargs) -> tuple[Device, tuple[str, Hashable, str | None]]:
+-        """The device the call's tensors live on, a struct of tensors counted as for a launch, and the problem the
+-        call is there."""
+-        device = (
+-            self.device(*args, **kwargs)
+-            if self.device is not None
+-            else place(
+-                value
+-                for value in (*args, *kwargs.values())
+-                if isinstance(value, Tensor) or (is_dataclass(value) and not isinstance(value, type))
+-            )
+-        )
++        """The device the call runs on and the problem the call is there."""
++        device = self._placed(args, kwargs)
+         pinned = self.pin() if self.pin is not None else None
+         return device, (device.target.arch, (self.key or size_classes)(*args, **kwargs), pinned)
+ 
++    def _placed(self, args: tuple, kwargs: dict) -> Device:
++        """Where the call runs: the `device` hook's device, else the device scope's, else the first tensor's.
++
++        A call with no tensor runs where a launch would place its structs of tensors."""
++        if self.device is not None:
++            return self.device(*args, **kwargs)
++        if (scope := current_device.get()) is not None:
++            return scope
++        values = (*args, *kwargs.values())
++        for value in values:
++            if isinstance(value, Tensor):
++                return value.device
++        return place(value for value in values if is_dataclass(value) and not isinstance(value, type))
++
+     def _bodies(self, device: Device, pinned: str | None) -> list[Callable[P, R]]:
+         """The bodies that may take a call on `device`, the portable one last, as the pin limits them."""
+         bodies = [body for condition, body in self.nodes if condition.matches(device.target)]

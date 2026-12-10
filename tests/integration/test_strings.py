@@ -71,10 +71,12 @@ def unicode_tables() -> S.Unicode:
 def launch_on(device: Device) -> S.Launch:
     """The launch the host helpers take: a named kernel of `krn.data.strings`, run over `rows` items on `device`."""
 
-    def launch(name: str, rows: int, arguments: list[S.Argument]) -> None:
-        getattr(S, name)[device](*arguments, launch=Items(rows))
+    with device:
 
-    return launch
+        def launch(name: str, rows: int, arguments: list[S.Argument]) -> None:
+            getattr(S, name)(*arguments, launch=Items(rows))
+
+        return launch
 
 
 def integer_of(text: str) -> int | None:

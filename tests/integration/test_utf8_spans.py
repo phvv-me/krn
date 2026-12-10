@@ -83,10 +83,12 @@ def strings_on(device: Device, chars: np.ndarray, lengths: np.ndarray) -> S.Stri
 
 
 def launch_on(device: Device) -> S.Launch:
-    def launch(name: str, rows: int, arguments: list[S.Argument]) -> None:
-        getattr(S, name)[device](*arguments, launch=Items(rows))
+    with device:
 
-    return launch
+        def launch(name: str, rows: int, arguments: list[S.Argument]) -> None:
+            getattr(S, name)(*arguments, launch=Items(rows))
+
+        return launch
 
 
 def test_every_2_byte_row_is_validated_and_counted_as_python_decodes_it_on_every_device() -> None:
@@ -95,18 +97,19 @@ def test_every_2_byte_row_is_validated_and_counted_as_python_decodes_it_on_every
     assert valid.sum() == 128 * 128 + 30 * 64, valid.sum()
     chars, lengths = rows.ravel(), np.full(rows.shape[0], 2)
     for device in krn.devices():
-        s = strings_on(device, chars, lengths)
-        is_valid = np.zeros(rows.shape[0], np.uint8)
-        first_bad = np.zeros(rows.shape[0], np.uint32)
-        S.is_valid_utf8[device](s, is_valid, launch=Items(rows.shape[0]))
-        S.first_invalid_byte[device](s, first_bad, launch=Items(rows.shape[0]))
-        assert np.array_equal(first_bad, first), ("first invalid byte", device)
-        assert np.array_equal(is_valid.astype(bool), valid), ("validity", device)
-        well_formed = rows[valid].ravel()
-        counted = strings_on(device, well_formed, np.full(int(valid.sum()), 2))
-        characters = np.zeros(int(valid.sum()), np.uint32)
-        S.count_characters[device](counted, characters, launch=Items(characters.size))
-        assert np.array_equal(characters, count[valid]), ("code points", device)
+        with device:
+            s = strings_on(device, chars, lengths)
+            is_valid = np.zeros(rows.shape[0], np.uint8)
+            first_bad = np.zeros(rows.shape[0], np.uint32)
+            S.is_valid_utf8(s, is_valid, launch=Items(rows.shape[0]))
+            S.first_invalid_byte(s, first_bad, launch=Items(rows.shape[0]))
+            assert np.array_equal(first_bad, first), ("first invalid byte", device)
+            assert np.array_equal(is_valid.astype(bool), valid), ("validity", device)
+            well_formed = rows[valid].ravel()
+            counted = strings_on(device, well_formed, np.full(int(valid.sum()), 2))
+            characters = np.zeros(int(valid.sum()), np.uint32)
+            S.count_characters(counted, characters, launch=Items(characters.size))
+            assert np.array_equal(characters, count[valid]), ("code points", device)
 
 
 def test_every_3_byte_row_is_validated_and_counted_as_python_decodes_it_on_every_device() -> None:
@@ -117,17 +120,18 @@ def test_every_3_byte_row_is_validated_and_counted_as_python_decodes_it_on_every
     well_formed = rows[valid].ravel()
     well_formed_lengths = np.full(int(valid.sum()), 3)
     for device in krn.devices():
-        s = strings_on(device, chars, lengths)
-        is_valid = np.zeros(rows.shape[0], np.uint8)
-        first_bad = np.zeros(rows.shape[0], np.uint32)
-        S.is_valid_utf8[device](s, is_valid, launch=Items(rows.shape[0]))
-        S.first_invalid_byte[device](s, first_bad, launch=Items(rows.shape[0]))
-        assert np.array_equal(first_bad, first), ("first invalid byte", device)
-        assert np.array_equal(is_valid.astype(bool), valid), ("validity", device)
-        counted = strings_on(device, well_formed, well_formed_lengths)
-        characters = np.zeros(int(valid.sum()), np.uint32)
-        S.count_characters[device](counted, characters, launch=Items(characters.size))
-        assert np.array_equal(characters, count[valid]), ("code points", device)
+        with device:
+            s = strings_on(device, chars, lengths)
+            is_valid = np.zeros(rows.shape[0], np.uint8)
+            first_bad = np.zeros(rows.shape[0], np.uint32)
+            S.is_valid_utf8(s, is_valid, launch=Items(rows.shape[0]))
+            S.first_invalid_byte(s, first_bad, launch=Items(rows.shape[0]))
+            assert np.array_equal(first_bad, first), ("first invalid byte", device)
+            assert np.array_equal(is_valid.astype(bool), valid), ("validity", device)
+            counted = strings_on(device, well_formed, well_formed_lengths)
+            characters = np.zeros(int(valid.sum()), np.uint32)
+            S.count_characters(counted, characters, launch=Items(characters.size))
+            assert np.array_equal(characters, count[valid]), ("code points", device)
 
 
 def test_code_point_spans_of_every_valid_sequence_on_every_device() -> None:
@@ -143,21 +147,22 @@ def test_code_point_spans_of_every_valid_sequence_on_every_device() -> None:
     offsets = np.concatenate([[0], np.cumsum(lengths)])
     n = len(rows)
     for device in krn.devices():
-        launch = launch_on(device)
-        s = strings_on(device, chars, lengths)
-        characters = np.zeros(n, np.uint32)
-        S.count_characters[device](s, characters, launch=Items(n))
-        assert np.array_equal(characters, np.full(n, 2)), ("code points", device)
-        reversed_chars = empty(chars.size, np.uint8)
-        S.reverse[device](s, reversed_chars, launch=Items(n))
-        for i, cp in enumerate(code_points):
-            assert bytes(reversed_chars[offsets[i] : offsets[i + 1]]) == bytes([Z]) + cp, ("reverse", device, i)
-        found = np.zeros(n, np.int32)
-        last = np.zeros(n, np.int32)
-        pattern = np.frombuffer(bytes([Z]), np.uint8).copy()
-        S.find[device](s, pattern, found, launch=Items(n))
-        S.rfind[device](s, pattern, last, launch=Items(n))
-        assert np.array_equal(found, np.ones(n)) and np.array_equal(last, np.ones(n)), ("find", device)
-        heads = S.strings_values(S.head(launch, s, 1))
-        tails = S.strings_values(S.tail(launch, s, 1))
-        assert heads == code_points and tails == [bytes([Z])] * n, ("head and tail", device)
+        with device:
+            launch = launch_on(device)
+            s = strings_on(device, chars, lengths)
+            characters = np.zeros(n, np.uint32)
+            S.count_characters(s, characters, launch=Items(n))
+            assert np.array_equal(characters, np.full(n, 2)), ("code points", device)
+            reversed_chars = empty(chars.size, np.uint8)
+            S.reverse(s, reversed_chars, launch=Items(n))
+            for i, cp in enumerate(code_points):
+                assert bytes(reversed_chars[offsets[i] : offsets[i + 1]]) == bytes([Z]) + cp, ("reverse", device, i)
+            found = np.zeros(n, np.int32)
+            last = np.zeros(n, np.int32)
+            pattern = np.frombuffer(bytes([Z]), np.uint8).copy()
+            S.find(s, pattern, found, launch=Items(n))
+            S.rfind(s, pattern, last, launch=Items(n))
+            assert np.array_equal(found, np.ones(n)) and np.array_equal(last, np.ones(n)), ("find", device)
+            heads = S.strings_values(S.head(launch, s, 1))
+            tails = S.strings_values(S.tail(launch, s, 1))
+            assert heads == code_points and tails == [bytes([Z])] * n, ("head and tail", device)

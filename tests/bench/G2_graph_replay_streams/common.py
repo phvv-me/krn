@@ -7,6 +7,8 @@ the input's shape and is float64.
 
 import numpy as np
 
+from tests.bench.common.py.same_size_inputs import prepare as prepare
+
 
 def reference(x: np.ndarray) -> np.ndarray:
     """The float64 value of (2x + 1)^2 for each element of x."""

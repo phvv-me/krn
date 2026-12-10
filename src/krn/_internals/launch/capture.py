@@ -19,10 +19,9 @@ from ...errors import CaptureError, UnknownName
 from ...facts.targets import Target
 from ...frontend.kernel import Kernel
 from ...frontend.memory import Tensor
-from ...frontend.records import Const
 from ...layout import layout_of
 from ...runtime.api import HostArgument
-from ...runtime.arguments import _consts, _dtypes, _ranks, _scalars, _structs, module_classes
+from ...runtime.arguments import consts_of, dtypes_of, module_classes, numbers_of, ranks_of, scalars_of, structs_of
 from ...runtime.settings import current_settings
 from .. import operation
 from ..annotations import evaluated, signature
@@ -32,19 +31,13 @@ from .callables import callee, is_callable, operand_arguments
 
 
 @cache
-def constant_parameters[**P, R, S, **Q](function: Kernel[P, R, S, Q]) -> Mapping[str, type]:
-    """The compile-time parameters of a kernel by name, each with the Python type it takes: int, float or bool for a
-    `Const`, and `type` for a number type a parameter annotated `type[X]` takes."""
-    annotations = _annotations(function)
-    return {
-        name: type if get_origin(a) is type else get_args(a)[0]
-        for name, a in annotations.items()
-        if get_origin(a) in (Const, type)
-    }
+def constant_parameters[**P, R](function: Kernel[P, R]) -> Mapping[str, type]:
+    """The compile-time parameters of a kernel by name: each `type[X]` parameter, which takes a number type."""
+    return {name: type for name, a in _annotations(function).items() if get_origin(a) is type}
 
 
-def type_parameters[**P, R, S, **Q](function: Kernel[P, R, S, Q]) -> Mapping[str, str]:
-    """The type parameter each `type[X]` parameter of a kernel binds, by parameter name: `acc: type[A]` binds `A`."""
+def _type_parameters[**P, R](function: Kernel[P, R]) -> Mapping[str, str]:
+    """The type parameter each `type[X]` parameter of a kernel binds, by name: `acc: type[A]` binds `A`."""
     return {
         name: get_args(a)[0].__name__
         for name, a in _annotations(function).items()
@@ -52,14 +45,15 @@ def type_parameters[**P, R, S, **Q](function: Kernel[P, R, S, Q]) -> Mapping[str
     }
 
 
-def _annotations[**P, R, S, **Q](function: Kernel[P, R, S, Q]) -> dict[str, object]:
+def _annotations[**P, R](function: Kernel[P, R]) -> dict[str, object]:
     module = sys.modules[function.fn.__module__]
     return {name: evaluated(p.annotation, module) for name, p in signature(function.fn).parameters.items()}
 
 
-def _bound_dtypes[**P, R, S, **Q](function: Kernel[P, R, S, Q], composition: Composition) -> dict[str, Dtype]:
-    """The dtype each type parameter of `function` takes in this capture: the keyword the call names, or the dtype of an
-    argument the kernel annotates with the parameter (`x: E`, `x: Tile[E]`)."""
+def _bound_dtypes[**P, R](function: Kernel[P, R], composition: Composition) -> dict[str, Dtype]:
+    """The dtype each type parameter of `function` takes in this capture.
+
+    The keyword the call names, or the dtype of an argument the kernel annotates with it (`x: E`, `x: Tile[E]`)."""
     bound: dict[str, Dtype] = {}
     for name, annotation in _annotations(function).items():
         typed = operation.kernel_parameter_type(operation.function_of(function.fn), annotation)
@@ -182,6 +176,7 @@ def capture_roles(
             consts=composition.consts,
             dtypes=composition.dtypes,
             ranks=composition.ranks,
+            numbers=composition.numbers,
             structs=composition.structs,
             values=composition.values,
             target=target,
@@ -223,7 +218,7 @@ def _composition[R](
     are operands of the entry, named by their callee, so they have element types and ranks like the parameters do."""
     names = tuple(signature(function.fn).parameters)
     constant = constant_parameters(function)
-    typed = type_parameters(function)
+    typed = _type_parameters(function)
     passed = {typed[name]: arg for name, arg in zip(names, arguments, strict=True) if name in typed}
     operands = operand_arguments(dict(zip(names, arguments, strict=True)))
     path = Path(inspect.getsourcefile(function.fn) or inspect.getfile(function.fn))
@@ -235,22 +230,23 @@ def _composition[R](
         arithmetic=Arithmetic.STRICT,
         settings=current_settings(),
         consts={
-            name: _consts(arg)
+            name: consts_of(arg)
             for name, arg in zip(names, arguments, strict=True)
             if is_dataclass(arg) and not isinstance(arg, type)
         },
         dtypes={
-            **_dtypes(names, arguments, target.arch),
-            **_scalars(names, arguments),
-            **_dtypes(tuple(operands), tuple(operands.values()), target.arch),
+            **dtypes_of(names, arguments, target.arch),
+            **scalars_of(names, arguments),
+            **dtypes_of(tuple(operands), tuple(operands.values()), target.arch),
         },
-        ranks={**_ranks(names, arguments), **_ranks(tuple(operands), tuple(operands.values()))},
-        structs=_structs(names, arguments),
+        ranks={**ranks_of(names, arguments), **ranks_of(tuple(operands), tuple(operands.values()))},
+        numbers=numbers_of(names, arguments, target.arch),
+        structs=structs_of(names, arguments),
         values={
             **{
-                name: arg
+                name: bool(arg) if isinstance(arg, np.bool_) else arg
                 for name, arg in zip(names, arguments, strict=True)
-                if name in constant and isinstance(arg, int | float)
+                if (name in constant and isinstance(arg, int | float)) or isinstance(arg, bool | np.bool_)
             },
             **keyed,
         },

@@ -1,6 +1,8 @@
-# 2:4 structured sparse product: C = prune_2_4(A) @ B, A and B float16, C float32 in krn and float16 in torch. A is pruned
-# along its rows to two nonzero entries in every four, so the sparse unit executes half the multiply-adds of the dense
-# product; the work below counts the dense-equivalent 2 * m * k * n, as cuSPARSELt's and krn's effective rates do.
+operation = "Matrix multiplication"
+input_revision = 2
+extent_multiple.k = 4
+# The contraction consists of whole 2:4 groups. One decimal extent sets both output axes.
+decade_axes = ["m", "n"]
 title = "2:4 structured sparse matrix multiplication"
 topics = ["structured sparsity", "tensor cores", "matrix multiplication"]
 seed = 20261112
@@ -24,9 +26,8 @@ n = 64
 # Mid and kb check 8 rows of A's leading axis, the first and the last always, drawn with the seed; B passes whole.
 [check]
 batch = "m"
+max_whole_ops = 100000000
 
-# Drawn in float32 (kbench draws no float16), then rounded to float16 by each version and by the reference, so every side
-# multiplies the same float16 operands.
 [inputs.a]
 dtype = "float32"
 shape = ["m", "k"]
@@ -47,18 +48,17 @@ high = 1.0
 rtol = 0.001
 atol = 0.00001
 
-# Dense-equivalent FLOP, 2 * m * k * n, of which the sparse unit executes half. Bytes: the kept values of A at two bytes and
-# its metadata at two bits per entry, B at two bytes, and C at four bytes per element.
+# Count dense-equivalent FLOP. The krn implementation records the stored operands and FP32 output of its chosen route.
 [work]
 unit = "FLOP"
 ops = "2 * m * k * n"
-bytes = "1.25 * m * k + 2 * k * n + 4 * m * n"
+bytes = "4 * m * k + 4 * k * n + 4 * m * n"
 
 [provenance.torch]
-source = "torch.sparse.to_sparse_semi_structured (cuSPARSELt 2:4 kernels) and torch.mm, float16"
+source = "torch.sparse.to_sparse_semi_structured (cuSPARSELt 2:4 kernels) and torch.mm on padded FP16 and BF16 operands"
 
-[provenance.krn_library]
-source = "NM.prune and krn.lang.nv.nm_matmul, krn's prebuilt 2:4 product: a host call of its mma.sp m16n8k32 kernel (f32 accumulators; 128 by 128 block tiles of 8 warps, 64 by 32 warp tiles, a 3-stage cp.async ring, ldmatrix fragments). The folder writes no kernel, so it is the library route, like lib.matmul with mode ours."
+[provenance.krn]
+source = "FP16 and BF16 on supported NVIDIA GPUs use native mma.sp with zero-padded edge tiles. Other precision and placement combinations multiply compressed rows in FP32. MXFP8 includes on-device decode and gathering the two retained values in each group."
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton, Triton 3.9.0 as locked in the bench environment"
@@ -73,3 +73,23 @@ path = "helion/language/matmul_ops.py (hl.dot) and the torch.addmm lowering"
 revision = "1.6.0"
 license = "BSD-3-Clause"
 adapted = "a named refusal, no kernel: hl.dot and torch.addmm lower to Triton's dense tl.dot only, and a SparseSemiStructuredTensor passed to a Helion matmul is tiled as dense storage (probed on the RTX 3090, 2026-11-24), so no 2:4 sparse tensor-core product exists in Helion"
+
+
+[implementations]
+krn = "KRN sparse tensor-core product for NVIDIA FP16 and BF16. Other eligible cells use compressed sparse rows and FP32 accumulation."
+torch = "PyTorch sparse tensor cores (FP16 or BF16)"
+mlx = "MLX dense product after 2:4 pruning"
+
+[types]
+encoded = ["mxfp8"]
+by_language.krn = ["mxfp8", "float16", "bfloat16"]
+by_language.torch = ["float16", "bfloat16"]
+by_language.mlx = ["float16", "bfloat16"]
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/_internals/nvvm/shared_arrays.py",
+    "../../../src/krn/_internals/nvvm/sparse_mma.py",
+    "../../../src/krn/la/sparse*.py",
+    "../../../src/krn/lang/nv/__init__.py",
+]

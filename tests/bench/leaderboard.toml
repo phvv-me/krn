@@ -1,0 +1,93 @@
+# Receipt dtype names in leaderboard order. Targets with the same system share one column on the leaderboard.
+formats = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16", "float32"]
+sizes = [1, 10, 100, 1000, 10000, 100000, 1000000]
+mig_profile = "1g.24gb"
+# Wall limit for the entire timing series, including warmup, 50 batches and cache flushes.
+run_seconds = 180
+
+[devices.m4_cpu]
+arch = "neon"
+system = "M4 Pro"
+label = "M4 Pro CPU"
+kind = "cpu"
+cpu = "Apple M4 Pro"
+
+[devices.m4_gpu]
+arch = "apple_m4"
+system = "M4 Pro"
+label = "M4 Pro GPU"
+kind = "gpu"
+gpu = "Apple M4 Pro"
+
+[devices.grace]
+arch = "neon"
+system = "GH200"
+label = "GH200 Grace CPU"
+kind = "cpu"
+cpu = "neoverse[_ -]?v2|Grace|0x41/0xd4f\\b"
+# Identical CPU models may be installed in other systems.
+host_gpu = "GH200"
+session_environment = "gh200"
+
+[devices.hopper]
+arch = "sm_90a"
+system = "GH200"
+label = "GH200 whole GPU"
+kind = "gpu"
+gpu = "GH200"
+exclude = "MIG"
+
+[devices.hopper_mig]
+arch = "sm_90a"
+system = "GH200"
+label = "GH200 MIG"
+kind = "gpu"
+gpu = "GH200.*MIG"
+
+[devices.gb10_cpu]
+arch = "neon"
+system = "GB10"
+label = "GB10 CPU"
+kind = "cpu"
+cpu = "Cortex-(X925|A725)|0x41/0x(d85|d87)\\b"
+host_gpu = "GB10"
+session_environment = "gb10"
+
+[devices.gb10]
+arch = "sm_121a"
+system = "GB10"
+label = "GB10 GPU"
+kind = "gpu"
+gpu = "GB10"
+
+[devices.rtx5080]
+arch = "sm_120a"
+system = "RTX 5080"
+label = "RTX 5080 GPU"
+kind = "gpu"
+gpu = "\\bRTX 5080\\b"
+exclude = "MIG|Laptop|\\bTi\\b"
+
+[devices.rtx4090]
+arch = "sm_89"
+system = "RTX 4090"
+label = "RTX 4090 GPU"
+kind = "gpu"
+gpu = "\\bRTX 4090\\b"
+exclude = "MIG|Laptop|\\bTi\\b"
+
+[devices.rtx3090]
+arch = "sm_86"
+system = "RTX 3090"
+label = "RTX 3090 GPU"
+kind = "gpu"
+gpu = "\\bRTX 3090\\b"
+exclude = "MIG|Laptop|\\bTi\\b"
+
+[devices.h100]
+arch = "sm_90a"
+system = "H100"
+label = "H100 GPU"
+kind = "gpu"
+gpu = "\\bH100\\b"
+exclude = "MIG"

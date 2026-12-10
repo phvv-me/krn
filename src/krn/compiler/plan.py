@@ -10,6 +10,8 @@ from .heuristics import DEFAULTS, admit_whole_warps
 from .heuristics import threads as default_threads
 from .ir import Kernel
 
+CPU_WORKERS = os.process_cpu_count() or 1
+
 
 @value
 class Plan:
@@ -55,7 +57,7 @@ def plan(kernel: Kernel, launch: Geometry, target: Target, *, tile_threads: int 
 
 def _run(count: int, threads: int, longest: int) -> int:
     """The items one thread of an `items` loop walks on a target whose threads walk runs, for a launch of `count`."""
-    blocks = 4 * (os.cpu_count() or 1)
+    blocks = 4 * CPU_WORKERS
     return max(16, min(longest, count // (threads * blocks)))
 
 

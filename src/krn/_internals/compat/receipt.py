@@ -3,13 +3,13 @@ import re
 from dataclasses import asdict
 from functools import cache
 from pathlib import Path
-from typing import ClassVar
-
-import jsonschema
-from jsonschema.protocols import Validator
+from typing import TYPE_CHECKING, ClassVar
 
 from ..dataclass import value
 from .model import Evidence, Level, Reproducibility, Result, Scope, Status, legal
+
+if TYPE_CHECKING:
+    from jsonschema.protocols import Validator
 
 SCHEMA_FILE = Path(__file__).parents[1] / "receipts" / "schema.json"
 
@@ -21,14 +21,14 @@ def slug(text: str) -> str:
 
 @value
 class Environment:
-    """What the run was built and run with: Python, krn and its source tree, the workspace lock, and the `KRN_*`
-    variables that were set. Each is the digest or the value, so two runs share it exactly when built alike."""
+    """The interpreter, source, workspace lock and krn configuration used to run a case."""
 
     python: str
     krn: str
     tree: str
     lock: str
-    variables: tuple[tuple[str, str], ...] = ()
+    variables: tuple[tuple[str, str], ...] = ()  # recorded by older writers
+    settings: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "variables", tuple(tuple(pair) for pair in self.variables))
@@ -105,7 +105,10 @@ def _check_device(level: Level, device: ReceiptDevice | None) -> None:
 
 def dumps(receipt: Receipt) -> str:
     """The receipt as canonical JSON: sorted keys, two-space indent, and the schema and version it was written under."""
-    body = {"schema": Receipt.schema, "version": Receipt.version, **asdict(receipt)}
+    body = asdict(receipt)
+    body.update(schema=Receipt.schema, version=Receipt.version)
+    if receipt.environment.settings is None:
+        del body["environment"]["settings"]
     return json.dumps(body, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
@@ -145,6 +148,8 @@ def loads(text: str) -> Receipt:
 
 @cache
 def _validator() -> Validator:
+    import jsonschema
+
     return jsonschema.Draft202012Validator(json.loads(SCHEMA_FILE.read_text()))
 
 

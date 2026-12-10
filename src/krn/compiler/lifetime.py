@@ -2,6 +2,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from functools import partial
 
+from .._internals.dataclass import node
 from ..errors import CaptureError, Span
 from ..frontend.memory import Space
 from .ir import (
@@ -250,13 +251,13 @@ def _tile_base(e: Expr, own: dict[str, Intrinsic]) -> int | None:
     return None
 
 
+@node
 class _Drive:
     """Runs a SharedLedger over a body in source order: a load reads, a store or an atomic update refills, a barrier
     clears the readers and the writes."""
 
-    def __init__(self, labels: dict[tuple[str, ...], str], own: dict[str, Intrinsic]) -> None:
-        self.labels = labels
-        self.own = own
+    labels: dict[tuple[str, ...], str]
+    own: dict[str, Intrinsic]
 
     def block(self, body: tuple[Stmt, ...], ledger: SharedLedger) -> None:
         for statement in body:

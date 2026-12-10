@@ -1,9 +1,13 @@
+operation = "Random number generation"
+native_only = true
+fixed_size = "small"
 # Correctness folder P1: Philox-4x32-10, all four output words of 65536 counter blocks. The input is the 65536 uint32 patterns
 # of kbench's `codes` distribution, 0 to 65535. Each pattern k gives a counter of four words and a key of two words, each word
 # a fixed affine map of k modulo 2^32, so the blocks differ in every word. The reference is Python integers written from the
 # Random123 definition (Salmon, Moraes, Dror and Shaw, SC11), and it first reproduces the three Random123 known-answer blocks
 # at 10 rounds, so a wrong reference fails before any device is compared. A refusal of a counter of another width is not
 # here; it is a case of its own in tests/integration/test_philox_words.py.
+decade_axes = ["blocks"]
 title = "Philox-4x32-10 of 65536 counter blocks, all four words, against the Random123 definition"
 topics = ["random numbers", "counter-based", "known answers", "bit exact"]
 seed = 20261113
@@ -65,3 +69,9 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the 1-D tile loop of add.py over the blocks, the ten rounds in torch ops on int64 words, as the torch version, unrolled by hl.static_range with the key bumped after every round; hl.rand and hl.randint draw from a seed and the tile's offsets, not a caller's counter and key words, so they cannot reach the folder's blocks; counters and keys built on the host; a fixed Config of 1024-block tiles and 4 warps; no autotuning"
 strictness = "bit exact: integer arithmetic only"
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/frontend/rng.py",
+    "../../../src/krn/frontend/bits.py",
+]

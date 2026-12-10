@@ -25,7 +25,7 @@ def fnuz(code: T.i32, mantissa_bits: int, bias: int) -> T.f32:
 
 @kernel
 def decode(e4m3: Vector[T.f8e4m3fn], e5m2: Vector[T.f8e5m2], codes: Vector[T.u8], out: Matrix[T.f32]) -> None:
-    for i in items(codes.shape[0]):
+    for i in items(codes):
         code = codes[i].to(T.i32)
         out[i, 0] = e4m3[i].to(T.f32)
         out[i, 1] = fnuz(code, 3, 8)
@@ -35,9 +35,10 @@ def decode(e4m3: Vector[T.f8e4m3fn], e5m2: Vector[T.f8e5m2], codes: Vector[T.u8]
 
 @setup
 def check(data, bench, device):
-    (codes,) = data.inputs
-    kinds = (ml_dtypes.float8_e4m3fn, ml_dtypes.float8_e5m2)
-    e4m3, e5m2 = (krn.tensor(codes.view(kind), device=device) for kind in kinds)
-    out = krn.empty((codes.size, 4), dtype=T.f32, device=device)
-    bench(decode[device])(e4m3, e5m2, krn.tensor(codes, device=device), out)
-    data.check(out.numpy().astype(np.float64))
+    with device:
+        (codes,) = data.inputs
+        kinds = (ml_dtypes.float8_e4m3fn, ml_dtypes.float8_e5m2)
+        e4m3, e5m2 = (krn.tensor(codes.view(kind), device=device) for kind in kinds)
+        out = krn.empty((codes.size, 4), dtype=T.f32, device=device)
+        bench(decode)(e4m3, e5m2, krn.tensor(codes, device=device), out)
+        data.check(out.numpy().astype(np.float64))

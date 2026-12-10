@@ -8,12 +8,12 @@ from ..runtime.settings import current_settings
 log = logging.getLogger(__name__)
 
 
-async def drain(streams: Iterable[Stream], timeout: float | None = None) -> None:
+async def adrain(streams: Iterable[Stream], timeout: float | None = None) -> None:
     """Wait until the work queued on `streams` so far has completed, or raise `TimeoutError` after `timeout` seconds."""
     streams = tuple(streams)
     limit = current_settings().run.drain_seconds if timeout is None else timeout
     loop = asyncio.get_running_loop()
-    waiting = asyncio.ensure_future(asyncio.gather(*(_settled(stream.record()) for stream in streams)))
+    waiting = asyncio.ensure_future(asyncio.gather(*(_asettled(stream.record()) for stream in streams)))
     deadline, cancelled = loop.time() + limit, False
     while not waiting.done():
         remaining = deadline - loop.time()
@@ -40,7 +40,7 @@ async def drain(streams: Iterable[Stream], timeout: float | None = None) -> None
         raise asyncio.CancelledError
 
 
-async def _settled(event: Event) -> BaseException | None:
+async def _asettled(event: Event) -> BaseException | None:
     """The failure of one stream's work, or None. A host-control exception comes back as a value: raised in this task,
     it would leave the event loop while the other streams still run."""
     try:

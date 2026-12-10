@@ -1,0 +1,52 @@
+# The devices of every A/B (roadmap/05-profiling/anatomy.md#anatomy-ab); select picks a host's card.
+
+[[devices]]
+name = "rtx5080-cvlab"
+host = "pedro-cvlab"
+select = "CUDA_VISIBLE_DEVICES=1"  # the CUDA ordinal is swapped against nvidia-smi's on this host
+required = true
+
+[[devices]]
+name = "rtx4090-cvlab"
+host = "pedro-cvlab"
+select = "CUDA_VISIBLE_DEVICES=0"
+required = true
+
+[[devices]]
+name = "gb10-gold"
+host = "gold"
+required = true  # shared with other users: its noise floor is its own A/A run's
+
+[[devices]]
+name = "thor"
+host = "thor"
+required = true
+
+[[devices]]
+name = "gh200-mig"
+host = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+required = true  # the board's Hopper; reachable only while the owner's login holds
+
+[[devices]]
+name = "m4pro"
+host = "local"
+required = true
+
+[[devices]]
+name = "rtx5080-silo"
+host = "silo"
+required = false  # the owner's desktop, the same card as rtx5080-cvlab; skipped while a game runs
+
+[[devices]]
+name = "rtx3090-crimson"
+host = "crimson"
+select = "CUDA_VISIBLE_DEVICES=1"
+required = false
+
+[[devices]]
+name = "a5000-purple"
+host = "purple"
+select = "CUDA_VISIBLE_DEVICES=1"
+required = false  # shared: another user's training holds GPU 0

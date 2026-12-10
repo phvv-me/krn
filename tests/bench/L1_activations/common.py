@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from tests.bench.common.py.elementwise import prepare as prepare
+
 SCALE, ALPHA = 1.0507009873554805, 1.6732632423543772
 FUNCTIONS = {
     "relu": lambda v: np.maximum(v, 0.0),

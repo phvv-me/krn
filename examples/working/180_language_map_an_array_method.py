@@ -26,17 +26,17 @@ def shift(v: T.f32) -> T.f32:
 
 
 @kernel
-def root(x: T.vf32) -> T.vf32:
+def root(x) -> T.vf32:
     return x.map(math.sqrt)
 
 
 @kernel
-def root_of_quadruple(x: T.vf32) -> T.vf32:
+def root_of_quadruple(x) -> T.vf32:
     return x.map(lambda v: v * 4.0).map(math.sqrt)
 
 
 @kernel
-def shift_then_root(x: T.vf32) -> T.vf32:
+def shift_then_root(x) -> T.vf32:
     return x.map(shift).map(math.sqrt)
 
 

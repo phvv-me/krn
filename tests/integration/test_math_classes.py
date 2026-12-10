@@ -70,14 +70,15 @@ def run(module: ModuleType, device: krn.host.Device, values: np.ndarray) -> np.n
     """The stored tests of `values` on a device, or None where the type is refused.
 
     values: array of shape (n,). The result is a bool array of shape (tests, n)."""
-    out = np.zeros((len(TESTS), values.shape[0]), np.bool_)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        try:
-            module.classes[device](values, out)
-        except CaptureError, TargetError:
-            return None
-    return out
+    with device:
+        out = np.zeros((len(TESTS), values.shape[0]), np.bool_)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                module.classes(values, out)
+            except CaptureError, TargetError:
+                return None
+        return out
 
 
 def class_of(word: int, bits: int, fraction: int) -> T.Class:
@@ -168,9 +169,10 @@ def test_a_complex_value_is_infinite_when_a_part_is_then_a_nan_then_the_class_of
         ]
     )
     for device in krn.devices():
-        out = np.zeros((6, z.shape[0]), np.bool_)
-        complex_classes[device](z, out)
-        assert np.array_equal(out, want), (device.target.arch, np.argwhere(out != want)[:3].tolist())
+        with device:
+            out = np.zeros((6, z.shape[0]), np.bool_)
+            complex_classes(z, out)
+            assert np.array_equal(out, want), (device.target.arch, np.argwhere(out != want)[:3].tolist())
 
 
 @krn.kernel
@@ -189,13 +191,14 @@ def test_the_method_a_tile_and_a_literal_give_the_same_test_as_the_function() ->
     values = [0.0, -0.0, 1.0, np.inf, -np.inf, np.nan, 1e-40, -1e-40, -3.0, 2.0, 1e-39, -1e30, 5.0, -0.5, 7.0, 1e-44]
     x = np.array(values, np.float32).reshape(4, 4)
     for device in krn.devices():
-        tiles, flat, folded = np.zeros((4, 4), np.bool_), np.zeros(4, np.bool_), np.zeros(4, np.bool_)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            spellings[device](x, tiles, flat, folded, launch=krn.Blocks(1))
-        assert np.array_equal(tiles, np.abs(x) < np.finfo(np.float32).tiny), device.target.arch
-        assert np.array_equal(flat, np.isfinite(x[0])), device.target.arch
-        assert folded.tolist() == [True, True, True, False], device.target.arch
+        with device:
+            tiles, flat, folded = np.zeros((4, 4), np.bool_), np.zeros(4, np.bool_), np.zeros(4, np.bool_)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                spellings(x, tiles, flat, folded, launch=krn.Blocks(1))
+            assert np.array_equal(tiles, np.abs(x) < np.finfo(np.float32).tiny), device.target.arch
+            assert np.array_equal(flat, np.isfinite(x[0])), device.target.arch
+            assert folded.tolist() == [True, True, True, False], device.target.arch
 
 
 @krn.kernel
@@ -206,10 +209,11 @@ def counted(counter: krn.Vector[T.i32], out: krn.Vector[T.u1]) -> None:
 
 def test_an_operand_with_an_effect_is_read_once() -> None:
     for device in krn.devices():
-        counter, out = np.zeros(1, np.int32), np.zeros(8, np.bool_)
-        counted[device](counter, out)
-        assert counter[0] == 8, (device.target.arch, counter[0])
-        assert out.sum() == 7, (device.target.arch, out)
+        with device:
+            counter, out = np.zeros(1, np.int32), np.zeros(8, np.bool_)
+            counted(counter, out)
+            assert counter[0] == 8, (device.target.arch, counter[0])
+            assert out.sum() == 7, (device.target.arch, out)
 
 
 @krn.kernel
@@ -222,11 +226,12 @@ def test_operands_by_keyword_reach_the_operation_a_mode_selects() -> None:
     a, b = np.array([1.0, 3.5, -2.25], np.float32), np.array([2.0**-24, 1e-9, 3e-8], np.float32)
     want = [toward(Fraction(float(x)) + Fraction(float(y)), np.float32, "up") for x, y in zip(a, b, strict=True)]
     for device in krn.devices():
-        out = np.zeros(3, np.float32)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            named_operands[device](a, b, out)
-        assert out.tolist() == [float(value) for value in want], device.target.arch
+        with device:
+            out = np.zeros(3, np.float32)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                named_operands(a, b, out)
+            assert out.tolist() == [float(value) for value in want], device.target.arch
 
 
 def refused(body: str, directory: Path, name: str) -> str:
@@ -239,8 +244,8 @@ def refused(body: str, directory: Path, name: str) -> str:
     module = loaded(directory / f"{name}.py", text)
     device = next(iter(krn.devices()))
     arrays = (np.ones(2, np.float32), np.ones(2, np.complex64), np.zeros(2, np.float32), np.zeros(2, np.bool_))
-    with pytest.raises(CaptureError) as raised:
-        module.entry[device](*arrays)
+    with pytest.raises(CaptureError) as raised, device:
+        module.entry(*arrays)
     return str(raised.value)
 
 

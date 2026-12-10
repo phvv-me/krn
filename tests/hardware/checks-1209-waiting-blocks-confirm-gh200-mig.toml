@@ -1,0 +1,26 @@
+# waiting-blocks.diff's slower cells and failed resume test, again in turn; roadmap/05-profiling/board-campaigns.md.
+name = "krn-check-1209-waiting-blocks-confirm-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:28:00"
+
+[[jobs]]
+name = "krn-check-1209-waiting-blocks-cells-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/waiting-blocks-cells-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/waiting-blocks-cells-gh200-mig && s=${LOCALDIR:-/tmp}/krn-wb-cells && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home LINES=2 && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/wb all waiting-blocks > $o/stack-wb.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; e=$(($(date +%s) + 1500)); n=0; for z in "L1_loss set:batch=10 - L1_095_cross_entropy_loss" "L1_loss set:batch=1 - L1_099_triplet_margin_loss" "L1_matmul set:m=10,k=10,n=10 - L1_013_matmul_symmetric" "GM_05_reduction set:n=100 -" "L1_026_gelu set:batch=10,dim=10 float16" "L1_reduction set:batch=10,dim1=10,dim2=10 - L1_048_mean_reduction"; do set -- $z; n=$((n + 1)); for t in base wb base wb; do [ $(date +%s) -lt $e ] || break; p=; [ $t = wb ] && p=$r/tests/hardware/crowded_links.py; cd $s/$t && PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware timeout -k 10 110 python $r/tests/hardware/forced_blocks.py -1 $p $r/tests/hardware/profile_cell.py tests/bench/$1/_krn.py $2 $3 gpu 30 $4 > $o/$t-$n.log 2>&1; echo "$t $1 $2 $3 $4 exit $?: $(grep -E "us a call, the best" $o/$t-$n.log | cut -c1-110)"; grep -E "^(blocks|crowded|took)" $o/$t-$n.log | cut -c1-200; done; done' '''
+
+[[jobs]]
+name = "krn-check-1209-waiting-blocks-conv-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/waiting-blocks-conv-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/waiting-blocks-conv-gh200-mig && s=${LOCALDIR:-/tmp}/krn-wb-conv && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home LINES=2 && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/wb all waiting-blocks > $o/stack-wb.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; e=$(($(date +%s) + 1500)); n=0; for z in "L1_convolution set:batch=1 - L1_060_conv3d_square_input_asymmetric_kernel" "L1_convolution set:batch=1 - L1_058_conv_transpose3d_asymmetric_input_asymmetric_kernel"; do set -- $z; n=$((n + 1)); for t in base wb base wb; do [ $(date +%s) -lt $e ] || break; p=; [ $t = wb ] && p=$r/tests/hardware/crowded_links.py; cd $s/$t && PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware timeout -k 10 300 python $r/tests/hardware/forced_blocks.py -1 $p $r/tests/hardware/profile_cell.py tests/bench/$1/_krn.py $2 $3 gpu 30 $4 > $o/$t-$n.log 2>&1; echo "$t $1 $2 $3 $4 exit $?: $(grep -E "us a call, the best" $o/$t-$n.log | cut -c1-110)"; grep -E "^(blocks|crowded|took)" $o/$t-$n.log | cut -c1-200; done; done' '''
+
+[[jobs]]
+name = "krn-check-1209-waiting-blocks-resume-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/waiting-blocks-resume-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/waiting-blocks-resume-gh200-mig && s=${LOCALDIR:-/tmp}/krn-wb-resume && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/wb all waiting-blocks > $o/stack-wb.log 2>&1 && { hostname; nvidia-smi -L; nproc; taskset -p $$; } > $o/node.log 2>&1; cat $o/node.log; n=0; for t in base wb base wb; do n=$((n + 1)); cd $s/$t && KRN_HARDWARE=1 timeout -k 10 400 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore -rA tests/integration/test_leaderboard_resume.py > $o/$t-$n.log 2>&1; echo "$t $n exit $?"; grep -E "^(E |FAILED|PASSED)|passed|failed|Timeout" $o/$t-$n.log | cut -c1-240 | head -20; done' '''

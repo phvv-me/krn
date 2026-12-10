@@ -25,7 +25,7 @@ THRESHOLD = 4.0
 
 
 @kernel
-def replace_each(x: T.mf32, lt: T.mf32, le: T.mf32, gt: T.mf32, ge: T.mf32, eq: T.mf32, ne: T.mf32) -> None:
+def replace_each(x, lt, le, gt, ge, eq, ne) -> None:
     rows, cols = block.tile(1, 16)
     lt[rows, cols] = x[rows, cols].replace_lt(4.0, 9.0)
     le[rows, cols] = x[rows, cols].replace_le(4.0, 9.0)
@@ -36,7 +36,7 @@ def replace_each(x: T.mf32, lt: T.mf32, le: T.mf32, gt: T.mf32, ge: T.mf32, eq: 
 
 
 @kernel
-def replace_in_place(x: T.mf32, out: T.mf32) -> None:
+def replace_in_place(x, out) -> None:
     rows, cols = block.tile(1, 16)
     tile = x[rows, cols]
     tile.replace_lt_(4.0, 4.0)
@@ -49,28 +49,29 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    rng = np.random.default_rng(3)
-    values = rng.integers(0, 9, (2, 16)).astype(np.float32)  # integers, so the threshold 4.0 is hit exactly
-    values[0, 0] = THRESHOLD
-    level = f"[device {device.target.arch}]"
-    outs = [krn.zeros((2, 16), dtype=T.f32, device=device) for _ in range(6)]
-    replace_each[device](krn.tensor(values, device=device), *outs)
-    references = [
-        np.where(values < THRESHOLD, 9.0, values),
-        np.where(values <= THRESHOLD, 9.0, values),
-        np.where(values > THRESHOLD, 9.0, values),
-        np.where(values >= THRESHOLD, 9.0, values),
-        np.where(values == THRESHOLD, 9.0, values),
-        np.where(values != THRESHOLD, 9.0, values),
-    ]
-    for name, out, reference in zip(("lt", "le", "gt", "ge", "eq", "ne"), outs, references, strict=True):
-        np.testing.assert_array_equal(out.numpy(), reference.astype(np.float32), err_msg=name)
-    log.info("%s replace_lt, le, gt, ge, eq and ne equal np.where bit for bit", level)
+    with device:
+        rng = np.random.default_rng(3)
+        values = rng.integers(0, 9, (2, 16)).astype(np.float32)  # integers, so the threshold 4.0 is hit exactly
+        values[0, 0] = THRESHOLD
+        level = f"[device {device.target.arch}]"
+        outs = [krn.zeros((2, 16), dtype=T.f32) for _ in range(6)]
+        replace_each(krn.tensor(values), *outs)
+        references = [
+            np.where(values < THRESHOLD, 9.0, values),
+            np.where(values <= THRESHOLD, 9.0, values),
+            np.where(values > THRESHOLD, 9.0, values),
+            np.where(values >= THRESHOLD, 9.0, values),
+            np.where(values == THRESHOLD, 9.0, values),
+            np.where(values != THRESHOLD, 9.0, values),
+        ]
+        for name, out, reference in zip(("lt", "le", "gt", "ge", "eq", "ne"), outs, references, strict=True):
+            np.testing.assert_array_equal(out.numpy(), reference.astype(np.float32), err_msg=name)
+        log.info("%s replace_lt, le, gt, ge, eq and ne equal np.where bit for bit", level)
 
-    out = krn.zeros((2, 16), dtype=T.f32, device=device)
-    replace_in_place[device](krn.tensor(values, device=device), out)
-    np.testing.assert_array_equal(out.numpy(), np.where(values < THRESHOLD, THRESHOLD, values).astype(np.float32))
-    log.info("%s the in-place twin replace_lt_ stores the same bits as replace_lt", level)
+        out = krn.zeros((2, 16), dtype=T.f32)
+        replace_in_place(krn.tensor(values), out)
+        np.testing.assert_array_equal(out.numpy(), np.where(values < THRESHOLD, THRESHOLD, values).astype(np.float32))
+        log.info("%s the in-place twin replace_lt_ stores the same bits as replace_lt", level)
 
 
 if __name__ == "__main__":

@@ -11,3 +11,9 @@ import numpy as np
 def reference(x: np.ndarray) -> np.ndarray:
     """The float64 sum of each row, kept as a column."""
     return x.astype(np.float64).sum(axis=1, keepdims=True)
+
+
+def prepare(dtype, inputs):
+    from tests.bench.common.py.block_operands import prepare_decoded
+
+    return prepare_decoded(dtype, inputs, inputs[0].shape[0])

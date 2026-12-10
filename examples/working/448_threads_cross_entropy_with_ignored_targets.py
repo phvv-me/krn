@@ -40,7 +40,7 @@ def main() -> None:
     logits[3] = 1.5  # equal logits: the loss is log(5)
     targets = np.array([2, 0, -100, 4, 1, -100, 3, 2], np.int32)  # two ignored rows, one at the last class
     expected = reference(logits, targets, -100)
-    x, t = krn.tensor(logits, device=device), krn.tensor(targets, device=device)
+    x, t = krn.tensor(logits), krn.tensor(targets)
 
     per_row = cross_entropy(x, t, reduction="none").numpy()
     np.testing.assert_allclose(per_row, expected, rtol=1e-5, atol=1e-5)
@@ -55,13 +55,13 @@ def main() -> None:
     log.info("%s mean over %d counted rows: %.6f, sum: %.6f", level, int(kept.sum()), mean, total)
 
     try:
-        cross_entropy(x, krn.tensor(np.array([2, 0, -100, 9, 1, -100, 3, 2], np.int32), device=device))
+        cross_entropy(x, krn.tensor(np.array([2, 0, -100, 9, 1, -100, 3, 2], np.int32)))
     except ValueError as error:
         log.info("%s refused: %s", level, error)
     else:
         raise AssertionError("a target outside the classes must be refused")
 
-    all_ignored = krn.tensor(np.full(8, -100, np.int32), device=device)
+    all_ignored = krn.tensor(np.full(8, -100, np.int32))
     try:
         cross_entropy(x, all_ignored)
     except ZeroDivisionError as error:

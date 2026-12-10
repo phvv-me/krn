@@ -1,8 +1,10 @@
+operation = "Convolution"
 # KernelBench level 1, the convolutions that differ from a plain one by padding, dilation, stride and groups: 1D, 2D and
 # 3D, forward and transposed. Each problem states its own sizes and names what differs in
 # `params` (transposed, padding, dilation), which krn's `Conv`, torch, MLX and the float64 reference all take. The
 # strided and grouped problems add `stride`, `groups` and `output_padding`, and a depthwise one says `depthwise` (one
-# group a channel); krn's `Conv` takes no stride yet, so those run krn's written kernels.
+# group per input channel). KRN uses the same public `Conv` for all these cases.
+decade_axes = ["batch"]
 kernelbench_level = 1
 seed = 20261111
 
@@ -987,3 +989,20 @@ bytes = "4 * (batch * channels * height * width + channels * kernel_h * kernel_w
 [problems.L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel.params]
 depthwise = true
 
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+
+[provenance.krn]
+source = "Native floating inputs retain their dtype. The four packed formats decode on device into FP32 inside each timed call."
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/lib/tiles.py",
+    "../../../src/krn/lib/convolution/*.py",
+    "../../../src/krn/lib/general.py",
+    "../../../src/krn/lang/nv/cudnn.py",
+    "../../../src/krn/lang/apple/mpsgraph.py",
+]

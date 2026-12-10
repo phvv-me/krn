@@ -85,13 +85,13 @@ def main() -> None:
 
     x = rng.standard_normal(THREADS).astype(np.float32)
     sums = np.zeros(warps, np.float32)
-    butterfly_sum[device](x, sums, launch=LAUNCH)
+    butterfly_sum(x, sums, launch=LAUNCH)
     np.testing.assert_allclose(sums, x.reshape(warps, lanes).sum(1), atol=1e-5)
     log.info("%s butterfly sum matches numpy per warp of %d lanes", level, lanes)
 
     counts = rng.integers(0, 5, THREADS).astype(np.int32)
     scanned = np.zeros(THREADS, np.int32)
-    inclusive_scan[device](counts, scanned, launch=LAUNCH)
+    inclusive_scan(counts, scanned, launch=LAUNCH)
     np.testing.assert_array_equal(scanned, np.cumsum(counts.reshape(warps, lanes), axis=1).reshape(-1))
     log.info("%s inclusive scan matches cumsum per warp", level)
 
@@ -100,7 +100,7 @@ def main() -> None:
     positive = (signs > 0).reshape(warps, lanes)
     want_ballots = [sum(1 << lane for lane in range(lanes) if row[lane]) for row in positive]
     ballots, unanimous = np.zeros(warps, np.uint64), np.zeros(warps, np.int32)
-    votes[device](signs, ballots, unanimous, launch=LAUNCH)
+    votes(signs, ballots, unanimous, launch=LAUNCH)
     np.testing.assert_array_equal(ballots, want_ballots)
     np.testing.assert_array_equal(unanimous, positive.all(1).astype(np.int32))
     log.info("%s ballots %s, unanimous %s", level, [hex(int(b)) for b in ballots], unanimous.tolist())

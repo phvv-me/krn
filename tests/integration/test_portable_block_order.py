@@ -83,16 +83,17 @@ def hillis_steele_tree(x: np.ndarray, combine: np.ufunc) -> np.ndarray:
 def test_block_sum_matches_the_canonical_tree_where_the_canonical_sum_is_admitted(threads: int) -> None:
     rng = np.random.default_rng(461)
     for device in krn.devices():
-        x = (rng.standard_normal(threads) * 10).astype(np.float32)
-        out = np.zeros(threads, np.float32)
-        if capture.canonical_refusal(device.target, F32, "cg.plus") is not None:
-            with portable(device), pytest.raises((CaptureError, TargetError), match=device.target.arch):
-                block_sum_each[device](x, out, launch=Blocks(1, threads=threads))
-            continue
-        with portable(device):
-            block_sum_each[device](x, out, launch=Blocks(1, threads=threads))
-        want = np.full(threads, halving_tree(x), np.float32)
-        np.testing.assert_array_equal(out.view(np.uint32), want.view(np.uint32), err_msg=str(device))
+        with device:
+            x = (rng.standard_normal(threads) * 10).astype(np.float32)
+            out = np.zeros(threads, np.float32)
+            if capture.canonical_refusal(device.target, F32, "cg.plus") is not None:
+                with portable(device), pytest.raises((CaptureError, TargetError), match=device.target.arch):
+                    block_sum_each(x, out, launch=Blocks(1, threads=threads))
+                continue
+            with portable(device):
+                block_sum_each(x, out, launch=Blocks(1, threads=threads))
+            want = np.full(threads, halving_tree(x), np.float32)
+            np.testing.assert_array_equal(out.view(np.uint32), want.view(np.uint32), err_msg=str(device))
 
 
 @pytest.mark.parametrize(
@@ -104,30 +105,32 @@ def test_block_scan_matches_the_canonical_tree_where_the_canonical_sum_is_admitt
 ) -> None:
     rng = np.random.default_rng(462)
     for device in krn.devices():
-        if combine is np.multiply:
-            x = rng.uniform(0.9, 1.1, threads).astype(np.float32)
-        else:
-            x = (rng.standard_normal(threads) * 10).astype(np.float32)
-        out = np.zeros(threads, np.float32)
-        operator = "cg.times" if combine is np.multiply else "cg.plus"
-        if capture.canonical_refusal(device.target, F32, operator) is not None:
-            with portable(device), pytest.raises((CaptureError, TargetError), match=device.target.arch):
-                scan[device](x, out, launch=Blocks(1, threads=threads))
-            continue
-        with portable(device):
-            scan[device](x, out, launch=Blocks(1, threads=threads))
-        want = hillis_steele_tree(x, combine)
-        np.testing.assert_array_equal(out.view(np.uint32), want.view(np.uint32), err_msg=str(device))
+        with device:
+            if combine is np.multiply:
+                x = rng.uniform(0.9, 1.1, threads).astype(np.float32)
+            else:
+                x = (rng.standard_normal(threads) * 10).astype(np.float32)
+            out = np.zeros(threads, np.float32)
+            operator = "cg.times" if combine is np.multiply else "cg.plus"
+            if capture.canonical_refusal(device.target, F32, operator) is not None:
+                with portable(device), pytest.raises((CaptureError, TargetError), match=device.target.arch):
+                    scan(x, out, launch=Blocks(1, threads=threads))
+                continue
+            with portable(device):
+                scan(x, out, launch=Blocks(1, threads=threads))
+            want = hillis_steele_tree(x, combine)
+            np.testing.assert_array_equal(out.view(np.uint32), want.view(np.uint32), err_msg=str(device))
 
 
 def test_a_block_sum_of_a_partial_warp_is_refused_by_name_at_launch() -> None:
     for device in krn.devices():
-        if capture.canonical_refusal(device.target, F32, "cg.plus") is not None:
-            continue
-        x = np.ones(48, np.float32)
-        out = np.zeros(48, np.float32)
-        with portable(device), pytest.raises(TargetError, match="partial warp"):
-            block_sum_each[device](x, out, launch=Blocks(1, threads=48))
+        with device:
+            if capture.canonical_refusal(device.target, F32, "cg.plus") is not None:
+                continue
+            x = np.ones(48, np.float32)
+            out = np.zeros(48, np.float32)
+            with portable(device), pytest.raises(TargetError, match="partial warp"):
+                block_sum_each(x, out, launch=Blocks(1, threads=48))
 
 
 @kernel
@@ -162,22 +165,23 @@ def test_a_maximum_block_scan_is_admitted_where_its_row_holds_and_gives_one_answ
     with_nan = values.copy()
     with_nan[17] = np.float32(np.nan)
     for device in krn.devices():
-        if capture.canonical_refusal(device.target, F32, "cg.greater") is not None:
-            with portable(device), pytest.raises((CaptureError, TargetError), match=device.target.arch):
-                max_scan_each[device](values, np.zeros(64, np.float32), launch=Blocks(1, threads=64))
-            continue
-        for data in (values, with_nan):
-            lasts = set()
-            for _ in range(8):
-                x = rng.permutation(data).astype(np.float32)
-                out = np.zeros(64, np.float32)
-                with portable(device):
-                    max_scan_each[device](x, out, launch=Blocks(1, threads=64))
-                lasts.add(int(out.view(np.uint32)[-1]))
-            assert lasts == {int(np.float32(maximum_oracle(data)).view(np.uint32))}, str(device)
+        with device:
+            if capture.canonical_refusal(device.target, F32, "cg.greater") is not None:
+                with portable(device), pytest.raises((CaptureError, TargetError), match=device.target.arch):
+                    max_scan_each(values, np.zeros(64, np.float32), launch=Blocks(1, threads=64))
+                continue
+            for data in (values, with_nan):
+                lasts = set()
+                for _ in range(8):
+                    x = rng.permutation(data).astype(np.float32)
+                    out = np.zeros(64, np.float32)
+                    with portable(device):
+                        max_scan_each(x, out, launch=Blocks(1, threads=64))
+                    lasts.add(int(out.view(np.uint32)[-1]))
+                assert lasts == {int(np.float32(maximum_oracle(data)).view(np.uint32))}, str(device)
 
 
 def test_a_user_operator_block_scan_is_refused_by_name_under_portable_on_every_device() -> None:
     for device in krn.devices():
-        with portable(device), pytest.raises((CaptureError, TargetError), match="keep_sum"):
-            user_scan_each[device](np.ones(64, np.float32), np.zeros(64, np.float32), launch=Blocks(1, threads=64))
+        with device, portable(device), pytest.raises((CaptureError, TargetError), match="keep_sum"):
+            user_scan_each(np.ones(64, np.float32), np.zeros(64, np.float32), launch=Blocks(1, threads=64))

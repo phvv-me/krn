@@ -18,7 +18,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, Matrix, Vector, block, kernel, pipelined, struct, zeros
+from krn import Matrix, Vector, block, kernel, pipelined, zeros
 from krn import types as T
 
 SIGMOID_SCALE = 1.702  # gelu(x) is close to x * sigmoid(1.702 x)
@@ -26,25 +26,18 @@ SIGMOID_SCALE = 1.702  # gelu(x) is close to x * sigmoid(1.702 x)
 log = logging.getLogger("800_launch_overlap_device_and_python_work")
 
 
-@struct
-class Tiling:
-    bm: Const[int] = 64
-    bn: Const[int] = 64
-    bk: Const[int] = 32
-
-
 @kernel
-def gemm(t: Tiling, a: Matrix[T.f16], b: Matrix[T.f16], c: Matrix[T.f32]) -> None:
-    rows, cols = block.tile(t.bm, t.bn)
-    acc = zeros(T.f32, t.bm, t.bn)
-    for ks in pipelined(a.shape[1], t.bk):
+def gemm(a, b, c, bm=64, bn=64, bk=32) -> None:
+    rows, cols = block.tile(bm, bn)
+    acc = zeros(T.f32, bm, bn)
+    for ks in pipelined(a.shape[1], bk):
         acc += a[rows, ks] @ b[ks, cols]
     c[rows, cols] = acc
 
 
 @kernel
-def bias_gelu(t: Tiling, h: Matrix[T.f32], bias: Vector[T.f32], y: Matrix[T.f16]) -> None:
-    rows, cols = block.tile(t.bm, t.bn)
+def bias_gelu(h, bias, y, bm=64, bn=64) -> None:
+    rows, cols = block.tile(bm, bn)
     v = h[rows, cols].add(bias[cols])
     y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
 
@@ -57,10 +50,9 @@ async def run_batch(
     y: Matrix[T.f16],
 ) -> None:
     """One batch on its own stream. Both launches return at once; leaving the block awaits the stream."""
-    t = Tiling()
     async with krn.device().stream():
-        gemm[t](a, b, h)
-        bias_gelu[t](h, bias, y)
+        gemm(a, b, h)
+        bias_gelu(h, bias, y)
 
 
 async def main() -> None:
@@ -69,16 +61,16 @@ async def main() -> None:
     rng = np.random.default_rng(0)
     batches = []
     for _ in range(6):
-        a = krn.tensor(rng.standard_normal((70, 96)).astype(np.float16), device=device)
-        b = krn.tensor(rng.standard_normal((96, 80)).astype(np.float16), device=device)
-        bias = krn.tensor(rng.standard_normal(80).astype(np.float32), device=device)
+        a = krn.tensor(rng.standard_normal((70, 96)).astype(np.float16))
+        b = krn.tensor(rng.standard_normal((96, 80)).astype(np.float16))
+        bias = krn.tensor(rng.standard_normal(80).astype(np.float32))
         batches.append(
             (
                 a,
                 b,
-                krn.empty((70, 80), dtype=T.f32, device=device),
+                krn.empty((70, 80), dtype=T.f32),
                 bias,
-                krn.empty((70, 80), dtype=T.f16, device=device),
+                krn.empty((70, 80), dtype=T.f16),
             )
         )
     async with asyncio.timeout(30), asyncio.TaskGroup() as group:

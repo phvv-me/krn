@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from ....compiler.contract import Reproducibility
 from ....facts.targets import Target
+from ...dataclass import node
 from .. import ops, verify
 from ..builder import Rewriter
 from ..context import Context, Pass, Refusal
@@ -90,7 +91,11 @@ class Legalizer(Rewriter):
             step = b.mul(convert(b, units, kind), renamed.step)
             start = b.add(renamed.start, b.mul(convert(b, unit, kind), renamed.step))
         body = self.rewrite_region(op.body)
-        self.builder.emit(replace(renamed, level=Level.SERIAL, start=start, step=step, body=body))
+        attrs = renamed.attrs
+        stride = self.site.consts.get(op.step)
+        if isinstance(stride, int) and stride != 0:
+            attrs = (*attrs, ("step_positive", stride > 0))
+        self.builder.emit(replace(renamed, level=Level.SERIAL, start=start, step=step, body=body, attrs=attrs))
         self.applied_row(f"distributed.{renamed.level}", "a loop over the units of its level is the loop one unit runs")
 
     def _unit(self, level: Level) -> tuple[Value, Value]:
@@ -145,11 +150,11 @@ def _yielded(region: Region) -> tuple[Value, ...]:
     return last.values if isinstance(last, ops.Yield) else ()
 
 
+@node
 class Legalize(Pass):
     """Planned in, legal out: a `Kernel`, or the `Dispatches` of a kernel with device barriers."""
 
-    def __init__(self, table: Table = TABLE) -> None:
-        self.table = table
+    table: Table = TABLE
 
     def run(self, kernel: Kernel, context: Context) -> Kernel | Dispatches:
         launches = split(kernel)

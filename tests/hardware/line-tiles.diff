@@ -1,0 +1,18 @@
+--- a/src/krn/la/lines/tile.py	2026-12-05 18:25:42
++++ b/src/krn/la/lines/tile.py	2026-12-05 18:25:42
+@@ -60,10 +60,12 @@
+ 
+ @lru_cache(maxsize=SHAPES_KEPT)
+ def _tile(count: int, length: int, vendor: str, tall: int | None) -> tuple[Lines, Blocks]:
+-    """The tile of `count` lines of `length` values on a vendor's GPU, and its launch."""
++    """The tile of `count` lines of `length` values on a vendor's GPU, and its launch. A tile holds no more lines than
++    the power of two that covers `count`: one line of one value in a tile of 256 took 171 us on the GB10."""
+     shape = TILE_SHAPES.get(vendor, TILE_DEFAULT)
+     cols = 1 << (length - 1).bit_length()
+-    rows = max(1, shape.values // cols, -(-count // (count if tall is None else tall)))
+-    most = min(shape.most_shared, cols) if rows > 1 else 512
++    covered = 1 << (count - 1).bit_length()
++    rows = min(max(1, shape.values // cols, -(-count // (count if tall is None else tall))), covered)
++    most = shape.most_shared if rows > 1 else 512
+     threads = min(most, max(shape.fewest, rows * cols // shape.per_thread))
+     return Lines(rows=rows, cols=cols), Blocks(1, -(-count // rows), threads=threads)

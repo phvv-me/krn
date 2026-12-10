@@ -161,35 +161,36 @@ def _plain(name: str, label: str, device: Device) -> bool:
 
 def _scaled(name: str, label: str, device: Device) -> bool:
     """Check the function over an MX vector: blocks of 32 codes, each under one power-of-two scale."""
-    dtype = SCALED[label]
-    random = np.random.default_rng(20261128)
-    values = random.standard_normal((BLOCKS, BLOCK)) * np.exp2(random.uniform(-3, 3, (BLOCKS, 1)))
-    values[::2] = np.abs(values[::2])
-    codes, scales = np.zeros(BLOCKS * BLOCK, dtype), np.zeros(BLOCKS, SCALE)
-    quantize[device](values.astype(np.float32).reshape(-1), codes, scales, launch=Items(BLOCKS))
-    out, out_scales = np.zeros_like(codes), np.zeros_like(scales)
-    blocks[device](codes, scales, out, out_scales, fn=getattr(math, name), launch=Items(BLOCKS))
-    x = codes.astype(np.float64).reshape(BLOCKS, BLOCK) * scales.astype(np.float64)[:, None]
-    with np.errstate(all="ignore"):
-        want = CASES[name](x)
-    peak = np.abs(want).max(axis=1)
-    rows = np.isfinite(want).all(axis=1) & _normal(want).all(axis=1) & (peak > 0)
-    if not rows.any():
-        pytest.skip(f"{name} has no block of finite results")
-    scale = out_scales.astype(np.float64)[rows, None]
-    largest = float(_values(dtype).astype(np.float64)[-1])
-    top = 2.0 ** np.floor(np.log2(largest))
-    ratio = peak[rows] / scale[:, 0]
-    assert ((ratio >= top / 2 * 0.999) & (ratio <= top * 2 * 1.001)).all(), (
-        device,
-        name,
-        label,
-        ratio.min(),
-        ratio.max(),
-    )
-    places = _places(out.reshape(BLOCKS, BLOCK)[rows], want[rows] / scale, dtype)
-    assert places.max() <= ULPS, (device, name, label, float(places.max()))
-    return True
+    with device:
+        dtype = SCALED[label]
+        random = np.random.default_rng(20261128)
+        values = random.standard_normal((BLOCKS, BLOCK)) * np.exp2(random.uniform(-3, 3, (BLOCKS, 1)))
+        values[::2] = np.abs(values[::2])
+        codes, scales = np.zeros(BLOCKS * BLOCK, dtype), np.zeros(BLOCKS, SCALE)
+        quantize(values.astype(np.float32).reshape(-1), codes, scales, launch=Items(BLOCKS))
+        out, out_scales = np.zeros_like(codes), np.zeros_like(scales)
+        blocks(codes, scales, out, out_scales, fn=getattr(math, name), launch=Items(BLOCKS))
+        x = codes.astype(np.float64).reshape(BLOCKS, BLOCK) * scales.astype(np.float64)[:, None]
+        with np.errstate(all="ignore"):
+            want = CASES[name](x)
+        peak = np.abs(want).max(axis=1)
+        rows = np.isfinite(want).all(axis=1) & _normal(want).all(axis=1) & (peak > 0)
+        if not rows.any():
+            pytest.skip(f"{name} has no block of finite results")
+        scale = out_scales.astype(np.float64)[rows, None]
+        largest = float(_values(dtype).astype(np.float64)[-1])
+        top = 2.0 ** np.floor(np.log2(largest))
+        ratio = peak[rows] / scale[:, 0]
+        assert ((ratio >= top / 2 * 0.999) & (ratio <= top * 2 * 1.001)).all(), (
+            device,
+            name,
+            label,
+            ratio.min(),
+            ratio.max(),
+        )
+        places = _places(out.reshape(BLOCKS, BLOCK)[rows], want[rows] / scale, dtype)
+        assert places.max() <= ULPS, (device, name, label, float(places.max()))
+        return True
 
 
 def test_a_function_of_one_value_matches_its_reference_on_every_device(

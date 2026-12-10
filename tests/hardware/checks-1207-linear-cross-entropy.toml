@@ -1,0 +1,23 @@
+# The linear cross entropy folder (linear-cross-entropy.diff) on a whole GH200 and its Grace, on the full stack: every
+# language at 1 to 100,000 tokens, one session a size.
+name = "krn-check-1207-linear-cross-entropy"
+
+# The results path links back to the mirror, so the command empties it and never removes it.
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+walltime = "01:10:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-lce-bench"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/checks-1207/linear-cross-entropy/bench"
+command = '''sh -c 'set -e && o=$PWD/krn/krn.py/evidence/bench/checks-1207/linear-cross-entropy/bench && mkdir -p $o && rm -rf $o/* && s=${LOCALDIR:-/tmp}/krn-lce && mkdir -p $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/t all linear-cross-entropy > $o/stack.log 2>&1 && cd $s/t && set +e && for n in 1 100 10000 100000; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 900 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/linear_cross_entropy --bench-languages torch,torch_compile,cut_cross_entropy,liger,numpy --bench-set tokens=$n --bench-json $o/ -q -W ignore --timeout 800 -rs >> $o/pytest.log 2>&1; echo "tokens=$n exit=$?" >> $o/pytest.log; done' '''
+
+[[jobs]]
+name = "krn-check-gh200-lce-krn"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/linear-cross-entropy/krn"
+command = '''sh -c 'set -e && o=$PWD/krn/krn.py/evidence/bench/checks-1207/linear-cross-entropy/krn && mkdir -p $o && rm -rf $o/* && s=${LOCALDIR:-/tmp}/krn-lce && mkdir -p $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/t all linear-cross-entropy > $o/stack.log 2>&1 && cd $s/t && set +e && for n in 1 100 10000 100000; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 900 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/linear_cross_entropy --bench-languages krn --bench-set tokens=$n --bench-json $o/ -q -W ignore --timeout 800 -rs >> $o/pytest.log 2>&1; echo "tokens=$n exit=$?" >> $o/pytest.log; done' '''

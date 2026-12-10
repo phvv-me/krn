@@ -46,6 +46,7 @@ class Composition:
     consts: ConstValues
     dtypes: Mapping[str, Dtype]
     ranks: Mapping[str, int]
+    numbers: Mapping[str, Dtype]
     structs: Mapping[str, str]
     values: Mapping[str, Number]
     classes: Mapping[str, type[BaseException]]
@@ -71,6 +72,7 @@ class Composition:
                     tuple((arg, _items(fields)) for arg, fields in _items(self.consts)),
                     _items(self.dtypes),
                     _items(self.ranks),
+                    _items(self.numbers),
                     _items(self.structs),
                     _items(self.values),
                     tuple((name, cls.__module__, cls.__qualname__) for name, cls in _items(self.classes)),
@@ -91,6 +93,7 @@ class Composition:
                 consts=self.consts,
                 dtypes=self.dtypes,
                 ranks=self.ranks,
+                numbers=self.numbers,
                 structs=self.structs,
                 values=self.values,
                 target=self.target,

@@ -113,80 +113,88 @@ def group6_status(name: str, device) -> str:
 
 def group5_status(name: str, device) -> str:
     """Each softmax-family form on the 5 by 256 matrix, one warp per row; the launch is the test's."""
-    x = runner._wide(runner.GENERAL)
-    launch = runner.Blocks(1, 5, threads=32)
-    if name == "softmax":
-        want = runner._softmax_rows(x.astype(np.float64))
+    with device:
+        x = runner._wide(runner.GENERAL)
+        launch = runner.Blocks(1, 5, threads=32)
+        if name == "softmax":
+            want = runner._softmax_rows(x.astype(np.float64))
 
-        def run():
-            out = np.zeros_like(x)
-            runner.tile_softmax[device](x, out, launch=launch)
-            runner._check(out, want, f"softmax on {device}")
-    elif name == "log_softmax":
-        want = runner._log_softmax_rows(x.astype(np.float64))
+            def run():
+                out = np.zeros_like(x)
+                runner.tile_softmax(x, out, launch=launch)
+                runner._check(out, want, f"softmax on {device}")
+        elif name == "log_softmax":
+            want = runner._log_softmax_rows(x.astype(np.float64))
 
-        def run():
-            out = np.zeros_like(x)
-            runner.tile_log_softmax[device](x, out, launch=launch)
-            runner._check(out, want, f"log_softmax on {device}")
-    elif name == "softmax_":
-        want = runner._softmax_blocks(x.astype(np.float64))
+            def run():
+                out = np.zeros_like(x)
+                runner.tile_log_softmax(x, out, launch=launch)
+                runner._check(out, want, f"log_softmax on {device}")
+        elif name == "softmax_":
+            want = runner._softmax_blocks(x.astype(np.float64))
 
-        def run():
-            stored = x.copy()
-            runner.tile_inplace_softmax_blocks[device](stored, launch=launch)
-            runner._check(stored, want, f"softmax_ blocks on {device}")
-    else:
-        want = runner._log_softmax_blocks(x.astype(np.float64))
+            def run():
+                stored = x.copy()
+                runner.tile_inplace_softmax_blocks(stored, launch=launch)
+                runner._check(stored, want, f"softmax_ blocks on {device}")
+        else:
+            want = runner._log_softmax_blocks(x.astype(np.float64))
 
-        def run():
-            stored = x.copy()
-            runner.tile_inplace_log_softmax_blocks[device](stored, launch=launch)
-            runner._check(stored, want, f"log_softmax_ blocks on {device}")
+            def run():
+                stored = x.copy()
+                runner.tile_inplace_log_softmax_blocks(stored, launch=launch)
+                runner._check(stored, want, f"log_softmax_ blocks on {device}")
 
-    return status(run)
+        return status(run)
 
 
 def _row(kernel_of, device, x, want, name):
-    out = np.zeros((5, 1), np.float32)
-    kernel_of[device](x, out)
-    np.testing.assert_allclose(out, want, rtol=1e-4, atol=1e-5, err_msg=f"{name} on {device}")
+    with device:
+        out = np.zeros((5, 1), np.float32)
+        kernel_of(x, out)
+        np.testing.assert_allclose(out, want, rtol=1e-4, atol=1e-5, err_msg=f"{name} on {device}")
 
 
 def _arg(kernel_of, device, x, want, name):
-    out = np.zeros((5, 1), np.int32)
-    kernel_of[device](x, out)
-    np.testing.assert_array_equal(out.ravel(), want, err_msg=f"{name} on {device}")
+    with device:
+        out = np.zeros((5, 1), np.int32)
+        kernel_of(x, out)
+        np.testing.assert_array_equal(out.ravel(), want, err_msg=f"{name} on {device}")
 
 
 def _cumsum(kernel_of, device, x, want):
-    out = np.zeros_like(x)
-    kernel_of[device](x, out, launch=runner.Blocks(1, 5, threads=32))
-    runner._check(out, want, f"cumsum on {device}")
+    with device:
+        out = np.zeros_like(x)
+        kernel_of(x, out, launch=runner.Blocks(1, 5, threads=32))
+        runner._check(out, want, f"cumsum on {device}")
 
 
 def _tile_more(name, device, x, want):
-    out = np.zeros_like(x)
-    runner.TILE_MORE[name][device](x, out)
-    runner._check(out, want, f"tile {name} on {device}")
+    with device:
+        out = np.zeros_like(x)
+        runner.TILE_MORE[name](x, out)
+        runner._check(out, want, f"tile {name} on {device}")
 
 
 def _inplace(name, device, x, want):
-    stored = x.copy()
-    runner.TILE_INPLACE[name][device](stored)
-    runner._check(stored, want, f"tile {name}_ on {device}")
+    with device:
+        stored = x.copy()
+        runner.TILE_INPLACE[name](stored)
+        runner._check(stored, want, f"tile {name}_ on {device}")
 
 
 def _tile(name, device, x, want):
-    out = np.zeros_like(x)
-    runner.TILE[name][device](x, out)
-    runner._check(out, want, f"tile {name} on {device}")
+    with device:
+        out = np.zeros_like(x)
+        runner.TILE[name](x, out)
+        runner._check(out, want, f"tile {name} on {device}")
 
 
 def _tensor(name, device, x, want):
-    stored = x.copy()
-    runner.TENSOR[name][device](stored)
-    runner._check(stored, want, f"tensor {name}_ on {device}")
+    with device:
+        stored = x.copy()
+        runner.TENSOR[name](stored)
+        runner._check(stored, want, f"tensor {name}_ on {device}")
 
 
 def main() -> None:

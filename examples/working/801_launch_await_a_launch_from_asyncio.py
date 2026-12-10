@@ -17,15 +17,15 @@ import logging
 import numpy as np
 
 import krn
-from krn import Vector, items, kernel
+from krn import items, kernel
 from krn import types as T
 
 log = logging.getLogger("801_launch_await_a_launch_from_asyncio")
 
 
 @kernel
-def add_two(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def add_two(x, out) -> None:
+    for i in items(x):
         out[i] = x[i] + 2
 
 
@@ -34,8 +34,8 @@ async def main() -> None:
     level = f"[device {device.target.arch}]"
     for count in (1, 300):
         source = np.arange(count, dtype=np.float32)
-        out = krn.empty(count, dtype=T.f32, device=device)
-        add_two(krn.tensor(source, device=device), out)
+        out = krn.empty(count, dtype=T.f32)
+        add_two(krn.tensor(source), out)
         await device.record()
         np.testing.assert_array_equal(out.numpy(), source + 2)
         log.info("%s n=%d agrees with numpy", level, count)

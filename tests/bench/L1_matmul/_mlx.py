@@ -1,11 +1,11 @@
 """KernelBench level 1, the products of a matrix in MLX: `@`, a broadcast for a diagonal or a scalar, and `mx.triu`
 or `mx.tril` over the product."""
 
-from functools import partial
-
 import mlx.core as mx
 import numpy as np
 from kbench import setup
+
+from tests.bench.L1_matmul.common import product_call
 
 
 def product(
@@ -25,4 +25,4 @@ def product(
 
 @setup
 def check(data, bench):
-    data.check(np.array(bench(partial(product, **data.params))(*map(mx.array, data.inputs))))
+    data.check(np.array(bench(product_call(product, data.params))(*map(mx.array, data.inputs))))

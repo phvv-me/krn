@@ -15,25 +15,25 @@ INT_MIN, INT_MAX = -(2**31), 2**31 - 1
 
 @kernel
 def logb_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.logb(x[i])
 
 
 @kernel
 def ilogb_each[F: fp](x: Vector[F], out: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.ilogb(x[i])
 
 
 @kernel
 def llrint_each[F: fp](x: Vector[F], out: Vector[T.i64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.llrint(x[i])
 
 
 @kernel
 def llround_each[F: fp](x: Vector[F], out: Vector[T.i64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.llround(x[i])
 
 
@@ -92,13 +92,18 @@ def rounding_samples(rng: np.random.Generator, dtype: type[np.floating]) -> np.n
 
 
 def check_float_results(device, kernel_fn, name: str, values: np.ndarray, want: np.ndarray, dtype) -> None:
-    try:
-        out = np.zeros(values.size, want.dtype)
-        kernel_fn[device](values, out, launch=Items(values.size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return
-    assert np.array_equal(out, want, equal_nan=np.issubdtype(want.dtype, np.floating)), (name, dtype.__name__, device)
+    with device:
+        try:
+            out = np.zeros(values.size, want.dtype)
+            kernel_fn(values, out, launch=Items(values.size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return
+        assert np.array_equal(out, want, equal_nan=np.issubdtype(want.dtype, np.floating)), (
+            name,
+            dtype.__name__,
+            device,
+        )
 
 
 def flushes_subnormals(device) -> bool:
@@ -132,12 +137,13 @@ def test_llrint_and_llround_match_decimal_on_every_device() -> None:
 
 def test_float64_is_refused_by_name_where_the_target_lacks_it() -> None:
     for device in krn.devices():
-        if Feature.FLOAT64 in device.target.features:
-            continue
-        for kernel_fn, args in (
-            (logb_each, (np.full(4, 0.5, np.float64), np.zeros(4, np.float64))),
-            (llrint_each, (np.full(4, 0.5, np.float64), np.zeros(4, np.int64))),
-        ):
-            with pytest.raises(TargetError, match=r"f64 operands") as refused:
-                kernel_fn[device](*args, launch=Items(4))
-            assert "Instead:" in str(refused.value), str(refused.value)
+        with device:
+            if Feature.FLOAT64 in device.target.features:
+                continue
+            for kernel_fn, args in (
+                (logb_each, (np.full(4, 0.5, np.float64), np.zeros(4, np.float64))),
+                (llrint_each, (np.full(4, 0.5, np.float64), np.zeros(4, np.int64))),
+            ):
+                with pytest.raises(TargetError, match=r"f64 operands") as refused:
+                    kernel_fn(*args, launch=Items(4))
+                assert "Instead:" in str(refused.value), str(refused.value)

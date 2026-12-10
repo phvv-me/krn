@@ -31,16 +31,17 @@ def test_arguments_on_two_devices_are_a_placement_error_naming_the_remedy() -> N
 
 def test_a_block_of_2048_threads_is_refused_where_the_device_limits_it_and_runs_every_thread_elsewhere() -> None:
     for device in krn.devices():
-        out = np.zeros(BLOCK, np.uint32)
-        limit = device.adapter.limits.max_threads_per_block
-        if limit is not None and limit < BLOCK:
-            with pytest.raises(TargetError) as refused:
-                threads_seen[device](out, launch=Blocks(1, threads=BLOCK))
-            assert f"{limit} threads per block" in str(refused.value), (device, str(refused.value))
-            assert "Instead:" in str(refused.value), (device, str(refused.value))
-            continue
-        threads_seen[device](out, launch=Blocks(1, threads=BLOCK))
-        np.testing.assert_array_equal(out, np.full(BLOCK, BLOCK), err_msg=f"every thread ran on {device}")
+        with device:
+            out = np.zeros(BLOCK, np.uint32)
+            limit = device.adapter.limits.max_threads_per_block
+            if limit is not None and limit < BLOCK:
+                with pytest.raises(TargetError) as refused:
+                    threads_seen(out, launch=Blocks(1, threads=BLOCK))
+                assert f"{limit} threads per block" in str(refused.value), (device, str(refused.value))
+                assert "Instead:" in str(refused.value), (device, str(refused.value))
+                continue
+            threads_seen(out, launch=Blocks(1, threads=BLOCK))
+            np.testing.assert_array_equal(out, np.full(BLOCK, BLOCK), err_msg=f"every thread ran on {device}")
 
 
 def test_a_device_first_factory_call_is_refused_on_the_host_and_names_the_host_form_on_every_device() -> None:

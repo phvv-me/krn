@@ -1,0 +1,146 @@
+--- a/src/krn/_internals/launch/repeat.py
++++ b/src/krn/_internals/launch/repeat.py
+@@ -2,6 +2,7 @@
+ import weakref
+ from collections.abc import Callable, Hashable, Sequence
+ from dataclasses import fields, is_dataclass
++from functools import partial
+ from typing import TYPE_CHECKING
+ 
+ import numpy as np
+@@ -88,8 +89,10 @@
+ def matches_kept(held: Hashable | HostArgument, given: Hashable | HostArgument) -> bool:
+     """Whether a call's value is the kept call's, so its encoded launch serves the call.
+ 
+-    The same object, or one of the same type and value: a float to its sign and bits, so -0.0 is not 0.0, and a struct
+-    to its fields' types, so `Norm(ord=2)` is not `Norm(ord=2.0)`. An array is the same only as the very object."""
++    The same object, or one of the same type and value: a float to its sign and bits, so -0.0 is not 0.0, a struct to
++    its fields' types, so `Norm(ord=2)` is not `Norm(ord=2.0)`, and a partial to its function and bound values, so
++    `partial(math.rms, eps=1e-5)` made again at each call still matches. An array is the same only as the very
++    object."""
+     if held is given:
+         return True
+     if type(held) is not type(given) or isinstance(held, np.ndarray | Tensor):
+@@ -98,6 +101,14 @@
+         return np.float64(float(held)).tobytes() == np.float64(float(given)).tobytes()
+     if is_dataclass(held) and not isinstance(held, type):
+         return all(matches_kept(getattr(held, f.name), getattr(given, f.name)) for f in fields(held))
++    if isinstance(held, partial) and isinstance(given, partial):
++        return (
++            matches_kept(held.func, given.func)
++            and len(held.args) == len(given.args)
++            and all(map(matches_kept, held.args, given.args, strict=True))
++            and held.keywords.keys() == given.keywords.keys()
++            and all(matches_kept(value, given.keywords[name]) for name, value in held.keywords.items())
++        )
+     return held == given
+ 
+ 
+--- a/src/krn/runtime/constants.py
++++ b/src/krn/runtime/constants.py
+@@ -1,7 +1,8 @@
+ TENSORS_IDLE = 8
+ TENSORS_BUDGET = 2 << 30
+ LAYOUTS_KEPT = 4096
+-# The buffers of one size a device keeps from dead tensors of its default stream for the next tensor of that size, and
+-# the largest size it keeps: a library call's output then costs no trip to the driver's pool.
++# The fewest buffers of one size a device keeps from dead tensors of its default stream for the next tensor of that
++# size, and the largest size it keeps and the bytes a smaller size's buffers may hold: a library call's output then
++# costs no trip to the driver's pool.
+ SPARES = 4
+ SPARE_BYTES = 1 << 24
+--- a/src/krn/runtime/cuda_backend.py
++++ b/src/krn/runtime/cuda_backend.py
+@@ -54,7 +54,7 @@
+     require_dims,
+     struct_fields,
+ )
+-from .completion import Completion, Held, Joined, Keeper, Passed, Waiter, outcome
++from .completion import KEEP_LIMIT, Completion, Held, Joined, Keeper, Passed, Waiter, outcome
+ from .constants import LAYOUTS_KEPT, SPARE_BYTES, SPARES
+ from .cuda_context import ThreadContext
+ from .cuda_launch import Value, device_view
+@@ -646,11 +646,13 @@
+         return self._pooled(nbytes, stream)
+ 
+     def _recycle(self, memory: NativeBuffer, nbytes: int, stream: NativeStream) -> None:
+-        """Keep the memory of a dead tensor of the default stream for the next tensor of its size, up to `SPARES` a size
+-        of at most `SPARE_BYTES`, and free any other into the pool, ordered on its stream."""
++        """Keep the memory of a dead tensor of the default stream for the next tensor of its size, and free any other
++        into the pool, ordered on its stream. A size of at most `SPARE_BYTES` keeps `SPARES` buffers, and as many as a
++        keep window releases at once (`KEEP_LIMIT`) while they hold no more than `SPARE_BYTES`: a loop of library calls
++        frees its outputs a window at a time, and four kept of 256 sent the other 252 calls to the driver's pool."""
+         if stream is self._default_stream.core and nbytes <= SPARE_BYTES:
+             kept = self._spares.setdefault(nbytes, [])
+-            if len(kept) < SPARES:
++            if len(kept) < max(SPARES, min(KEEP_LIMIT, SPARE_BYTES // nbytes)):
+                 kept.append(memory)
+                 return
+         memory.free(stream)
+--- a/src/krn/runtime/launcher.py
++++ b/src/krn/runtime/launcher.py
+@@ -53,6 +53,7 @@
+     Kernel,
+     Keyword,
+     Match,
++    View,
+     holds_device_values,
+     numbers_partial,
+     sharing,
+@@ -85,6 +86,7 @@
+ 
+ if TYPE_CHECKING:
+     from .._internals.il import Kernel as IlKernel
++    from .._internals.layout import ViewDescriptor
+     from ..backends.backend import Backend
+     from ..backends.lowered import Lowered
+     from ..backends.pinned import Pinned
+@@ -255,7 +257,7 @@
+         values = (*args, *kwargs.values())
+         self._pinned, self._stream, self._device, self._name = pinned, stream, launcher.device, launcher.kernel.name
+         self._tensors = tuple(
+-            (at, weakref.ref(value), (view_key(value), value.device))
++            (at, weakref.ref(value), (view_key(value), value.device), value.view)
+             for at, value in enumerate(values)
+             if isinstance(value, Tensor)
+         )
+@@ -332,9 +334,9 @@
+         ones did.
+         """
+         found = Match.EXACT
+-        for at, tensor, view in self._tensors:
++        for at, tensor, view, seen in self._tensors:
+             if tensor() is not (value := values[at]):
+-                if not isinstance(value, Tensor) or (view_key(value), value.device) != view:
++                if not isinstance(value, Tensor) or not _same_view(value, view, seen):
+                     return None
+                 found = Match.SIMILAR
+         return found if found is Match.EXACT or sharing(values) == self._sharing else None
+@@ -353,8 +355,8 @@
+                     return False
+                 self._pinned.hold(operands)
+                 self._tensors = tuple(
+-                    (at, weakref.ref(value), view)
+-                    for at, _, view in self._tensors
++                    (at, weakref.ref(value), view, value.view)
++                    for at, _, view, _ in self._tensors
+                     if isinstance(value := values[at], Tensor)
+                 )
+                 self._refer()
+@@ -370,6 +372,16 @@
+             finally:
+                 _origin.reset(token)
+         return True
++
++
++def _same_view(value: Tensor, held: tuple[View, Device], seen: ViewDescriptor) -> bool:
++    """Whether `value` has the held tensor's type, view and device: at once when it holds the very view the held one
++    did, as each tensor a device allocates of one shape and type does, else by comparing the two."""
++    (kind, *_), device = held
++    return (value.view is seen and type(value) is kind and value.device is device) or (
++        view_key(value),
++        value.device,
++    ) == held
+ 
+ 
+ @contextmanager

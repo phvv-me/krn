@@ -1,6 +1,5 @@
 from .. import Blocks, Tensor, Vector, cg, grid, kernel
 from .. import types as T
-from ..frontend.records import Const
 
 BLOCK = 1024
 
@@ -13,7 +12,7 @@ def compose(a1, b1, a2, b2):
 
 @kernel
 def block_scan[E: T.ℝ](
-    x: Vector[E], out: Vector[E], totals: Vector[E], identity: E, product: Const[int], exclusive: Const[int]
+    x: Vector[E], out: Vector[E], totals: Vector[E], identity: E, product: int, exclusive: int
 ) -> None:
     """The scan of each block's chunk, and the chunk's inclusive total. `product` is 0 for a sum and 1 for a product;
     `exclusive` writes the scan before each position instead of up to it."""
@@ -33,7 +32,7 @@ def block_scan[E: T.ℝ](
 
 
 @kernel
-def combine_offsets[E: T.ℝ](out: Vector[E], offsets: Vector[E], product: Const[int]) -> None:
+def combine_offsets[E: T.ℝ](out: Vector[E], offsets: Vector[E], product: int) -> None:
     """Each chunk after the first combines with the scanned total of the chunks before it."""
     i = grid.thread_rank()
     chunk = grid.block_rank()
@@ -122,9 +121,10 @@ def affine_states[E: T.Scalar](a: Tensor[E], b: Tensor[E], initial: E | int | fl
     if a.shape[0] == 0:
         raise ValueError("an affine scan takes at least one element, and this vector is empty")
     prefix_a, prefix_b = a.device._empty(a.dtype, a.shape[0]), a.device._empty(a.dtype, a.shape[0])
-    _affine_into(a, b, prefix_a, prefix_b)
     states = a.device._empty(a.dtype, a.shape[0])
-    apply_initial[a.device](prefix_a, prefix_b, initial, states, launch=Blocks(-(-a.shape[0] // BLOCK), threads=BLOCK))
+    with a.device:  # a library call runs where its input lives, whatever scope its caller is in
+        _affine_into(a, b, prefix_a, prefix_b)
+        apply_initial(prefix_a, prefix_b, initial, states, launch=Blocks(-(-a.shape[0] // BLOCK), threads=BLOCK))
     return states
 
 
@@ -138,14 +138,12 @@ def _scan[E: T.Scalar](
     if n == 0:
         raise ValueError("a prefix scan takes at least one element, and this vector is empty")
     identity = 1 if product else 0
-    x = source
-    if where is not None:
-        x = _select(source, where, identity)
-    if reverse:
-        x = _reversed(x)
-    out = source.device._empty(source.dtype, n)
-    _scan_into(x, out, product, int(exclusive), identity)
-    return _reversed(out) if reverse else out
+    with source.device:  # a library call runs where its input lives, whatever scope its caller is in
+        x = source if where is None else _select(source, where, identity)
+        x = _reversed(x) if reverse else x
+        out = source.device._empty(source.dtype, n)
+        _scan_into(x, out, product, int(exclusive), identity)
+        return _reversed(out) if reverse else out
 
 
 def _select[E: T.Scalar](source: Tensor[E], keep: Tensor[T.u1], identity: int) -> Tensor[E]:
@@ -154,15 +152,13 @@ def _select[E: T.Scalar](source: Tensor[E], keep: Tensor[T.u1], identity: int) -
             f"a masked scan takes a mask of the source's length, and these are {keep.shape} and {source.shape}"
         )
     out = source.device._empty(source.dtype, source.shape[0])
-    select_identity[source.device](
-        source, keep, out, identity, launch=Blocks(-(-source.shape[0] // BLOCK), threads=BLOCK)
-    )
+    select_identity(source, keep, out, identity, launch=Blocks(-(-source.shape[0] // BLOCK), threads=BLOCK))
     return out
 
 
 def _reversed[E: T.Scalar](source: Tensor[E]) -> Tensor[E]:
     out = source.device._empty(source.dtype, source.shape[0])
-    reverse_vector[source.device](source, out, launch=Blocks(-(-source.shape[0] // BLOCK), threads=BLOCK))
+    reverse_vector(source, out, launch=Blocks(-(-source.shape[0] // BLOCK), threads=BLOCK))
     return out
 
 
@@ -172,11 +168,11 @@ def _scan_into[E: T.Scalar](source: Tensor[E], out: Tensor[E], product: int, exc
     n = source.shape[0]
     chunks = -(-n // BLOCK)
     totals = source.device._empty(source.dtype, chunks)
-    block_scan[source.device](source, out, totals, identity, product, exclusive, launch=Blocks(chunks, threads=BLOCK))
+    block_scan(source, out, totals, identity, product, exclusive, launch=Blocks(chunks, threads=BLOCK))
     if chunks > 1:
         offsets = source.device._empty(source.dtype, chunks)
         _scan_into(totals, offsets, product, 0, identity)
-        combine_offsets[source.device](out, offsets, product, launch=Blocks(chunks, threads=BLOCK))
+        combine_offsets(out, offsets, product, launch=Blocks(chunks, threads=BLOCK))
 
 
 def _affine_into[E: T.Scalar](a: Tensor[E], b: Tensor[E], out_a: Tensor[E], out_b: Tensor[E]) -> None:
@@ -184,8 +180,8 @@ def _affine_into[E: T.Scalar](a: Tensor[E], b: Tensor[E], out_a: Tensor[E], out_
     n = a.shape[0]
     chunks = -(-n // BLOCK)
     total_a, total_b = a.device._empty(a.dtype, chunks), a.device._empty(a.dtype, chunks)
-    block_affine[a.device](a, b, out_a, out_b, total_a, total_b, launch=Blocks(chunks, threads=BLOCK))
+    block_affine(a, b, out_a, out_b, total_a, total_b, launch=Blocks(chunks, threads=BLOCK))
     if chunks > 1:
         offset_a, offset_b = a.device._empty(a.dtype, chunks), a.device._empty(a.dtype, chunks)
         _affine_into(total_a, total_b, offset_a, offset_b)
-        combine_affine[a.device](out_a, out_b, offset_a, offset_b, launch=Blocks(chunks, threads=BLOCK))
+        combine_affine(out_a, out_b, offset_a, offset_b, launch=Blocks(chunks, threads=BLOCK))

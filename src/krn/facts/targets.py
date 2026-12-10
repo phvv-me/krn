@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from dataclasses import field, fields
 from enum import Flag, StrEnum, auto
 from functools import cache
+from hashlib import sha256
 from itertools import product
 from types import MappingProxyType, UnionType
 from typing import ClassVar, Self, get_args
@@ -18,7 +19,13 @@ class Flush(Flag):
 
 
 class Feature(StrEnum):
-    """What a kernel may need from a target. `requires(...)` and `target.has(...)` are checked at capture time."""
+    """What a kernel may need from a target. `requires(...)` and `target.has(...)` are checked at capture time.
+
+    Three flags name one matrix instruction family each (PTX ISA 9.5): ASYNC_MMA is `wgmma` (sm_90a alone),
+    TENSOR_MEMORY is the whole `tcgen05` family (tensor memory, the one-thread MMA that reads shared memory through
+    descriptors, and its block-scaled kinds), which sm_100a and sm_110a take, and BLOCK_SCALED_MMA is the warp-level
+    `mma.sync` with scale operands of sm_120a and sm_121a (and the scaled MFMA of gfx950).
+    """
 
     SHARED_MEMORY = auto()
     WARP_SHUFFLE = auto()
@@ -245,6 +252,19 @@ class Condition:
         return " | ".join(" & ".join(map(str, term)) for term in self.terms)
 
 
+type Fact = (
+    str
+    | int
+    | Mapping[str, Flush]
+    | frozenset[str]
+    | frozenset[Feature]
+    | frozenset[Dtype]
+    | frozenset[Opaque]
+    | frozenset[tuple[Dtype, Dtype, Dtype]]
+    | None
+)
+
+
 @node
 class Target(metaclass=Vendor):
     """What a kernel is compiled for."""
@@ -263,7 +283,6 @@ class Target(metaclass=Vendor):
     loop_blocks: ClassVar[bool] = False
     contiguous_items: ClassVar[bool] = False
     unroll: ClassVar[int | None] = None
-    unified_memory: ClassVar[bool] = False
     grid_items: ClassVar[bool] = False
     item_run: ClassVar[int] = 1
     printf: ClassVar[bool] = False
@@ -274,6 +293,8 @@ class Target(metaclass=Vendor):
     _resident_blocks: ClassVar[int] = 0
     # the bytes every tensor pointer of a launch is a multiple of, 0 where a launch passes pointers as they are
     tensor_alignment: ClassVar[int] = 0
+    # the most blocks a launch takes along x, y and z, None where no axis has a limit below a 32-bit count
+    grid_limits: ClassVar[tuple[int, int, int] | None] = None
 
     @property
     def library_workspace_bytes(self) -> int:
@@ -359,6 +380,22 @@ class Target(metaclass=Vendor):
     opaque: frozenset[Opaque] = frozenset()
     tensor_core: frozenset[tuple[Dtype, Dtype, Dtype]] = frozenset()
 
+    @staticmethod
+    def _canonical(fact: Fact) -> str | int | list[str] | None:
+        """A field of a target as text that is the same in every process: a set or a table as its sorted entries."""
+        match fact:
+            case Mapping():
+                return sorted(map(repr, fact.items()))
+            case frozenset():
+                return sorted(map(repr, fact))
+            case _:
+                return fact
+
+    @property
+    def _facts(self) -> dict[str, Fact]:
+        """Every field of this target by name."""
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
     def __post_init__(self) -> None:
         if self.warp_size & (self.warp_size - 1):
             raise ValueError(f"{self.arch}: warp_size {self.warp_size} is not a power of two")
@@ -366,6 +403,14 @@ class Target(metaclass=Vendor):
             raise ValueError(f"{self.arch}: mma dtypes {sorted(missing)} are not storage dtypes")
         if Feature.FLOAT64 not in self.features and not self.no_float64:
             raise ValueError(f"{self.arch}: a target without FLOAT64 must name why in no_float64")
+
+    @property
+    def fingerprint(self) -> str:
+        """A digest of every fact of this target, the same in every process.
+
+        A cache key holds it to tell a target a driver refined from the row it came from."""
+        facts = {name: self._canonical(fact) for name, fact in self._facts.items()}
+        return sha256(f"{type(self).__name__}{facts}".encode()).hexdigest()
 
     @property
     def name(self) -> str:
@@ -388,6 +433,21 @@ class Target(metaclass=Vendor):
         """Does the matrix unit multiply this format natively?"""
         in_unit = fmt.placement is ScalePlacement.SWIZZLED
         return Dtype.of(fmt.elem) in self.mma and (not in_unit or fmt.name in self.scaled)
+
+    def refined(
+        self, features: Mapping[Feature, bool], *, shared_bytes: int | None = None, warp_size: int | None = None
+    ) -> Target:
+        """This row corrected by what a driver answered about one device, of the same vendor class.
+
+        features: each feature the driver answered replaces the row's claim; one it did not answer keeps it.
+        shared_bytes: the most shared memory a block may take, the opt-in size where the driver has one.
+        warp_size: the lanes that run in lockstep.
+        A size the driver left out or reported as zero keeps the row's, and a driver that agrees with the row gives a
+        target equal to it."""
+        held = self.features.difference(features) | {feature for feature, answer in features.items() if answer}
+        return self.__replace__(
+            features=held, shared_bytes=shared_bytes or self.shared_bytes, warp_size=warp_size or self.warp_size
+        )
 
     @classmethod
     def of(cls, arch: str) -> Self:
@@ -493,6 +553,8 @@ class NV(Target):
     _wide_store_bytes: ClassVar[int] = 16
     _resident_blocks: ClassVar[int] = 2048
     tensor_alignment: ClassVar[int] = 16
+    # every compute capability since 3.0 (CUDA C++ Programming Guide, technical specifications)
+    grid_limits: ClassVar[tuple[int, int, int] | None] = (2**31 - 1, 65535, 65535)
     prints_fast_form: ClassVar[bool] = True
     libraries: ClassVar[frozenset[str]] = frozenset({"cublaslt", "cusparse", "cusolver"})
     printf: ClassVar[bool] = True
@@ -578,7 +640,7 @@ class NV(Target):
         turing = _CORE | {Feature.TENSOR_CORE, Feature.GRID_SYNC, Feature.PACKED_LANES}
         ampere = _CORE | {Feature.TENSOR_CORE, Feature.ASYNC_COPY, Feature.GRID_SYNC, Feature.PACKED_LANES}
         hopper = ampere | {Feature.BULK_COPY, Feature.ASYNC_MMA, Feature.CLUSTERS}
-        datacenter = hopper | {Feature.TENSOR_MEMORY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
+        datacenter = ampere | {Feature.BULK_COPY, Feature.CLUSTERS, Feature.TENSOR_MEMORY, Feature.FLOAT128}
         consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
         mx = frozenset({"nvfp4", "mxfp4", "mxfp8"})
         rows = {
@@ -594,7 +656,7 @@ class NV(Target):
             "sm_107a": (327, datacenter, _RUBIN, mx, _NARROW_FP8),
         }
         opaque = frozenset({Opaque.MMA_SYNC, Opaque.CUBLAS_TF32, Opaque.CUBLAS_BF16X9, Opaque.CUBLAS_FP8_FAST})
-        measured_denormals = {"sm_89", "sm_120a"}
+        measured_denormals = {"sm_89", "sm_90a", "sm_120a"}
         return {
             arch: cls(
                 arch,
@@ -695,7 +757,6 @@ class Apple(Target):
         {op: _ATOMIC_INTS for op in ("add", "sub", "and", "or", "xor", "exch", "max", "min", "cas")}
     )
     no_float64: ClassVar[str] = "Apple GPUs have no 64-bit floating point"
-    unified_memory: ClassVar[bool] = True
     grid_items: ClassVar[bool] = True
     item_run: ClassVar[int] = 4
     family: int
@@ -740,7 +801,6 @@ class CPU(Target):
     loop_blocks: ClassVar[bool] = True
     contiguous_items: ClassVar[bool] = True
     unroll: ClassVar[int | None] = 4096
-    unified_memory: ClassVar[bool] = True
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(
         {op: _ATOMIC_INTS for op in ("add", "sub", "and", "or", "xor", "exch", "cas")}
     )

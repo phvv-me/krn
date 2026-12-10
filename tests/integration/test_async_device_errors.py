@@ -5,7 +5,7 @@ import pytest
 
 import krn
 from krn import Items, T, Vector, grid, host, kernel
-from krn.asyncio import drain
+from krn.asyncio import adrain
 
 LANES = 300
 
@@ -22,12 +22,12 @@ def fail_on_negative(x: Vector[T.f32], y: Vector[T.f32]) -> None:
 
 async def _wait_in_a_group(stream: host.Stream) -> None:
     async with asyncio.TaskGroup() as group:
-        group.create_task(drain([stream]))
+        group.create_task(adrain([stream]))
         group.create_task(asyncio.sleep(60))
 
 
 async def _cancel_a_started_wait(stream: host.Stream) -> None:
-    waiter = asyncio.ensure_future(drain([stream]))
+    waiter = asyncio.ensure_future(adrain([stream]))
     await asyncio.sleep(0)
     waiter.cancel()
     with pytest.raises(asyncio.CancelledError):

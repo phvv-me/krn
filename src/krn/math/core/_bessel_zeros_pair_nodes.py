@@ -7,7 +7,7 @@ from ._bessel_zero import _bessel_zero
 def _bessel_zeros_pair_nodes[F: fp](index: Vector[F], order: F, family: F, pair_order: F, pair_family: F, tol: F):
     z_out = empty_like(index)
     v_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         z = _bessel_zero(index[i] + 1.0, order, family, tol)
         z_out[i] = z
         v_out[i] = _bessel_value(z, pair_order, pair_family)

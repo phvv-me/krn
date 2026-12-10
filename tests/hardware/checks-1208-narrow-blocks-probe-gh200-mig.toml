@@ -1,0 +1,18 @@
+# What narrow-blocks.diff changes on Grace: tests/hardware/fail_blocks.py (the argmax over a dimension and a gather,
+# by `schedule.element_threads` and `schedule.unroll`; the unset row is the default the diff moves) on a quarter
+# GH200 (18 Grace cores), in the tree of stack.txt's lines (t120) and in the same with narrow-blocks.diff (nb), in
+# turn, twice: the argmax at 100 cubed with a gather of 10,000 and of 100,000 items, and at 300 cubed with a gather
+# of 1,000,000. Written on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-17.
+name = "krn-check-1208-narrow-blocks-probe-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:28:00"
+
+[[jobs]]
+name = "krn-check-1208-narrow-blocks-probe-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/narrow-blocks-probe-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/narrow-blocks-probe-gh200-mig && s=${LOCALDIR:-/tmp}/krn-nb-probe && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/t120 all > $p/stack-t120.log 2>&1 && sh tests/hardware/stack.sh $s/nb all narrow-blocks > $p/stack-nb.log 2>&1 && for round in 1 2; do for tree in t120 nb; do for pair in 100:10000 100:100000 300:1000000; do cd $s/$tree && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 240 python $r/tests/hardware/fail_blocks.py ${pair%:*} ${pair#*:} 100 > $p/$tree-$pair-$round.log 2>&1; echo "$tree $pair $round exit $?" >> $p/exits.txt; grep -a "unset), items a thread 16 (unset)" $p/$tree-$pair-$round.log | sed "s/^/$tree $round: /"; done; done; done; cat $p/exits.txt' '''

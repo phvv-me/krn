@@ -1,9 +1,11 @@
+import operator
 from collections.abc import Callable
 from math import prod
 from types import CapsuleType
 from typing import TYPE_CHECKING, overload
 from typing import Literal as L
 
+from ..errors import LayoutError
 from ..types.classes import Class
 from ..types.numbers.floating import FloatingPoint, Selector, fp
 from ..types.numbers.integer import Idx, Integer, i32, u1
@@ -223,8 +225,16 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def reshape(self, *shape: int) -> Tensor[E]: ...
     def reshape(self, *shape: int) -> Tensor[E]:
         """The same storage seen with another shape of as many elements."""
-        known = prod(extent for extent in shape if extent != -1)
-        return self._reshape(tuple(prod(self.shape) // known if extent == -1 else extent for extent in shape))
+        shape = tuple(map(operator.index, shape))
+        if any(extent < -1 for extent in shape) or shape.count(-1) > 1:
+            raise LayoutError(f"reshape {shape} requires nonnegative extents and at most one inferred extent")
+        if -1 in shape:
+            known = prod(extent for extent in shape if extent != -1)
+            size = prod(self.shape)
+            if known == 0 or size % known:
+                raise LayoutError(f"cannot infer an extent for reshape {self.shape} to {shape}")
+            shape = tuple(size // known if extent == -1 else extent for extent in shape)
+        return self._reshape(shape)
 
     def _reshape(self, shape: tuple[int, ...]) -> Tensor[E]:
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to view")

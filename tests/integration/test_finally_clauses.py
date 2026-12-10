@@ -34,29 +34,32 @@ def reraise_in_finally(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 def test_finally_runs_once_per_lane_and_the_uncaught_error_arrives_after_it_on_every_device() -> None:
     x = np.array([2.0, 0.0, 4.0, 8.0], np.float32)
     for device in krn.devices():
-        count = krn.zeros(4, dtype=T.f32, device=device)
-        with pytest.raises(ValueError) as caught:
-            cleanup[device](krn.tensor(x, device=device), count, launch=Items(4))
-            device.sync()
-        assert str(caught.value) == "zero"
-        np.testing.assert_array_equal(count.numpy(), [1.0, 1.0, 1.0, 1.0], err_msg=device.target.arch)
+        with device:
+            count = krn.zeros(4, dtype=T.f32, device=device)
+            with pytest.raises(ValueError) as caught:
+                cleanup(krn.tensor(x, device=device), count, launch=Items(4))
+                device.sync()
+            assert str(caught.value) == "zero"
+            np.testing.assert_array_equal(count.numpy(), [1.0, 1.0, 1.0, 1.0], err_msg=device.target.arch)
 
 
 def test_a_bare_raise_in_finally_rethrows_a_pending_error_on_every_device() -> None:
     for device in krn.devices():
-        out = krn.zeros(1, dtype=T.f32, device=device)
-        with pytest.raises(ValueError) as caught:
-            reraise_in_finally[device](krn.tensor(np.array([0.0], np.float32), device=device), out, launch=Items(1))
-            device.sync()
-        assert str(caught.value) == "zero", device.target.arch
-        np.testing.assert_array_equal(out.numpy(), [0.0], err_msg=device.target.arch)
+        with device:
+            out = krn.zeros(1, dtype=T.f32, device=device)
+            with pytest.raises(ValueError) as caught:
+                reraise_in_finally(krn.tensor(np.array([0.0], np.float32), device=device), out, launch=Items(1))
+                device.sync()
+            assert str(caught.value) == "zero", device.target.arch
+            np.testing.assert_array_equal(out.numpy(), [0.0], err_msg=device.target.arch)
 
 
 @pytest.mark.xfail(strict=True, reason="waits for the IL: exception regions (Try) are not built yet")
 def test_a_bare_raise_in_finally_without_a_pending_error_raises_runtime_error_on_every_device() -> None:
     for device in krn.devices():
-        out = krn.zeros(1, dtype=T.f32, device=device)
-        with pytest.raises(RuntimeError, match=re.escape("No active exception to reraise")):
-            reraise_in_finally[device](krn.tensor(np.array([2.0], np.float32), device=device), out, launch=Items(1))
-            device.sync()
-        np.testing.assert_array_equal(out.numpy(), [1.0], err_msg=device.target.arch)
+        with device:
+            out = krn.zeros(1, dtype=T.f32, device=device)
+            with pytest.raises(RuntimeError, match=re.escape("No active exception to reraise")):
+                reraise_in_finally(krn.tensor(np.array([2.0], np.float32), device=device), out, launch=Items(1))
+                device.sync()
+            np.testing.assert_array_equal(out.numpy(), [1.0], err_msg=device.target.arch)

@@ -11,12 +11,14 @@ its problem numbers as their provenance. It was `examples/kernelbench/` until th
 tests/bench/L1_047_sum_over_a_dimension/
   common.toml      declarative facts: KernelBench id, Milestone, Topics, [inputs], [sizes.*], [tolerance], [work], [unsupported], [provenance]
   common.py        reference(*inputs) -> expected, plain NumPy in float64 (the oracle); only when the toml cannot say it
+```
 
 ### A version file
 ```python
 @kernel
 def row_sum(x: Matrix[T.f32]) -> Vector[T.f32]:
     return x.sum(axis=1)
+```
 
 ### Sizes
 `[sizes.kb]` is KernelBench's own shapes, `[sizes.mid]` about one eighth of their bytes (the same row length with an eighth of the rows, so the kernel keeps kb's structure; a bandwidth-bound run lasts about 4 ms on the M4 Pro and under 1 ms on a 3 TB/s card, which is why a card round may need a larger mid), and `[sizes.small]` a smoke size that fits any device. The rule, stated once: a run times the largest of `kb` and `mid` whose `[work]` bytes are at most 40 percent of the device's memory, and `small` always runs too, against the full reference. The class that ran is recorded, so a table shows which machines ran which size and never mixes them.
@@ -35,7 +37,10 @@ Owner, 2026-11-11: correctness and the smallest code first; the profiler explain
 4. A card round with the same folders on silo, pedro-cvlab and crimson; Triton, CuTe and cuTile versions on the cards.
 
 ### Running on many machines
-One command, `kbench run` (2026-11-24, `kbench.run`, settings in `krn/krn.py/kbench.toml`): `mb run kbench run <examples> --on crimson,pedro-cvlab,silo --languages ...` submits one mb job per host, all before it waits on any, each running the languages' environments one after another (krn's in `krn`, the competitors in `bench`), held to the card `kbench.toml` names (crimson's GPU 1 by UUID) and its device labels; the rows come home into `tmp/bench/runs/<UTC time>-<host>/` through the lake and the table prints, each row's steady time beside its ratio to the fastest correct competitor. `--size small,kb` runs exactly those classes, `--set n=4096` one size over the largest, `--seed` other inputs, `--profile` the kernels. Without `--on` it runs here. `mb run krn-bench-hosts` is that command over every example. The hand-written batches it replaces (`bench.toml`, `bench-competitors.toml`, `bench-tuned.toml`) are gone. gold (GB10) and purple join when their `mb host setup <host> --env krn` passes; miyabi-g for the big sizes through its PBS queue once unlocked.
+
+From the projects workspace, use `mb run --on <host> --env <environment> pytest krn/krn.py/tests/bench/<folder>` for a single run. Select versions with `--bench-languages`, devices with `--bench-places` and sizes with `--bench-size`. To vary inputs or profile a kernel, use `--bench-set`, `--bench-seed` or `--bench-profile`.
+
+For queued campaigns, submit the same pytest arguments with `mb job submit`. Assign each replicate a `--bench-session` and a `--bench-json` directory, and pass that directory to Mainboard’s `--fetch` for collection. Keep one benchmark folder per pytest process. The [campaign ledger](board-campaigns.md) records the hosts and environments used in each round.
 
 ### Which hardware ran it
 Owner, 2026-11-11: "We need to be clear on the results of each benchmark the hardware it ran, cpu or gpu." Every record says what executed the measured code, not only what machine it sat on: `ran_on` (`gpu`, `cpu`, or `unknown` where no probe can tell) and `device` (the device name, e.g. `Apple M4 Pro GPU`, `Apple M4 Pro CPU, 12 cores`, `NVIDIA GeForce RTX 4090`), beside the machine's `cpu` and `gpu` facts. The language adapter reads it from the framework after the call, never from the file name: torch from the tensor's device, JAX from the result's device (`cpu` on a Mac), CuPy, Triton, CuTe, cuTile, Helion, numba-cuda and Pallas are GPU, numba and NumPy are CPU, MLX and Metal.jl are the Apple GPU, TileLang from the device its output tensor lives on (the device its kernel compiled for, since its JIT object is not reachable from the call), Taichi from the arch it initialized and Warp from the device of the array it wrote, Mojo and Julia as their drivers report. Every table prints a `Runs on` column beside each row; the leaderboards partition by it, so a CPU row is never ranked against a GPU row without the label, and a page states at its head the machine's CPU and GPU. A version that silently fell back to the CPU is a failed row (`ran_on` differs from what the version declared for the machine), not a slow one.

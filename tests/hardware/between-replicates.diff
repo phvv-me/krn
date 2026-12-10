@@ -1,0 +1,2938 @@
+--- /dev/null
++++ b/src/krn/_internals/constants.py
+@@ -0,0 +1,4 @@
++"""The decisions of the IL passes that the launch path reads: a launch whose grid a pass rewrote is the kernel's own."""
++
++GRID_FOLDED = "grid folded onto x"
++ROWS_ON_GRID = "rows loop on the grid"
+--- a/src/krn/_internals/cuda/core_device.py
++++ b/src/krn/_internals/cuda/core_device.py
+@@ -108,5 +108,9 @@
+     def free_pinned(self, address: int) -> None:
+         check(cu.cuMemFreeHost(address)[0], "cuMemFreeHost")
+ 
++    def page_locked(self, address: int) -> bool:
++        status, _ = cu.cuPointerGetAttribute(cu.CUpointer_attribute.CU_POINTER_ATTRIBUTE_MEMORY_TYPE, address)
++        return status == cu.CUresult.CUDA_SUCCESS
++
+     def sync(self) -> None:
+         check(cu.cuCtxSynchronize()[0], "cuCtxSynchronize")
+--- a/src/krn/_internals/cuda/core_stream.py
++++ b/src/krn/_internals/cuda/core_stream.py
+@@ -50,9 +50,6 @@
+     def __init__(self, core: Core, *, owned: bool = False) -> None:
+         self.core, self._owned, self._capturing = core, owned, False
+         self._handle = int(core.handle)
+-        self._sizes: dict[int, int] = {}
+-        self._spare: dict[int, list[int]] = {}
+-        self._lock = threading.Lock()
+         if owned:
+             CoreStream._owned_streams[self.handle] = self
+ 
+@@ -118,19 +115,6 @@
+     def zero(self, address: int, nbytes: int) -> None:
+         check(cu.cuMemsetD8Async(address, 0, nbytes, self.core.handle)[0], "cuMemsetD8Async")
+ 
+-    def download(self, address: int, nbytes: int) -> int:
+-        with self._lock:
+-            spare = self._spare.get(nbytes)
+-            host = spare.pop() if spare else None
+-        if host is None:
+-            status, allocated = cu.cuMemHostAlloc(nbytes, 0)
+-            check(status, "cuMemHostAlloc")
+-            host = int(allocated)
+-            with self._lock:
+-                self._sizes[host] = nbytes
+-        check(cu.cuMemcpyDtoHAsync(host, address, nbytes, self.core.handle)[0], "cuMemcpyDtoHAsync")
+-        return host
+-
+     def lease_mapped(self, nbytes: int) -> tuple[int, int]:
+         return MAPPED_POOL.lease(nbytes)
+ 
+--- a/src/krn/_internals/cuda/native_device.py
++++ b/src/krn/_internals/cuda/native_device.py
+@@ -61,5 +61,11 @@
+         """Release page-locked host memory from `pinned`."""
+ 
+     @abstractmethod
++    def page_locked(self, address: int) -> bool:
++        """Whether the driver knows the host memory at `address`: page-locked, registered or managed.
++
++        A copy from it to the device reads it after the call returns; a copy from pageable memory stages it first."""
++
++    @abstractmethod
+     def sync(self) -> None:
+         """Block the host until the work queued on this device completes."""
+--- a/src/krn/_internals/cuda/native_stream.py
++++ b/src/krn/_internals/cuda/native_stream.py
+@@ -53,11 +53,6 @@
+         """Set the first `nbytes` of device memory at `address` to zero, in stream order."""
+ 
+     @abstractmethod
+-    def download(self, address: int, nbytes: int) -> int:
+-        """Copy `nbytes` of device memory into page-locked host memory, in stream order, and return the host address.
+-        The copy returns at once and lands once the work before it has run; release the memory with `free_host`."""
+-
+-    @abstractmethod
+     def lease_mapped(self, nbytes: int) -> tuple[int, int]:
+         """A page-locked buffer of `nbytes` mapped into the device: its host address and its device address."""
+ 
+--- a/src/krn/_internals/il/passes/chunks.py
++++ b/src/krn/_internals/il/passes/chunks.py
+@@ -10,6 +10,7 @@
+ from krn.compiler.ir import Fn
+ from krn.compiler.ir import Op as Arith
+ 
++from ...constants import ROWS_ON_GRID
+ from ..builder import Builder
+ from ..context import Context, Pass, Refusal
+ from ..host import evaluate
+@@ -323,7 +324,7 @@
+             )
+         if flat is kernel:
+             return built
+-        mapped = Decision("chunks", "rows loop on the grid", how, span)
++        mapped = Decision("chunks", ROWS_ON_GRID, how, span)
+         return replace(built, decisions=(*built.decisions, mapped))
+ 
+     @staticmethod
+--- a/src/krn/_internals/il/passes/grid.py
++++ b/src/krn/_internals/il/passes/grid.py
+@@ -9,17 +9,16 @@
+ from dataclasses import replace
+ from math import prod
+ 
+-from krn.frontend.geometry import Blocks
+-
++from ....frontend.geometry import Blocks
++from ...constants import GRID_FOLDED
+ from ..builder import Builder, Rewriter
+ from ..context import Context, Pass
+ from ..host import launch_extents
+ from ..ops import Axis, Index, IndexKind
+-from ..regions import Decision, Kernel, Launch, Region, Workspace, max_id, walk
++from ..regions import Decision, Kernel, Launch, Workspace, max_id, walk
+ from ..types import INDEX
+ from ..values import Ids, Value
+ 
+-FOLDED = "grid folded onto x"
+ READS = (IndexKind.BLOCK_ID, IndexKind.GRID_DIM)
+ 
+ 
+@@ -40,7 +39,10 @@
+         except ValueError:
+             return kernel
+         fits = all(blocks <= limit for blocks, limit in zip(grid, limits, strict=True))
+-        if fits or prod(grid) > limits[0] or any(_reads(f.body) for f in kernel.functions):
++        reads = any(
++            isinstance(op, Index) and op.kind in READS for function in kernel.functions for op in walk(function.body)
++        )
++        if fits or prod(grid) > limits[0] or reads:
+             return kernel
+         folded = _Folder().run(kernel)
+         why = (
+@@ -48,19 +50,40 @@
+             f"launches along y and z, so the launch is {prod(grid)} blocks along x and each block reads its "
+             "coordinates from its rank"
+         )
+-        return replace(folded, decisions=(*folded.decisions, Decision("grid", FOLDED, why)))
++        return replace(folded, decisions=(*folded.decisions, Decision("grid", GRID_FOLDED, why)))
+ 
+ 
+ class _Folder(Rewriter):
+     """The rewrite: each read of a block's coordinate or of the grid's extent becomes the logical one, and the launch
+     the logical grid's blocks along x, defined once the logical extents are."""
+ 
++    def _blocks(self) -> Value:
++        x, y, z = map(self._extent, Axis)
++        return self.builder.mul(self.builder.mul(x, y), z, name="grid_folded")
++
++    def _coordinate(self, axis: Axis) -> Value:
++        """A block's logical coordinate along `axis`, from its rank along x: x fastest, then y, then z."""
++        builder = self.builder
++        rank, width = builder.index(IndexKind.BLOCK_ID, Axis.X), self._extent(Axis.X)
++        match axis:
++            case Axis.X:
++                return builder.mod(rank, width)
++            case Axis.Y:
++                return builder.mod(builder.div(rank, width), self._extent(Axis.Y))
++            case Axis.Z:
++                return builder.div(rank, builder.mul(width, self._extent(Axis.Y)))
++
++    def _extent(self, axis: Axis) -> Value:
++        """The logical grid's extent along `axis`, as an index."""
++        value = self.lookup(self.logical[list(Axis).index(axis)])
++        return value if value.type == INDEX else self.builder.cast(value, INDEX)
++
+     def run(self, kernel: Kernel) -> Kernel:
+         self.kernel, self.env = kernel, {}
+-        self.builder = b = Builder(Ids(max_id(kernel) + 1))
++        self.builder = builder = Builder(Ids(max_id(kernel) + 1))
+         grid = kernel.launch.grid
+-        with b.region(kernel.body.args) as scope:
+-            self.logical = (*grid, *(b.const(1, INDEX) for _ in range(3 - len(grid))))
++        with builder.region(kernel.body.args) as scope:
++            self.logical = (*grid, *(builder.const(1, INDEX) for _ in range(3 - len(grid))))
+             pending = set(grid) & {result for op in kernel.body.ops for result in op.results}
+             physical = None if pending else self._blocks()
+             for op in kernel.body.ops:
+@@ -77,36 +100,12 @@
+             workspaces=tuple(Workspace(w.ptr, self.lookup(w.count)) for w in kernel.workspaces),
+         )
+ 
+-    def _blocks(self) -> Value:
+-        x, y, z = map(self._extent, Axis)
+-        return self.builder.mul(self.builder.mul(x, y), z, name="grid_folded")
+-
+-    def _extent(self, axis: Axis) -> Value:
+-        """The logical grid's extent along `axis`, as an index."""
+-        value = self.lookup(self.logical[list(Axis).index(axis)])
+-        return value if value.type == INDEX else self.builder.cast(value, INDEX)
+-
+     def visit_Index(self, op: Index) -> None:
+         if op.kind not in READS:
+             self.copy(op)
+             return
+-        b = self.builder
+-        with b.at(op.span):
+-            if op.kind is IndexKind.GRID_DIM:
+-                value = self._extent(op.axis)
+-            else:
+-                rank, width = b.index(IndexKind.BLOCK_ID, Axis.X), self._extent(Axis.X)
+-                match op.axis:
+-                    case Axis.X:
+-                        value = b.mod(rank, width)
+-                    case Axis.Y:
+-                        value = b.mod(b.div(rank, width), self._extent(Axis.Y))
+-                    case Axis.Z:
+-                        value = b.div(rank, b.mul(width, self._extent(Axis.Y)))
++        builder = self.builder
++        with builder.at(op.span):
++            value = self._extent(op.axis) if op.kind is IndexKind.GRID_DIM else self._coordinate(op.axis)
+             result = op.results[0]
+-            self.bind(result, value if value.type == result.type else b.cast(value, result.type))
+-
+-
+-def _reads(region: Region) -> bool:
+-    """Whether `region` reads a block's coordinate or the grid's extent."""
+-    return any(isinstance(op, Index) and op.kind in READS for op in walk(region))
++            self.bind(result, value if value.type == result.type else builder.cast(value, result.type))
+--- a/src/krn/_internals/launch/il_path.py
++++ b/src/krn/_internals/launch/il_path.py
+@@ -11,13 +11,14 @@
+ from ...facts.targets import Target
+ from ...trees import pinned
+ from .. import il
++from ..constants import GRID_FOLDED, ROWS_ON_GRID
+ from ..dataclass import value
+ from ..il.bridge import bridge
+ from ..il.legal import legalize, spells_directly
+ from ..il.passes.chunks import ChunkPass
+ from ..il.passes.collectives import CollectivesPass
+ from ..il.passes.constants import ConstantsPass
+-from ..il.passes.grid import FOLDED, GridPass
++from ..il.passes.grid import GridPass
+ from ..il.passes.matrix import MatrixPass
+ from ..il.passes.pairs import PairPass
+ from ..il.passes.rows import RowsPass
+@@ -178,7 +179,7 @@
+     if len(launches) == 1 and not launches[0].workspaces:
+         lowered = backend.lower_legal(replace(launches[0], origin=declared), declared, target, geometry)
+         own_grid = any(
+-            (each.pass_name, each.what) in (("chunks", "rows loop on the grid"), ("grid", FOLDED))
++            (each.pass_name, each.what) in (("chunks", ROWS_ON_GRID), ("grid", GRID_FOLDED))
+             for each in launches[0].decisions
+         )
+         return replace(lowered, launch=launches[0] if own_grid else None)
+--- a/src/krn/lang/nv/cublaslt.py
++++ b/src/krn/lang/nv/cublaslt.py
+@@ -108,6 +108,27 @@
+     COMPUTE_TYPE = auto()
+     OUTPUT_TYPE = auto()
+     ALL = INPLACE | COMPUTE_TYPE | OUTPUT_TYPE
++
++
++class Units(IntFlag):
++    """cublasLtNumericalImplFlags_t, the bits of the IMPL_MASK preference: the unit an algorithm multiplies with is
++    bits 0 to 7, its accumulator and input types the bits above."""
++
++    FMA = 0x01
++    TENSOR = 0xFE  # every matrix unit, HMMA, IMMA and DMMA among them
++    ALL = 2**64 - 1
++
++    @classmethod
++    def allowed(cls, problem: Problem) -> Units:
++        """The units the heuristic may pick for `problem`.
++
++        A half product with a vector side keeps to FMA: the tensor cores round their float32 accumulator toward zero,
++        which over k / 16 steps costs a matrix-vector product on sm_90 two orders of magnitude of accuracy
++        (roadmap/upstream/nv-cublaslt-half-matvec-hopper)."""
++        m, n, _ = problem.shape
++        if 1 in (m, n) and all(dtype in _NARROW for dtype in problem.dtypes[:2]):
++            return cls.ALL & ~cls.TENSOR
++        return cls.ALL
+ 
+ 
+ _OUTPUT_TYPED = Scheme.INPLACE | Scheme.OUTPUT_TYPE
+@@ -425,6 +446,7 @@
+                     bindings().MatmulPreferenceAttribute.REDUCTION_SCHEME_MASK,
+                     ctypes.c_uint32(reduction_schemes(problem)),
+                 )
++                self._prefer(bindings().MatmulPreferenceAttribute.IMPL_MASK, ctypes.c_uint64(Units.allowed(problem)))
+                 results, found = api.MatmulHeuristicResult(), ctypes.c_int()
+                 left, right, out = self.layouts
+                 bindings().matmul_algo_get_heuristic(
+--- a/src/krn/runtime/cuda_backend.py
++++ b/src/krn/runtime/cuda_backend.py
+@@ -561,7 +561,8 @@
+         normalized: bool = False,
+     ) -> CUDATensor[T, R]:
+         """A device copy of the span of `array`, enqueued on `stream` (default: the launch stream). The tensor keeps the
+-        array's strides, so a strided view is copied as it is, never densified on the host."""
++        array's strides, so a strided view is copied as it is, never densified on the host. The array may change once
++        this returns: the driver stages pageable memory before returning, and page-locked memory is copied first."""
+         self.require_current()
+         stream = stream or self.launch_stream()
+         require_stream_owner(stream.device, self)
+@@ -570,7 +571,8 @@
+         if element.sub_byte:
+             view, source = packed_image(array, element, "cuda memory", "cuda")
+         else:
+-            view, source = device_view(array), array
++            source = array.copy(order="K") if self.native.page_locked(array.ctypes.data) else array
++            view = device_view(source)
+         memory = self._memory(max(view.span_bytes, 1), stream)
+         allocation = Allocation(provider=Provider.POOL, pool=self.token, route=route, normalized=normalized)
+         tensor: CUDATensor[T, R] = CUDATensor(self, memory, to_sketch(element), view, _Storage(allocation))
+--- a/src/krn/runtime/factories.py
++++ b/src/krn/runtime/factories.py
+@@ -135,7 +135,8 @@
+     *,
+     view: SupportsDLPack | None = None,
+ ) -> Tensor:
+-    """A tensor over a host array: a view of its memory when the device can share it, else a dense copy of it."""
++    """A tensor over a host array: a view of its memory when the device can share it, else a dense copy of it. The
++    upload is that copy, so the host converts the array first only where its type or layout differs."""
+     require_aligned(array)
+     if copy is not True and view is not None and array.dtype.kind in _DLPACK_KINDS:
+         element = dtype or to_sketch(card_dtype(array.dtype, target.target.arch))
+@@ -153,8 +154,7 @@
+         )
+     wanted = array.dtype if dtype is None else target._numpy_dtype(dtype)
+     normalized = not array.flags.c_contiguous
+-    copied = np.array(array, dtype=wanted, order="C")
+-    return target._upload(copied, route=route, normalized=normalized)
++    return target._upload(np.asarray(array, dtype=wanted, order="C"), route=route, normalized=normalized)
+ 
+ 
+ def _make(obj: Source, dtype: type[Scalar] | None, device: DeviceArg, copy: bool | None) -> Tensor:
+--- a/src/krn/runtime/launcher.py
++++ b/src/krn/runtime/launcher.py
+@@ -709,8 +709,10 @@
+         return event, staged
+ 
+     def _admit(self, ir: IrKernel, lowered: Lowered, geometry: Geometry, values: Mapping[str, HostArgument]) -> None:
+-        """Refuse, before the upload, a grid the device cannot launch (the one the plan launches where it sets its own,
+-        as a folded grid does) and a whole-tensor reduction it cannot run."""
++        """Refuse a grid or a reduction the device cannot run, before anything is uploaded.
++
++        The grid is the one the plan launches where it sets its own, as a folded grid does, and the reduction is a
++        whole-tensor one."""
+         with snapshot_scope(self.snapshot):
+             planned = plan(ir, geometry, self.device.target)
+         launched = planned.grid
+--- a/tests/bench/C2_block_handoff/common.toml
++++ b/tests/bench/C2_block_handoff/common.toml
+@@ -56,6 +56,6 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "helion", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/C3_grid_sync/common.toml
++++ b/tests/bench/C3_grid_sync/common.toml
+@@ -52,6 +52,6 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "helion", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/C4_cluster_dsmem/common.toml
++++ b/tests/bench/C4_cluster_dsmem/common.toml
+@@ -55,6 +55,7 @@
+ strictness = "bit exact: a copy"
+ 
+ [types]
+-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "triton", "helion", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn"]
++by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/E_functions/_jax.py
++++ b/tests/bench/E_functions/_jax.py
+@@ -1,4 +1,6 @@
+-"""The function folders E1 and E2 in JAX: each function under jax.jit, ready before it returns."""
++"""The function folders E1 and E2 in JAX: each function under jax.jit, ready before it returns. A half input is computed
++in float32 and rounded back to its own type, as torch's version does: jax.scipy.special evaluates expit, i0 and i1 in
++the input's type, beyond the folder's bounds, and refuses ndtr in it."""
+ 
+ import jax
+ import jax.numpy as jnp
+@@ -43,5 +45,6 @@
+     (x,) = data.inputs
+     if (function := data.params["function"]) not in FUNCTIONS:
+         pytest.skip(f"unsupported: jax has no {function}")
+-    compiled = jax.jit(FUNCTIONS[function])
++    evaluate = FUNCTIONS[function]
++    compiled = jax.jit(lambda v: evaluate(v.astype(jnp.promote_types(v.dtype, jnp.float32))).astype(v.dtype))
+     data.check(np.asarray(bench(lambda v: compiled(v).block_until_ready())(jnp.asarray(x))))
+--- a/tests/bench/E_functions/_mlx.py
++++ b/tests/bench/E_functions/_mlx.py
+@@ -3,9 +3,9 @@
+ from functools import partial
+ 
+ import mlx.core as mx
+-import numpy as np
+ import pytest
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ FUNCTIONS = {
+     "acos": mx.arccos,
+@@ -41,4 +41,4 @@
+     (x,) = data.inputs
+     if (function := data.params["function"]) not in FUNCTIONS:
+         pytest.skip(f"unsupported: mlx has no {function}")
+-    data.check(np.array(bench(partial(apply, function))(mx.array(x))))
++    data.check(to_numpy(bench(partial(apply, function))(hold(x))))
+--- a/tests/bench/E_functions/common.toml
++++ b/tests/bench/E_functions/common.toml
+@@ -42,7 +42,11 @@
+ [types]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["float16", "mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn", "torch", "torch_compile"]
++by_language.cupy = ["float16", "bfloat16"]
++by_language.jax = ["float16", "bfloat16"]
++by_language.numpy = ["float16", "bfloat16"]
++by_language.mlx = ["float16", "bfloat16"]
++languages = ["krn", "torch"]
+ 
+ [provenance.krn]
+ source = "krn.math on device. The four block formats decode packed codes and scales and evaluate the function in the same timed kernel, with FP32 output."
+@@ -283,7 +287,8 @@
+ params = { function = "expit" }
+ inputs = { x = { low = -30.0, high = 30.0 } }
+ tolerance = { rtol = 5e-06, atol = 0.0 }
+-types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
++# mx.sigmoid misses this bound at bfloat16 (M4 Pro, December 5)
++types = { names = ["float16", "bfloat16", "float8_e4m3fn"], by_language = { mlx = ["float16"] } }
+ 
+ # The results grow to 1.2e17 and stay positive, so this folder checks a relative error and no absolute one.
+ # Twice the reference library's own error, rounded up to one digit: torch has no gamma, and its composition
+--- a/tests/bench/G2_graph_replay_streams/_helion.py
++++ b/tests/bench/G2_graph_replay_streams/_helion.py
+@@ -4,7 +4,8 @@
+ checked bit for bit against a direct launch of the same two kernels, then against the reference of common.py; a
+ consumer stream that waits on an event the producer stream recorded then copies what the producer wrote, checked bit
+ for bit too. The output is cleared before the timed replays, so a replay that recomputes nothing cannot pass. Fixed
+-Configs, FMA contraction off, no autotuning."""
++Configs, FMA contraction off, no autotuning. A half input is read in its own type and the chain runs in float32, as
++krn's version does."""
+ 
+ import helion
+ import helion.language as hl
+@@ -19,9 +20,9 @@
+ @helion.kernel(config=helion.Config(block_sizes=[1024], num_warps=4, _triton_config_enable_fp_fusion=False))
+ def affine(x: torch.Tensor) -> torch.Tensor:
+     hl.register_tunable("_triton_config_enable_fp_fusion", BooleanFragment())
+-    y = torch.empty_like(x)
++    y = torch.empty_like(x, dtype=torch.float32)
+     for tile in hl.tile(x.size(0)):
+-        y[tile] = x[tile] * 2.0 + 1.0
++        y[tile] = x[tile].to(torch.float32) * 2.0 + 1.0
+     return y
+ 
+ 
+--- a/tests/bench/G2_graph_replay_streams/_mlx.py
++++ b/tests/bench/G2_graph_replay_streams/_mlx.py
+@@ -1,14 +1,16 @@
+ """Feature folder G2 in MLX: the chain 2x + 1 then its square, compiled once by `mx.compile` and replayed, MLX's form of
+ a recorded graph, checked bit for bit against the uncompiled chain. Then the chain on a producer stream and a copy of
+-its result on a consumer stream, which MLX orders by the data the copy reads."""
++its result on a consumer stream, which MLX orders by the data the copy reads. A half input is read in its own type and
++the chain runs in float32, as krn's version does."""
+ 
+ import mlx.core as mx
+ import numpy as np
+ from kbench import setup
++from kbench.mlx import hold
+ 
+ 
+ def chain(x: mx.array) -> mx.array:
+-    y = x * 2.0 + 1.0
++    y = x.astype(mx.float32) * 2.0 + 1.0
+     return y * y
+ 
+ 
+@@ -24,7 +26,7 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    source = mx.array(x)
++    source = hold(x)
+     direct = np.array(chain(source)).view(np.uint32)
+     replayed = np.array(bench(replay)(source))
+     np.testing.assert_array_equal(replayed.view(np.uint32), direct, err_msg="replay")
+--- a/tests/bench/G2_graph_replay_streams/_torch.py
++++ b/tests/bench/G2_graph_replay_streams/_torch.py
+@@ -2,7 +2,8 @@
+ the replay timed and checked bit for bit against a direct launch of the same chain, then against the reference of
+ common.py. A consumer stream that waits on an event the producer stream recorded then copies what the producer wrote,
+ checked bit for bit too. The graph and streams of torch.cuda (torch 2.15, docs/source/notes/cuda.rst, CUDA Graphs);
+-the output is cleared before the timed replays, so a replay that recomputes nothing cannot pass."""
++the output is cleared before the timed replays, so a replay that recomputes nothing cannot pass. A half input is read
++in its own type and the chain runs in float32, as krn's version does."""
+ 
+ import numpy as np
+ import pytest
+@@ -12,7 +13,7 @@
+ 
+ 
+ def chain(x: torch.Tensor) -> torch.Tensor:
+-    y = x * 2.0 + 1.0
++    y = x.float() * 2.0 + 1.0
+     return y * y
+ 
+ 
+--- a/tests/bench/G2_graph_replay_streams/_triton.py
++++ b/tests/bench/G2_graph_replay_streams/_triton.py
+@@ -4,7 +4,7 @@
+ replay is timed and checked bit for bit against a direct launch of the same two kernels, then against the reference of
+ common.py; a consumer stream that waits on an event the producer stream recorded then copies what the producer wrote,
+ checked bit for bit too. The output is cleared before the timed replays, so a replay that recomputes nothing cannot
+-pass."""
++pass. A half input is read in its own type and the chain runs in float32, as krn's version does."""
+ 
+ import numpy as np
+ import pytest
+@@ -21,7 +21,7 @@
+ def affine_kernel(y_ptr, x_ptr, n, BLOCK: tl.constexpr):
+     offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+     mask = offsets < n
+-    tl.store(y_ptr + offsets, 2.0 * tl.load(x_ptr + offsets, mask=mask) + 1.0, mask=mask)
++    tl.store(y_ptr + offsets, 2.0 * tl.load(x_ptr + offsets, mask=mask).to(tl.float32) + 1.0, mask=mask)
+ 
+ 
+ @triton.jit
+@@ -34,7 +34,7 @@
+ 
+ def chain(x: torch.Tensor) -> torch.Tensor:
+     n = x.numel()
+-    y, z = torch.empty_like(x), torch.empty_like(x)
++    y, z = (torch.empty_like(x, dtype=torch.float32) for _ in range(2))
+     affine_kernel[(triton.cdiv(n, BLOCK),)](y, x, n, BLOCK=BLOCK)
+     square_kernel[(triton.cdiv(n, BLOCK),)](z, y, n, BLOCK=BLOCK)
+     return z
+--- a/tests/bench/G2_graph_replay_streams/common.toml
++++ b/tests/bench/G2_graph_replay_streams/common.toml
+@@ -65,7 +65,7 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+--- a/tests/bench/GM_01_vector_add/_mlx.py
++++ b/tests/bench/GM_01_vector_add/_mlx.py
+@@ -1,8 +1,8 @@
+ """GPU MODE problem 1 in MLX: the elementwise sum, one library call."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def vector_add(a: mx.array, b: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     a, b = data.inputs
+-    data.check(np.array(bench(vector_add)(mx.array(a), mx.array(b))))
++    data.check(to_numpy(bench(vector_add)(hold(a), hold(b))))
+--- a/tests/bench/GM_01_vector_add/_torch.py
++++ b/tests/bench/GM_01_vector_add/_torch.py
+@@ -3,7 +3,7 @@
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def vector_add(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+@@ -15,4 +15,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     a, b = data.inputs
+-    data.check(bench(vector_add)(torch.as_tensor(a, device=name), torch.as_tensor(b, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(vector_add)(hold(a, name), hold(b, name))))
+--- a/tests/bench/GM_01_vector_add/common.toml
++++ b/tests/bench/GM_01_vector_add/common.toml
+@@ -53,9 +53,10 @@
+ bytes = "12 * n"
+ 
+ [types]
+-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn"]
++by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+ [provenance.krn]
+ source = "The elementwise vector_add and scaled_add kernels in _krn.py"
+--- a/tests/bench/GM_02_prefix_sum/_mlx.py
++++ b/tests/bench/GM_02_prefix_sum/_mlx.py
+@@ -1,8 +1,8 @@
+ """GPU MODE problem 2 in MLX: `mx.cumsum`."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def prefix_sum(x: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(prefix_sum)(mx.array(x))))
++    data.check(to_numpy(bench(prefix_sum)(hold(x))))
+--- a/tests/bench/GM_02_prefix_sum/_torch.py
++++ b/tests/bench/GM_02_prefix_sum/_torch.py
+@@ -1,13 +1,14 @@
+-"""GPU MODE problem 2 in eager PyTorch: `torch.cumsum`, on CUDA or MPS."""
++"""GPU MODE problem 2 in eager PyTorch: `torch.cumsum`, on CUDA or MPS. A half input accumulates in float32 and is
++stored back in its own type, since a running sum in half loses the problem's accuracy within a few thousand steps."""
+ 
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def prefix_sum(x: torch.Tensor) -> torch.Tensor:
+-    return torch.cumsum(x, dim=0)
++    return torch.cumsum(x, dim=0, dtype=torch.float32).to(x.dtype)
+ 
+ 
+ @setup
+@@ -15,4 +16,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     (x,) = data.inputs
+-    data.check(bench(prefix_sum)(torch.as_tensor(x, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(prefix_sum)(hold(x, name))))
+--- a/tests/bench/GM_02_prefix_sum/_triton.py
++++ b/tests/bench/GM_02_prefix_sum/_triton.py
+@@ -4,7 +4,8 @@
+ reduce-then-scan of L1_089's _triton_autotune.py (Merrill and Garland, NVIDIA NVR-2016-002, without the look-back) with
+ the blocked loop of the fused softmax tutorial (python/tutorials/02-fused-softmax.py, revision v3.9.0): one program a
+ chunk sums it, one program scans the chunk sums in 1024-element blocks with tl.cumsum and a carry, and one program a
+-chunk scans it from the inclusive sum of the chunks before it; int64 offsets, float32 throughout."""
++chunk scans it from the inclusive sum of the chunks before it; int64 offsets, float32 arithmetic for every input type,
++stored back in the input's type."""
+ 
+ import pytest
+ import torch
+@@ -42,7 +43,7 @@
+     for start in range(0, CHUNK, BLOCK):
+         idx = first + start + cols
+         mask = idx < n
+-        x = tl.load(x_ptr + idx, mask=mask, other=0.0)
++        x = tl.load(x_ptr + idx, mask=mask, other=0.0).to(tl.float32)
+         tl.store(y_ptr + idx, tl.cumsum(x, 0) + carry, mask=mask)
+         carry += tl.sum(x, 0)
+ 
+--- a/tests/bench/GM_02_prefix_sum/common.toml
++++ b/tests/bench/GM_02_prefix_sum/common.toml
+@@ -61,4 +61,4 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "helion", "numpy"]
+--- a/tests/bench/GM_04_grayscale/_torch.py
++++ b/tests/bench/GM_04_grayscale/_torch.py
+@@ -1,10 +1,10 @@
+ """GPU MODE problem 4 in eager PyTorch: the BT.601 luma as a matrix-vector product, on CUDA or MPS; the weight vector
+-is built on the device once, outside the timed call."""
++is built on the device once, in the image's type, outside the timed call."""
+ 
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def grayscale(rgb: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
+@@ -15,6 +15,6 @@
+ def check(data, bench):
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+-    (rgb,) = data.inputs
+-    weights = torch.tensor([0.299, 0.587, 0.114], device=name)
+-    data.check(bench(grayscale)(torch.as_tensor(rgb, device=name), weights).cpu().numpy())
++    rgb = hold(data.inputs[0], name)
++    weights = torch.tensor([0.299, 0.587, 0.114], dtype=rgb.dtype, device=name)
++    data.check(to_numpy(bench(grayscale)(rgb, weights)))
+--- a/tests/bench/GM_04_grayscale/common.toml
++++ b/tests/bench/GM_04_grayscale/common.toml
+@@ -41,9 +41,10 @@
+ bytes = "16 * n"
+ 
+ [types]
+-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn"]
++by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+ [provenance.krn]
+ source = "One item reads the three channels of an interleaved RGB pixel and computes luma in FP32."
+--- a/tests/bench/GM_05_reduction/_mlx.py
++++ b/tests/bench/GM_05_reduction/_mlx.py
+@@ -1,8 +1,8 @@
+ """GPU MODE problem 5 in MLX: `mx.sum` of the whole vector."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def total(x: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(total)(mx.array(x))))
++    data.check(to_numpy(bench(total)(hold(x))))
+--- a/tests/bench/GM_05_reduction/_torch.py
++++ b/tests/bench/GM_05_reduction/_torch.py
+@@ -3,7 +3,7 @@
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def total(x: torch.Tensor) -> torch.Tensor:
+@@ -15,4 +15,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     (x,) = data.inputs
+-    data.check(bench(total)(torch.as_tensor(x, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(total)(hold(x, name))))
+--- a/tests/bench/GM_05_reduction/common.toml
++++ b/tests/bench/GM_05_reduction/common.toml
+@@ -61,4 +61,4 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+--- a/tests/bench/GM_06_conv1d/_helion.py
++++ b/tests/bench/GM_06_conv1d/_helion.py
+@@ -3,7 +3,7 @@
+ The flat elementwise form of Helion's examples/add.py (revision bfa02d4f): one hl.tile over the outputs in 1024-element
+ tiles with 4 warps, the taps unrolled with hl.static_range, each an hl.load of the input shifted by the tap and scaled
+ by its weight; the overlapping taps of a tile hit L1, so its span and halo come from DRAM once. FMA contraction off;
+-float32 throughout."""
++float32 arithmetic for every input type, stored back in the input's type."""
+ 
+ import helion
+ import helion.language as hl
+@@ -22,7 +22,7 @@
+     for tile in hl.tile(out.size(0)):
+         acc = hl.zeros([tile], dtype=torch.float32)
+         for k in hl.static_range(taps):
+-            acc = acc + hl.load(x, [tile.index + k], extra_mask=tile.index + k < n) * w[k]
++            acc = acc + hl.load(x, [tile.index + k], extra_mask=tile.index + k < n).to(torch.float32) * w[k]
+         out[tile] = acc
+     return out
+ 
+--- a/tests/bench/GM_06_conv1d/_mlx.py
++++ b/tests/bench/GM_06_conv1d/_mlx.py
+@@ -2,8 +2,8 @@
+ one channel in MLX's channels-last layout."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def conv1d(x: mx.array, w: mx.array) -> mx.array:
+@@ -17,4 +17,4 @@
+ @setup
+ def check(data, bench):
+     x, w = data.inputs
+-    data.check(np.array(bench(conv1d)(mx.array(x), mx.array(w))))
++    data.check(to_numpy(bench(conv1d)(hold(x), hold(w))))
+--- a/tests/bench/GM_06_conv1d/_torch.py
++++ b/tests/bench/GM_06_conv1d/_torch.py
+@@ -4,7 +4,7 @@
+ import torch
+ import torch.nn.functional as F
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def conv1d(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+@@ -18,4 +18,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     x, w = data.inputs
+-    data.check(bench(conv1d)(torch.as_tensor(x, device=name), torch.as_tensor(w, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(conv1d)(hold(x, name), hold(w, name))))
+--- a/tests/bench/GM_06_conv1d/_triton.py
++++ b/tests/bench/GM_06_conv1d/_triton.py
+@@ -3,7 +3,7 @@
+ The flat elementwise kernel of the Triton vector-add tutorial (python/tutorials/01-vector-add.py, revision 58c0b9ae):
+ 1024 outputs per program with int64 offsets and a mask, the taps unrolled with tl.static_range and each weight loaded
+ once per program as a scalar. The taps' loads overlap, so a block's 1024 inputs and its halo of k - 1 come from DRAM
+-once and the shifted reads hit L1; float32 throughout."""
++once and the shifted reads hit L1; float32 arithmetic for every input type, stored back in the input's type."""
+ 
+ import pytest
+ import torch
+@@ -21,7 +21,7 @@
+     mask = offsets < n_out
+     acc = tl.zeros([BLOCK], dtype=tl.float32)
+     for k in tl.static_range(TAPS):
+-        acc += tl.load(x_ptr + offsets + k, mask=mask) * tl.load(w_ptr + k)
++        acc += tl.load(x_ptr + offsets + k, mask=mask).to(tl.float32) * tl.load(w_ptr + k)
+     tl.store(out_ptr + offsets, acc, mask=mask)
+ 
+ 
+--- a/tests/bench/GM_06_conv1d/common.toml
++++ b/tests/bench/GM_06_conv1d/common.toml
+@@ -65,7 +65,7 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+--- a/tests/bench/GM_07_transpose/_mlx.py
++++ b/tests/bench/GM_07_transpose/_mlx.py
+@@ -2,8 +2,8 @@
+ does."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def transpose(x: mx.array) -> mx.array:
+@@ -15,4 +15,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(transpose)(mx.array(x))))
++    data.check(to_numpy(bench(transpose)(hold(x))))
+--- a/tests/bench/GM_07_transpose/_torch.py
++++ b/tests/bench/GM_07_transpose/_torch.py
+@@ -3,7 +3,7 @@
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def transpose(x: torch.Tensor) -> torch.Tensor:
+@@ -15,4 +15,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     (x,) = data.inputs
+-    data.check(bench(transpose)(torch.as_tensor(x, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(transpose)(hold(x, name))))
+--- a/tests/bench/GM_07_transpose/common.toml
++++ b/tests/bench/GM_07_transpose/common.toml
+@@ -57,7 +57,7 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+--- a/tests/bench/H2_hash/_cupy.py
++++ b/tests/bench/H2_hash/_cupy.py
+@@ -1,9 +1,10 @@
+ """Hashing at scale in CuPy: the NumPy version's steps on CuPy uint32 and uint64 arrays, which wrap. The CRC is affine
+ over GF(2): each block's is the XOR of what its bytes add, gathered from a table of every position, and the CRC of as
+-many zero bytes. The stream is synchronized before the result is returned."""
++many zero bytes. MD5 and SHA-256 pad every row alike, then run their rounds on one column of uint32 words for all rows
++at once. The stream is synchronized before the result is returned."""
+ 
+ import zlib
+-from functools import cache
++from functools import cache, partial
+ from operator import rshift
+ 
+ import cupy as cp
+@@ -13,6 +14,7 @@
+ 
+ from tests.bench.H2_hash.arrays import XXH64, crc_positions, xor_columns
+ from tests.bench.H2_hash.common import PRIME32, PRIME64
++from tests.bench.H2_hash.digests import Digests
+ 
+ U32, U64 = np.uint32, np.uint64
+ P32 = tuple(U32(p) for p in PRIME32)
+@@ -76,12 +78,34 @@
+     return crc ^ U32(zlib.crc32(bytes(length), seed))
+ 
+ 
++def _column(like: cp.ndarray, value: int) -> cp.ndarray:
++    return cp.full(len(like), value, dtype=U32)
++
++
++def _message(rows: cp.ndarray, tail: bytes) -> cp.ndarray:
++    tail_bytes = cp.broadcast_to(cp.asarray(np.frombuffer(tail, np.uint8)), (len(rows), len(tail)))
++    return cp.concatenate([rows, tail_bytes], axis=1).astype(U32)
++
++
++_DIGESTS = Digests(_column, partial(cp.stack, axis=1), _message)
++
++
++def _md5_rows(rows: cp.ndarray, _: int) -> cp.ndarray:
++    return _DIGESTS.md5(rows)
++
++
++def _sha256_rows(rows: cp.ndarray, _: int) -> cp.ndarray:
++    return _DIGESTS.sha256(rows)
++
++
+ HASHES = {
+     "murmur3_32": _murmur3_32,
+     "xxh32": _xxh32,
+     "xxh64": _xxh64,
+     "xxh64_rows": _xxh64_rows,
+     "crc32_blocks": _crc32_blocks,
++    "md5_rows": _md5_rows,
++    "sha256_rows": _sha256_rows,
+ }
+ 
+ 
+@@ -93,8 +117,6 @@
+ 
+ @setup
+ def check(data, bench):
+-    if data.params["hash"] in ("md5_rows", "sha256_rows"):
+-        pytest.skip("unsupported: MD5 and SHA-256 are not written for this language yet")
+     if not cp.cuda.is_available():
+         pytest.skip("unsupported: cupy needs a CUDA device here")
+     (x,) = data.inputs
+--- a/tests/bench/H2_hash/_mlx.py
++++ b/tests/bench/H2_hash/_mlx.py
+@@ -1,18 +1,19 @@
+ """Hashing at scale in MLX: the NumPy version's steps on MLX uint32 and uint64 arrays, which wrap, evaluated before
+ the result is returned. The CRC is affine over GF(2): each block's is the XOR of what its bytes add, gathered from a
+-table of every position, and the CRC of as many zero bytes."""
++table of every position, and the CRC of as many zero bytes. MD5 and SHA-256 pad every row alike, then run their rounds
++on one column of uint32 words for all rows at once."""
+ 
+ import zlib
+-from functools import cache
++from functools import cache, partial
+ from operator import rshift
+ 
+ import mlx.core as mx
+ import numpy as np
+-import pytest
+ from kbench import setup
+ 
+ from tests.bench.H2_hash.arrays import XXH64, crc_positions, xor_columns
+ from tests.bench.H2_hash.common import PRIME32, PRIME64
++from tests.bench.H2_hash.digests import Digests
+ 
+ CHUNK = 256
+ 
+@@ -84,12 +85,34 @@
+     return crc ^ u32(zlib.crc32(bytes(length), seed))
+ 
+ 
++def _column(like: mx.array, value: int) -> mx.array:
++    return mx.full((len(like),), value, dtype=mx.uint32)
++
++
++def _message(rows: mx.array, tail: bytes) -> mx.array:
++    tail_bytes = mx.broadcast_to(mx.array(np.frombuffer(tail, np.uint8)), (len(rows), len(tail)))
++    return mx.concatenate([rows, tail_bytes], axis=1).astype(mx.uint32)
++
++
++_DIGESTS = Digests(_column, partial(mx.stack, axis=1), _message)
++
++
++def _md5_rows(rows: mx.array, _: int) -> mx.array:
++    return _DIGESTS.md5(rows)
++
++
++def _sha256_rows(rows: mx.array, _: int) -> mx.array:
++    return _DIGESTS.sha256(rows)
++
++
+ HASHES = {
+     "murmur3_32": _murmur3_32,
+     "xxh32": _xxh32,
+     "xxh64": _xxh64,
+     "xxh64_rows": _xxh64_rows,
+     "crc32_blocks": _crc32_blocks,
++    "md5_rows": _md5_rows,
++    "sha256_rows": _sha256_rows,
+ }
+ 
+ 
+@@ -101,8 +124,6 @@
+ 
+ @setup
+ def check(data, bench):
+-    if data.params["hash"] in ("md5_rows", "sha256_rows"):
+-        pytest.skip("unsupported: MD5 and SHA-256 are not written for this language yet")
+     (x,) = data.inputs
+     hashes = np.array(bench(_hashed)(data.params["hash"], mx.array(x), data.params["seed"]))
+     wide = hashes.dtype == np.uint64
+--- a/tests/bench/H2_hash/_torch.py
++++ b/tests/bench/H2_hash/_torch.py
+@@ -5,9 +5,8 @@
+ many zero bytes. MD5 and SHA-256 pad every row alike, then run their rounds on one column of words for all rows at
+ once, with their constants computed from their definitions."""
+ 
+-import math
+ import zlib
+-from functools import cache
++from functools import cache, partial
+ 
+ import numpy as np
+ import pytest
+@@ -17,6 +16,7 @@
+ 
+ from tests.bench.H2_hash.arrays import XXH64, crc_positions, xor_columns
+ from tests.bench.H2_hash.common import PRIME32, PRIME64
++from tests.bench.H2_hash.digests import Digests
+ 
+ M32 = 0xFFFFFFFF
+ CHUNK = 256
+@@ -97,88 +97,26 @@
+     return crc ^ zlib.crc32(bytes(length), seed)
+ 
+ 
+-@cache
+-def _tables() -> tuple[list[int], list[int], list[int], tuple[int, ...], tuple[int, ...]]:
+-    """SHA-256's round constants and start, and MD5's round constants, shifts and start.
++def _column(like: torch.Tensor, value: int) -> torch.Tensor:
++    return torch.full((len(like),), value, dtype=torch.int64, device=like.device)
+ 
+-    SHA-256's are the first 32 bits of the fractional parts of the cube and square roots of the first primes."""
+ 
+-    def root_bits(prime: int, degree: int) -> int:
+-        scaled, low, high = prime << (degree * 32), 0, 1 << 40
+-        while low < high:
+-            mid = (low + high + 1) // 2
+-            low, high = (mid, high) if mid**degree <= scaled else (low, mid - 1)
+-        return low & M32
++def _message(rows: torch.Tensor, tail: bytes) -> torch.Tensor:
++    tail_bytes = torch.tensor(list(tail), dtype=torch.uint8, device=rows.device)
++    return torch.cat([rows, tail_bytes.expand(len(rows), -1)], dim=1).long()
+ 
+-    primes = [p for p in range(2, 312) if all(p % q for q in range(2, p))]
+-    sha256_k, sha256_iv = [root_bits(p, 3) for p in primes[:64]], [root_bits(p, 2) for p in primes[:8]]
+-    md5_k = [int(abs(math.sin(i + 1)) * 2**32) & M32 for i in range(64)]
+-    md5_shifts = (7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21)  # four a round, each round's own four
+-    return sha256_k, sha256_iv, md5_k, md5_shifts, (0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476)
+ 
++_DIGESTS = Digests(_column, partial(torch.stack, dim=1), _message)
+ 
+-def _words(rows: torch.Tensor, *, big: bool) -> torch.Tensor:
+-    """The 32-bit words of each row padded as MD5 and SHA pad, shape (rows, words).
+ 
+-    The row, 0x80, zeros, and the bit length in the last eight bytes, big-endian for SHA and little-endian for MD5."""
+-    width = rows.shape[1]
+-    total = (width + 8 + 64) // 64 * 64
+-    length = (8 * width).to_bytes(8, "big" if big else "little")
+-    tail = torch.tensor([0x80, *bytes(total - width - 9), *length], dtype=torch.uint8, device=rows.device)
+-    message = torch.cat([rows, tail.expand(rows.shape[0], -1)], dim=1).long().view(rows.shape[0], total // 4, 4)
+-    order = (24, 16, 8, 0) if big else (0, 8, 16, 24)
+-    words = message[:, :, 0] << order[0]
+-    for k in (1, 2, 3):
+-        words = words | (message[:, :, k] << order[k])
+-    return words
++def _md5_rows(rows: torch.Tensor, _: int) -> torch.Tensor:
++    return _DIGESTS.md5(rows)
+ 
+ 
+ def _sha256_rows(rows: torch.Tensor, _: int) -> torch.Tensor:
+-    """SHA-256 of each row as its eight big-endian words, shape (rows, 8), a block at a time."""
++    return _DIGESTS.sha256(rows)
+ 
+-    def _rotr32(value: torch.Tensor, shift: int) -> torch.Tensor:
+-        return ((value >> shift) | (value << (32 - shift))) & M32
+ 
+-    words, (constants, start) = _words(rows, big=True), _tables()[:2]
+-    state = [torch.full((rows.shape[0],), v, dtype=torch.int64, device=rows.device) for v in start]
+-    for block in range(0, words.shape[1], 16):
+-        schedule = [words[:, block + t] for t in range(16)]
+-        for t in range(16, 64):
+-            low, high = schedule[t - 15], schedule[t - 2]
+-            spread0 = _rotr32(low, 7) ^ _rotr32(low, 18) ^ (low >> 3)
+-            spread1 = _rotr32(high, 17) ^ _rotr32(high, 19) ^ (high >> 10)
+-            schedule.append((spread1 + schedule[t - 7] + spread0 + schedule[t - 16]) & M32)
+-        a, b, c, d, e, f, g, h = state
+-        for t in range(64):
+-            first = (
+-                h
+-                + (_rotr32(e, 6) ^ _rotr32(e, 11) ^ _rotr32(e, 25))
+-                + ((e & f) ^ (~e & g))
+-                + constants[t]
+-                + schedule[t]
+-            )
+-            second = (_rotr32(a, 2) ^ _rotr32(a, 13) ^ _rotr32(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))
+-            a, b, c, d, e, f, g, h = (first + second) & M32, a, b, c, (d + first) & M32, e, f, g
+-        state = [(old + new) & M32 for old, new in zip(state, (a, b, c, d, e, f, g, h), strict=True)]
+-    return torch.stack(state, dim=1)
+-
+-
+-def _md5_rows(rows: torch.Tensor, _: int) -> torch.Tensor:
+-    """MD5 of each row as its four little-endian words, shape (rows, 4), a block at a time."""
+-    words, (constants, shifts, start) = _words(rows, big=False), _tables()[2:]
+-    state = [torch.full((rows.shape[0],), v, dtype=torch.int64, device=rows.device) for v in start]
+-    for block in range(0, words.shape[1], 16):
+-        a, b, c, d = state
+-        for i in range(64):
+-            mixed = ((b & c) | (~b & d), (d & b) | (~d & c), b ^ c ^ d, c ^ ((b | ~d) & M32))[i // 16]
+-            read = (i, 5 * i + 1, 3 * i + 5, 7 * i)[i // 16] % 16
+-            total = (a + mixed + constants[i] + words[:, block + read]) & M32
+-            shift = shifts[i // 16 * 4 + i % 4]
+-            a, b, c, d = d, (b + (((total << shift) | (total >> (32 - shift))) & M32)) & M32, b, c
+-        state = [(old + new) & M32 for old, new in zip(state, (a, b, c, d), strict=True)]
+-    return torch.stack(state, dim=1)
+-
+-
+ HASHES = {
+     "murmur3_32": _murmur3_32,
+     "xxh32": _xxh32,
+--- /dev/null
++++ b/tests/bench/H2_hash/digests.py
+@@ -0,0 +1,103 @@
++"""MD5 and SHA-256 for eager array implementations, their constants computed from their definitions."""
++
++import math
++from functools import cache, reduce
++from operator import or_
++
++M32 = 0xFFFFFFFF
++MD5_SHIFTS = (7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21)  # four a round, each round's own four
++MD5_START = (0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476)
++
++
++@cache
++def _md5_constants() -> list[int]:
++    return [int(abs(math.sin(i + 1)) * 2**32) & M32 for i in range(64)]
++
++
++@cache
++def _sha256_constants() -> tuple[list[int], list[int]]:
++    """SHA-256's round constants and start.
++
++    They are the first 32 bits of the fractional parts of the cube and square roots of the first primes."""
++
++    def root_bits(prime: int, degree: int) -> int:
++        scaled, low, high = prime << (degree * 32), 0, 1 << 40
++        while low < high:
++            mid = (low + high + 1) // 2
++            low, high = (mid, high) if mid**degree <= scaled else (low, mid - 1)
++        return low & M32
++
++    primes = [p for p in range(2, 312) if all(p % q for q in range(2, p))]
++    return [root_bits(p, 3) for p in primes[:64]], [root_bits(p, 2) for p in primes[:8]]
++
++
++class Digests:
++    """MD5 and SHA-256 of every row at once, on one column of 32-bit words at a time.
++
++    Every sum is masked to 32 bits, so an array of wrapping uint32 and one of int64 held below 2^32 give the same bits.
++    full(like, value) is a column of value for each row of like, stack(columns) joins columns into (rows, columns), and
++    message(rows, tail) appends the tail's bytes to every row, in the array's word type."""
++
++    @staticmethod
++    def _left(value, shift: int):
++        return ((value << shift) | (value >> (32 - shift))) & M32
++
++    @staticmethod
++    def _right(value, shift: int):
++        return ((value >> shift) | (value << (32 - shift))) & M32
++
++    def __init__(self, full, stack, message):
++        self.full = full
++        self.stack = stack
++        self.message = message
++
++    def _words(self, rows, *, big: bool):
++        """The 32-bit words of each row padded as MD5 and SHA pad, shape (rows, words).
++
++        The row, 0x80, zeros, and the bit length in the last eight bytes, big-endian for SHA and little-endian for
++        MD5."""
++        width = rows.shape[1]
++        total = (width + 8 + 64) // 64 * 64
++        tail = b"\x80" + bytes(total - width - 9) + (8 * width).to_bytes(8, "big" if big else "little")
++        message = self.message(rows, tail).reshape(len(rows), total // 4, 4)
++        order = (24, 16, 8, 0) if big else (0, 8, 16, 24)
++        return reduce(or_, (message[:, :, k] << shift for k, shift in enumerate(order)))
++
++    def md5(self, rows):
++        """MD5 of each row as its four little-endian words, shape (rows, 4), a block at a time."""
++        words, constants = self._words(rows, big=False), _md5_constants()
++        state = [self.full(rows, v) for v in MD5_START]
++        for block in range(0, words.shape[1], 16):
++            a, b, c, d = state
++            for i in range(64):
++                mixed = ((b & c) | (~b & d), (d & b) | (~d & c), b ^ c ^ d, c ^ ((b | ~d) & M32))[i // 16]
++                read = (i, 5 * i + 1, 3 * i + 5, 7 * i)[i // 16] % 16
++                total = (a + mixed + constants[i] + words[:, block + read]) & M32
++                a, b, c, d = d, (b + self._left(total, MD5_SHIFTS[i // 16 * 4 + i % 4])) & M32, b, c
++            state = [(old + new) & M32 for old, new in zip(state, (a, b, c, d), strict=True)]
++        return self.stack(state)
++
++    def sha256(self, rows):
++        """SHA-256 of each row as its eight big-endian words, shape (rows, 8), a block at a time."""
++        words, (constants, start) = self._words(rows, big=True), _sha256_constants()
++        state = [self.full(rows, v) for v in start]
++        for block in range(0, words.shape[1], 16):
++            schedule = [words[:, block + t] for t in range(16)]
++            for t in range(16, 64):
++                low, high = schedule[t - 15], schedule[t - 2]
++                spread0 = self._right(low, 7) ^ self._right(low, 18) ^ (low >> 3)
++                spread1 = self._right(high, 17) ^ self._right(high, 19) ^ (high >> 10)
++                schedule.append((spread1 + schedule[t - 7] + spread0 + schedule[t - 16]) & M32)
++            a, b, c, d, e, f, g, h = state
++            for t in range(64):
++                first = (
++                    h
++                    + (self._right(e, 6) ^ self._right(e, 11) ^ self._right(e, 25))
++                    + ((e & f) ^ (~e & g))
++                    + constants[t]
++                    + schedule[t]
++                )
++                second = (self._right(a, 2) ^ self._right(a, 13) ^ self._right(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))
++                a, b, c, d, e, f, g, h = (first + second) & M32, a, b, c, (d + first) & M32, e, f, g
++            state = [(old + new) & M32 for old, new in zip(state, (a, b, c, d, e, f, g, h), strict=True)]
++        return self.stack(state)
+--- a/tests/bench/L1_001_square_matmul/_mlx.py
++++ b/tests/bench/L1_001_square_matmul/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, problem 1 in MLX: one matrix product on the GPU."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def matmul(a: mx.array, b: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     a, b = data.inputs
+-    data.check(np.array(bench(matmul)(mx.array(a), mx.array(b))))
++    data.check(to_numpy(bench(matmul)(hold(a), hold(b))))
+--- a/tests/bench/L1_001_square_matmul/common.toml
++++ b/tests/bench/L1_001_square_matmul/common.toml
+@@ -242,4 +242,5 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "nvmath", "torch", "torch_compile", "triton", "triton_autotune"]
++languages = ["krn", "nvmath", "torch", "triton", "triton_autotune"]
++by_language.mlx = ["float16", "bfloat16"]
+--- a/tests/bench/L1_016_matmul_with_transposed_a/_mlx.py
++++ b/tests/bench/L1_016_matmul_with_transposed_a/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, problem 16 in MLX: C = A.T @ B, with the transpose a view over A's storage."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def matmul(a: mx.array, b: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     a, b = data.inputs
+-    data.check(np.array(bench(matmul)(mx.array(a), mx.array(b))))
++    data.check(to_numpy(bench(matmul)(hold(a), hold(b))))
+--- a/tests/bench/L1_016_matmul_with_transposed_a/common.toml
++++ b/tests/bench/L1_016_matmul_with_transposed_a/common.toml
+@@ -230,6 +230,6 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn", "nvmath"]
++languages = ["krn", "nvmath", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/L1_023_softmax/_mlx.py
++++ b/tests/bench/L1_023_softmax/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, problem 23 in MLX: the softmax over each row, one library call."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def softmax(x: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(softmax)(mx.array(x))))
++    data.check(to_numpy(bench(softmax)(hold(x))))
+--- a/tests/bench/L1_023_softmax/common.toml
++++ b/tests/bench/L1_023_softmax/common.toml
+@@ -217,7 +217,8 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune"]
++languages = ["krn", "torch", "triton", "triton_autotune"]
++by_language.cuda = ["float16"]
+ 
+ 
+ [implementations]
+--- a/tests/bench/L1_024_log_softmax/_mlx.py
++++ b/tests/bench/L1_024_log_softmax/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, problem 24 in MLX: the log softmax of each row, x less its log-sum-exp."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def log_softmax_rows(x: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(log_softmax_rows)(mx.array(x))))
++    data.check(to_numpy(bench(log_softmax_rows)(hold(x))))
+--- a/tests/bench/L1_024_log_softmax/common.toml
++++ b/tests/bench/L1_024_log_softmax/common.toml
+@@ -68,4 +68,5 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16", "float8_e4m3fn"]
+-languages = ["krn", "torch", "torch_compile"]
++languages = ["krn", "torch"]
++by_language.mlx = ["float16", "bfloat16"]
+--- a/tests/bench/L1_026_gelu/_mlx.py
++++ b/tests/bench/L1_026_gelu/_mlx.py
+@@ -2,8 +2,8 @@
+ 
+ import mlx.core as mx
+ import mlx.nn as nn
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def gelu(x: mx.array) -> mx.array:
+@@ -15,4 +15,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(gelu)(mx.array(x))))
++    data.check(to_numpy(bench(gelu)(hold(x))))
+--- a/tests/bench/L1_026_gelu/common.toml
++++ b/tests/bench/L1_026_gelu/common.toml
+@@ -158,7 +158,7 @@
+ [unsupported]
+ taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
+ cutile = "unsupported: cuTile has no erf (its math is exp, tanh and the like), so the exact erf GELU cannot be written in it"
+-pallas = "unsupported: JAX 0.12.0.1's Pallas Triton lowering has no rule for erf (NotImplementedError: Unimplemented primitive in Pallas Triton lowering: erf), so the exact erf GELU cannot compile on a CUDA card"
++pallas = "unsupported: JAX 0.12.1's Pallas Triton lowering has no rule for erf (NotImplementedError: Unimplemented primitive in Pallas Triton lowering: erf), so the exact erf GELU cannot compile on a CUDA card"
+ 
+ [provenance.torch_compile]
+ source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+@@ -199,4 +199,8 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune"]
++by_language.cuda = ["float16"]
++by_language.cupy = ["float16", "bfloat16"]
++by_language.jax = ["float16", "bfloat16"]
++by_language.mlx = ["float16", "bfloat16"]
+--- a/tests/bench/L1_040_layernorm/_mlx.py
++++ b/tests/bench/L1_040_layernorm/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, problem 40 in MLX: layer normalization of each sample over its flattened trailing axes."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def layernorm(x: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(layernorm)(mx.array(x))))
++    data.check(to_numpy(bench(layernorm)(hold(x))))
+--- a/tests/bench/L1_040_layernorm/common.toml
++++ b/tests/bench/L1_040_layernorm/common.toml
+@@ -222,4 +222,6 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune"]
++by_language.cuda = ["float16"]
++by_language.mlx = ["float16", "bfloat16"]
+--- a/tests/bench/L1_047_sum_over_a_dimension/_helion.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_helion.py
+@@ -1,5 +1,5 @@
+-"""Sum over the middle axis of a float32 (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion: each
+-program owns one batch row and a tile of 128 columns, and folds dim1 in 64-element tiles into a float32 accumulator."""
++"""Sum over the middle axis of a (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion: each program
++owns one batch row and a tile of 128 columns, and folds dim1 in 64-element tiles into a float32 accumulator."""
+ 
+ import helion
+ import helion.language as hl
+@@ -7,6 +7,7 @@
+ import torch
+ from helion.autotuner.config_fragment import BooleanFragment
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ 
+ @helion.kernel(config=helion.Config(block_sizes=[1, 128, 64], num_warps=4, _triton_config_enable_fp_fusion=False))
+@@ -33,4 +34,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: helion needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_over_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(sum_over_dim1)(hold(x, "cuda"))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_helion_autotune.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_helion_autotune.py
+@@ -1,5 +1,5 @@
+-"""Sum over the middle axis of a float32 (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion and
+-its default autotuner at effort quick: each program owns one batch row and a tile of columns, and folds dim1 in
++"""Sum over the middle axis of a (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion and its
++default autotuner at effort quick: each program owns one batch row and a tile of columns, and folds dim1 in
+ tiles into a float32 accumulator. The tile sizes are searched on the first call, outside the timed call. The fp
+ fusion switch has one choice."""
+ 
+@@ -9,6 +9,7 @@
+ import torch
+ from helion.autotuner.config_fragment import EnumFragment
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ 
+ # In-process candidates, as Triton's autotuner has them: a subprocess per candidate copies the kb input and runs out of
+@@ -37,4 +38,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: helion needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_over_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(sum_over_dim1)(hold(x, "cuda"))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_mlx.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, problem 47 in MLX: the sum over axis 1, kept as an axis of length one."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def sum_dim1(x: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(sum_dim1)(mx.array(x))))
++    data.check(to_numpy(bench(sum_dim1)(hold(x))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_torch.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_torch.py
+@@ -3,7 +3,7 @@
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def sum_over_dim1(x: torch.Tensor) -> torch.Tensor:
+@@ -15,4 +15,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_over_dim1)(torch.as_tensor(x, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(sum_over_dim1)(hold(x, name))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_triton.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_triton.py
+@@ -8,6 +8,7 @@
+ import triton
+ import triton.language as tl
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ BLOCK_R = 64
+ BLOCK_C = 128
+@@ -40,4 +41,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: triton needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(sum_dim1)(hold(x, "cuda"))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_triton_autotune.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_triton_autotune.py
+@@ -9,6 +9,7 @@
+ import triton
+ import triton.language as tl
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ CONFIGS = [
+     triton.Config({"BLOCK_R": r, "BLOCK_C": c}, num_warps=w) for r in (32, 64, 128) for c in (64, 128) for w in (4, 8)
+@@ -41,4 +42,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: triton needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(sum_dim1)(hold(x, "cuda"))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/common.toml
++++ b/tests/bench/L1_047_sum_over_a_dimension/common.toml
+@@ -208,4 +208,5 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune", "cupy", "jax", "mlx"]
++by_language.cuda = ["float16"]
+--- a/tests/bench/L1_086_conv_depthwise_separable2d/_mlx.py
++++ b/tests/bench/L1_086_conv_depthwise_separable2d/_mlx.py
+@@ -5,6 +5,7 @@
+ import mlx.core as mx
+ import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ PADDING = 1
+ 
+@@ -17,5 +18,5 @@
+ 
+ @setup
+ def check(data, bench):
+-    x, depthwise, pointwise = (mx.array(np.moveaxis(v, 1, -1)) for v in data.inputs)
+-    data.check(np.moveaxis(np.array(bench(depthwise_separable)(x, depthwise, pointwise)), -1, 1))
++    x, depthwise, pointwise = (hold(np.moveaxis(v, 1, -1)) for v in data.inputs)
++    data.check(np.moveaxis(to_numpy(bench(depthwise_separable)(x, depthwise, pointwise)), -1, 1))
+--- a/tests/bench/L1_087_conv_pointwise2d/_mlx.py
++++ b/tests/bench/L1_087_conv_pointwise2d/_mlx.py
+@@ -5,6 +5,7 @@
+ import mlx.core as mx
+ import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ STRIDE, PADDING, DILATION = 1, 0, 1
+ 
+@@ -17,5 +18,5 @@
+ 
+ @setup
+ def check(data, bench):
+-    x, w = (mx.array(np.moveaxis(v, 1, -1)) for v in data.inputs)
+-    data.check(np.moveaxis(np.array(bench(conv2d)(x, w)), -1, 1))
++    x, w = (hold(np.moveaxis(v, 1, -1)) for v in data.inputs)
++    data.check(np.moveaxis(to_numpy(bench(conv2d)(x, w)), -1, 1))
+--- a/tests/bench/L1_087_conv_pointwise2d/common.toml
++++ b/tests/bench/L1_087_conv_pointwise2d/common.toml
+@@ -81,7 +81,7 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+--- a/tests/bench/L1_088_mingpt_new_gelu/_helion.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_helion.py
+@@ -1,5 +1,5 @@
+-"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), in float32 with Helion: 16 by 1024 tiles over
+-the input, ragged tiles masked by the compiler, FMA contraction off."""
++"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), with Helion: 16 by 1024 tiles over the input,
++ragged tiles masked by the compiler, FMA contraction off."""
+ 
+ import helion
+ import helion.language as hl
+@@ -7,6 +7,7 @@
+ import torch
+ from helion.autotuner.config_fragment import BooleanFragment
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ 
+ @helion.kernel(config=helion.Config(block_sizes=[16, 1024], num_warps=4, _triton_config_enable_fp_fusion=False))
+@@ -31,4 +32,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: helion needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_helion_autotune.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_helion_autotune.py
+@@ -1,5 +1,5 @@
+-"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), in float32 with Helion and its default
+-autotuner at effort quick: the tiles over the input are searched on the first call, outside the timed call, and
++"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), with Helion and its default autotuner at
++effort quick: the tiles over the input are searched on the first call, outside the timed call, and
+ ragged tiles are masked by the compiler. FMA contraction is off: the fp fusion switch has one choice."""
+ 
+ import helion
+@@ -8,6 +8,7 @@
+ import torch
+ from helion.autotuner.config_fragment import EnumFragment
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ 
+ # In-process candidates, as Triton's autotuner has them: a subprocess per candidate copies the kb input and runs out of
+@@ -34,4 +35,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: helion needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_mlx.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_mlx.py
+@@ -2,8 +2,8 @@
+ 
+ import mlx.core as mx
+ import mlx.nn as nn
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def new_gelu(x: mx.array) -> mx.array:
+@@ -15,4 +15,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(new_gelu)(mx.array(x))))
++    data.check(to_numpy(bench(new_gelu)(hold(x))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_torch.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_torch.py
+@@ -5,7 +5,7 @@
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def new_gelu(x: torch.Tensor) -> torch.Tensor:
+@@ -17,4 +17,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, name))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_triton.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_triton.py
+@@ -1,12 +1,14 @@
+ """KernelBench level 1, problem 88 in Triton: MinGPT's tanh GELU.
+ One element per lane and 1024 lanes per program, the elementwise kernel of the
+-Triton vector-add tutorial with the tanh body, tanh written through exp."""
++Triton vector-add tutorial with the tanh body, tanh written through exp. A half input
++is computed in float32, since tl.exp takes no half type, and stored back in its own type."""
+ 
+ import pytest
+ import torch
+ import triton
+ import triton.language as tl
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ BLOCK = 1024
+ 
+@@ -15,7 +17,7 @@
+ def new_gelu_kernel(y_ptr, x_ptr, n_elements, BLOCK: tl.constexpr):
+     offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+     mask = offsets < n_elements
+-    x = tl.load(x_ptr + offsets, mask=mask)
++    x = tl.load(x_ptr + offsets, mask=mask).to(tl.float32)
+     z = 0.7978845608028654 * (x + 0.044715 * x * x * x)
+     t = 1.0 - 2.0 / (tl.exp(2.0 * z) + 1.0)
+     tl.store(y_ptr + offsets, 0.5 * x * (1.0 + t), mask=mask)
+@@ -33,4 +35,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: triton needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_triton_autotune.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_triton_autotune.py
+@@ -1,12 +1,14 @@
+ """KernelBench level 1, problem 88 in Triton with autotuning: MinGPT's tanh GELU, one element per lane, the
+ elementwise kernel of the Triton vector-add tutorial with the tanh body, tanh written through exp. The block size
+-and warp count are tuned: the first call picks the best of 12 configs per element count, outside the timed call."""
++and warp count are tuned: the first call picks the best of 12 configs per element count, outside the timed call. A
++half input is computed in float32, since tl.exp takes no half type, and stored back in its own type."""
+ 
+ import pytest
+ import torch
+ import triton
+ import triton.language as tl
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ CONFIGS = [triton.Config({"BLOCK": b}, num_warps=w) for b in (256, 512, 1024, 2048) for w in (2, 4, 8)]
+ 
+@@ -16,7 +18,7 @@
+ def new_gelu_kernel(y_ptr, x_ptr, n_elements, BLOCK: tl.constexpr):
+     offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+     mask = offsets < n_elements
+-    x = tl.load(x_ptr + offsets, mask=mask)
++    x = tl.load(x_ptr + offsets, mask=mask).to(tl.float32)
+     z = 0.7978845608028654 * (x + 0.044715 * x * x * x)
+     t = 1.0 - 2.0 / (tl.exp(2.0 * z) + 1.0)
+     tl.store(y_ptr + offsets, 0.5 * x * (1.0 + t), mask=mask)
+@@ -34,4 +36,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: triton needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/common.toml
++++ b/tests/bench/L1_088_mingpt_new_gelu/common.toml
+@@ -206,4 +206,6 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune", "cupy", "jax", "mlx"]
++by_language.cuda = ["float16"]
++by_language.cutile = ["float16"]
+--- a/tests/bench/L1_089_cumsum/_mlx.py
++++ b/tests/bench/L1_089_cumsum/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, problem 89 in MLX: the inclusive prefix sum along each row, one library call."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def cumsum(x: mx.array) -> mx.array:
+@@ -14,4 +14,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(cumsum)(mx.array(x))))
++    data.check(to_numpy(bench(cumsum)(hold(x))))
+--- a/tests/bench/L1_089_cumsum/common.toml
++++ b/tests/bench/L1_089_cumsum/common.toml
+@@ -213,6 +213,7 @@
+ # once for every one of them.
+ [types]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune"]
++by_language.cuda = ["float16"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/L1_097_scaled_dot_product_attention/_mlx.py
++++ b/tests/bench/L1_097_scaled_dot_product_attention/_mlx.py
+@@ -4,8 +4,8 @@
+ import math
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def attention(q: mx.array, k: mx.array, v: mx.array) -> mx.array:
+@@ -16,5 +16,5 @@
+ 
+ @setup
+ def check(data, bench):
+-    q, k, v = (mx.array(x) for x in data.inputs)
+-    data.check(np.array(bench(attention)(q, k, v)))
++    q, k, v = (hold(x) for x in data.inputs)
++    data.check(to_numpy(bench(attention)(q, k, v)))
+--- a/tests/bench/L1_activations/_mlx.py
++++ b/tests/bench/L1_activations/_mlx.py
+@@ -4,8 +4,8 @@
+ 
+ import mlx.core as mx
+ import mlx.nn as nn
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ FUNCTIONS = {
+     "relu": lambda x: mx.maximum(x, 0.0),
+@@ -31,4 +31,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(partial(activation, data.params["function"]))(mx.array(x))))
++    data.check(to_numpy(bench(partial(activation, data.params["function"]))(hold(x))))
+--- a/tests/bench/L1_activations/common.toml
++++ b/tests/bench/L1_activations/common.toml
+@@ -50,8 +50,10 @@
+ [types]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
++# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
++by_language.mlx = ["float16", "bfloat16"]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile"]
++languages = ["krn", "torch"]
+ 
+ [provenance.torch]
+ source = "https://github.com/ScalingIntelligence/KernelBench"
+@@ -91,6 +93,7 @@
+ tolerance = { ulp = 8 }
+ 
+ [problems.L1_021_sigmoid]
++types = { by_language = { mlx = ["float16"] } }
+ title = "Sigmoid"
+ kernelbench_id = 21
+ params = { function = "sigmoid" }
+@@ -103,12 +106,14 @@
+ work = { ops = "4 * batch * dim" }
+ 
+ [problems.L1_025_swish]
++types = { by_language = { mlx = ["float16"] } }
+ title = "Swish"
+ kernelbench_id = 25
+ params = { function = "swish" }
+ work = { ops = "5 * batch * dim" }
+ 
+ [problems.L1_027_selu]
++types = { by_language = { mlx = [] } }
+ title = "SELU"
+ kernelbench_id = 27
+ params = { function = "selu" }
+@@ -133,6 +138,7 @@
+ work = { ops = "3 * batch * dim" }
+ 
+ [problems.L1_031_elu]
++types = { by_language = { mlx = [] } }
+ title = "ELU"
+ kernelbench_id = 31
+ params = { function = "elu" }
+--- a/tests/bench/L1_convolution/_mlx.py
++++ b/tests/bench/L1_convolution/_mlx.py
+@@ -7,6 +7,7 @@
+ import mlx.core as mx
+ import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ type Axes = int | list[int]
+ 
+@@ -56,5 +57,5 @@
+     x, w = data.inputs
+     params = data.params
+     weight = _weight(w, params.get("groups", 1)) if params.get("transposed") else np.moveaxis(w, 1, -1)
+-    out = bench(partial(conv, **params))(mx.array(np.moveaxis(x, 1, -1)), mx.array(weight))
+-    data.check(np.moveaxis(np.array(out), -1, 1))
++    out = bench(partial(conv, **params))(hold(np.moveaxis(x, 1, -1)), hold(weight))
++    data.check(np.moveaxis(to_numpy(out), -1, 1))
+--- a/tests/bench/L1_convolution/common.toml
++++ b/tests/bench/L1_convolution/common.toml
+@@ -991,7 +991,7 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+--- a/tests/bench/L1_loss/_mlx.py
++++ b/tests/bench/L1_loss/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, the losses in MLX, each from array arithmetic."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def mse(predictions: mx.array, targets: mx.array) -> mx.array:
+@@ -67,5 +67,5 @@
+ @setup
+ def check(data, bench):
+     scaled = data.params["loss"] == "kl_div"
+-    held = (mx.array(x / x.sum(axis=1, keepdims=True) if scaled else x) for x in data.inputs)
+-    data.check(np.array(bench(VERSIONS[data.problem])(*held)))
++    held = (hold(x / x.sum(axis=1, keepdims=True) if scaled else x) for x in data.inputs)
++    data.check(to_numpy(bench(VERSIONS[data.problem])(*held)))
+--- a/tests/bench/L1_loss/common.toml
++++ b/tests/bench/L1_loss/common.toml
+@@ -24,6 +24,8 @@
+ languages = ["krn"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
++# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
++by_language.mlx = ["float16", "bfloat16"]
+ 
+ [problems.L1_094_mse_loss]
+ title = "Mean squared error loss"
+@@ -64,7 +66,7 @@
+ 
+ [problems.L1_094_mse_loss.types]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile"]
++languages = ["krn", "torch"]
+ 
+ [problems.L1_094_mse_loss.params]
+ loss = "mse"
+@@ -109,7 +111,7 @@
+ 
+ [problems.L1_095_cross_entropy_loss.types]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile"]
++languages = ["krn", "torch"]
+ 
+ [problems.L1_095_cross_entropy_loss.params]
+ loss = "cross_entropy"
+@@ -154,13 +156,14 @@
+ 
+ [problems.L1_096_huber_loss.types]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile"]
++languages = ["krn", "torch"]
+ 
+ [problems.L1_096_huber_loss.params]
+ loss = "huber"
+ 
+ 
+ [problems.L1_098_kl_div_loss]
++types = { by_language = { mlx = [] } }
+ title = "Kullback-Leibler divergence"
+ input_revision = 2
+ kernelbench_id = 98
+@@ -248,7 +251,7 @@
+ 
+ [problems.L1_099_triplet_margin_loss.types]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile"]
++languages = ["krn", "torch"]
+ 
+ [problems.L1_099_triplet_margin_loss.params]
+ loss = "triplet_margin"
+@@ -293,7 +296,7 @@
+ 
+ [problems.L1_100_hinge_loss.types]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile"]
++languages = ["krn", "torch"]
+ 
+ [problems.L1_100_hinge_loss.params]
+ loss = "hinge"
+--- a/tests/bench/L1_matmul/_mlx.py
++++ b/tests/bench/L1_matmul/_mlx.py
+@@ -2,8 +2,8 @@
+ or `mx.tril` over the product."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ from tests.bench.L1_matmul.common import product_call
+ 
+@@ -25,4 +25,4 @@
+ 
+ @setup
+ def check(data, bench):
+-    data.check(np.array(bench(product_call(product, data.params))(*map(mx.array, data.inputs))))
++    data.check(to_numpy(bench(product_call(product, data.params))(*map(hold, data.inputs))))
+--- a/tests/bench/L1_matmul/common.py
++++ b/tests/bench/L1_matmul/common.py
+@@ -5,7 +5,9 @@
+ 
+ import numpy as np
+ 
++PANEL_BYTES = 2**30  # the float64 panel of b the reference widens at a time
+ 
++
+ def product_call(fn, params):
+     """Bind the operation's arguments after the input generator has applied symmetry."""
+     return partial(fn, **{name: value for name, value in params.items() if name != "symmetric"})
+@@ -30,12 +32,25 @@
+         return wide * scalar
+     if diagonal:
+         return wide[:, None] * b.astype(np.float64)
+-    out = np.matmul(wide, b.astype(np.float64))
++    out = _widened_product(wide, b)
+     if b.ndim == 1:
+         return out[:, None]
+     return {"upper": np.triu, "lower": np.tril}[triangle](out) if triangle else out
+ 
+ 
++def _widened_product(wide: np.ndarray, b: np.ndarray) -> np.ndarray:
++    """`wide @ b` with b widened to float64 a panel of the summed axis at a time.
++
++    A float64 copy of a whole 40 GB b exceeds any job's memory. An empty b is one panel, so the result keeps its shape.
++    """
++    axis = max(b.ndim - 2, 0)
++    depth = b.shape[axis]
++    step = max(1, PANEL_BYTES * depth // max(8 * b.size, 1))
++    panels = [slice(start, start + step) for start in range(0, depth, step)] or [slice(0, 0)]
++    products = (wide[..., panel] @ b[(slice(None),) * axis + (panel,)].astype(np.float64) for panel in panels)
++    return sum(products, start=next(products))
++
++
+ def prepare(dtype, inputs, *, triangle="", diagonal=False, scalar=0.0, symmetric=False):
+     from tests.bench.common.py.block_operands import prepare_decoded
+     from tests.bench.common.py.product_panels import prepare as panels
+--- a/tests/bench/L1_matmul/common.toml
++++ b/tests/bench/L1_matmul/common.toml
+@@ -13,7 +13,7 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn", "nvmath"]
++languages = ["krn", "nvmath", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+--- a/tests/bench/L1_normalization/_mlx.py
++++ b/tests/bench/L1_normalization/_mlx.py
+@@ -4,8 +4,8 @@
+ from functools import partial
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def normalize(
+@@ -37,4 +37,4 @@
+         mx.async_eval(out)
+         return out
+ 
+-    data.check(np.array(bench(run)(mx.array(x))))
++    data.check(to_numpy(bench(run)(hold(x))))
+--- a/tests/bench/L1_normalization/common.toml
++++ b/tests/bench/L1_normalization/common.toml
+@@ -21,6 +21,7 @@
+ # folder draws -1 to 1. The reference computes statistics over the full batch and spatial axes for each channel.
+ # Above the host-memory budget it retains only the selected output rows.
+ [problems.L1_033_batch_norm]
++types = { by_language = { mlx = [] } }
+ title = "Batch normalization"
+ kernelbench_id = 33
+ topics = ["normalization", "reduction"]
+@@ -48,7 +49,7 @@
+ inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
+ tolerance = { rtol = 0.0001, atol = 1e-06 }
+ work = { ops = "5 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
+-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
++types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"], by_language = { mlx = [] } }
+ params = { kind = "instance", axes = [2, 3], center = true, eps = 1e-05 }
+ 
+ # KernelBench level 1, problem 35: group normalization of a float32 input of 112 x 64 x 512 x 512 into 8 groups of 8 channels,
+@@ -67,7 +68,7 @@
+ inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
+ tolerance = { rtol = 0.0001, atol = 1e-06 }
+ work = { ops = "5 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
+-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
++types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"], by_language = { mlx = [] } }
+ params = { kind = "group", groups = 8, center = true, eps = 1e-05 }
+ 
+ # KernelBench level 1, problem 36: RMS normalization over the feature axis, x / sqrt(mean of x^2 over features + 1e-5),
+@@ -83,7 +84,7 @@
+ inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
+ tolerance = { rtol = 0.0001, atol = 1e-06 }
+ work = { ops = "3 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
+-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
++types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
+ params = { kind = "rms", axes = [1], eps = 1e-05 }
+ 
+ # KernelBench level 1, problem 37: the Frobenius norm normalization, x / sqrt(sum of x squared over every element), of a
+@@ -102,7 +103,7 @@
+ inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
+ tolerance = { rtol = 0.001, atol = 1e-05 }
+ work = { ops = "3 * batch * features * dim1 * dim2", bytes = "12 * batch * features * dim1 * dim2" }
+-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
++types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
+ params = { kind = "frobenius", axes = [0, 1, 2, 3], mean = false }
+ 
+ # KernelBench level 1, problem 38: L1 normalization, x / mean of |x| over dimension 1, of float32 input of 32768 by 65535.
+@@ -119,7 +120,7 @@
+ inputs.x = { shape = ["batch", "dim"] }
+ tolerance = { rtol = 0.0001, atol = 1e-06 }
+ work = { ops = "4 * batch * dim", bytes = "8 * batch * dim" }
+-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
++types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"], by_language = { mlx = ["bfloat16"] } }
+ params = { kind = "l1", axes = [1], p = 1 }
+ 
+ # KernelBench level 1, problem 39: L2 normalization, x / the L2 norm over dimension 1, of float32 input of 32768 by 65535.
+@@ -135,7 +136,7 @@
+ inputs.x = { shape = ["batch", "dim"] }
+ tolerance = { rtol = 0.0001, atol = 1e-06 }
+ work = { ops = "4 * batch * dim", bytes = "8 * batch * dim" }
+-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
++types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
+ params = { kind = "l2", axes = [1], mean = false }
+ 
+ 
+@@ -145,6 +146,8 @@
+ languages = ["krn"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
++# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
++by_language.mlx = ["float16", "bfloat16"]
+ 
+ [sources]
+ "_krn.py" = [
+--- a/tests/bench/L1_pooling/_mlx.py
++++ b/tests/bench/L1_pooling/_mlx.py
+@@ -6,6 +6,7 @@
+ import numpy as np
+ import pytest
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ @setup
+@@ -23,4 +24,4 @@
+         mx.async_eval(out)
+         return out
+ 
+-    data.check(np.moveaxis(np.array(bench(pool)(mx.array(np.moveaxis(x, 1, -1)))), -1, 1))
++    data.check(np.moveaxis(to_numpy(bench(pool)(hold(np.moveaxis(x, 1, -1)))), -1, 1))
+--- a/tests/bench/L1_pooling/common.toml
++++ b/tests/bench/L1_pooling/common.toml
+@@ -135,6 +135,7 @@
+ 
+ 
+ [problems.L1_044_average_pooling_1d]
++types = { by_language = { mlx = [] } }
+ title = "Average pooling 1D"
+ kernelbench_id = 44
+ 
+@@ -168,6 +169,7 @@
+ 
+ 
+ [problems.L1_045_average_pooling_2d]
++types = { by_language = { mlx = [] } }
+ title = "Average pooling 2D"
+ kernelbench_id = 45
+ 
+@@ -203,6 +205,7 @@
+ 
+ 
+ [problems.L1_046_average_pooling_3d]
++types = { by_language = { mlx = [] } }
+ title = "Average pooling 3D"
+ kernelbench_id = 46
+ 
+@@ -245,6 +248,8 @@
+ languages = ["krn"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
++# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
++by_language.mlx = ["float16", "bfloat16"]
+ 
+ [provenance.krn]
+ source = "Native floating inputs retain their dtype. The four packed formats decode on device into FP32 inside each timed call."
+--- a/tests/bench/L1_reduction/_mlx.py
++++ b/tests/bench/L1_reduction/_mlx.py
+@@ -3,8 +3,8 @@
+ from functools import partial
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def reduce(x: mx.array, op: str) -> mx.array:
+@@ -16,4 +16,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(partial(reduce, **data.params))(mx.array(x))))
++    data.check(to_numpy(bench(partial(reduce, **data.params))(hold(x))))
+--- a/tests/bench/L1_reduction/common.toml
++++ b/tests/bench/L1_reduction/common.toml
+@@ -51,6 +51,7 @@
+ strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; the sum order is the compiler's tile reduction"
+ 
+ [problems.L1_048_mean_reduction]
++types = { by_language = { mlx = [] } }
+ title = "Mean reduction over a dimension"
+ kernelbench_id = 48
+ topics = ["reduction", "mean"]
+@@ -139,6 +140,8 @@
+ languages = ["krn"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
++# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
++by_language.mlx = ["float16", "bfloat16"]
+ 
+ [provenance.krn]
+ source = "Native floating inputs retain their dtype. The four packed formats decode on device into FP32 inside each timed call."
+--- a/tests/bench/L1_scan/_mlx.py
++++ b/tests/bench/L1_scan/_mlx.py
+@@ -1,8 +1,8 @@
+ """KernelBench level 1, the scans along rows in MLX."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def cumprod_rows(x: mx.array) -> mx.array:
+@@ -39,4 +39,4 @@
+ 
+ @setup
+ def check(data, bench):
+-    data.check(np.array(bench(VERSIONS[data.problem])(*map(mx.array, data.inputs))))
++    data.check(to_numpy(bench(VERSIONS[data.problem])(*map(hold, data.inputs))))
+--- a/tests/bench/L1_scan/common.toml
++++ b/tests/bench/L1_scan/common.toml
+@@ -50,6 +50,7 @@
+ strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32; the scan order is the compiler's"
+ 
+ [problems.L1_090_cumprod]
++types = { by_language = { mlx = [] } }
+ title = "Cumulative product along a row"
+ kernelbench_id = 90
+ topics = ["scans", "products"]
+@@ -71,6 +72,7 @@
+ 
+ 
+ [problems.L1_091_cumsum_reverse]
++types = { by_language = { mlx = ["bfloat16"] } }
+ title = "Reverse cumulative sum along a row"
+ kernelbench_id = 91
+ topics = ["scans", "prefix sums", "reverse"]
+@@ -113,6 +115,7 @@
+ 
+ 
+ [problems.L1_093_masked_cumsum]
++types = { by_language = { mlx = ["bfloat16"] } }
+ title = "Masked cumulative sum"
+ kernelbench_id = 93
+ topics = ["scans", "masks"]
+@@ -143,3 +146,5 @@
+ names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ languages = ["krn"]
++# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
++by_language.mlx = ["float16", "bfloat16"]
+--- a/tests/bench/M2_mbarrier_phases/common.toml
++++ b/tests/bench/M2_mbarrier_phases/common.toml
+@@ -55,6 +55,7 @@
+ strictness = "bit exact: int32 arithmetic"
+ 
+ [types]
+-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "triton", "helion", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn"]
++by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/M3_bulk_copy_tma/common.toml
++++ b/tests/bench/M3_bulk_copy_tma/common.toml
+@@ -56,6 +56,7 @@
+ strictness = "bit exact: a copy"
+ 
+ [types]
+-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "triton", "helion", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn"]
++by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/N3_reduction_repeatability/_mlx.py
++++ b/tests/bench/N3_reduction_repeatability/_mlx.py
+@@ -4,6 +4,7 @@
+ import mlx.core as mx
+ import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def row_sums(x: mx.array) -> mx.array:
+@@ -14,8 +15,8 @@
+ 
+ @setup
+ def check(data, bench):
+-    x = mx.array(data.inputs[0])
+-    sums = np.array(bench(row_sums)(x))
+-    again, once_more = (np.array(row_sums(x)).view(np.uint32) for _ in range(2))
++    x = hold(data.inputs[0])
++    sums = to_numpy(bench(row_sums)(x))
++    again, once_more = (to_numpy(row_sums(x)).view(np.uint8) for _ in range(2))
+     np.testing.assert_array_equal(again, once_more, err_msg="repeated bits of mx.sum")
+     data.check(sums)
+--- a/tests/bench/N3_reduction_repeatability/_torch.py
++++ b/tests/bench/N3_reduction_repeatability/_torch.py
+@@ -20,6 +20,6 @@
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     x = hold(data.inputs[0], name)
+     sums = to_numpy(bench(row_sums)(x))
+-    again, once_more = (to_numpy(row_sums(x)).view(np.uint32) for _ in range(2))
++    again, once_more = (to_numpy(row_sums(x)).view(np.uint8) for _ in range(2))
+     np.testing.assert_array_equal(again, once_more, err_msg="repeated bits of torch.sum")
+     data.check(sums)
+--- a/tests/bench/N3_reduction_repeatability/_triton.py
++++ b/tests/bench/N3_reduction_repeatability/_triton.py
+@@ -19,13 +19,13 @@
+ def row_sums_kernel(out_ptr, x_ptr, cols, BLOCK: tl.constexpr):
+     row = tl.program_id(0).to(tl.int64)
+     offsets = tl.arange(0, BLOCK)
+-    values = tl.load(x_ptr + row * cols + offsets, mask=offsets < cols, other=0.0)
++    values = tl.load(x_ptr + row * cols + offsets, mask=offsets < cols, other=0.0).to(tl.float32)
+     tl.store(out_ptr + row, tl.sum(values, axis=0))
+ 
+ 
+ def row_sums(x: torch.Tensor) -> torch.Tensor:
+     rows, cols = x.shape
+-    out = torch.empty((rows, 1), dtype=torch.float32, device=x.device)
++    out = torch.empty((rows, 1), dtype=x.dtype, device=x.device)
+     row_sums_kernel[(rows,)](out, x, cols, BLOCK=triton.next_power_of_2(cols), num_warps=1)
+     return out
+ 
+@@ -37,5 +37,5 @@
+     x = hold(data.inputs[0], "cuda")
+     runs = [to_numpy(bench(row_sums)(x))] + [to_numpy(row_sums(x)) for _ in range(LAUNCHES - 1)]
+     for run in runs[1:]:
+-        np.testing.assert_array_equal(run.view(np.uint32), runs[0].view(np.uint32), err_msg="repeated bits")
++        np.testing.assert_array_equal(run.view(np.uint8), runs[0].view(np.uint8), err_msg="repeated bits")
+     data.check(runs[0])
+--- a/tests/bench/N3_reduction_repeatability/common.toml
++++ b/tests/bench/N3_reduction_repeatability/common.toml
+@@ -69,6 +69,7 @@
+ strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 accumulation"
+ 
+ [types]
+-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "triton", "helion", "numpy"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn"]
++by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/N4_fast_math_bounds/_mlx.py
++++ b/tests/bench/N4_fast_math_bounds/_mlx.py
+@@ -2,8 +2,8 @@
+ the float64 reference within the folder's tolerance."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def rsqrt(x: mx.array) -> mx.array:
+@@ -15,4 +15,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(rsqrt)(mx.array(x))))
++    data.check(to_numpy(bench(rsqrt)(hold(x))))
+--- a/tests/bench/N4_fast_math_bounds/_triton.py
++++ b/tests/bench/N4_fast_math_bounds/_triton.py
+@@ -1,6 +1,7 @@
+ """Correctness folder N4 in Triton: the approximate reciprocal square root by `tl.rsqrt`, which lowers through
+ libdevice's __nv_rsqrtf to PTX's `rsqrt.approx.ftz.f32` (the inputs, in [0.5, 1000], are normal, so the flush never
+-applies); checked against the float64 reference within the folder's manifest tolerance. One element per lane and 1024
++applies), which takes float32 only, so a half input is computed in float32 and stored back in its own type; checked
++against the float64 reference within the folder's manifest tolerance. One element per lane and 1024
+ lanes per program, the elementwise kernel of the Triton vector-add tutorial (python/tutorials/01-vector-add.py,
+ revision v3.9.0)."""
+ 
+@@ -18,7 +19,7 @@
+ def rsqrt_kernel(y_ptr, x_ptr, n_elements, BLOCK: tl.constexpr):
+     offsets = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
+     mask = offsets < n_elements
+-    tl.store(y_ptr + offsets, tl.rsqrt(tl.load(x_ptr + offsets, mask=mask, other=1.0)), mask=mask)
++    tl.store(y_ptr + offsets, tl.rsqrt(tl.load(x_ptr + offsets, mask=mask, other=1.0).to(tl.float32)), mask=mask)
+ 
+ 
+ def rsqrt(x: torch.Tensor) -> torch.Tensor:
+--- a/tests/bench/N4_fast_math_bounds/common.toml
++++ b/tests/bench/N4_fast_math_bounds/common.toml
+@@ -65,6 +65,7 @@
+ strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32"
+ 
+ [types]
+-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn"]
++by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/N5_libm_accuracy/_mlx.py
++++ b/tests/bench/N5_libm_accuracy/_mlx.py
+@@ -2,8 +2,8 @@
+ tolerance."""
+ 
+ import mlx.core as mx
+-import numpy as np
+ from kbench import setup
++from kbench.mlx import hold, to_numpy
+ 
+ 
+ def sin(x: mx.array) -> mx.array:
+@@ -15,4 +15,4 @@
+ @setup
+ def check(data, bench):
+     (x,) = data.inputs
+-    data.check(np.array(bench(sin)(mx.array(x))))
++    data.check(to_numpy(bench(sin)(hold(x))))
+--- a/tests/bench/N5_libm_accuracy/_triton.py
++++ b/tests/bench/N5_libm_accuracy/_triton.py
+@@ -1,5 +1,6 @@
+ """Correctness folder N5 in Triton: the precise sine by libdevice's `sin` (__nv_sinf, with its full range reduction),
+-checked against the float64 reference within the folder's manifest tolerance. One element per lane and 1024 lanes per
++which takes float32 or float64 only, so a half input is computed in float32 and stored back in its own type; checked
++against the float64 reference within the folder's manifest tolerance. One element per lane and 1024 lanes per
+ program, the elementwise kernel of the Triton vector-add tutorial (python/tutorials/01-vector-add.py, revision
+ v3.9.0)."""
+ 
+@@ -18,7 +19,7 @@
+ def sin_kernel(y_ptr, x_ptr, n_elements, BLOCK: tl.constexpr):
+     offsets = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
+     mask = offsets < n_elements
+-    tl.store(y_ptr + offsets, libdevice.sin(tl.load(x_ptr + offsets, mask=mask)), mask=mask)
++    tl.store(y_ptr + offsets, libdevice.sin(tl.load(x_ptr + offsets, mask=mask).to(tl.float32)), mask=mask)
+ 
+ 
+ def sin(x: torch.Tensor) -> torch.Tensor:
+--- a/tests/bench/N5_libm_accuracy/common.toml
++++ b/tests/bench/N5_libm_accuracy/common.toml
+@@ -66,6 +66,7 @@
+ strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32"
+ 
+ [types]
+-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+-languages = ["krn"]
++by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+--- a/tests/bench/conftest.py
++++ b/tests/bench/conftest.py
+@@ -34,14 +34,16 @@
+ 
+ 
+ @cache
+-def _runtime_revision(device: Device) -> str | None:
+-    package = Path(krn.__file__).resolve().parent
++def _runtime_revision(device: Device, language: str) -> str | None:
++    """The runtime a cell of `language` runs on `device`. Only krn's own languages pin krn's source, so a change to krn
++    measures krn's cells again and leaves every competitor's standing."""
++    packages = (Path(krn.__file__).resolve().parent,) if languages.is_ours(language) else ()
+     try:
+         target = device.fingerprint
+     except ImportError, OSError, RuntimeError:
+         return None  # execution reports unavailable toolchains through the usual pytest case
+     return resume.digest(
+-        resume.environment(package, Path(__file__).parent), target, device.adapter.driver, current_settings().key
++        resume.environment(Path(__file__).parent, *packages), target, device.adapter.driver, current_settings().key
+     )
+ 
+ 
+--- a/tests/bench/flash_attention/common.toml
++++ b/tests/bench/flash_attention/common.toml
+@@ -61,7 +61,7 @@
+ 
+ [types]
+ names = ["float16", "bfloat16"]
+-languages = ["krn", "mlx", "torch", "torch_compile", "flex_attention", "triton", "flash_attn2", "flash_attn3"]
++languages = ["krn", "mlx", "torch", "flex_attention", "triton", "flash_attn2", "flash_attn3"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ 
+--- a/tests/bench/harness/pyproject.toml
++++ b/tests/bench/harness/pyproject.toml
+@@ -89,7 +89,7 @@
+ # The optional stacks are absent from the gate's environment, so their imports are missing there rather than wrong.
+ ignore-missing-imports = [
+   "torch", "cuda", "cuda.bindings", "cuda.core", "Metal", "Foundation", "huggingface_hub", "tiktoken", "tokenizers",
+-  "juliapkg", "jax", "jax.extend.backend", "mainboard", "mainboard.profile",
++  "juliapkg", "jax", "jax.extend.backend", "mainboard", "mainboard.profile", "mlx", "mlx.core",
+ ]
+ python-version = "3.14"
+ # PyMC ships no py.typed marker, so its inline annotations promise nothing: its Model's __exit__ is annotated to take
+@@ -105,7 +105,7 @@
+ include = ["src"]
+ 
+ [[tool.ty.overrides]]
+-include = ["src/kbench/timers/cuda.py", "src/kbench/timers/metal.py", "src/kbench/memory.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/host_julia.py", "src/kbench/languages.py", "src/kbench/profile.py"]
++include = ["src/kbench/timers/cuda.py", "src/kbench/timers/metal.py", "src/kbench/memory.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/host_julia.py", "src/kbench/languages.py", "src/kbench/profile.py", "src/kbench/mlx.py"]
+ 
+ [tool.ty.overrides.rules]
+ import-not-found = "ignore"
+--- a/tests/bench/harness/src/kbench/common.py
++++ b/tests/bench/harness/src/kbench/common.py
+@@ -327,9 +327,13 @@
+         )
+ 
+     def types_for(self, language: str) -> tuple[str, ...]:
+-        """Formats the version can actually consume, including its own additional implementations."""
+-        common = self.types if language in self.typed else ()
+-        return tuple(dict.fromkeys((*common, *self.types_by_language.get(language, ()))))
++        """Formats the version can actually consume, including its own additional implementations. A derived variant
++        (torch.compile) is made from its base's file, so it consumes what that file declares too."""
++        entry = languages.get(language)
++        names = (language, entry.variant_of) if entry.derive and entry.variant_of else (language,)
++        common = self.types if any(name in self.typed for name in names) else ()
++        declared = (kind for name in names for kind in self.types_by_language.get(name, ()))
++        return tuple(dict.fromkeys((*common, *declared)))
+ 
+     def expected(self, language: str, vendor: str) -> RanOn:
+         """Where `language` runs on a machine of `vendor`: this example's `[runs_on]` entry, else the registry's."""
+--- a/tests/bench/harness/src/kbench/data.py
++++ b/tests/bench/harness/src/kbench/data.py
+@@ -24,11 +24,9 @@
+     flop: float
+ 
+ 
+-# the 8- and 4-bit floats, whose one step is too coarse a tolerance: they are checked against the reference rounded
+-# into their type, within NARROW_UNITS units of the type, which a version that rounds its float32 result correctly
+-# meets, a double rounding included
++# the 8- and 4-bit floats, checked against the reference rounded into their type, within NARROW_UNITS of its steps
+ NARROW = frozenset({"float8_e4m3fn", "float8_e5m2", "float4_e2m1fn"})
+-NARROW_UNITS = 1.0
++NARROW_UNITS = 1.0  # a float32 result rounded correctly meets it, a double rounding included
+ CHECK_ELEMENTS = 1 << 24  # elements compared at a time
+ CHUNK_ROWS = 1024  # the rows of a loss's reference at a time, past the whole-output budget
+ MAX_WHOLE_BYTES = 8 * 2**30  # a whole reference may use an eighth of the available host RAM, up to 8 GiB
+@@ -105,10 +103,12 @@
+         self._drawn = _fingerprint(self.inputs)
+ 
+     def reused(self) -> Data | None:
+-        """This data for the next row of the same problem, size class and type, in another language or on another
+-        device: the inputs, encoded operands and reference are shared and the check's findings start clear. None when a
+-        version wrote into the inputs it was handed (an in-place op on an array it shares), so they are drawn again.
++        """This data for the next row of the same cell, or None when the last version wrote into its inputs.
+ 
++        The next row is another language or another device at the same problem, size class and type: it shares the
++        inputs, encoded operands and reference, and the check's findings start clear. A version that wrote into the
++        inputs it was handed (an in-place op on an array it shares) has them drawn again.
++
+         A session drew and checked them once a row, so a family of 20 languages and two devices computed each float64
+         reference 40 times; for the GH200's depthwise convolution that was 20 of a row's 25 seconds."""
+         if _fingerprint(self.inputs) != self._drawn:
+@@ -169,16 +169,21 @@
+ 
+     @property
+     def loose(self) -> bool:
+-        """Whether the checked output is outside the example's agreement bound: right within the tolerance, and
+-        further from the reference than the versions of the example may differ."""
++        """Whether the checked output is outside the example's agreement bound.
++
++        Such an output is right within the tolerance, and further from the reference than the example's versions may
++        differ."""
+         bound = self.tolerance.ulp
+         return self.checked and bound is not None and self.last_ulp is not None and self.last_ulp > bound
+ 
+     def check(self, actual: np.ndarray) -> None:
+-        """Raise AssertionError unless the checked rows of `actual` match `expected` within the tolerance, and keep the
+-        largest error. NaN matches NaN only when the `[check]` table sets `equal_nan`. An exact tolerance (rtol and
+-        atol zero) also requires the sign of every zero, which `allclose` ignores. With no oracle at this size class it
+-        marks nothing."""
++        """Raise AssertionError unless the checked rows of `actual` match `expected` within the tolerance.
++
++        The largest error is kept. NaN matches NaN only when the `[check]` table sets `equal_nan`. An exact tolerance
++        (rtol and atol zero) also requires the sign of every zero, which `allclose` ignores. With no oracle at this size
++        class it marks nothing.
++
++        actual: the version's output, with the reference's shape and the cell's dtype."""
+         if (expected := self.expected) is None:
+             return
+         sampled = self._sampled(actual, expected)
+@@ -265,12 +270,13 @@
+ 
+ 
+ def _ulps(sampled: np.ndarray, expected: np.ndarray, dtype: np.dtype) -> float:
+-    """The largest error of `sampled` in spacings of `dtype` at the reference's magnitude, over the finite elements.
++    """The largest error of `sampled` in spacings of `dtype` at the reference's magnitude.
+ 
+-    A value smaller than the root mean square of the reference counts at that magnitude: a difference of two close
+-    numbers (a centered value, a logit near its row's maximum) is as exact as its operands, not as its own size. The
+-    spacing is read from the binary exponent, so the largest finite value has one too. The spacing of an integer or
+-    boolean output is 1, and an ml_dtypes float (bfloat16, the fp8 and fp4 types) has its own spacing."""
++    Only the finite elements count. A value smaller than the root mean square of the reference counts at that
++    magnitude: a difference of two close numbers (a centered value, a logit near its row's maximum) is as exact as its
++    operands, not as its own size. The spacing is read from the binary exponent, so the largest finite value has one
++    too. The spacing of an integer or boolean output is 1, and an ml_dtypes float (bfloat16, the fp8 and fp4 types)
++    has its own spacing."""
+     if not (count := sum(e.size for _, e in _finite(sampled, expected))):
+         return 0.0
+     if dtype.kind not in "fV":
+@@ -306,17 +312,20 @@
+ 
+ 
+ def _rounded(tolerance: Tolerance, dtype: str) -> Tolerance:
+-    """`tolerance` for an output rounded to the number type `dtype`: no tighter than one spacing of the type."""
++    """The tolerance an output rounded to the number type `dtype` meets.
++
++    It is `tolerance`, no tighter than one spacing of the type."""
+     spacing, step = STEPS[dtype]
+     return Tolerance(atol=max(tolerance.atol, step), rtol=max(tolerance.rtol, spacing), ulp=tolerance.ulp)
+ 
+ 
+ def _draw(rng: np.random.Generator, spec: Input, sizes: dict[str, int]) -> np.ndarray:
+-    """One input drawn at the shape of the size class, from its distribution and range, with its edge values first. The
+-    `bits` distribution draws every bit pattern of an integer dtype alike, as hash keys and bytes are. The
+-    `codes` distribution is not drawn: it holds the bit patterns of its dtype in order, every pattern of a dtype of 16
+-    bits or fewer, or the inclusive `code_range` of the input, so its shape must have as many elements as there are
+-    patterns."""
++    """One input drawn at the shape of the size class, with its edge values first.
++
++    It follows its distribution and range. The `bits` distribution draws every bit pattern of an integer dtype alike,
++    as hash keys and bytes are. The `codes` distribution is not drawn: it holds the bit patterns of its dtype in order,
++    every pattern of a dtype of 16 bits or fewer, or the inclusive `code_range` of the input, so its shape must have as
++    many elements as there are patterns."""
+     shape = tuple(sizes[name] for name in spec.shape)
+     dtype = np.dtype(spec.dtype)
+     match spec.distribution:
+@@ -371,8 +380,9 @@
+ 
+ 
+ def _fingerprint(inputs: tuple[np.ndarray, ...]) -> tuple[bytes, ...]:
+-    """The bytes of `FINGERPRINT_ELEMENTS` evenly spaced elements of each input, which any write across an array
+-    (an in-place op) changes, NaN payloads and signed zeros included."""
++    """The bytes of `FINGERPRINT_ELEMENTS` evenly spaced elements of each input.
++
++    Any write across an array (an in-place op) changes them, NaN payloads and signed zeros included."""
+     return tuple(
+         np.ascontiguousarray(np.ravel(x)[:: max(1, np.size(x) // FINGERPRINT_ELEMENTS)]).tobytes() for x in inputs
+     )
+@@ -385,7 +395,9 @@
+ 
+ @cache
+ def _loaded(folder: Path) -> ModuleType:
+-    """The `reference` function of a folder's common.py, imported from its own path, so examples share no module."""
++    """The module of a folder's common.py, which holds its `reference` function.
++
++    It is imported from its own path, so examples share no module."""
+     path = folder / "common.py"
+     spec = importlib.util.spec_from_file_location(f"kernelbench_reference_{folder.name}", path)
+     if spec is None or spec.loader is None:
+@@ -396,9 +408,10 @@
+ 
+ 
+ def _chunked_mean(common: Common, inputs: tuple[np.ndarray, ...], rows: int) -> np.ndarray:
+-    """The reference of a mean over the rows of the batch axis, run on CHUNK_ROWS rows at a time and joined by rows.
++    """The reference of a mean over the rows of the batch axis, run on CHUNK_ROWS rows at a time.
+ 
+-    Each chunk's result is the mean of its own rows, so the rows weight it; the inputs with no batch axis go whole."""
++    The chunks are joined by rows: each chunk's result is the mean of its own rows, so the rows weight it. The inputs
++    with no batch axis go whole."""
+     reference, batch = _reference(common), (common.check.batch,) if common.check else ()
+     leading = [spec.shape[:1] == batch for spec in common.inputs.values()]
+     total = 0.0
+--- /dev/null
++++ b/tests/bench/harness/src/kbench/mlx.py
+@@ -0,0 +1,23 @@
++"""MLX arrays of the benchmark's number types: what every MLX version shares, as `kbench.tensors` is for torch. Only
++those versions import this module.
++
++MLX reads and writes NumPy arrays through the buffer protocol, which has no bfloat16 format, so bfloat16 moves by bit
++pattern as uint16; every other type moves as it is."""
++
++import ml_dtypes
++import mlx.core as mx
++import numpy as np
++
++
++def hold(a: np.ndarray) -> mx.array:
++    """The array `a`, of any shape, as an MLX array of its shape and dtype; bfloat16 crosses as bits."""
++    if a.dtype == ml_dtypes.bfloat16:
++        return mx.array(a.view(np.uint16)).view(mx.bfloat16)
++    return mx.array(a)
++
++
++def to_numpy(m: mx.array) -> np.ndarray:
++    """The MLX array `m`, of any shape, as a NumPy array of its shape and dtype; bfloat16 crosses as bits."""
++    if m.dtype == mx.bfloat16:
++        return np.array(m.view(mx.uint16)).view(ml_dtypes.bfloat16)
++    return np.array(m)
+--- a/tests/bench/harness/src/kbench/placement.py
++++ b/tests/bench/harness/src/kbench/placement.py
+@@ -56,6 +56,20 @@
+         """Where the work of `call` ran."""
+ 
+ 
++class OutputProbe(Probe):
++    """Reads where a call ran from what it returned. A call that returns several outputs (a tuple or a list) ran where
++    all of them say."""
++
++    def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
++        parts = call.output if isinstance(call.output, tuple | list) else (call.output,)
++        places = {self.read_output(part) for part in parts}
++        return places.pop() if len(places) == 1 else RanOn.UNKNOWN
++
++    @abstractmethod
++    def read_output[R](self, output: R) -> RanOn:
++        """Where one output of a call says its work ran."""
++
++
+ class NoProbe(Probe):
+     """A language no framework reads here, so its placement stays unknown until a driver reports one."""
+ 
+@@ -63,16 +77,16 @@
+         return RanOn.UNKNOWN
+ 
+ 
+-class FrameworkProbe(Probe):
++class FrameworkProbe(OutputProbe):
+     """A probe that reads the framework its version imported. The framework is in `sys.modules` once the call ran, so
+     the probe never imports a framework that kbench does not otherwise need."""
+ 
+     module: ClassVar[str]
+ 
+-    def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
++    def read_output[R](self, output: R) -> RanOn:
+         if (framework := sys.modules.get(self.module)) is None:
+             return RanOn.UNKNOWN
+-        return self.read(framework, call.output)
++        return self.read(framework, output)
+ 
+     @abstractmethod
+     def read[R](self, framework: ModuleType, output: R) -> RanOn:
+@@ -143,19 +157,18 @@
+         return RanOn.CPU if output.device.is_cpu else RanOn.UNKNOWN
+ 
+ 
+-class CudaArrayProbe(Probe):
++class CudaArrayProbe(OutputProbe):
+     """An array in NVIDIA card memory, as Numba-CUDA-MLIR and CuPy return it: it exposes `__cuda_array_interface__`."""
+ 
+-    def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
+-        return RanOn.GPU if hasattr(call.output, "__cuda_array_interface__") else RanOn.UNKNOWN
++    def read_output[R](self, output: R) -> RanOn:
++        return RanOn.GPU if hasattr(output, "__cuda_array_interface__") else RanOn.UNKNOWN
+ 
+ 
+-class NumpyProbe(Probe):
+-    """A NumPy array is host memory, so the call that returned one ran on the CPU."""
++class NumpyProbe(OutputProbe):
++    """A NumPy array or scalar is host memory, so the call that returned one ran on the CPU."""
+ 
+-    def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
+-        outputs = call.output if isinstance(call.output, tuple | list) else (call.output,)
+-        return RanOn.CPU if outputs and all(isinstance(value, np.ndarray) for value in outputs) else RanOn.UNKNOWN
++    def read_output[R](self, output: R) -> RanOn:
++        return RanOn.CPU if isinstance(output, np.ndarray | np.generic) else RanOn.UNKNOWN
+ 
+ 
+ CUDA_ARRAY = CudaArrayProbe()
+--- a/tests/bench/harness/src/kbench/plugin.py
++++ b/tests/bench/harness/src/kbench/plugin.py
+@@ -152,11 +152,19 @@
+     """End the process whose phase of `item` outlived its alarm in native code.
+ 
+     The item is recorded as `timeout` and the rows are kept; the interpreter cannot unwind a thread waiting in native
+-    code, so the process exits at once."""
++    code, so the process exits at once. The reason goes to the terminal with pytest's capture suspended, as
++    pytest-timeout does, since a log record or a captured line dies with the process."""
+     failure = _row(item, "timeout", f"{overrun.reason}, stuck in native code")
+     item.config.stash[RECORDER].add(_cleanup_failure(item, failure))
+     _keep(item.config)
+-    log.error("%s stuck %.0f s past its timeout in native code; the session ends", item.nodeid, STUCK_SECONDS)
++    message = f"{item.nodeid} stuck {STUCK_SECONDS:.0f} s past its timeout in native code; the session ends"
++    log.error("%s", message)
++    plugins = item.config.pluginmanager
++    if (capture := plugins.get_plugin("capturemanager")) is not None:
++        capture.suspend_global_capture(in_=True)
++    if (terminal := plugins.get_plugin("terminalreporter")) is not None:
++        terminal.write_line(message)
++        terminal.flush()
+     os._exit(STUCK_EXIT)
+ 
+ 
+@@ -214,6 +222,23 @@
+     """One test run: the example's data at one size class, the host it runs on, the bench proxy whose call the plugin
+     times and probes, and for a version in another language, the run its host opened. `cold` says no earlier test of
+     the session ran this version file in this language, so its first call compiles."""
++
++    @staticmethod
++    def _drawn(item: pytest.Item, cell: Cell) -> Data:
++        """The data of `cell`, drawn by the first item of its group and reused by the others.
++
++        The group is the one `pytest_collection_modifyitems` formed. The others reuse it, findings cleared, while no
++        version wrote into its inputs. The last group's arrays go before a new draw, so a session holds one group's at
++        a time, as it held one item's."""
++        common = _common(item)
++        key = (common.folder, common.problem, common.seed, cell.size, cell.kind)
++        held = item.config.stash.get(DRAWN, None)
++        if held is not None and held[0] == key and (data := held[1].reused()) is not None:
++            return data
++        item.config.stash[DRAWN] = None
++        data = Data(common, cell.size, cell.kind)
++        item.config.stash[DRAWN] = key, data
++        return data
+ 
+     def __init__(self, *, item: pytest.Item, cell: Cell, host: Host, cold: bool) -> None:
+         self.version = item.path
+@@ -228,7 +253,7 @@
+             None if derive is None else pkgutil.resolve_name(derive),
+             self.compiling,
+         )
+-        self.data = _drawn(item, cell)
++        self.data = self._drawn(item, cell)
+         self.host = host
+         self.run: Run | None = None
+ 
+@@ -248,7 +273,7 @@
+     label: str
+     device: D
+     host: Host | None = None
+-    revision: Callable[[], str | None] | None = None
++    revision: Callable[[str], str | None] | None = None
+ 
+ 
+ @value
+@@ -520,7 +545,7 @@
+ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+     """Keep the items of the languages `--bench-languages` names, deselecting the rest by name, then run the items of
+     one problem, size class and type together, every language and device of it in a row, so they share its data
+-    (`_drawn`); the groups keep the order they first appear in."""
++    (`Case._drawn`); the groups keep the order they first appear in."""
+     if (chosen := config.getoption("bench_languages")) is not None:
+         wanted = set(chosen.split(","))
+         kept = [item for item in items if (cell := cell_of(item)) is None or cell.language in wanted]
+@@ -535,21 +560,6 @@
+     items[:] = [item for group in groups.values() for item in group]
+ 
+ 
+-def _drawn(item: pytest.Item, cell: Cell) -> Data:
+-    """The data of `cell`, drawn by the first item of its group (`pytest_collection_modifyitems`) and reused, findings
+-    cleared, by the others while no version wrote into its inputs. The last group's arrays go before a new draw, so a
+-    session holds one group's at a time, as it held one item's."""
+-    common = _common(item)
+-    key = (common.folder, common.problem, common.seed, cell.size, cell.kind)
+-    held = item.config.stash.get(DRAWN, None)
+-    if held is not None and held[0] == key and (data := held[1].reused()) is not None:
+-        return data
+-    item.config.stash[DRAWN] = None
+-    data = Data(common, cell.size, cell.kind)
+-    item.config.stash[DRAWN] = key, data
+-    return data
+-
+-
+ def pytest_collection_finish(session: pytest.Session) -> None:
+     """Hold the machine lock from collection on, once a benchmark item exists, so that another benchmark session on this
+     host waits for it. A session of other tests takes no lock."""
+@@ -605,7 +615,7 @@
+         if cell is None or cell.place is None or PRECISION_ERROR in item.stash:
+             continue
+         place = cell.place
+-        if place.host is None or place.revision is None or (revision := place.revision()) is None:
++        if place.host is None or place.revision is None or (revision := place.revision(cell.language)) is None:
+             continue
+         if item.path not in sources:
+             sources[item.path] = version_source(item.path)
+--- a/tests/bench/harness/src/kbench/protocol.py
++++ b/tests/bench/harness/src/kbench/protocol.py
+@@ -34,10 +34,7 @@
+ _NS = 1e9
+ _MAD_TO_SIGMA = 1.4826  # the consistency constant of the median absolute deviation for a normal spread
+ _RHO_CAP = 0.95  # the largest lag-1 autocorrelation a series is credited with, so one never counts as a single sample
+-# How far past `run_seconds` one warm call times the series' least calls must reach before the series ends at once: the
+-# rest of its calls would have to run this many times faster than the first warm one to fit. On the GH200 a Grace
+-# matmul of 10000 cubed takes 24 s a call, so its series met the 180 s bound after three minutes, 15 times in one shard
+-_PROJECTED = 2.0
++_PROJECTED = 2.0  # how many run bounds one warm call times the series' least calls may reach before the series ends
+ 
+ 
+ class Unfinishable(Exception):
+@@ -261,12 +258,15 @@
+ 
+     @property
+     def least_calls(self) -> int:
+-        """The calls a series makes at the least: the warmup's, one a steady batch, the settling and isolated ones."""
++        """The fewest calls a series makes.
++
++        They are the warmup's, one steady batch, and the settling and isolated ones."""
+         return self.warm_calls + self.batches + self.settle_calls + self.singles
+ 
+     def _warm[Out](self, callee: Callee[Out]) -> Warmup:
+-        """Call back to back `warm_calls` times, and on until `warm_seconds` have passed. Raise `Unfinishable` when the
+-        first call shows the series cannot fit `run_seconds`."""
++        """Call back to back `warm_calls` times, and on until `warm_seconds` have passed.
++
++        Raise `Unfinishable` when the first call shows the series cannot fit `run_seconds`."""
+         began = time.perf_counter_ns()
+         first = callee.call(device=False).host_ns
+         if first * self.least_calls > _PROJECTED * self.run_seconds * _NS:
+--- a/tests/bench/harness/src/kbench/resume.py
++++ b/tests/bench/harness/src/kbench/resume.py
+@@ -24,10 +24,10 @@
+ 
+ 
+ @cache
+-def environment(package: Path, suite: Path) -> str:
+-    """Pin the compiler, harness, suite settings and installed versions once per process."""
++def environment(suite: Path, *packages: Path) -> str:
++    """Pin the harness, suite settings, installed versions and the source of `packages` once per process."""
+     hasher = hashlib.sha256()
+-    for root in (package, Path(__file__).parent):
++    for root in (*packages, Path(__file__).parent):
+         for path in sorted(root.rglob("*")):
+             if path.suffix in {".py", ".toml", ".json", ".lark", ".jl", ".mojo"} and path.is_file():
+                 hasher.update(

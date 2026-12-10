@@ -1,5 +1,9 @@
+operation = "Floating-point behavior"
+native_only = true
+fixed_size = "small"
 # Correctness folder F4: every float32 subnormal of both signs (0x00000001 to 0x007FFFFF and its negatives, `codes`),
 # copied and multiplied by two, a multiply by one being foldable. A target that flushes subnormals fails.
+decade_axes = ["codes"]
 title = "float32 subnormals: copy and multiply by two, every subnormal pattern, both signs"
 topics = ["subnormals", "flush to zero", "exhaustive"]
 seed = 20261113

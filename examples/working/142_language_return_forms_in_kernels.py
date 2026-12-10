@@ -46,40 +46,40 @@ def clamp_one_return(v):
 
 
 @kernel
-def clamp_with_untyped_two_returns(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def clamp_with_untyped_two_returns(x, out) -> None:
+    for i in items(x):
         out[i] = _clamp_untyped_two_returns(x[i])
 
 
 @kernel
-def clamp_with_typed_two_returns(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def clamp_with_typed_two_returns(x, out) -> None:
+    for i in items(x):
         out[i] = _clamp_typed_two_returns(x[i])
 
 
 @kernel
-def clamp_with_one_return(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def clamp_with_one_return(x, out) -> None:
+    for i in items(x):
         out[i] = clamp_one_return(x[i])
 
 
 @kernel
-def copy_then_bare_return(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def copy_then_bare_return(x, out) -> None:
+    for i in items(x):
         out[i] = x[i]
     return
 
 
 @kernel
-def copy_then_return_none(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def copy_then_return_none(x, out) -> None:
+    for i in items(x):
         out[i] = x[i]
     return None
 
 
 @kernel
-def value_from_entry_kernel(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def value_from_entry_kernel(x, out) -> None:
+    for i in items(x):
         out[i] = x[i]
     return x + 2
 
@@ -100,30 +100,31 @@ def refused_at_the_return(launch: Callable[[], None]) -> None:
 
 
 def _check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = np.array([0.5, 2.0, 3.0, 0.25], np.float32)
-    out = np.zeros(4, np.float32)
-    clamp_with_untyped_two_returns[device](x, out)
-    np.testing.assert_array_equal(out, np.array([0.5, 1.0, 1.0, 0.25], np.float32))
-    log.info("%s an untyped helper with a literal in its first arm clamps to %s", level, out.tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = np.array([0.5, 2.0, 3.0, 0.25], np.float32)
+        out = np.zeros(4, np.float32)
+        clamp_with_untyped_two_returns(x, out)
+        np.testing.assert_array_equal(out, np.array([0.5, 1.0, 1.0, 0.25], np.float32))
+        log.info("%s an untyped helper with a literal in its first arm clamps to %s", level, out.tolist())
 
-    clamp_with_typed_two_returns[device](x, out)
-    np.testing.assert_array_equal(out, np.array([0.5, 1.0, 1.0, 0.25], np.float32))
-    log.info("%s a helper typed -> T.f32 with two returns clamps to %s", level, out.tolist())
+        clamp_with_typed_two_returns(x, out)
+        np.testing.assert_array_equal(out, np.array([0.5, 1.0, 1.0, 0.25], np.float32))
+        log.info("%s a helper typed -> T.f32 with two returns clamps to %s", level, out.tolist())
 
-    clamp_with_one_return[device](x, out)
-    np.testing.assert_array_equal(out, np.array([0.5, 1.0, 1.0, 0.25], np.float32))
-    log.info("%s one trailing return clamps to %s", level, out.tolist())
+        clamp_with_one_return(x, out)
+        np.testing.assert_array_equal(out, np.array([0.5, 1.0, 1.0, 0.25], np.float32))
+        log.info("%s one trailing return clamps to %s", level, out.tolist())
 
-    for name, kernel_fn in (("a bare return", copy_then_bare_return), ("return None", copy_then_return_none)):
+        for name, kernel_fn in (("a bare return", copy_then_bare_return), ("return None", copy_then_return_none)):
+            out[:] = 0
+            kernel_fn(x, out)
+            np.testing.assert_array_equal(out, x)
+            log.info("%s %s at the end captures and writes the input through", level, name)
+
         out[:] = 0
-        kernel_fn[device](x, out)
-        np.testing.assert_array_equal(out, x)
-        log.info("%s %s at the end captures and writes the input through", level, name)
-
-    out[:] = 0
-    refused_at_the_return(lambda: value_from_entry_kernel[device](x, out))
-    assert not out.any(), "the refused kernel wrote its output"
+        refused_at_the_return(lambda: value_from_entry_kernel(x, out))
+        assert not out.any(), "the refused kernel wrote its output"
 
 
 if __name__ == "__main__":

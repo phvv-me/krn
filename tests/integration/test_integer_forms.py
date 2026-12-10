@@ -12,7 +12,7 @@ from krn.runtime.host import Device
 def wrap_scalars(
     a: Vector[T.i32], b: Vector[T.i32], total: Vector[T.i32], product: Vector[T.i32], narrow: Vector[T.u8]
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         total[i] = a[i] + b[i]
         product[i] = a[i] * b[i]
         narrow[i] = T.u8(a[i])
@@ -37,7 +37,7 @@ def sums_scalars(
     product: Vector[T.i32],
     negation: Vector[T.i32],
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         total[i] = math.checked_add(a[i], b[i])
         difference[i] = math.checked_sub(a[i], b[i])
         product[i] = math.checked_mul(a[i], b[i])
@@ -46,13 +46,13 @@ def sums_scalars(
 
 @kernel
 def shift_scalars(a: Vector[T.i32], k: Vector[T.i32], shifted: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         shifted[i] = math.checked_shl(a[i], k[i])
 
 
 @kernel
 def cast_scalars(s: Vector[T.i32], narrowed: Vector[T.u8]) -> None:
-    for i in items(s.shape[0]):
+    for i in items(s):
         narrowed[i] = math.checked_cast(s[i], to=T.u8)
 
 
@@ -113,12 +113,14 @@ def _with_first_lane(operands: tuple[np.ndarray, ...], lane: tuple[int, ...]) ->
 
 def _run_flat(kernel_fn: Kernel[..., None], device: Device, *arrays: np.ndarray) -> None:
     """One launch of an elementwise kernel over flat arrays: one item per element."""
-    kernel_fn[device](*arrays, launch=Items(arrays[0].size))
+    with device:
+        kernel_fn(*arrays, launch=Items(arrays[0].size))
 
 
 def _run_tiles(kernel_fn: Kernel[..., None], device: Device, *arrays: np.ndarray) -> None:
     """One launch of a tile kernel over 5 by 250 arrays, whose blocks cover them."""
-    kernel_fn[device](*arrays)
+    with device:
+        kernel_fn(*arrays)
 
 
 def test_plain_add_sub_mul_and_narrowing_wrap_like_numpy_on_scalars_and_tiles_on_every_device() -> None:

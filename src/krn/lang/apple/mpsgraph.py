@@ -5,11 +5,12 @@ import threading
 from collections.abc import Callable, Hashable, Sequence
 from functools import partial
 from importlib.util import find_spec
+from math import prod
 from typing import TYPE_CHECKING
 
 from ..._internals.budget import BoundedMap
 from ..._internals.dataclass import value
-from ..._internals.metal_guards import metal_stream, metal_tensor
+from ..._internals.metal_guards import metal_stream, metal_tensor, product_stream
 from ...facts.targets import Apple
 from ...frontend.tensor import Tensor
 from ...layout import layout_of
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 TYPES: tuple[type[FloatingPoint], ...] = (f32, f16)
 PRODUCT_TYPES: tuple[type[FloatingPoint], ...] = (*TYPES, bf16)
+GRADIENT_TERMS = 1024
 
 
 def takes(*tensors: Tensor, types: tuple[type[FloatingPoint], ...] = TYPES) -> bool:
@@ -95,7 +97,7 @@ def prepare(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream |
     import MetalPerformanceShaders as mps
     import MetalPerformanceShadersGraph as mpsg
 
-    stream = stream or current_stream.get() or a.device.default_stream
+    stream = product_stream(a, b, out, stream)
     if (queue := metal_stream(stream)) is None:
         raise Declined(f"MPSGraph encodes on a Metal command queue, and a {type(stream).__name__} has none")
     if out is None:
@@ -229,11 +231,50 @@ def _convolution(problem: Problem) -> Built:
         mpsg.MPSGraphTensorNamedDataLayoutOIDHW,
     )
     if problem.transposed:  # a transpose over three axes is spelled as the data gradient of the forward convolution
-        gradient = graph.convolution3DDataGradientWithIncomingGradientTensor_weightsTensor_outputShape_forwardConvolutionDescriptor_name_
-        result = gradient(source, weights, list(problem.out), deep, None)
+        result = _gradient3d(graph, problem, source, weights, deep)
     else:
         result = graph.convolution3DWithSourceTensor_weightsTensor_descriptor_name_(source, weights, deep, None)
     return Built(graph=graph, operands=(source, weights), result=result)
+
+
+def _gradient3d(
+    graph: mpsg.MPSGraph,
+    problem: Problem,
+    source: mpsg.MPSGraphTensor,
+    weights: mpsg.MPSGraphTensor,
+    descriptor: mpsg.MPSGraphConvolution3DOpDescriptor,
+) -> mpsg.MPSGraphTensor:
+    """Sum long channel reductions in FP32 pairs before the output rounds. Each group keeps its own channels."""
+    gradient = graph.convolution3DDataGradientWithIncomingGradientTensor_weightsTensor_outputShape_forwardConvolutionDescriptor_name_
+    channels, taps = problem.x[1] // problem.groups, prod(problem.w[2:])
+    if channels == 1 or channels * taps <= GRADIENT_TERMS:
+        return gradient(source, weights, list(problem.out), descriptor, None)
+
+    reshape = graph.reshapeTensor_withShape_name_
+    cut = graph.sliceTensor_dimension_start_length_name_
+    groups = problem.groups
+    images = reshape(source, [problem.x[0], groups, channels, *problem.x[2:]], None)
+    filters = reshape(weights, [groups, channels, *problem.w[1:]], None)
+    wide = _code(f32)
+
+    def partial_sum(first: int, count: int) -> mpsg.MPSGraphTensor:
+        if count > 1 and count * taps > GRADIENT_TERMS:
+            half = count // 2
+            return graph.additionWithPrimaryTensor_secondaryTensor_name_(
+                partial_sum(first, half), partial_sum(first + half, count - half), None
+            )
+        x = reshape(cut(images, 2, first, count, None), [problem.x[0], groups * count, *problem.x[2:]], None)
+        w = reshape(cut(filters, 1, first, count, None), [groups * count, *problem.w[1:]], None)
+        return gradient(
+            graph.castTensor_toType_name_(x, wide, None),
+            graph.castTensor_toType_name_(w, wide, None),
+            list(problem.out),
+            descriptor,
+            None,
+        )
+
+    total = partial_sum(0, channels)
+    return total if problem.dtype == f32 else graph.castTensor_toType_name_(total, _code(problem.dtype), None)
 
 
 def convolve(x: Tensor, w: Tensor, out: Tensor, problem: Problem, stream: Stream) -> None:

@@ -1,0 +1,20 @@
+# The price of `float32-conv-sums` in float16, alternating on one slice. The diff's kbench sessions
+# (checks-1208-unroll-and-conv-gh200-mig.toml, PBS 4425690 and 4425691) read bfloat16 against the stack before it:
+# 48 cells correct on both sides, a median 3.43 times slower (1.21 to 49.8), L1_058 at batch=100 from failed to
+# correct and at batch=1000 from correct to timeout. The float16 session before the diff (PBS 4425606) brought one row
+# home, so float16 has no pair. This job times the folder at batch=10 in both half types in each tree, in the order
+# before, after, before, after, each its own session. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-check-1208-conv-abab-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-conv-abab-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/conv-abab-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/conv-abab-gh200-mig && s=${LOCALDIR:-/tmp}/krn-abab-conv && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/before all > $o/stack-before.log 2>&1 && sh tests/hardware/stack.sh $s/after all float32-conv-sums > $o/stack-after.log 2>&1 && for round in 1 2; do for side in before after; do cd $s/$side && mkdir -p $o/$side$round && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 360 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution --bench-set batch=10 -k float16 --bench-places sm_90a --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/$side$round/ --bench-session abab:$side:$round:0 > $o/$side$round.log 2>&1; echo "$side $round exit $?"; done; done' '''

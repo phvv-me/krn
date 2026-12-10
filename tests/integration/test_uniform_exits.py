@@ -49,10 +49,13 @@ def raise_after_last_barrier(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 def test_a_raise_that_some_lanes_reach_before_a_barrier_is_refused_on_every_device() -> None:
     x = np.arange(4, dtype=np.float32) + 1
     for device in krn.devices():
-        with pytest.raises(
-            CaptureError, match=re.escape("this raise can end some lanes of a block while the others wait")
+        with (
+            device,
+            pytest.raises(
+                CaptureError, match=re.escape("this raise can end some lanes of a block while the others wait")
+            ),
         ):
-            raise_before_barrier[device](
+            raise_before_barrier(
                 krn.tensor(x, device=device), krn.zeros(4, dtype=T.f32, device=device), launch=Items(4)
             )
 
@@ -60,23 +63,23 @@ def test_a_raise_that_some_lanes_reach_before_a_barrier_is_refused_on_every_devi
 def test_a_barrier_inside_a_try_region_is_refused_by_name_on_every_device() -> None:
     x = np.arange(4, dtype=np.float32) + 1
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=re.escape("a barrier inside a try region is not admitted")):
-            barrier_in_try[device](
-                krn.tensor(x, device=device), krn.zeros(4, dtype=T.f32, device=device), launch=Items(4)
-            )
+        with device, pytest.raises(CaptureError, match=re.escape("a barrier inside a try region is not admitted")):
+            barrier_in_try(krn.tensor(x, device=device), krn.zeros(4, dtype=T.f32, device=device), launch=Items(4))
 
 
 def test_an_exit_on_a_uniform_path_or_after_the_last_barrier_is_admitted_and_runs_on_every_device() -> None:
     x = np.arange(4, dtype=np.float32) + 1
     for device in krn.devices():
-        out = krn.zeros(4, dtype=T.f32, device=device)
-        uniform_raise_before_barrier[device](krn.tensor(x, device=device), out, 1, launch=Items(4))
-        np.testing.assert_array_equal(out.numpy(), x, err_msg=device.target.arch)
+        with device:
+            out = krn.zeros(4, dtype=T.f32, device=device)
+            uniform_raise_before_barrier(krn.tensor(x, device=device), out, 1, launch=Items(4))
+            np.testing.assert_array_equal(out.numpy(), x, err_msg=device.target.arch)
     signed = np.array([1.0, 2.0, -3.0, 4.0], np.float32)
     for device in krn.devices():
-        out = krn.zeros(4, dtype=T.f32, device=device)
-        with pytest.raises(ValueError) as caught:
-            raise_after_last_barrier[device](krn.tensor(signed, device=device), out, launch=Items(4))
-            device.sync()
-        assert str(caught.value).splitlines()[0] == "negative", device.target.arch
-        np.testing.assert_array_equal(out.numpy(), [1.0, 2.0, 0.0, 4.0], err_msg=device.target.arch)
+        with device:
+            out = krn.zeros(4, dtype=T.f32, device=device)
+            with pytest.raises(ValueError) as caught:
+                raise_after_last_barrier(krn.tensor(signed, device=device), out, launch=Items(4))
+                device.sync()
+            assert str(caught.value).splitlines()[0] == "negative", device.target.arch
+            np.testing.assert_array_equal(out.numpy(), [1.0, 2.0, 0.0, 4.0], err_msg=device.target.arch)

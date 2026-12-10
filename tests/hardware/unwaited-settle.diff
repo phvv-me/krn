@@ -1,0 +1,126 @@
+# On CUDA every launch of a kernel that can fail (a `raise`, a checked form, a normalizing tile method) leased a new
+# page-locked error buffer and never gave it back in a loop that does not sync through krn, which is how a
+# leaderboard session times krn: kbench closes a krn batch with `cuCtxSynchronize` alone. A launch's buffer returns
+# when a marker after it settles the launch, and only a krn sync, an event wait or a read of a tensor settles. The
+# marker a stream records itself every 256 launches (`Keeper.keep`) released the launches' arguments once the device
+# passed it, but nothing waited on it, so the launches it covered stayed expected, `HeldFailures` ran out of quiet
+# buffers and each launch paid `cuMemHostAlloc` (`MappedPool.lease` 7 us, `FailureBuffer.__init__` 18 us cumulative
+# in the trace of tests/hardware/batch_ladder.py), with the pinned memory growing a buffer a launch. On a GH200 slice
+# (PBS 4423158) a call cost, with krn's `device.sync` closing a batch and with kbench's once the quiet buffers of
+# earlier syncs were spent: C2_block_handoff 10.2 and 23.1 us, M2_mbarrier_phases 10.4 and 23.4, C3_grid_sync (three
+# launches) 25.3 and 65.6, log_softmax 20.4 and 35.6, which are the board's 22.6, 28.2, 69.1 and 34.2. Now a stream
+# keeps the markers it records itself, and when the next comes due it settles the launches of those the device has
+# passed (`ExpectedLaunches.passed`): each gives its buffer back, and a failure is kept with its launch's number for
+# the next `settle` that covers it, so it still arrives at the next sync, wait or read, once, in launch order. The
+# CPU expects only a launch that wrote a record, so it did not leak; Metal had the same gap, which this diff does not
+# touch and held-readbacks.diff closes. With it (PBS 4423250, the same slice) kbench's batches of 2,048 calls take
+# 10.5, 10.1, 21.6 and 20.6 us a call for the four, as `device.sync`'s do, against torch's 12.3 and 12.1 and
+# torch_compile's 22.7 on the first three.
+# tests/hardware/unwaited_failures.py finds the first launch's ValueError at the sync after 4,096 unwaited launches on
+# sm_90a and neon (10.3 to 10.7 us a launch from the fourth window on), and the integration files on errors pass on
+# the slice and on the M4 Pro. ruff, pyrefly, ty and the rules gate report nothing new. Made against stack.txt's
+# last line.
+diff -ruN a/src/krn/exceptions/program.py b/src/krn/exceptions/program.py
+--- a/src/krn/exceptions/program.py	2026-12-07 20:47:55
++++ b/src/krn/exceptions/program.py	2026-12-07 20:49:01
+@@ -78,16 +78,19 @@
+ 
+ def settle_all(pending: Sequence[PendingLaunch]) -> Exception | None:
+     """The one failure of these launches in launch order, None when none failed, or an ExceptionGroup of several."""
+-    return failure_of([failure for launch in pending if (failure := launch.settle()) is not None], "launches")
++    return _failure_of([failure for launch in pending if (failure := launch.settle()) is not None], "launches")
+ 
+ 
+ class ExpectedLaunches:
+     """The launches of one stream whose error buffers no marker has settled yet, oldest first. A marker covers every
+     launch expected before it, so settling through a marker settles each launch once, in launch order, and forgets it.
++    A marker the device passed with nothing waiting on it settles its launches too, so their buffers return, and keeps
++    what they raised for the next settle that covers them.
+     """
+ 
+     def __init__(self) -> None:
+         self._launches: deque[tuple[int, PendingLaunch]] = deque()
++        self._failed: deque[tuple[int, Exception]] = deque()
+         self._expected = 0
+         self._lock = threading.Lock()
+ 
+@@ -101,17 +104,33 @@
+         with self._lock:
+             return self._expected
+ 
++    def passed(self, covered: int) -> None:
++        """Settle the launches up to `covered`, which the device has finished, with no observer to raise to.
++
++        Each gives its buffer back, and a failure is kept for the `settle` that next covers its launch."""
++        with self._lock:
++            due: list[tuple[int, PendingLaunch]] = []
++            while self._launches and self._launches[0][0] <= covered:
++                due.append(self._launches.popleft())
++        settled = ((number, launch.settle()) for number, launch in due)
++        failed = [(number, failure) for number, failure in settled if failure is not None]
++        with self._lock:
++            self._failed.extend(failed)
++
+     def settle(self, covered: int) -> Exception | None:
+         """The failure of the unsettled launches up to `covered`, in launch order, settled and forgotten."""
++        self.passed(covered)
+         with self._lock:
+-            due: list[PendingLaunch] = []
+-            while self._launches and self._launches[0][0] <= covered:
+-                due.append(self._launches.popleft()[1])
+-        return settle_all(due)
++            failures: list[Exception] = []
++            while self._failed and self._failed[0][0] <= covered:
++                failures.append(self._failed.popleft()[1])
++        return _failure_of(failures, "launches")
+ 
+ 
+-def failure_of(failures: Sequence[Exception], unit: str) -> Exception | None:
+-    """The one of these failures bare, None when there are none, or an ExceptionGroup of several `unit`s that failed."""
++def _failure_of(failures: Sequence[Exception], unit: str) -> Exception | None:
++    """What these failures raise together.
++
++    The one failure bare, None when there are none, or an ExceptionGroup of the several `unit` that failed."""
+     if len(failures) == 1:
+         return failures[0]
+     if not failures:
+diff -ruN a/src/krn/runtime/cuda_backend.py b/src/krn/runtime/cuda_backend.py
+--- a/src/krn/runtime/cuda_backend.py	2026-12-07 20:47:55
++++ b/src/krn/runtime/cuda_backend.py	2026-12-07 20:47:55
+@@ -3,6 +3,7 @@
+ import math
+ import threading
+ import weakref
++from collections import deque
+ from collections.abc import Callable, Iterable, Iterator, Mapping
+ from contextlib import AbstractContextManager
+ from dataclasses import fields, is_dataclass
+@@ -135,6 +136,8 @@
+         self.core, self.handle = core, core.handle
+         self._keeper = Keeper(device.allocated_bytes)
+         self._expected = ExpectedLaunches()
++        self._due: deque[CUDAEvent] = deque()
++        self._due_lock = threading.Lock()
+ 
+         debug.watch(self)
+ 
+@@ -159,9 +162,17 @@
+         return marked(f"copy {kind}", self.device.target.arch, id(self), lambda: self.handle, kind=kind, nbytes=nbytes)
+ 
+     def keep_launch(self, name: str, arguments: tuple[Held, ...], nbytes: int = 0) -> None:
+-        """Hold a launch's arguments until a marker after it has completed; the device reads them until then."""
++        """Hold a launch's arguments until a marker after it has completed; the device reads them until then.
++
++        A marker that comes due first settles the launches of the due markers the device has passed. Nothing waits on
++        those, so a loop that never syncs through krn (another library's synchronize closes it) would keep every
++        launch's error buffer and lease a new page-locked one a launch. A failure they hold waits for the next sync,
++        wait or read."""
+         if self._keeper.keep(name, arguments, nbytes) and not self.capturing:
+-            self.record()
++            with self._due_lock:
++                while self._due and self._due[0].done():
++                    self._expected.passed(self._due.popleft().covered)
++                self._due.append(self.record())
+ 
+     def release(self) -> None:
+         self._keeper.release()

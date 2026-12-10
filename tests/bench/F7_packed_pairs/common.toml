@@ -1,6 +1,10 @@
+operation = "Packing and decoding"
+native_only = true
+fixed_size = "small"
 # Correctness folder F7 (packed pairs): 65536 words of two 16-bit lanes from kbench's `codes` distribution on uint16. Lane 0
 # is the code and lane 1 its partner under a bijection (common.py), so every 16-bit value appears once in each lane. The
 # full product of two 16-bit lanes is not run (2^32 words); this folder is exhaustive per lane, not per pair.
+decade_axes = ["codes"]
 title = "Unpack, convert and repack the 16-bit lanes of i16x2 and u16x2 words, every value once per lane"
 topics = ["packed words", "lane order", "unsigned and signed lanes", "exhaustive per lane"]
 seed = 20261113

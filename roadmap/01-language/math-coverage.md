@@ -32,7 +32,7 @@ Directed rounding stays NVIDIA-only, since MSL allows only round-to-nearest-even
 
 ### [~] Helpers {#math-helpers}
 - RNGs: Philox-4x32-10 (needs mulhi), Threefry, PCG32, SplitMix64, Squares.
-- Hashes: MurmurHash3 fmix32 and fmix64, xxHash, FNV-1a, CRC32.
+- Hashes: MurmurHash3 and its fmix at 32 and 64 bits, xxHash 32 and 64, FNV-1a 32 and 64, CRC-32, CRC-32C and CRC-64, MD5, SHA-1 and SHA-2.
 - Sequences and indexing: Sobol with Burley's Owen scrambling, Morton encoding, fastrange.
 - Uniform floats from bits.
 Constants come from the references, not from memory.

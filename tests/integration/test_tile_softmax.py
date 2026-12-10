@@ -14,16 +14,18 @@ def test_axis_form_matches_numpy_on_every_device() -> None:
     x = np.random.default_rng(7).uniform(-4.0, 4.0, (6, 64)).astype(np.float32)
     want = _softmax(x.astype(np.float64), axis=1)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.tile_softmax_row[device](x, out)
-        np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-7, err_msg=f"axis softmax on {device}")
-        np.testing.assert_allclose(out.sum(axis=1), 1.0, rtol=1e-5, err_msg=f"axis sums on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.tile_softmax_row(x, out)
+            np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-7, err_msg=f"axis softmax on {device}")
+            np.testing.assert_allclose(out.sum(axis=1), 1.0, rtol=1e-5, err_msg=f"axis sums on {device}")
 
 
 def test_block_form_matches_numpy_on_every_device() -> None:
     x = np.random.default_rng(9).uniform(-4.0, 4.0, (6, 64)).astype(np.float32)
     want = _softmax(x.astype(np.float64).reshape(6, 8, 8), axis=2).reshape(6, 64)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.tile_softmax_blocks[device](x, out)
-        np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-7, err_msg=f"block softmax on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.tile_softmax_blocks(x, out)
+            np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-7, err_msg=f"block softmax on {device}")

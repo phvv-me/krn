@@ -1,6 +1,8 @@
+operation = "Convolution"
 # GPU MODE problem 6, 1D convolution (valid correlation, as deep-learning frameworks define it): out[i] = sum over k of
-# x[i + k] * w[k], for a filter of k taps over n inputs, which gives n - k + 1 outputs. kb is 2^24 inputs with 7 taps,
+# x[i + k] * w[k], for a filter of k taps over n inputs, which gives max(0, n - k + 1) outputs. kb is 2^24 inputs with 7 taps,
 # mid 2^21, small 50 inputs (ragged). kernelbench_level = 0 means "not a KernelBench level".
+decade_axes = ["n"]
 title = "Valid 1D convolution"
 kernelbench_level = 0
 kernelbench_id = 6
@@ -42,8 +44,8 @@ atol = 0.00001
 
 [work]
 unit = "FLOP"
-ops = "2 * (n - k + 1) * k"
-bytes = "4 * (n + k + n - k + 1)"
+ops = "0 if n < k else 2 * (n - k + 1) * k"
+bytes = "0 if n < k else 4 * (2 * n + 1)"
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
@@ -60,3 +62,12 @@ revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
 license = "BSD-3-Clause"
 adapted = "the 1-D elementwise form of add.py over the outputs, the k taps unrolled with hl.static_range, each an hl.load of the input shifted by the tap times the tap's weight; a fixed Config of 1024-element tiles and 4 warps; no autotuning"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default; float32 throughout"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+
+[provenance.krn]
+source = "Native floating inputs retain their dtype. The four packed formats decode on device into FP32 inside each timed call."

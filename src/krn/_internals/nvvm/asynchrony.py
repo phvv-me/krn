@@ -26,16 +26,18 @@ WAIT_TRIES = 1 << 26
 TRANSACTION_PREFIXES = ("mbarrier.", "bulk.")
 
 
-def sized(function: Function, failure: Failure | None, nbytes: str) -> str:
-    """The bytes a copy moves or a barrier expects: `nbytes`, or zero in a failed lane, which then moves and expects
-    nothing, so the barrier it arrives at still completes. A kernel that cannot fail passes `nbytes` through."""
+def _sized(function: Function, failure: Failure | None, nbytes: str) -> str:
+    """The bytes a copy moves or a barrier expects: `nbytes`, or zero in a failed lane.
+
+    A failed lane then moves and expects nothing, so the barrier it arrives at still completes. A kernel that cannot
+    fail passes `nbytes` through."""
     if failure is None:
         return nbytes
     return function.compute(f"select i1 {failure.failed()}, i32 0, i32 {nbytes}")
 
 
 class AsyncCopy:
-    """Prints one `async_copy` call into a function, its operands read by the scalar printer. `failure` is the kernel's
+    """Prints one `acopy` call into a function, its operands read by the scalar printer. `failure` is the kernel's
     failure state, None for a kernel that cannot fail."""
 
     def __init__(self, function: Function, scalars: Scalars, failure: Failure | None) -> None:
@@ -45,11 +47,11 @@ class AsyncCopy:
 
     def value(self, expr: Intrinsic) -> str:
         match expr.name:
-            case "async_copy.copy":
+            case "acopy.copy":
                 destination, source, count = expr.args
                 assert isinstance(destination, Load) and isinstance(source, Load) and isinstance(count, Const)
                 self._copy(destination, source, count)
-            case "async_copy.commit":
+            case "acopy.commit":
                 CopyRing(self.function, stages=2).commit()
             case _:
                 CopyRing(self.function, stages=2).wait_pending(self.scalars.value(expr.args[0]))
@@ -63,7 +65,7 @@ class AsyncCopy:
         CopyRing(self.function, stages=2).copy(
             memory.pointer(destination),
             memory.pointer(source),
-            sized(self.function, self.failure, str(nbytes)),
+            _sized(self.function, self.failure, str(nbytes)),
             nbytes,
         )
 
@@ -137,7 +139,7 @@ class Transactions:
         return "0"
 
     def _size_of(self, nbytes: Expr) -> str:
-        return sized(self.function, self.failure, self.scalars.value(nbytes))
+        return _sized(self.function, self.failure, self.scalars.value(nbytes))
 
     def _wait(self, check: str, operands: tuple[tuple[str, str], ...]) -> None:
         """Spins until the `check` try-wait intrinsic, called on `operands`, reports its phase complete. Each try

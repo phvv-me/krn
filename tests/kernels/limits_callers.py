@@ -6,5 +6,5 @@ from .constants import OFFSET, STRIDE
 
 @kernel
 def shifted(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * STRIDE + OFFSET

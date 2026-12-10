@@ -8,6 +8,8 @@ is the distance between adjacent float32 values near the reference.
 
 import numpy as np
 
+from tests.bench.common.py.same_size_inputs import prepare as prepare
+
 # The ULP bound each device states for its approximate fast.rsqrt, by vendor. Apple's form is measured at 0.75 ULP and
 # states 0.82 (krn's fast.rsqrt docstring and the N4 tests in tests/integration/test_ulp_accuracy.py). A vendor with no
 # entry states no bound, so its maximum is not claimed.
@@ -16,13 +18,5 @@ STATED_ULP = {"apple": 0.82}
 
 def reference(x: np.ndarray) -> np.ndarray:
     """The float64 value of 1 / sqrt(x) for each element."""
-    return 1.0 / np.sqrt(x.astype(np.float64))
-
-
-def ulp_error(got: np.ndarray, exact: np.ndarray) -> np.ndarray:
-    """The distance from each float32 result to its float64 reference, in units of the float32 spacing at the
-    reference; a NaN result is infinitely far away."""
-    _, exponent = np.frexp(np.abs(exact))
-    with np.errstate(all="ignore"):
-        error = np.abs(got.astype(np.float64) - exact) / np.ldexp(1.0, exponent - 24)
-    return np.where(np.isnan(error), np.inf, error)
+    with np.errstate(divide="ignore"):
+        return 1.0 / np.sqrt(x.astype(np.float64))

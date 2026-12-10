@@ -10,7 +10,7 @@ from krn.errors import CaptureError, TargetError
 
 @kernel
 def widen(x: Vector[T.f4e2m1x2], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i].to(T.f32)
 
 
@@ -22,7 +22,7 @@ def widen_matrix(x: Matrix[T.f4e2m1x2], out: Matrix[T.f32]) -> None:
 
 @kernel
 def store_packed(x: Vector[T.f4e2m1x2]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         x[i] = x[i]
 
 
@@ -35,9 +35,10 @@ def test_every_fp4_code_decodes_as_ml_dtypes_on_every_device() -> None:
     host = (np.arange(1001, dtype=np.uint8) % 16).view(ml_dtypes.float4_e2m1fn)
     want = host.astype(np.float32)
     for device in krn.devices():
-        out = np.zeros(host.size, np.float32)
-        widen[device](host, out, launch=Items(host.size))
-        _assert_same_floats(out, want, device.target.arch)
+        with device:
+            out = np.zeros(host.size, np.float32)
+            widen(host, out, launch=Items(host.size))
+            _assert_same_floats(out, want, device.target.arch)
 
 
 def test_every_byte_decodes_both_of_its_nibbles_low_first_on_every_device() -> None:
@@ -45,9 +46,10 @@ def test_every_byte_decodes_both_of_its_nibbles_low_first_on_every_device() -> N
     host = nibbles.view(ml_dtypes.float4_e2m1fn)
     want = host.astype(np.float32)
     for device in krn.devices():
-        out = np.zeros(host.size, np.float32)
-        widen[device](host, out, launch=Items(host.size))
-        _assert_same_floats(out, want, device.target.arch)
+        with device:
+            out = np.zeros(host.size, np.float32)
+            widen(host, out, launch=Items(host.size))
+            _assert_same_floats(out, want, device.target.arch)
 
 
 def test_a_strided_fp4_matrix_decodes_its_logical_elements_on_every_device() -> None:
@@ -55,24 +57,26 @@ def test_a_strided_fp4_matrix_decodes_its_logical_elements_on_every_device() -> 
     host = rng.integers(0, 16, size=(37, 38), dtype=np.uint8).view(ml_dtypes.float4_e2m1fn)[:, ::2]
     want = host.astype(np.float32)
     for device in krn.devices():
-        out = np.zeros(host.shape, np.float32)
-        widen_matrix[device](host, out)
-        _assert_same_floats(out, want, device.target.arch)
+        with device:
+            out = np.zeros(host.shape, np.float32)
+            widen_matrix(host, out)
+            _assert_same_floats(out, want, device.target.arch)
 
 
 def test_a_store_into_packed_fp4_is_refused_by_name_on_every_device() -> None:
     host = np.zeros(8, ml_dtypes.float4_e2m1fn)
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=r"a store into `x` is not built for f4e2m1x2 elements"):
-            store_packed[device](host)
+        with device, pytest.raises(CaptureError, match=r"a store into `x` is not built for f4e2m1x2 elements"):
+            store_packed(host)
 
 
 def test_a_device_tensor_of_unpacked_fp4_is_refused_for_a_packed_parameter_on_every_device() -> None:
     host = np.zeros(8, ml_dtypes.float4_e2m1fn)
     for device in krn.devices():
-        out = np.zeros(host.size, np.float32)
-        with pytest.raises(TypeError, match=r"declared f4e2m1x2 and its argument is f4e2m1"):
-            widen[device](krn.tensor(host, device=device), out)
+        with device:
+            out = np.zeros(host.size, np.float32)
+            with pytest.raises(TypeError, match=r"declared f4e2m1x2 and its argument is f4e2m1"):
+                widen(krn.tensor(host, device=device), out)
 
 
 def test_packed_fp4_elements_are_neither_read_back_nor_allocated_by_name_on_every_device() -> None:

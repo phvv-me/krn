@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Const, block, empty, kernel, pipelined, struct, zeros
+from krn import block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
 from krn.compiler.dtypes import as_dtype
 from krn.errors import CaptureError
@@ -25,9 +25,9 @@ SHAPES = ((1, 1, 1), (16, 8, 16), (17, 9, 19), (32, 32, 32), (33, 31, 47), (64, 
 
 @struct
 class Tiling:
-    bm: Const[int] = 64
-    bn: Const[int] = 64
-    bk: Const[int] = 16
+    bm: int = 64
+    bn: int = 64
+    bk: int = 16
 
 
 @kernel
@@ -91,15 +91,16 @@ def takes_the_unit(device: Device, dtype: Dtype) -> bool:
 
 def test_realized_operands_multiply_exactly_at_every_shape_and_tile_on_every_device() -> None:
     for device in krn.devices():
-        for dtype in REALIZED:
-            for seed, (m, n, k) in enumerate(SHAPES):
-                a = integers(seed, (m, k), HOST[dtype])
-                b = integers(seed + 100, (k, n), HOST[dtype])
-                want = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.float32)
-                x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
-                for product in (tile_product, operator_product):
-                    out = product[device](Tiling(), x, y).numpy()
-                    np.testing.assert_array_equal(out, want, err_msg=f"{dtype} {m}x{k} @ {k}x{n} on {device}")
+        with device:
+            for dtype in REALIZED:
+                for seed, (m, n, k) in enumerate(SHAPES):
+                    a = integers(seed, (m, k), HOST[dtype])
+                    b = integers(seed + 100, (k, n), HOST[dtype])
+                    want = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.float32)
+                    x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
+                    for product in (tile_product, operator_product):
+                        out = product(Tiling(), x, y).numpy()
+                        np.testing.assert_array_equal(out, want, err_msg=f"{dtype} {m}x{k} @ {k}x{n} on {device}")
 
 
 def test_the_route_reads_the_unit_where_the_target_declares_it_and_the_fold_elsewhere() -> None:
@@ -117,68 +118,77 @@ def test_the_route_reads_the_unit_where_the_target_declares_it_and_the_fold_else
 
 def test_narrow_float_operands_multiply_exactly_on_the_unit_through_a_type_that_holds_them() -> None:
     for device in krn.devices():
-        for dtype, host in FOLDED.items():
-            a, b = integers(7, (33, 47), host), integers(107, (47, 17), host)
-            want = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.float32)
-            x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
-            (_, route, reason), *rest = [
-                row for row in operator_product.explain(Tiling(), x, y).decisions if row[0].startswith("dot")
-            ]
-            assert not rest and route == ("mma" if takes_the_unit(device, dtype) else "fma"), (dtype, route, rest)
-            assert route == "mma" or reason, (device.target.arch, dtype)
-            out = operator_product[device](Tiling(), x, y).numpy()
-            np.testing.assert_array_equal(out, want, err_msg=f"{dtype} on {device}")
+        with device:
+            for dtype, host in FOLDED.items():
+                a, b = integers(7, (33, 47), host), integers(107, (47, 17), host)
+                want = (a.astype(np.int64) @ b.astype(np.int64)).astype(np.float32)
+                x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
+                (_, route, reason), *rest = [
+                    row for row in operator_product.explain(Tiling(), x, y).decisions if row[0].startswith("dot")
+                ]
+                assert not rest and route == ("mma" if takes_the_unit(device, dtype) else "fma"), (dtype, route, rest)
+                assert route == "mma" or reason, (device.target.arch, dtype)
+                out = operator_product(Tiling(), x, y).numpy()
+                np.testing.assert_array_equal(out, want, err_msg=f"{dtype} on {device}")
 
 
 def test_integer_products_accumulate_in_int32_and_wrap_on_every_device() -> None:
     for device in krn.devices():
-        for dtype, bound in ((np.int8, 128), (np.int32, 2**20)):
-            a = np.random.default_rng(11).integers(-bound, bound, size=(33, 47)).astype(dtype)
-            b = np.random.default_rng(12).integers(-bound, bound, size=(47, 17)).astype(dtype)
-            want = a.astype(np.int32) @ b.astype(np.int32)
-            out = integer_product[device](Tiling(), krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy()
-            np.testing.assert_array_equal(out, want, err_msg=f"{dtype} on {device}")
+        with device:
+            for dtype, bound in ((np.int8, 128), (np.int32, 2**20)):
+                a = np.random.default_rng(11).integers(-bound, bound, size=(33, 47)).astype(dtype)
+                b = np.random.default_rng(12).integers(-bound, bound, size=(47, 17)).astype(dtype)
+                want = a.astype(np.int32) @ b.astype(np.int32)
+                out = integer_product(Tiling(), krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy()
+                np.testing.assert_array_equal(out, want, err_msg=f"{dtype} on {device}")
 
 
 def test_an_integer_product_with_a_float_accumulator_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        x = krn.tensor(integers(4, (32, 32), np.int8), device=device)
-        try:
-            operator_product[device](Tiling(), x, x)
-        except CaptureError as refusal:
-            assert "the product is i32" in str(refusal), (device.target.arch, str(refusal))
-        else:
-            raise AssertionError(f"an int8 product with a float32 accumulator ran on {device}")
+        with device:
+            x = krn.tensor(integers(4, (32, 32), np.int8), device=device)
+            try:
+                operator_product(Tiling(), x, x)
+            except CaptureError as refusal:
+                assert "the product is i32" in str(refusal), (device.target.arch, str(refusal))
+            else:
+                raise AssertionError(f"an int8 product with a float32 accumulator ran on {device}")
 
 
 def test_float64_operands_are_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        for dtype, (host, name) in REFUSED.items():
-            x = krn.tensor(integers(2, (32, 32), host), device=device)
-            try:
-                operator_product[device](Tiling(), x, x)
-            except CaptureError as refusal:
-                assert any(part in str(refusal) for part in name.split("|")), (device.target.arch, dtype, str(refusal))
-            else:
-                raise AssertionError(f"{dtype} operands ran on {device}, but the product does not realize them")
+        with device:
+            for dtype, (host, name) in REFUSED.items():
+                x = krn.tensor(integers(2, (32, 32), host), device=device)
+                try:
+                    operator_product(Tiling(), x, x)
+                except CaptureError as refusal:
+                    assert any(part in str(refusal) for part in name.split("|")), (
+                        device.target.arch,
+                        dtype,
+                        str(refusal),
+                    )
+                else:
+                    raise AssertionError(f"{dtype} operands ran on {device}, but the product does not realize them")
 
 
 def test_a_half_accumulator_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        x = krn.tensor(integers(3, (64, 64), np.float16), device=device)
-        try:
-            half_accumulated_product[device](Tiling(), x, x)
-        except CaptureError as refusal:
-            assert "f32" in str(refusal) or "float32" in str(refusal), (device.target.arch, str(refusal))
-        else:
-            raise AssertionError(f"a float16 accumulator ran on {device}; the unit accumulates in float32")
+        with device:
+            x = krn.tensor(integers(3, (64, 64), np.float16), device=device)
+            try:
+                half_accumulated_product(Tiling(), x, x)
+            except CaptureError as refusal:
+                assert "f32" in str(refusal) or "float32" in str(refusal), (device.target.arch, str(refusal))
+            else:
+                raise AssertionError(f"a float16 accumulator ran on {device}; the unit accumulates in float32")
 
 
 @struct
 class DeepTiling:
-    bm: Const[int] = 64
-    bn: Const[int] = 64
-    bk: Const[int] = 32
+    bm: int = 64
+    bn: int = 64
+    bk: int = 32
 
 
 PAIRED = {
@@ -229,13 +239,14 @@ def test_narrow_floats_in_every_pairing_multiply_exactly_and_name_the_instructio
     rights = integers(22, (96, 66), PAIRED[right])
     want = (lefts.astype(np.int64) @ rights.astype(np.int64)).astype(np.float32)
     for device in krn.devices():
-        x, y = krn.tensor(lefts, device=device), krn.tensor(rights, device=device)
-        out = operator_product[device](DeepTiling(), x, y).numpy()
-        np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device}")
-        said = operator_product.explain(DeepTiling(), x, y).decisions
-        named = [why for _, what, why in said if what.startswith("instruction of the dot")]
-        if (expected := named_instruction(device, left, right)) is not None:
-            assert len(named) == 1 and expected in named[0], (device.target.arch, left, right, named)
+        with device:
+            x, y = krn.tensor(lefts, device=device), krn.tensor(rights, device=device)
+            out = operator_product(DeepTiling(), x, y).numpy()
+            np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device}")
+            said = operator_product.explain(DeepTiling(), x, y).decisions
+            named = [why for _, what, why in said if what.startswith("instruction of the dot")]
+            if (expected := named_instruction(device, left, right)) is not None:
+                assert len(named) == 1 and expected in named[0], (device.target.arch, left, right, named)
 
 
 def test_a_consumer_blackwell_multiplies_a_pair_with_a_byte_of_e4m3_or_e5m2_in_its_faster_block_scaled_form() -> None:

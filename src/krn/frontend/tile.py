@@ -2,6 +2,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, NoReturn, overload
 from typing import Literal as L
 
+from .._internals.dataclass import node
 from ..types.classes import Class
 from ..types.method import Method
 from ..types.numbers.floating import FloatingPoint, Selector, bf16, cfp, e8m0, f8e4m3fn, f8e5m2, f16, f32, f64, fp
@@ -920,11 +921,11 @@ class Convolution[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("Convolution.__getitem__")
 
 
+@node
 class ArithmeticReduction[E: Scalar, R: Rank = Rank]:
     """The object `sum` and `prod` return: called for the axis form, subscripted for the block form."""
 
-    def __init__(self, tile: Tile[E]) -> None:
-        self.tile = tile
+    tile: Tile[E]
 
     @overload
     def __call__[F: fp](self: ArithmeticReduction[F, R], axis: int = -1, *, keepdims: L[True]) -> Tile[F, R]: ...
@@ -1048,12 +1049,12 @@ class ArithmeticReduction[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("ArithmeticReduction.__getitem__")
 
 
+@node
 class FloatReduction[E: Scalar, R: Rank = Rank]:
     """The object `mean`, `norm` and `logsumexp` return: called for the axis form, subscripted for the block form, and
     only for float tiles."""
 
-    def __init__(self, tile: Tile[E]) -> None:
-        self.tile = tile
+    tile: Tile[E]
 
     @overload
     def __call__[F: fp](self: FloatReduction[F, R], axis: int = -1, *, keepdims: L[True]) -> Tile[F, R]: ...
@@ -1153,11 +1154,11 @@ class FloatReduction[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("FloatReduction.__getitem__")
 
 
+@node
 class Extremum[E: Scalar, R: Rank = Rank]:
     """The object `max` and `min` return: called for the axis form, subscripted for the block form."""
 
-    def __init__(self, tile: Tile[E]) -> None:
-        self.tile = tile
+    tile: Tile[E]
 
     @overload
     def __call__(self, axis: int = -1, *, keepdims: L[True]) -> Tile[E, R]: ...
@@ -1178,11 +1179,11 @@ class Extremum[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("Extremum.__getitem__")
 
 
+@node
 class ArgExtremum[E: Scalar, R: Rank = Rank]:
     """The object `argmax` and `argmin` return: called for the axis form, which yields the int32 index of each row."""
 
-    def __init__(self, tile: Tile[E]) -> None:
-        self.tile = tile
+    tile: Tile[E]
 
     @overload
     def __call__(self, axis: int = -1, *, keepdims: L[True]) -> Tile[i32, R]: ...

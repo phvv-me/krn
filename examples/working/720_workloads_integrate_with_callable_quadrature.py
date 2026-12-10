@@ -36,8 +36,8 @@ def cube(x: T.f32) -> T.f32:
 
 @kernel
 def integrate(
-    nodes: Vector[T.f32],
-    weights: Vector[T.f32],
+    nodes,
+    weights,
     lo: T.f32,
     hi: T.f32,
     fn: Kernel[[T.f32], T.f32],

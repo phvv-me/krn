@@ -5,16 +5,17 @@ from kbench import setup
 
 import krn
 from krn import T, Vector, kernel
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 @kernel
-def total(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    out[0] = x[:].sum()
+def total[E: T.fp](x: Vector[E], out: Vector[E]) -> None:
+    out[0] = x[:].to(T.f32).sum().to(out.dtype)
 
 
 @setup
 def check(data, bench, device):
-    (x,) = data.inputs
-    out = krn.empty(1, dtype=T.f32, device=device)
-    bench(total[device])(krn.tensor(x, device=device), out)
+    (x,), unpack = place_inputs(data, device)
+    out = krn.empty(1, dtype=x.dtype, device=device)
+    measure(bench, unpack, total, x, out)
     data.check(out.numpy())

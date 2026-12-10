@@ -1,8 +1,12 @@
+operation = "Integer arithmetic"
+native_only = true
+fixed_size = "small"
 # Correctness folder F5 (division): Python's floor quotient and remainder of every int8 pair, over the 65536 uint16
 # patterns of kbench's `codes` distribution (the high byte is the dividend, the low byte the divisor). Floor semantics
 # are math-semantics rule 1. Two patterns are refusals, not rows: a zero divisor (checked, rule 12) and the signed minimum
 # over -1 (its quotient does not fit and raises OverflowError, math-semantics rule 13). Each is an integration case; a
 # refused row is NaN in the reference and the output, and `equal_nan` matches only those rows.
+decade_axes = ["codes"]
 title = "Floor int8 division and remainder over every pair the language defines"
 topics = ["integer division", "floor semantics", "refusals", "exhaustive"]
 seed = 20261113

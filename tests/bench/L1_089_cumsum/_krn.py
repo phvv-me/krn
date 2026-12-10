@@ -1,12 +1,12 @@
-"""KernelBench level 1, problem 89 in krn, the written-kernel route: the running sum along each row, the declared scan
-`cumsum(1)` over the whole matrix, which the compiler splits across blocks. `_krn_library.py` is the library route,
-`x.cumsum(axis=1)`.
-The accumulator type is the argument `acc`, f32 here, and the output's type is its own.
+"""KernelBench level 1, problem 89 in krn: the running sum along each row, the declared scan `cumsum(1)` over the whole
+matrix, which the compiler splits across blocks. The accumulator type is the argument `acc`, f32 here, and the
+output's type is its own.
 """
 
 from kbench import setup
 
-from krn import Matrix, T, empty, kernel, tensor
+from krn import Matrix, T, empty, kernel
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 ACC = T.f32
 
@@ -23,8 +23,8 @@ def _output_type(x, dtype):
 
 @setup
 def check(data, bench, device):
-    (x,) = data.inputs
-    held = tensor(x, device=device)
-    out = empty(x.shape, dtype=_output_type(x, held.dtype), device=device)
-    bench(cumsum_rows[device])(held, out, acc=ACC)
-    data.check(out.numpy())
+    with device:
+        (held,), unpack = place_inputs(data, device)
+        out = empty(held.shape, dtype=_output_type(data.inputs[0], held.dtype), device=device)
+        measure(bench, unpack, cumsum_rows, held, out, acc=ACC)
+        data.check(out.numpy())

@@ -1,7 +1,6 @@
 import itertools
 import struct
 import tempfile
-import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -16,7 +15,6 @@ from .._devices.allocation import Allocation
 from .._internals.air.toolchain import AssemblyError, metallib, route
 from .._internals.artifacts import ArtifactIdentity, ArtifactStore
 from .._internals.dataclass import value
-from .._internals.launch import il_path
 from .._internals.nvvm.argument_block import BIND_LIMIT, BOUND, WORD
 from .._internals.nvvm.printing import prints
 from .._internals.passes import PASSES
@@ -39,7 +37,8 @@ from ..runtime.settings import current_settings
 from ..runtime.shared_pool import SharedBufferPool
 from ..runtime.storage import TensorStorage
 from ..runtime.validate import mismatched_kind, stores_as
-from .backend import Backend, refuse_cluster_launch, refuse_compile_level, refuse_compile_setting, refuse_other_arch
+from .backend import refuse_cluster_launch, refuse_compile_level, refuse_compile_setting, refuse_other_arch
+from .compiling import Compiling
 from .lanes import admit_lanes, value_of
 from .lowered import Lowered, launch_digest
 from .prepared import Prepared
@@ -53,7 +52,6 @@ except ImportError:
 if TYPE_CHECKING:
     from Metal import MTLBuffer, MTLCommandBuffer, MTLComputePipelineState, MTLLogState, MTLSize
 
-    from .._internals.il import Kernel as IlKernel
     from .._internals.nvvm.module import Module
     from ..compiler.ir import Kernel as IrKernel
     from ..frontend.geometry import Geometry
@@ -365,17 +363,13 @@ def _placeholder(device: MetalDevice, errors: ProgramErrors | None) -> list[MTLB
     return [buffer]
 
 
-class MetalBackend(Backend):
+class MetalBackend(Compiling[Program]):
     """Lowers each kernel to AIR text once per key, links it into a metallib, and dispatches its pipeline on the stream
     of whichever Apple GPU the stream belongs to. Its state is the program of each key, which no device owns."""
 
     name = "metal"
     makes = frozenset({debug.Artifact.IR, debug.Artifact.SOURCE, debug.Artifact.METALLIB})
     source_suffix = "ll"
-
-    def __init__(self) -> None:
-        self._programs: dict[str, Program] = {}
-        self._programs_lock = threading.Lock()
 
     def unavailable_reason(self) -> str | None:
         if Metal is None:
@@ -395,11 +389,6 @@ class MetalBackend(Backend):
         threads = plan(kernel, geometry, target).threads
         admit_lanes(kernel, threads, target)
         _refuse_breakpoints(kernel, target)
-
-    def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
-        return self._lowered(
-            kernel, target, geometry, lambda threads: il_path.printed(legal, target, threads, lineinfo=True)
-        )
 
     def _lowered(
         self, kernel: IrKernel, target: Target, geometry: Geometry, printed: Callable[[int], Module]
@@ -434,10 +423,6 @@ class MetalBackend(Backend):
             ),
             *lowered.decisions,
         )
-
-    def compile(self, lowered: Lowered) -> Lowered:
-        self._program(lowered)
-        return lowered
 
     def inspect(self, lowered: Lowered, kinds: frozenset[debug.Artifact]) -> dict[debug.Artifact, str | bytes]:
         """The linked metallib of the build the launch uses, as bytes, when `kinds` asks for it."""
@@ -555,50 +540,47 @@ class MetalBackend(Backend):
         library.write_bytes(stored.payload)
         return library
 
-    def _program(self, lowered: Lowered) -> Program:
-        """The program of a lowered kernel, linked on the first call for its key and kept after."""
-        with self._programs_lock:
-            if (program := self._programs.get(lowered.key)) is None:
-                refuse_compile_level(
-                    "metal",
-                    current_settings().compile.metal.opt,
-                    lowered.target,
-                    "metal-as and metallib take no optimization level (their help lists none)",
-                )
-                refuse_compile_setting(
-                    "metal",
-                    "std",
-                    current_settings().compile.metal.std,
-                    lowered.target,
-                    "metal-as and metallib take no language standard",
-                    "leave compile.metal.std unset",
-                )
-                refuse_compile_setting(
-                    "metal",
-                    "march",
-                    current_settings().compile.metal.march,
-                    lowered.target,
-                    "metal-as and metallib take no target CPU or GPU name",
-                    "leave compile.metal.march unset",
-                )
-                try:
-                    library = self._library(lowered)
-                except AssemblyError as error:
-                    raise CompileFailure(
-                        f"the Metal library of kernel {lowered.kernel.name}",
-                        lowered.target.arch,
-                        f"{error.tool} refused the printed AIR: {first_message(error.log)}",
-                        "fix the construct the log names in the printed AIR, which KRN_DEBUG_KEEP=source saves",
-                        error.log,
-                    ) from error
-                program = self._programs[lowered.key] = Program(
-                    key=lowered.key,
-                    library=library,
-                    name=lowered.kernel.name,
-                    kernel=lowered.kernel,
-                    prints=prints(lowered.kernel),
-                )
-            return program
+    def _built(self, lowered: Lowered) -> Program:
+        """The program of a lowered kernel, linked."""
+        refuse_compile_level(
+            "metal",
+            current_settings().compile.metal.opt,
+            lowered.target,
+            "metal-as and metallib take no optimization level (their help lists none)",
+        )
+        refuse_compile_setting(
+            "metal",
+            "std",
+            current_settings().compile.metal.std,
+            lowered.target,
+            "metal-as and metallib take no language standard",
+            "leave compile.metal.std unset",
+        )
+        refuse_compile_setting(
+            "metal",
+            "march",
+            current_settings().compile.metal.march,
+            lowered.target,
+            "metal-as and metallib take no target CPU or GPU name",
+            "leave compile.metal.march unset",
+        )
+        try:
+            library = self._library(lowered)
+        except AssemblyError as error:
+            raise CompileFailure(
+                f"the Metal library of kernel {lowered.kernel.name}",
+                lowered.target.arch,
+                f"{error.tool} refused the printed AIR: {first_message(error.log)}",
+                "fix the construct the log names in the printed AIR, which debug.keep saves when it includes source",
+                error.log,
+            ) from error
+        return Program(
+            key=lowered.key,
+            library=library,
+            name=lowered.kernel.name,
+            kernel=lowered.kernel,
+            prints=prints(lowered.kernel),
+        )
 
 
 def _metal_stream(stream: Stream) -> MetalStream:

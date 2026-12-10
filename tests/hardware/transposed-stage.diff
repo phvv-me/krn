@@ -1,0 +1,298 @@
+# On Apple a product whose right operand is the transpose of a row-major matrix (`x @ w.T`, the form every linear
+# layer and the linear-cross-entropy head take) ran 24 to 29 percent slower than the same product with the operand
+# stored (k, n), while MLX times the two forms alike. The matrix pass stages both operand tiles in shared memory
+# before `simdgroup_load`, and the tiles pass moves a staged tile in vectors only along the tensor's last axis, behind
+# a run-time test of its last stride. A transposed operand steps one element along its first axis, so its stage was
+# filled one scalar load an element, each a whole row of memory from the last (the kept IL shows `load global b[...]`
+# with no `vec 8`; mac_product_dump.py). Now, where the unit is Apple's 8x8 and the right operand is a whole tile of a
+# launch matrix whose layout class steps one element along its first axis (`Facts.unit == 0`), the pass stores the
+# stage as memory holds the operand, n rows of k, read through the view with its axes exchanged, and loads each block
+# with the existing `FragRole.BT`, which `apple.simdgroup_load` spells by exchanging the unit column's pair
+# (`<stride, 1>` for `<1, stride>`, Metal's `transpose_matrix`). The stage's bytes, the barriers and the product's
+# fragments do not change, and every other operand and unit takes the path it took.
+# M4 Pro, `lib.matmul = "ours"`, median of 15 waited calls, in milliseconds (stored / transposed before / transposed
+# after / MLX): 2048x2048x2048 bfloat16 3.56 / 4.47 / 3.63 / 3.08 and float32 3.91 / 4.87 / 3.95 / 3.41;
+# 4096x4096x4096 bfloat16 26.17 / 33.72 / 26.58 / 22.89 and float32 29.00 / 35.90 / 29.26 / 25.62; the head's
+# 100x2048x128256 bfloat16 13.87 / 17.49 / 13.98 / 11.36 and float32 15.02 / 18.63 / 15.08 / 12.56, which moves
+# krn's body from 1.54 and 1.48 times MLX to 1.23 and 1.20. Against NumPy in float64 the transposed form's relative
+# error equals the stored form's on six shapes that do and do not fill the blocks, in bfloat16, float16 and float32
+# (worst 2.61e-03 in bfloat16, 3.5e-07 in float32; mac_product_check.py). The Mac's integration files on products,
+# tiles, layouts and the library pass. ruff, pyrefly, ty and the rules gate report nothing. Not done here: the same
+# stage for NVIDIA (`ldmatrix` without `.trans`), a transposed left operand, and the General's contest, which still
+# stops at a vendor body past 20 ms before it times krn's (docs/leaderboard-bugs.md). Made against stack.txt's last
+# line.
+diff -ruN a/src/krn/_internals/il/legal/matrix.py b/src/krn/_internals/il/legal/matrix.py
+--- a/src/krn/_internals/il/legal/matrix.py	2026-12-07 19:45:26
++++ b/src/krn/_internals/il/legal/matrix.py	2026-12-07 19:45:26
+@@ -226,15 +226,19 @@
+     return ()
+ 
+ 
+-@row(ops.FragLoad, "apple.simdgroup_load", Apple, requires=UNIT, variants={"a", "b"}, dtypes=BLOCKS)
++@row(ops.FragLoad, "apple.simdgroup_load", Apple, requires=UNIT, variants={"a", "b", "bt"}, dtypes=BLOCKS)
+ def _simdgroup_load(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
+-    """An 8x8 block read where the pointer points, shared or global: Apple loads fragments straight from device memory
+-    with no shared tile, which the matrix pass chooses by the space of the pointer it gives."""
+-    block = fragment_type(op.results[0].type, site.target)
++    """An 8x8 block read where the pointer points, shared or global.
++
++    Apple loads fragments straight from device memory with no shared tile, which the matrix pass chooses by the space
++    of the pointer it gives. A `BT` block is read transposed, from a stage that holds the right operand as n rows of
++    k."""
++    kind = op.results[0].type
++    assert isinstance(kind, FragType), "a fragment load yields a fragment"
++    block = fragment_type(kind, site.target)
+     source = b.ptr_add(op.ptr, op.offset)
+-    return (
+-        emit(b, AppleSimdgroupLoad, block, MatrixElement(str(_pointee(op.ptr))), source, convert(b, op.stride, I64)),
+-    )
++    elem, stride = MatrixElement(str(_pointee(op.ptr))), convert(b, op.stride, I64)
++    return (emit(b, AppleSimdgroupLoad, block, elem, source, stride, kind.role is FragRole.BT),)
+ 
+ 
+ def _pointee(pointer: Value) -> Dtype:
+diff -ruN a/src/krn/_internals/il/legal/nodes.py b/src/krn/_internals/il/legal/nodes.py
+--- a/src/krn/_internals/il/legal/nodes.py	2026-12-07 19:45:26
++++ b/src/krn/_internals/il/legal/nodes.py	2026-12-07 19:45:26
+@@ -419,13 +419,15 @@
+ 
+ @node
+ class AppleSimdgroupLoad(VendorOp):
+-    """An 8x8 block of `elem`s from `src`, a pointer to the block's first element, rows `stride` elements apart."""
++    """An 8x8 block of `elem`s from `src`, a pointer to the block's first element, rows `stride` elements apart, or
++    its columns where `transposed` (Metal's `transpose_matrix`)."""
+ 
+     mnemonic: ClassVar[str] = "apple.simdgroup_load"
+ 
+     elem: MatrixElement
+     src: Value
+     stride: Value
++    transposed: bool = False
+ 
+ 
+ @node
+diff -ruN a/src/krn/_internals/il/passes/matrix.py b/src/krn/_internals/il/passes/matrix.py
+--- a/src/krn/_internals/il/passes/matrix.py	2026-12-07 19:45:26
++++ b/src/krn/_internals/il/passes/matrix.py	2026-12-07 19:45:26
+@@ -82,7 +82,9 @@
+ @value
+ class MatrixFacts:
+     """The target facts a product reads (the matrix unit, its dtypes, the group width, the threads, the shared bytes and
+-    the reduction order). Each is a `target` constant of the planned text where an operation reads it."""
++    the reduction order). Each is a `target` constant of the planned text where an operation reads it. `first_unit`
++    is the one launch fact: the pointer and the two strides of each matrix that steps one element along its first
++    axis."""
+ 
+     unit: MatrixUnit
+     dtypes: frozenset[Dtype]
+@@ -98,6 +100,7 @@
+     column_pairs: bool
+     converting_store: bool
+     fragment_converts: bool
++    first_unit: frozenset[tuple[Value, ...]] = frozenset()
+ 
+     @classmethod
+     def of(cls, target: Target, *, threads: int, order: ReductionOrder) -> MatrixFacts:
+@@ -279,22 +282,25 @@
+ 
+ @node
+ class _Stage:
+-    """A staged operand: its shared pointer and the row stride in elements."""
++    """A staged operand: its shared pointer and the row stride in elements. A `crossed` stage holds the operand's
++    transpose, as memory holds a tensor that steps one element along its first axis."""
+ 
+     ptr: Value
+     stride: int
++    crossed: bool = False
+ 
+ 
+ @node
+ class _Source:
+     """Where a product reads the blocks of an operand: a pointer, the elements from one row to the next, the element
+     the operand's tile starts at, and the dtype those two and the offsets count in (a stage's are `INDEX`, a tensor's
+-    are its strides')."""
++    are its strides'). A `crossed` source holds the operand's transpose, which the unit reads transposed."""
+ 
+     ptr: Value
+     stride: Value
+     base: Value
+     dtype: Dtype
++    crossed: bool = False
+ 
+ 
+ @node
+@@ -381,10 +387,17 @@
+     """Lowers every `tile.dot` of a portable kernel; the kernel stays portable, with staging tile operations for
+     `tiles` and group-level fragment operations that are already planned."""
+ 
++    @staticmethod
++    def _first_unit(kernel: Kernel, context: Context) -> frozenset[tuple[Value, ...]]:
++        """The pointer and the two strides of each launch matrix that steps one element along its first axis."""
++        params = {param.name: param for param in kernel.params}
++        found = ([each.name, f"{each.name}_s0", f"{each.name}_s1"] for each in context.facts if each.unit == 0)
++        return frozenset(tuple(params[name] for name in names) for names in found if params.keys() >= set(names))
++
+     def run(self, kernel: Kernel, context: Context) -> Kernel:
+         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
+         facts = MatrixFacts.of(context.target, threads=context.threads, order=order)
+-        return _Lowering(facts).run(kernel)
++        return _Lowering(replace(facts, first_unit=self._first_unit(kernel, context))).run(kernel)
+ 
+ 
+ class _Lowering(Rewriter):
+@@ -618,14 +631,55 @@
+             self._stages[key] = pointer
+         return pointer
+ 
+-    def _stage(self, product: Product, lhs: Value, rhs: Value) -> tuple[_Stage, _Stage]:
+-        """Stores both operand tiles in their stages between two barriers: the first frees the stages from the previous
+-        product that read them, the second orders the stores before any read."""
++    def _stage(
++        self, product: Product, lhs: Value, rhs: Value, across: tuple[TileLoad, MakeView] | None = None
++    ) -> tuple[_Stage, _Stage]:
++        """Stores both operand tiles in their stages between two barriers.
++
++        The first barrier frees the stages from the previous product that read them, the second orders the stores
++        before any read. `across` is the right operand's load and view where its stage holds it transposed
++        (`_across`)."""
++        self.builder.barrier(BarrierScope.BLOCK)
++        left = self._stage_one(product, 0, lhs)
++        right = self._stage_one(product, 1, rhs) if across is None else self._stage_across(product, *across)
++        self.builder.barrier(BarrierScope.BLOCK)
++        return left, right
++
++    def _across(self, operand: Value) -> tuple[TileLoad, MakeView] | None:
++        """The load and view of a right operand whose stage holds it transposed, or None.
++
++        It is a whole tile of a launch matrix that steps one element along its first axis, as the transpose of a
++        row-major matrix does (`x @ w.T`). Stored as the product reads it, each lane would move elements a row of
++        memory apart, one a load; stored as memory holds it, lanes move runs of consecutive elements, and the unit
++        reads the stage's blocks transposed. None for any other operand, and on a unit that loads no block
++        transposed."""
++        load = self._defs.get(operand)
++        made = self._defs.get(load.view) if isinstance(load, TileLoad) else None
++        if not (isinstance(load, TileLoad) and isinstance(made, MakeView)) or any(load.squeezed):
++            return None
++        held = self.facts.unit is MatrixUnit.SIMDGROUP_8X8 and (made.ptr, *made.strides) in self.facts.first_unit
++        return (load, made) if held else None
++
++    def _stage_across(self, product: Product, load: TileLoad, made: MakeView) -> _Stage:
++        """Stores the right operand's tile in its stage as n rows of k.
++
++        The tile is read through the tensor's view with its axes exchanged, whose rows are runs of consecutive
++        elements."""
+         b = self.builder
+-        b.barrier(BarrierScope.BLOCK)
+-        stages = self._stage_one(product, 0, lhs), self._stage_one(product, 1, rhs)
+-        b.barrier(BarrierScope.BLOCK)
+-        return stages
++        view = b.make_view(
++            self.lookup(made.ptr),
++            [self.lookup(extent) for extent in reversed(made.extents)],
++            [self.lookup(stride) for stride in reversed(made.strides)],
++            self.lookup(made.offset),
++        )
++        tile = b.tile_load(
++            view,
++            [self.lookup(start) for start in reversed(load.starts)],
++            tuple(reversed(load.extents)),
++            tuple(reversed(load.squeezed)),
++            [None if bound is None else self.lookup(bound) for bound in reversed(load.bounds)],
++        )
++        return replace(self._stage_tile("rhs", tile, product.rhs, product.n, product.k), crossed=True)
+ 
+     def _stage_one(self, product: Product, side: int, tile: Value) -> _Stage:
+         """Stores the operand tile of one side of a product (0 the left) in its stage, converted to the type the
+@@ -1118,7 +1172,7 @@
+         zero = self._c(0)
+         return (
+             _Source(stages[0].ptr, self._c(stages[0].stride), zero, INDEX),
+-            _Source(stages[1].ptr, self._c(stages[1].stride), zero, INDEX),
++            _Source(stages[1].ptr, self._c(stages[1].stride), zero, INDEX, stages[1].crossed),
+         )
+ 
+     def _as(self, value: Value, dtype: Dtype) -> Value:
+@@ -1143,7 +1197,7 @@
+             stages = self._stage(product, *operands)
+             return self._scalar_products(product, self._sources(stages), held)
+         if (parts := self._direct_parts(op, product)) is None:
+-            stages = self._stage(product, *operands)
++            stages = self._stage(product, *operands, across=self._across(op.rhs))
+             return self._products(product, self._sources(stages), grid, origin, frags)
+         sources, conditions = [], []
+         for load, made in parts:
+@@ -1213,7 +1267,8 @@
+         self, product: Product, sources: tuple[_Source, _Source], grid: Grid, origin: _Origin, frags: tuple[Value, ...]
+     ) -> tuple[Value, ...]:
+         """The k loop of one group: each step loads the operand blocks its fragments read, each once, and multiplies
+-        them into the fragments, which the loop carries."""
++        them into the fragments, which the loop carries. A crossed right source holds n rows of k, so a column of the
++        tile is a row of the stage and k steps along it."""
+         b, (um, un, _) = self.builder, self.facts.shape
+         uk = self.facts.depth(product.lhs, product.rhs) or self.facts.shape[2]
+         lhs, rhs = sources
+@@ -1225,14 +1280,18 @@
+             origin.col if j == 0 else b.add(origin.col, self._times(unit, "matrix_n", j)) for j in range(grid.tile_cols)
+         ]
+         a_base = [b.add(lhs.base, b.mul(self._as(row, lhs.dtype), lhs.stride)) for row in rows]
+-        b_base = [b.add(rhs.base, self._as(col, rhs.dtype)) for col in cols]
++        if rhs.crossed:
++            b_base = [b.add(rhs.base, b.mul(self._as(col, rhs.dtype), rhs.stride)) for col in cols]
++        else:
++            b_base = [b.add(rhs.base, self._as(col, rhs.dtype)) for col in cols]
+         with b.for_(Level.SERIAL, self._c(0), self._c(product.k), self._depth(product), inits=frags, name="k") as loop:
+             a_blocks = [
+                 b.frag_load(lhs.ptr, b.add(base, self._as(loop.index, lhs.dtype)), lhs.stride, FragRole.A, um, uk)
+                 for base in a_base
+             ]
+-            b_offset = b.mul(self._as(loop.index, rhs.dtype), rhs.stride)
+-            b_blocks = [b.frag_load(rhs.ptr, b.add(b_offset, base), rhs.stride, FragRole.B, uk, un) for base in b_base]
++            role, step = (FragRole.BT if rhs.crossed else FragRole.B), self._as(loop.index, rhs.dtype)
++            b_offset = step if rhs.crossed else b.mul(step, rhs.stride)
++            b_blocks = [b.frag_load(rhs.ptr, b.add(b_offset, base), rhs.stride, role, uk, un) for base in b_base]
+             updated = [
+                 b.mma(a_blocks[i], b_blocks[j], loop.carried[i * grid.tile_cols + j])
+                 for i in range(grid.tile_rows)
+diff -ruN a/src/krn/_internals/il/print/spellings.py b/src/krn/_internals/il/print/spellings.py
+--- a/src/krn/_internals/il/print/spellings.py	2026-12-07 19:45:26
++++ b/src/krn/_internals/il/print/spellings.py	2026-12-07 19:45:26
+@@ -273,7 +273,7 @@
+     return function.invoke(
+         symbol.replace(".p3", f".p{source.space}"),
+         vector,
+-        (_typed(function, source, element), *_layout(function, stride.text)),
++        (_typed(function, source, element), *_layout(function, stride.text, transposed=bool(attrs["transposed"]))),
+     )
+ 
+ 
+@@ -306,17 +306,25 @@
+     return kind, value
+ 
+ 
+-def _layout(function: SsaFunction, stride: str) -> tuple[tuple[str, str], tuple[str, str], tuple[str, str]]:
+-    """The three `<2 x i64>` operands after a block's pointer, as Apple's call sites pass them: the pair of element
+-    steps (the stride from row to row, and the block side), the pair of a unit column, and the zero origin."""
++def _layout(
++    function: SsaFunction, stride: str, *, transposed: bool = False
++) -> tuple[tuple[str, str], tuple[str, str], tuple[str, str]]:
++    """The three `<2 x i64>` operands after a block's pointer, as Apple's call sites pass them.
++
++    They are the pair of element steps (the stride from row to row, and the block side), the pair of a unit column,
++    and the zero origin. A `transposed` block exchanges the unit column's pair, so its columns are `stride` apart and
++    its rows one."""
++    unit, far = (1, 0) if transposed else (0, 1)
+     if stride.lstrip("-").isdigit():
++        steps = {unit: "1", far: stride}
+         return (
+             ("<2 x i64>", f"<i64 {stride}, i64 {BLOCK}>"),
+-            ("<2 x i64>", f"<i64 1, i64 {stride}>"),
++            ("<2 x i64>", f"<i64 {steps[0]}, i64 {steps[1]}>"),
+             ("<2 x i64>", ZERO),
+         )
+     rows = function.compute(f"insertelement <2 x i64> <i64 undef, i64 {BLOCK}>, i64 {stride}, i32 0")
+-    columns = function.compute(f"insertelement <2 x i64> <i64 1, i64 undef>, i64 {stride}, i32 1")
++    held = "<i64 undef, i64 1>" if transposed else "<i64 1, i64 undef>"
++    columns = function.compute(f"insertelement <2 x i64> {held}, i64 {stride}, i32 {far}")
+     return ("<2 x i64>", rows), ("<2 x i64>", columns), ("<2 x i64>", ZERO)
+ 
+ 

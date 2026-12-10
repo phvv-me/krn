@@ -1,0 +1,4 @@
+llvmlite 0.50.0 LLVM (22, 1, 0)
+python: /root/miniconda3/envs/buildenv/conda-bld/llvmdev_1779838394119/work/llvm/lib/IR/Instructions.cpp:757: void llvm::CallInst::init(llvm::FunctionType*, llvm::Value*, llvm::ArrayRef<llvm::Value*>, llvm::ArrayRef<llvm::OperandBundleDefT<llvm::Value*> >, const llvm::Twine&): Assertion `(i >= FTy->getNumParams() || FTy->getParamType(i) == Args[i]->getType()) && "Calling a function with a bad sign
+Aborted (core dumped)
+exit 134

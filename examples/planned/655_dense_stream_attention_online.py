@@ -20,7 +20,7 @@ import math
 import numpy as np
 
 import krn
-from krn import Const, Matrix, block, full, kernel, pipelined, struct, zeros
+from krn import Matrix, block, full, kernel, pipelined, struct, zeros
 from krn import math as kmath
 from krn import types as T
 
@@ -29,10 +29,10 @@ log = logging.getLogger("655_dense_stream_attention_online")
 
 @struct
 class Attention:
-    queries: Const[int] = 16
-    keys: Const[int] = 32
-    dims: Const[int] = 8
-    values: Const[int] = 5
+    queries: int = 16
+    keys: int = 32
+    dims: int = 8
+    values: int = 5
 
 
 @kernel

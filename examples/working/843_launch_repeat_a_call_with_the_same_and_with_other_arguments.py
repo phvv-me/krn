@@ -22,7 +22,7 @@ from collections.abc import Callable
 import numpy as np
 
 import krn
-from krn import Matrix, Vector, host, items, kernel
+from krn import host, items, kernel
 from krn import types as T
 
 CALLS = 200
@@ -33,14 +33,14 @@ log = logging.getLogger("843_launch_repeat_a_call_with_the_same_and_with_other_a
 
 
 @kernel
-def scale(a: T.f32, x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def scale(a: T.f32, x, out) -> None:
+    for i in items(x):
         out[i] = a * x[i]
 
 
 @kernel
-def scale_grid(a: T.f32, x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
-    for i, j in items(x.shape[0], x.shape[1]):
+def scale_grid(a: T.f32, x, out) -> None:
+    for i, j in items(x):
         out[i, j] = a * x[i, j]
 
 
@@ -105,28 +105,30 @@ def _lifetimes(device: host.Device, rng: np.random.Generator) -> None:
 
 def _bound(device: host.Device, data: np.ndarray) -> None:
     """A bound launch submits its encoded arguments, and a rebind encodes the next ones."""
-    x = krn.tensor(data, device=device)
-    out, other = (krn.empty((SIZE,), dtype=T.f32, device=device) for _ in range(2))
-    bound = scale[device].bind(T.f32(2.0), x, out)
-    bound()
-    bound()
-    np.testing.assert_array_equal(out.numpy(), np.float32(2.0) * data)
-    bound.rebind(T.f32(4.0), x, other)
-    bound()
-    np.testing.assert_array_equal(other.numpy(), np.float32(4.0) * data)
+    with device:
+        x = krn.tensor(data)
+        out, other = (krn.empty((SIZE,), dtype=T.f32) for _ in range(2))
+        bound = scale.bind(T.f32(2.0), x, out)
+        bound()
+        bound()
+        np.testing.assert_array_equal(out.numpy(), np.float32(2.0) * data)
+        bound.rebind(T.f32(4.0), x, other)
+        bound()
+        np.testing.assert_array_equal(other.numpy(), np.float32(4.0) * data)
 
 
 def _times(device: host.Device, data: np.ndarray) -> tuple[float, float, float]:
     """The microseconds of one call: repeated, bound, and with two outputs that take turns."""
-    x = krn.tensor(data, device=device)
-    out, other = (krn.empty((SIZE,), dtype=T.f32, device=device) for _ in range(2))
-    bound = scale[device].bind(T.f32(2.0), x, out)
-    repeated = _mean_us(lambda: scale(2.0, x, out), device.sync)
-    alternating = _mean_us(lambda: (scale(2.0, x, out), scale(2.0, x, other))[0], device.sync) / 2
-    held = _mean_us(bound, device.sync)
-    np.testing.assert_array_equal(out.numpy(), np.float32(2.0) * data)
-    np.testing.assert_array_equal(other.numpy(), np.float32(2.0) * data)
-    return repeated, held, alternating
+    with device:
+        x = krn.tensor(data)
+        out, other = (krn.empty((SIZE,), dtype=T.f32) for _ in range(2))
+        bound = scale.bind(T.f32(2.0), x, out)
+        repeated = _mean_us(lambda: scale(2.0, x, out), device.sync)
+        alternating = _mean_us(lambda: (scale(2.0, x, out), scale(2.0, x, other))[0], device.sync) / 2
+        held = _mean_us(bound, device.sync)
+        np.testing.assert_array_equal(out.numpy(), np.float32(2.0) * data)
+        np.testing.assert_array_equal(other.numpy(), np.float32(2.0) * data)
+        return repeated, held, alternating
 
 
 def main() -> None:

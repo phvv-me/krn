@@ -1,8 +1,12 @@
+operation = "UTF-8 validation"
+native_only = true
+fixed_size = "small"
 # Correctness folder U1: UTF-8 validity, first invalid byte and code-point count of every two-byte row. The input is the 65536
 # uint16 patterns of kbench's `codes` distribution, read big-endian: the high byte is the first byte of the row and the low
 # byte the second. Each row is checked against Python's `bytes.decode("utf-8")`, whose UnicodeDecodeError.start is the first
 # invalid byte. The three-byte rows (16777216 of them) are exhaustively covered by tests/integration/test_utf8_spans.py, not
 # here: a folder's input count is fixed by its code range, and that space is too large for a folder at every size class.
+decade_axes = ["rows"]
 title = "UTF-8 validity, first invalid byte and code-point count of every two-byte row"
 topics = ["UTF-8", "strings", "exhaustive", "validation"]
 seed = 20261113

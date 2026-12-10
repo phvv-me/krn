@@ -2,7 +2,7 @@
 (row index xor one), gathered by a tensor index as in examples/embedding.py (revision v1.6.0). Helion has no cluster
 launch or distributed shared memory, so the gather through global memory stands in for the dsmem.load between the two
 blocks of a cluster. One block row of 128 items per tile, as the krn version's blocks; a fixed Config, no autotuning.
-The integer parts are taken on the host, as the krn version takes them."""
+The integer parts are taken on the host."""
 
 import helion
 import helion.language as hl
@@ -11,6 +11,8 @@ import pytest
 import torch
 from kbench import setup
 from kbench.tensors import hold, to_numpy
+
+from tests.bench.C4_cluster_dsmem.common import paired_words
 
 
 @helion.kernel(config=helion.Config(block_sizes=[1, 128], num_warps=4))
@@ -26,5 +28,5 @@ def check(data, bench):
     if not torch.cuda.is_available():
         pytest.skip("unsupported: helion needs a CUDA device here")
     (values,) = data.inputs
-    x = hold(np.floor(values).astype(np.int32), "cuda")
-    data.check(to_numpy(bench(exchange)(x)).reshape(-1).astype(np.float64))
+    x = hold(paired_words(values), "cuda")
+    data.check(to_numpy(bench(exchange)(x)).reshape(-1)[: values.size].astype(np.float64))

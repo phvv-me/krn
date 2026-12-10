@@ -18,7 +18,7 @@ GATE = 0.01
 
 @kernel
 def halves(x: Vector[T.f16], out: Matrix[T.f16]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = cuda_fp16.hexp(x[i])
         out[1, i] = cuda_fp16.hlog(x[i])
         out[2, i] = cuda_fp16.hsqrt(x[i])
@@ -28,7 +28,7 @@ def halves(x: Vector[T.f16], out: Matrix[T.f16]) -> None:
 
 @kernel
 def brains(x: Vector[T.bf16], out: Matrix[T.bf16]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = cuda_bf16.hexp(x[i])
         out[1, i] = cuda_bf16.hlog(x[i])
         out[2, i] = cuda_bf16.hsqrt(x[i])
@@ -45,13 +45,14 @@ def test_a_header_function_is_the_vendor_function_on_nvidia_and_refused_by_name_
     x = x[elementary.ordinary(x)]
     wants = [elementary.wanted(name, x, kind) for name in NAMES]
     for device in krn.devices():
-        out = np.zeros((len(NAMES), x.size), kind)
-        if not isinstance(device.target, NV):
-            with pytest.raises(TargetError, match=r"hexp is not available on .*run it on NV"):
-                caller[device](x, out)
-            continue
-        caller[device](x, out)
-        for name, got, want in zip(NAMES, out, wants, strict=True):
-            asked = elementary.ordinary(want)
-            off = x[asked][elementary.missed(got[asked], want[asked], GATE)]
-            assert off.size == 0, (device.target.arch, name, off[:3])
+        with device:
+            out = np.zeros((len(NAMES), x.size), kind)
+            if not isinstance(device.target, NV):
+                with pytest.raises(TargetError, match=r"hexp is not available on .*run it on NV"):
+                    caller(x, out)
+                continue
+            caller(x, out)
+            for name, got, want in zip(NAMES, out, wants, strict=True):
+                asked = elementary.ordinary(want)
+                off = x[asked][elementary.missed(got[asked], want[asked], GATE)]
+                assert off.size == 0, (device.target.arch, name, off[:3])

@@ -8,25 +8,25 @@ from krn.runtime.host import Device
 
 @kernel
 def interleave8(even: Vector[T.u8], odd: Vector[T.u8], word: Vector[T.u16]) -> None:
-    for i in items(even.shape[0]):
+    for i in items(even):
         word[i] = math.interleave_bits(even[i], odd[i])
 
 
 @kernel
 def interleave16(even: Vector[T.u16], odd: Vector[T.u16], word: Vector[T.u32]) -> None:
-    for i in items(even.shape[0]):
+    for i in items(even):
         word[i] = math.interleave_bits(even[i], odd[i])
 
 
 @kernel
 def interleave32(even: Vector[T.u32], odd: Vector[T.u32], word: Vector[T.u64]) -> None:
-    for i in items(even.shape[0]):
+    for i in items(even):
         word[i] = math.interleave_bits(even[i], odd[i])
 
 
 @kernel
 def split16(word: Vector[T.u16], even: Vector[T.u8], odd: Vector[T.u8]) -> None:
-    for i in items(word.shape[0]):
+    for i in items(word):
         low, high = math.deinterleave_bits(word[i])
         even[i] = low
         odd[i] = high
@@ -34,7 +34,7 @@ def split16(word: Vector[T.u16], even: Vector[T.u8], odd: Vector[T.u8]) -> None:
 
 @kernel
 def split32(word: Vector[T.u32], even: Vector[T.u16], odd: Vector[T.u16]) -> None:
-    for i in items(word.shape[0]):
+    for i in items(word):
         low, high = math.deinterleave_bits(word[i])
         even[i] = low
         odd[i] = high
@@ -42,7 +42,7 @@ def split32(word: Vector[T.u32], even: Vector[T.u16], odd: Vector[T.u16]) -> Non
 
 @kernel
 def split64(word: Vector[T.u64], even: Vector[T.u32], odd: Vector[T.u32]) -> None:
-    for i in items(word.shape[0]):
+    for i in items(word):
         low, high = math.deinterleave_bits(word[i])
         even[i] = low
         odd[i] = high
@@ -50,7 +50,7 @@ def split64(word: Vector[T.u64], even: Vector[T.u32], odd: Vector[T.u32]) -> Non
 
 @kernel
 def morton8(x: Vector[T.u8], y: Vector[T.u8], key: Vector[T.u16]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         key[i] = math.morton2(x[i], y[i])
 
 
@@ -141,7 +141,8 @@ def _random(dtype: type[np.unsignedinteger], seed: int) -> np.ndarray:
 
 def _run_flat(kernel_fn: Kernel[..., None], device: Device, *arrays: np.ndarray) -> None:
     """One launch of an elementwise kernel over flat arrays: one item per element."""
-    kernel_fn[device](*arrays, launch=Items(arrays[0].size))
+    with device:
+        kernel_fn(*arrays, launch=Items(arrays[0].size))
 
 
 def _interleave_on(
@@ -152,12 +153,13 @@ def _interleave_on(
     dtype: type[np.unsignedinteger],
 ) -> tuple[np.ndarray, np.ndarray]:
     """The interleave of the pairs on `device`, as the scalar kernel and as the tile kernel, each over the same grid."""
-    even, odd = pairs
-    flat = np.zeros(even.size, dtype)
-    _run_flat(scalar, device, even.ravel(), odd.ravel(), flat)
-    grid = np.zeros(even.shape, dtype)
-    tile[device](even, odd, grid)
-    return flat.reshape(even.shape), grid
+    with device:
+        even, odd = pairs
+        flat = np.zeros(even.size, dtype)
+        _run_flat(scalar, device, even.ravel(), odd.ravel(), flat)
+        grid = np.zeros(even.shape, dtype)
+        tile(even, odd, grid)
+        return flat.reshape(even.shape), grid
 
 
 def _split_on(
@@ -168,26 +170,28 @@ def _split_on(
     dtype: type[np.unsignedinteger],
 ) -> tuple[np.ndarray, ...]:
     """The even and odd bits of `word` on `device`: each result is the scalar kernel's and the tile kernel's."""
-    even, odd = np.zeros(word.size, dtype), np.zeros(word.size, dtype)
-    _run_flat(scalar, device, word.ravel(), even, odd)
-    even_grid, odd_grid = np.zeros(word.shape, dtype), np.zeros(word.shape, dtype)
-    tile[device](word, even_grid, odd_grid)
-    return even.reshape(word.shape), odd.reshape(word.shape), even_grid, odd_grid
+    with device:
+        even, odd = np.zeros(word.size, dtype), np.zeros(word.size, dtype)
+        _run_flat(scalar, device, word.ravel(), even, odd)
+        even_grid, odd_grid = np.zeros(word.shape, dtype), np.zeros(word.shape, dtype)
+        tile(word, even_grid, odd_grid)
+        return even.reshape(word.shape), odd.reshape(word.shape), even_grid, odd_grid
 
 
 def test_every_u8_pair_interleaves_like_the_bit_loop_on_scalars_tiles_and_morton_keys_on_every_device() -> None:
     even, odd = _every_u8_pair()
     want = _interleave_reference(even, odd, 8).astype(np.uint16)
     for device in krn.devices():
-        flat, grid = _interleave_on(device, (even, odd), interleave8, interleave8_tiles, np.uint16)
-        np.testing.assert_array_equal(flat, want)
-        np.testing.assert_array_equal(grid, want)
-        key = np.zeros(even.size, np.uint16)
-        _run_flat(morton8, device, even.ravel(), odd.ravel(), key)
-        np.testing.assert_array_equal(key.reshape(even.shape), want)
-        key_grid = np.zeros(even.shape, np.uint16)
-        morton8_tiles[device](even, odd, key_grid)
-        np.testing.assert_array_equal(key_grid, want)
+        with device:
+            flat, grid = _interleave_on(device, (even, odd), interleave8, interleave8_tiles, np.uint16)
+            np.testing.assert_array_equal(flat, want)
+            np.testing.assert_array_equal(grid, want)
+            key = np.zeros(even.size, np.uint16)
+            _run_flat(morton8, device, even.ravel(), odd.ravel(), key)
+            np.testing.assert_array_equal(key.reshape(even.shape), want)
+            key_grid = np.zeros(even.shape, np.uint16)
+            morton8_tiles(even, odd, key_grid)
+            np.testing.assert_array_equal(key_grid, want)
 
 
 def test_random_u16_and_u32_interleave_like_the_bit_loop_on_scalars_and_tiles_on_every_device() -> None:
@@ -237,7 +241,7 @@ def test_deinterleave_inverts_interleave_for_every_u8_pair_and_random_u32_pairs_
 
 @kernel
 def bfe_each(x: Vector[T.u32], pos: Vector[T.u32], length: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.bfe(x[i], pos[i], length[i])
 
 
@@ -245,49 +249,49 @@ def bfe_each(x: Vector[T.u32], pos: Vector[T.u32], length: Vector[T.u32], out: V
 def bfi_each(
     insert: Vector[T.u32], base: Vector[T.u32], pos: Vector[T.u32], length: Vector[T.u32], out: Vector[T.u32]
 ) -> None:
-    for i in items(insert.shape[0]):
+    for i in items(insert):
         out[i] = math.bfi(insert[i], base[i], pos[i], length[i])
 
 
 @kernel
 def byte_perm_each(x: Vector[T.u32], y: Vector[T.u32], selector: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.byte_perm(x[i], y[i], selector[i])
 
 
 @kernel
 def funnel_l_each(lo: Vector[T.u32], hi: Vector[T.u32], shift: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(lo.shape[0]):
+    for i in items(lo):
         out[i] = math.funnelshift_l(lo[i], hi[i], shift[i])
 
 
 @kernel
 def funnel_lc_each(lo: Vector[T.u32], hi: Vector[T.u32], shift: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(lo.shape[0]):
+    for i in items(lo):
         out[i] = math.funnelshift_lc(lo[i], hi[i], shift[i])
 
 
 @kernel
 def funnel_r_each(lo: Vector[T.u32], hi: Vector[T.u32], shift: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(lo.shape[0]):
+    for i in items(lo):
         out[i] = math.funnelshift_r(lo[i], hi[i], shift[i])
 
 
 @kernel
 def funnel_rc_each(lo: Vector[T.u32], hi: Vector[T.u32], shift: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(lo.shape[0]):
+    for i in items(lo):
         out[i] = math.funnelshift_rc(lo[i], hi[i], shift[i])
 
 
 @kernel
 def xor3_each(a: Vector[T.u32], b: Vector[T.u32], c: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.lop3(a[i], b[i], c[i], 0x96)
 
 
 @kernel
 def majority_each(a: Vector[T.u32], b: Vector[T.u32], c: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.lop3(a[i], b[i], c[i], 0xE8)
 
 
@@ -328,32 +332,33 @@ def test_bit_field_funnel_and_lop3_rows_match_the_bit_loop_on_every_device() -> 
         np.uint32
     )
     for device in krn.devices():
-        out = np.zeros(n, np.uint32)
-        bfe_each[device](x, pos, length, out, launch=Items(n))
-        np.testing.assert_array_equal(out, bfe_expected, err_msg=f"bfe on {device.target.arch}")
-        out = np.zeros(n, np.uint32)
-        bfi_each[device](x, y, pos, length, out, launch=Items(n))
-        np.testing.assert_array_equal(out, bfi_expected, err_msg=f"bfi on {device.target.arch}")
-        out = np.zeros(n, np.uint32)
-        byte_perm_each[device](x, y, selector, out, launch=Items(n))
-        np.testing.assert_array_equal(
-            out, _byte_perm_reference(x, y, selector), err_msg=f"byte_perm on {device.target.arch}"
-        )
-        for kernel_fn, left, clamp, name in (
-            (funnel_l_each, True, False, "funnelshift_l"),
-            (funnel_lc_each, True, True, "funnelshift_lc"),
-            (funnel_r_each, False, False, "funnelshift_r"),
-            (funnel_rc_each, False, True, "funnelshift_rc"),
-        ):
+        with device:
             out = np.zeros(n, np.uint32)
-            kernel_fn[device](x, y, shift, out, launch=Items(n))
-            expected = _funnel_reference(x, y, shift, left=left, clamp=clamp)
-            np.testing.assert_array_equal(out, expected, err_msg=f"{name} on {device.target.arch}")
-        out = np.zeros(n, np.uint32)
-        xor3_each[device](x, y, z, out, launch=Items(n))
-        np.testing.assert_array_equal(out, x ^ y ^ z, err_msg=f"lop3 xor3 on {device.target.arch}")
-        out = np.zeros(n, np.uint32)
-        majority_each[device](x, y, z, out, launch=Items(n))
-        np.testing.assert_array_equal(
-            out, (x & y) | (x & z) | (y & z), err_msg=f"lop3 majority on {device.target.arch}"
-        )
+            bfe_each(x, pos, length, out, launch=Items(n))
+            np.testing.assert_array_equal(out, bfe_expected, err_msg=f"bfe on {device.target.arch}")
+            out = np.zeros(n, np.uint32)
+            bfi_each(x, y, pos, length, out, launch=Items(n))
+            np.testing.assert_array_equal(out, bfi_expected, err_msg=f"bfi on {device.target.arch}")
+            out = np.zeros(n, np.uint32)
+            byte_perm_each(x, y, selector, out, launch=Items(n))
+            np.testing.assert_array_equal(
+                out, _byte_perm_reference(x, y, selector), err_msg=f"byte_perm on {device.target.arch}"
+            )
+            for kernel_fn, left, clamp, name in (
+                (funnel_l_each, True, False, "funnelshift_l"),
+                (funnel_lc_each, True, True, "funnelshift_lc"),
+                (funnel_r_each, False, False, "funnelshift_r"),
+                (funnel_rc_each, False, True, "funnelshift_rc"),
+            ):
+                out = np.zeros(n, np.uint32)
+                kernel_fn(x, y, shift, out, launch=Items(n))
+                expected = _funnel_reference(x, y, shift, left=left, clamp=clamp)
+                np.testing.assert_array_equal(out, expected, err_msg=f"{name} on {device.target.arch}")
+            out = np.zeros(n, np.uint32)
+            xor3_each(x, y, z, out, launch=Items(n))
+            np.testing.assert_array_equal(out, x ^ y ^ z, err_msg=f"lop3 xor3 on {device.target.arch}")
+            out = np.zeros(n, np.uint32)
+            majority_each(x, y, z, out, launch=Items(n))
+            np.testing.assert_array_equal(
+                out, (x & y) | (x & z) | (y & z), err_msg=f"lop3 majority on {device.target.arch}"
+            )

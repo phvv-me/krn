@@ -31,7 +31,7 @@ SEED = 0
 
 @kernel
 def lanes_add(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = vaddss4(a[i], b[i])
 
 
@@ -46,7 +46,7 @@ def lanes_oracle(a: int, b: int) -> int:
 
 @kernel
 def lanes_add_general(a: Vector[T.i8x4], b: Vector[T.i8x4], out: Vector[T.i8x4]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.saturating_add(a[i], b[i])
 
 
@@ -58,13 +58,13 @@ def main() -> None:
     b = np.concatenate([np.array([0x02FF8001, 0x01010101], np.uint32), rng.integers(0, 2**32, 300, dtype=np.uint32)])
     expected = [lanes_oracle(int(x), int(y)) for x, y in zip(a, b, strict=True)]
     out = np.zeros(a.size, np.uint32)
-    lanes_add_general[device](a, b, out)
+    lanes_add_general(a, b, out)
     assert out[:2].tolist() == [0x0100807F, 0x7F7F7F7F], [hex(v) for v in out[:2]]
     assert out.tolist() == expected
     log.info("%s math.saturating_add on the lanes: 300 random words agree with the lane oracle", level)
     if device.target.vendor == "nv":
         exact = np.zeros_like(out)
-        lanes_add[device](a, b, exact)
+        lanes_add(a, b, exact)
         assert exact.tolist() == expected
         log.info("%s vaddss4 on the card: agrees with the lane oracle and math.saturating_add", level)
 

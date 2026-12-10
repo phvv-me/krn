@@ -1,5 +1,4 @@
 import logging
-import os
 import time
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
@@ -8,9 +7,8 @@ from pathlib import Path
 import pytest
 
 from krn._internals.device_locks import DeviceLock, DeviceLocked
-from krn.hw import System
+from krn.hw import System, Vendor
 from krn.hw.devices.base import short_hostname
-from krn.hw.enums import Vendor
 
 try:
     from mainboard.trials import Busy, CardLease
@@ -50,20 +48,20 @@ def hold(
             time.sleep(poll_s)
 
 
-def _card(collect_only: bool, needs_card: bool) -> str | None:
+def _card(needs_card: bool) -> str | None:
     """The UUID of the first visible NVIDIA card, the one the `gpu` fixture opens, for a hardware run with a card
     test."""
-    if os.environ.get("KRN_HARDWARE") != "1" or collect_only or not needs_card:
+    if not needs_card:
         return None
-    return next((gpu.uuid for gpu in System.detect().visible_adapters if gpu.vendor == Vendor.NV and gpu.uuid), None)
+    return next((gpu.uuid for gpu in System().visible_adapters if gpu.vendor == Vendor.NV and gpu.uuid), None)
 
 
-def _devices(collect_only: bool, backends: set[str]) -> list[str]:
+def _devices(backends: set[str]) -> list[str]:
     """`host:index` for the first visible GPU of each vendor the selected tests use, the card its fixture opens."""
-    if os.environ.get("KRN_HARDWARE") != "1" or collect_only:
+    if not backends:
         return []
     host = short_hostname()
-    adapters = System.detect().visible_adapters
+    adapters = System().visible_adapters
     names: list[str] = []
     for backend in sorted(backends & GPU_VENDORS.keys()):
         if gpu := next((adapter for adapter in adapters if adapter.vendor == GPU_VENDORS[backend]), None):
@@ -91,14 +89,14 @@ def _lease(card: str, write: Callable[[str], object]) -> Generator[None]:
 
 
 @contextmanager
-def _held(collect_only: bool, backends: set[str], write: Callable[[str], object]) -> Generator[None]:
+def _held(backends: set[str], write: Callable[[str], object]) -> Generator[None]:
     """Take the card's lease, then the device locks, for the `with` block. A busy device is a usage error, and whatever
     was taken before it is released with it."""
     with ExitStack() as held:
         try:
-            if (card := _card(collect_only, "cuda" in backends)) is not None:
+            if (card := _card("cuda" in backends)) is not None:
                 held.enter_context(_lease(card, write))
-            for device in _devices(collect_only, backends):
+            for device in _devices(backends):
                 held.enter_context(DeviceLock(device))
         except DeviceLocked as refused:
             raise pytest.UsageError(str(refused)) from refused
@@ -109,6 +107,8 @@ def _held(collect_only: bool, backends: set[str], write: Callable[[str], object]
 def pytest_runtestloop(session: pytest.Session) -> Generator[None]:
     """Hold the device locks of the selected GPUs, and the card's lease when a selected test needs that card, across the
     whole test loop."""
+    if session.config.option.collectonly or not session.config.getoption("hardware"):
+        return (yield)
     backends = {name for item in session.items for name in GPU_VENDORS if item.get_closest_marker(name)}
-    with _held(session.config.option.collectonly, backends, session.config.get_terminal_writer().line):
+    with _held(backends, session.config.get_terminal_writer().line):
         return (yield)

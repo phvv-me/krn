@@ -1,7 +1,7 @@
 """Correctness folder M2 (mbarrier phases) in Helion: each integer part doubled, then plus one, over 256-item tiles, the
 1-D tile loop of examples/add.py (revision v1.6.0). Helion exposes no mbarrier or shared memory; each value stays in a
 register, so no phase has anything to order, and the two steps stand in for the folder's two barrier phases. The
-integer parts are taken on the host, as the krn version takes them. A fixed Config, no autotuning."""
+integer parts are taken on the host. A fixed Config, no autotuning."""
 
 import helion
 import helion.language as hl

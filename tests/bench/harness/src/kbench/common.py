@@ -2,11 +2,15 @@
 the languages it does not run on. `data` loads the example's reference, since only a function can state it."""
 
 import ast
+import math
 import operator
 import tomllib
 from collections.abc import Callable, Mapping
+from dataclasses import field
+from functools import cache
 from itertools import pairwise, product
 from pathlib import Path
+from typing import Any
 
 import ml_dtypes
 import numpy as np
@@ -50,6 +54,9 @@ def _evaluate(node: ast.expr, sizes: Mapping[str, int]) -> float:
             return float(sizes[name])
         case ast.BinOp(left=left, op=op, right=right):
             return _OPERATORS[type(op)](_evaluate(left, sizes), _evaluate(right, sizes))
+        case ast.IfExp(test=ast.Compare(left=left, ops=[ast.Lt()], comparators=[right]), body=yes, orelse=no):
+            branch = yes if _evaluate(left, sizes) < _evaluate(right, sizes) else no
+            return _evaluate(branch, sizes)
         case ast.UnaryOp(op=ast.USub(), operand=operand):
             return -_evaluate(operand, sizes)
     raise ValueError(f"unsupported term in a work formula: {ast.dump(node)}")
@@ -61,20 +68,24 @@ class Check:
     With `equal_nan`, a NaN in the output matches a NaN of the reference, so the codes of a NaN-producing format
     compare. With `mean`, the output is a mean over the rows of `batch` (a loss), so no row of it can be sampled: the
     reference runs on chunks of rows and their results are joined, weighted by their rows, and the whole output is
-    checked."""
+    checked. With `full_inputs`, the reference accepts the full inputs and a `rows` keyword selecting the output
+    rows, so global statistics still include every input."""
 
     batch: str
     equal_nan: bool = False
     samples: int = 8
     mean: bool = False
+    full_inputs: bool = False
+    max_whole_ops: int | None = None
 
 
 @value
 class Input:
     """One input: its dtype, its shape in size names, its range, its distribution and its leading edge values. The
-    distributions are `uniform` and `normal`, drawn from the seed, and `codes`: the bit patterns of its dtype in order,
-    every pattern of a dtype of 16 bits or fewer, or the inclusive `code_range` [low, high] of any dtype. The shape is
-    the pattern count."""
+    distributions are `uniform`, `normal` and `bits` (every bit pattern of an integer dtype alike), drawn from the seed,
+    and `codes`: the bit patterns of its dtype in order, every pattern of a dtype of 16 bits or fewer, or the inclusive
+    `code_range` [low, high] of any dtype. The shape is the pattern count. `bits` and `codes` read no range, which is
+    then 0."""
 
     distribution: str
     dtype: str
@@ -89,11 +100,26 @@ class Input:
 class Tolerance:
     """The absolute and relative tolerance an output must meet against the float64 reference, and `ulp`, the error
     within which the versions of the example agree: a version inside `atol` and `rtol` and outside `ulp` is `loose`
-    (`kbench.data.Data`). None where the example states no agreement bound yet."""
+    (`kbench.data.Data`). None where the example states no agreement bound yet. `types` holds the bounds a number type
+    states in its own `[tolerance.<type>]` table, over the example's, where a correct kernel's error grows with the
+    type faster than its spacing widens `rtol`: a flash kernel rounds its probabilities to the input type."""
 
     atol: float
     rtol: float
     ulp: float | None = None
+    types: dict[str, Tolerance] = field(default_factory=dict)
+
+    @classmethod
+    def parse(cls, table: Mapping[str, float | dict[str, float]]) -> Tolerance:
+        """The `[tolerance]` table of a common.toml, whose sub-tables are the types' own."""
+        bounds = {name: bound for name, bound in table.items() if not isinstance(bound, dict)}
+        return cls(
+            **bounds, types={name: cls.parse(bounds | own) for name, own in table.items() if isinstance(own, dict)}
+        )
+
+    def of(self, dtype: str) -> Tolerance:
+        """The bounds an output of the number type `dtype` meets."""
+        return self.types.get(dtype, self)
 
 
 @value
@@ -103,14 +129,13 @@ class Work:
     nbytes: Formula
     ops: Formula
     unit: str
+    fixed_bytes: Formula | None = None
 
     def moved(self, sizes: dict[str, int], dtype: str | None) -> float:
-        """The bytes a run moves at the number type `dtype`, its inputs' own when None.
-
-        The formulas count float32 values, and a typed run casts every float input and its output to the type, so the
-        bytes scale with the type's width over 4: half for bfloat16, a quarter for the fp8 and (unpacked) fp4 types."""
+        """Scale the float32 traffic to the input width. Fixed-width operands keep their declared bytes."""
         width = 4 if dtype is None else np.dtype(getattr(ml_dtypes, dtype, dtype)).itemsize
-        return self.nbytes(sizes) * width / 4
+        fixed = self.fixed_bytes(sizes) if self.fixed_bytes is not None else 0
+        return (self.nbytes(sizes) - fixed) * width / 4 + fixed
 
 
 @value
@@ -126,6 +151,9 @@ class Common:
 
     check: Check | None
     folder: Path
+    decade_axes: tuple[str, ...] = ()
+    minimum_extent: dict[str, int]
+    extent_multiple: dict[str, int]
     grid: dict[str, tuple[int, ...]]
     inputs: dict[str, Input]
     kernelbench_id: int | None
@@ -141,12 +169,20 @@ class Common:
     title: str
     tolerance: Tolerance
     topics: tuple[str, ...]
+    operation: str = ""
+    input_revision: int = 1
+    native_only: bool = False
+    fixed_size: str | None = None
+    encoded: tuple[str, ...] = ()
+    native_kernels: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    types_by_language: dict[str, tuple[str, ...]] = field(default_factory=dict)
     typed: tuple[str, ...]
     types: tuple[str, ...]
     unsupported: dict[str, str]
     work: Work
 
     @classmethod
+    @cache
     def load(cls, folder: Path, problem: str | None = None) -> Common:
         """The facts that the common.toml of `folder` states, for `problem` of a family, its first when None."""
         data = tomllib.loads((folder / "common.toml").read_text())
@@ -157,14 +193,17 @@ class Common:
         return cls(
             check=Check(**data["check"]) if "check" in data else None,
             folder=folder,
+            decade_axes=tuple(data.get("decade_axes", ())),
+            minimum_extent=data.get("minimum_extent", {}),
+            extent_multiple=data.get("extent_multiple", {}),
             grid={axis: tuple(extents) for axis, extents in data.get("grid", {}).items()},
             inputs={
                 name: Input(
                     distribution=values["distribution"],
                     dtype=values["dtype"],
                     edges=tuple(values.get("edges", ())),
-                    high=values["high"],
-                    low=values["low"],
+                    high=values.get("high", 0.0),
+                    low=values.get("low", 0.0),
                     shape=tuple(values["shape"]),
                     code_range=tuple(values["code_range"]) if "code_range" in values else None,
                 )
@@ -184,13 +223,25 @@ class Common:
             seed=data["seed"],
             sizes=data["sizes"],
             title=data["title"],
-            tolerance=Tolerance(**data["tolerance"]),
+            tolerance=Tolerance.parse(data["tolerance"]),
             topics=tuple(data.get("topics", ())),
+            operation=data.get("operation", ""),
+            input_revision=data.get("input_revision", 1),
+            native_only=data.get("native_only", False),
+            fixed_size=data.get("fixed_size"),
+            encoded=tuple(data.get("types", {}).get("encoded", ())),
+            native_kernels=data.get("types", {}).get("native", {}),
+            types_by_language={
+                name: tuple(kinds) for name, kinds in data.get("types", {}).get("by_language", {}).items()
+            },
             typed=tuple(data.get("types", {}).get("languages", ())),
             types=tuple(data.get("types", {}).get("names", ())),
             unsupported=data.get("unsupported", {}),
             work=Work(
-                nbytes=Formula(data["work"]["bytes"]), ops=Formula(data["work"]["ops"]), unit=data["work"]["unit"]
+                nbytes=Formula(data["work"]["bytes"]),
+                ops=Formula(data["work"]["ops"]),
+                unit=data["work"]["unit"],
+                fixed_bytes=Formula(data["work"]["fixed_bytes"]) if "fixed_bytes" in data["work"] else None,
             ),
         )
 
@@ -199,20 +250,67 @@ class Common:
         """The example's name in rows and files: the problem's in a family, else the folder's."""
         return self.problem or self.folder.name
 
+    @classmethod
+    def matching(
+        cls, folder: Path, *, name: str | None, operation: str | None, dimensions: str | None, presets: str | None
+    ) -> list[Common]:
+        """Select cases before splitting a sweep or generating its pytest items."""
+        first = cls.load(folder)
+        axes = {field.partition("=")[0] for field in dimensions.split(",")} if dimensions else set()
+        named = set(presets.split(",")) if presets and presets not in {"auto", "decades"} and not dimensions else set()
+        selected = []
+        for member in first.problems or (first.name,):
+            if name is not None and member != name:
+                continue
+            case = first if member == first.name else cls.load(folder, member)
+            if (
+                (operation is None or operation.casefold() == case.operation.casefold())
+                and (not axes or axes <= case.largest.keys())
+                and (not named or not named.isdisjoint(case.sizes))
+            ):
+                selected.append(case)
+        return selected
+
+    @property
+    def largest(self) -> dict[str, int]:
+        """The declared dimensions that an explicit size overrides."""
+        return next(self.sizes[name] for name in ("kb", "mid", "small") if name in self.sizes)
+
     def at(self, size_class: str) -> dict[str, int]:
         """The sizes of a size class the toml states, of a rung of the ladder under one, or of a cell of the grid."""
         if size_class.startswith(GRID):
             axes = (part.partition("=") for part in size_class.removeprefix(GRID).split(","))
             return {**self.sizes["kb"], **{axis: int(extent) for axis, _, extent in axes}}
         if size_class.startswith(SET):
-            base = self.sizes[next(name for name in ("kb", "mid", "small") if name in self.sizes)]
+            base = self.largest
             named = {
                 axis: int(extent) for axis, _, extent in (term.partition("=") for term in size_class[4:].split(","))
             }
             if unknown := named.keys() - base.keys():
                 raise ValueError(f"{self.folder.name} has no size {sorted(unknown)}; its sizes are {sorted(base)}")
+            if any(extent < 0 for extent in named.values()):
+                raise ValueError(f"size overrides must be nonnegative, got {named}")
             return base | named
         return {**self.sizes, **self.ladder(size_class.partition(RUNG)[0])}[size_class]
+
+    def required_bytes(self, sizes: dict[str, int]) -> int:
+        """Budget at least the declared input storage and the manifest's full input/output traffic."""
+        inputs = sum(
+            math.prod(sizes[axis] for axis in spec.shape) * np.dtype(spec.dtype).itemsize
+            for spec in self.inputs.values()
+        )
+        return max(inputs, math.ceil(self.work.nbytes(sizes)))
+
+    def decades(self) -> tuple[str, ...]:
+        """Seven decimal side lengths from one to a million along every declared scaling axis."""
+        return self.scaled_sizes(tuple(10**power for power in range(7)))
+
+    def scaled_sizes(self, extents: tuple[int, ...]) -> tuple[str, ...]:
+        """Apply each configured size to the dimensions this case varies."""
+        axes = self.decade_axes
+        if not axes or len(set(axes)) != len(axes) or not set(axes) <= self.largest.keys():
+            raise ValueError(f"{self.folder.name} needs distinct decade_axes from its input shape for a decade sweep")
+        return tuple(SET + ",".join(f"{axis}={extent}" for axis in axes) for extent in extents)
 
     def cells(self, memory_bytes: int) -> tuple[str, ...]:
         """The cells of the scaling grid, smallest traffic first: the sizes of `kb` with each axis of `[grid]` at each
@@ -227,6 +325,11 @@ class Common:
                 (name for name, nbytes in moved.items() if nbytes <= MEMORY_SHARE * memory_bytes), key=moved.__getitem__
             )
         )
+
+    def types_for(self, language: str) -> tuple[str, ...]:
+        """Formats the version can actually consume, including its own additional implementations."""
+        common = self.types if language in self.typed else ()
+        return tuple(dict.fromkeys((*common, *self.types_by_language.get(language, ()))))
 
     def expected(self, language: str, vendor: str) -> RanOn:
         """Where `language` runs on a machine of `vendor`: this example's `[runs_on]` entry, else the registry's."""
@@ -260,7 +363,7 @@ class Common:
         return max((name for name, nbytes in runs.items() if nbytes <= budget), key=runs.__getitem__, default="small")
 
 
-def _over[V](base: dict[str, V], above: dict[str, V]) -> dict[str, V]:
+def _over(base: dict[str, Any], above: dict[str, Any]) -> dict[str, Any]:
     """`base` with the keys of `above` over it, table by table."""
     merged = dict(base)
     for key, over in above.items():

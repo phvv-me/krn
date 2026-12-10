@@ -2,15 +2,12 @@ from ....compiler.dtypes import Dtype
 from ....compiler.ir import Const, Expr, Intrinsic, Var
 from ....errors import Span
 from ....facts.targets import Target
-from ...nvvm.asynchrony import TRANSACTION_PREFIXES
-from ...nvvm.atomics import SCOPED_PREFIXES
 from ...nvvm.function import Function
 from ...nvvm.scalars import Scalars
 from ...nvvm.shared_arrays import SharedArrays
 from .operand import Operand
 
 HELD = "krn.operand"
-ELEMENT_PREFIXES = (*SCOPED_PREFIXES, "cache.", "async_copy.", *TRANSACTION_PREFIXES, "dsmem.")
 
 
 class LegalScalars(Scalars):

@@ -1,0 +1,31 @@
+# Whether tests/hardware/scan-whole.diff (a scan of one chunk a row runs `scan_whole_rows`, which takes no folds of
+# chunks, so the call allocates its output alone) regresses a cell of the scan folders, on quarter GH200s. One job
+# runs the scan integration tests in the tree with the diff; two more run kbench sessions of L1_scan, L1_089_cumsum
+# and GM_02_prefix_sum, krn's rows only, alternating the stack through `scan-plan` (113 lines) and the same with
+# `scan-whole`, twice each, one on the GPU slice and one on Grace. Compare within a job only. Written on December
+# 8, 2026; roadmap/05-profiling/board-campaigns.md#board-16.
+name = "krn-check-1208-scan-whole-abab-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-scan-whole-tests-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/scan-whole-tests-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/scan-whole-tests-gh200-mig && s=${LOCALDIR:-/tmp}/krn-tests-scan-whole && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/after all scan-whole > $o/stack-after.log 2>&1 && { hostname; nvidia-smi -L; nproc; } > $o/node.log 2>&1; cat $o/node.log; cd $s/after && KRN_HARDWARE=1 timeout -k 10 1500 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 tests/integration/test_tensor_scans.py tests/integration/test_scan_layouts.py tests/integration/test_prefix_sum.py tests/integration/test_scan_qualification.py tests/integration/test_library_struct_arguments.py tests/integration/test_warp_scan_rows.py tests/integration/test_group_scans.py tests/integration/test_portable_float_scans.py > $o/integration.log 2>&1; echo "integration exit $?" | tee $o/integration.exit; tail -3 $o/integration.log | cut -c1-300' '''
+
+[[jobs]]
+name = "krn-check-1208-scan-whole-abab-gpu-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/scan-whole-abab-gpu-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/scan-whole-abab-gpu-gh200-mig && s=${LOCALDIR:-/tmp}/krn-abab-scan-whole-gpu && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/before all > $o/stack-before.log 2>&1 && sh tests/hardware/stack.sh $s/after all scan-whole > $o/stack-after.log 2>&1 && { hostname; nvidia-smi -L; nproc; } > $o/node.log 2>&1; cat $o/node.log; for round in 1 2; do for side in before after; do cd $s/$side && mkdir -p $o/$side$round && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 390 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_scan tests/bench/L1_089_cumsum tests/bench/GM_02_prefix_sum --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 120 --bench-json $o/$side$round/ --bench-session abab:$side:$round:0 > $o/$side$round.log 2>&1; echo "$side $round exit $?"; tail -1 $o/$side$round.log | cut -c1-200; done; done' '''
+
+[[jobs]]
+name = "krn-check-1208-scan-whole-abab-neon-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/scan-whole-abab-neon-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/scan-whole-abab-neon-gh200-mig && s=${LOCALDIR:-/tmp}/krn-abab-scan-whole-neon && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/before all > $o/stack-before.log 2>&1 && sh tests/hardware/stack.sh $s/after all scan-whole > $o/stack-after.log 2>&1 && { hostname; nproc; } > $o/node.log 2>&1; cat $o/node.log; for round in 1 2; do for side in before after; do cd $s/$side && mkdir -p $o/$side$round && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 390 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_scan tests/bench/L1_089_cumsum tests/bench/GM_02_prefix_sum --bench-places neon --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 120 --bench-json $o/$side$round/ --bench-session abab:$side:$round:0 > $o/$side$round.log 2>&1; echo "$side $round exit $?"; tail -1 $o/$side$round.log | cut -c1-200; done; done' '''

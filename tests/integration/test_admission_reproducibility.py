@@ -49,30 +49,32 @@ def test_a_native_symbol_prints_under_native_and_its_body_runs_under_repeatable(
     x = _words()
     expected = np.bitwise_count(x).astype(np.uint32)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        for mode in (Reproducibility.NATIVE, Reproducibility.REPEATABLE):
-            with configure(reproducibility=mode):
-                body = repr(capture(count_bits_when_native_entry, target=device.target).body)
-                out = np.zeros_like(x)
-                count_bits_when_native_entry[device](x, out, launch=Items(x.size))
-            assert ("air.popcount.i32" in body) is (mode is Reproducibility.NATIVE), (device, mode)
-            assert np.array_equal(out, expected), (device, mode, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            for mode in (Reproducibility.NATIVE, Reproducibility.REPEATABLE):
+                with configure(reproducibility=mode):
+                    body = repr(capture(count_bits_when_native_entry, target=device.target).body)
+                    out = np.zeros_like(x)
+                    count_bits_when_native_entry(x, out, launch=Items(x.size))
+                assert ("air.popcount.i32" in body) is (mode is Reproducibility.NATIVE), (device, mode)
+                assert np.array_equal(out, expected), (device, mode, out[:4], expected[:4])
 
 
 def test_a_repeatable_only_symbol_admits_under_repeatable_on_every_apple_device() -> None:
     x = _words()
     expected = np.array([int(f"{int(word):032b}"[::-1], 2) for word in x], np.uint32)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        with configure(reproducibility=Reproducibility.REPEATABLE):
-            assert "air.reverse_bits.i32" in repr(
-                capture(reverse_bits_when_repeatable_entry, target=device.target).body
-            )
-            out = np.zeros_like(x)
-            reverse_bits_when_repeatable_entry[device](x, out, launch=Items(x.size))
-        assert np.array_equal(out, expected), (device, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            with configure(reproducibility=Reproducibility.REPEATABLE):
+                assert "air.reverse_bits.i32" in repr(
+                    capture(reverse_bits_when_repeatable_entry, target=device.target).body
+                )
+                out = np.zeros_like(x)
+                reverse_bits_when_repeatable_entry(x, out, launch=Items(x.size))
+            assert np.array_equal(out, expected), (device, out[:4], expected[:4])
 
 
 def test_a_repeatable_only_symbol_is_refused_by_name_under_native() -> None:

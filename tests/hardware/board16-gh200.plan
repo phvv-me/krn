@@ -1,0 +1,11 @@
+# Board 16 on Miyabi-G: attention's folders on the stack through `held-attention` (the 112th line), which holds
+# `lib.attention` and, with `contest-collector` before it, times a General's contest with the cyclic collector off.
+# The GPU's part first, then Grace's, whose rows stand beside board 15's 97n (the same folders through
+# `cpu-row-chunks`, two lines earlier). One job a line: the label, the exports, then the pytest selection;
+# tests/hardware/board_batch.py writes the batch.
+97g		tests/bench/L1_097_scaled_dot_product_attention tests/bench/flash_attention tests/bench/attention_block --bench-places sm_90a
+97n		tests/bench/L1_097_scaled_dot_product_attention tests/bench/flash_attention tests/bench/attention_block --bench-places neon
+# The scan folders through `scan-plan` (the 113th line), whose plan keeps a scan's block at 128 lanes: the pass `scan` of
+# board_batch.py (`board16 gh200-krn held scan-plan <this plan> scan scang scann`).
+scang		tests/bench/L1_scan tests/bench/L1_089_cumsum tests/bench/GM_02_prefix_sum tests/bench/R1_scan_cumsum_inclusive_exclusive tests/bench/C2_block_handoff --bench-places sm_90a
+scann		tests/bench/L1_scan tests/bench/L1_089_cumsum tests/bench/GM_02_prefix_sum tests/bench/R1_scan_cumsum_inclusive_exclusive tests/bench/C2_block_handoff --bench-places neon

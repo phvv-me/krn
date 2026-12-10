@@ -209,9 +209,8 @@ class Module:
     """The kernels of one module, each a `ptx_kernel` function that libNVVM compiles as an entry point, and the
     block-shared arrays they use, each a global in address space 3."""
 
-    def __init__(self, arch: str = "sm_89") -> None:
-        self.arch = arch
-        self.target = Target.of(arch)
+    def __init__(self, target: Target) -> None:
+        self.target = target
         self.dialect: Dialect = dialect_for(self.target)
         self._kernels: list[Function] = []
         self._shared = SharedArrays(self.dialect)

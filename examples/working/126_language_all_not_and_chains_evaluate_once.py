@@ -33,28 +33,29 @@ def bump_value(counter: Vector[T.u32], v: T.f32):
 
 
 @kernel
-def all_counted(x: Vector[T.f32], counter: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+def all_counted(x, counter, out) -> None:
+    for i in items(out):
         out[i] = all(bump_test(counter, x[j]) for j in range(x.shape[0]))
 
 
 @kernel
-def not_counted(x: Vector[T.f32], counter: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+def not_counted(x, counter, out) -> None:
+    for i in items(out):
         out[i] = not bump_test(counter, x[i])
 
 
 @kernel
-def chain_counted(x: Vector[T.f32], counter: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+def chain_counted(x, counter, out) -> None:
+    for i in items(out):
         out[i] = 0.0 < bump_value(counter, x[i]) < 2.0
 
 
 def run(kernel_fn, values: list[float], device: krn.host.Device) -> tuple[int, int]:
     """Runs one lane over the values, and returns the output and the number of terms the counter saw."""
-    counter, out = krn.zeros(1, dtype=T.u32, device=device), krn.zeros(1, dtype=T.u32, device=device)
-    kernel_fn[device](krn.tensor(np.array(values, np.float32), device=device), counter, out)
-    return int(out.numpy()[0]), int(counter.numpy()[0])
+    with device:
+        counter, out = krn.zeros(1, dtype=T.u32), krn.zeros(1, dtype=T.u32)
+        kernel_fn(krn.tensor(np.array(values, np.float32)), counter, out)
+        return int(out.numpy()[0]), int(counter.numpy()[0])
 
 
 def main() -> None:

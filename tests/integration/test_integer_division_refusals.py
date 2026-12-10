@@ -14,17 +14,18 @@ from ..helpers.named_refusals import ran
 
 @kernel
 def divide(a: Vector[T.i8], b: Vector[T.i8], quotient: Vector[T.i8]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         quotient[i] = a[i] // b[i]
 
 
 def _launch(device: Device, dividend: np.ndarray, divisor: np.ndarray) -> None:
-    divide[device](
-        krn.tensor(dividend, device=device),
-        krn.tensor(divisor, device=device),
-        krn.empty(dividend.size, dtype=T.i8, device=device),
-    )
-    device.sync()
+    with device:
+        divide(
+            krn.tensor(dividend, device=device),
+            krn.tensor(divisor, device=device),
+            krn.empty(dividend.size, dtype=T.i8, device=device),
+        )
+        device.sync()
 
 
 @pytest.mark.parametrize(
@@ -45,7 +46,7 @@ def test_the_refused_division_raises_on_every_device(dividend: int, divisor: int
 
 @kernel
 def guarded(a: Vector[T.i8], b: Vector[T.i8], quotient: Vector[T.i8], remainder: Vector[T.i8]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         refused = (b[i] == 0) | ((a[i] == -128) & (b[i] == -1))
         divisor = where(refused, 1, b[i])
         quotient[i] = a[i] // divisor
@@ -54,14 +55,14 @@ def guarded(a: Vector[T.i8], b: Vector[T.i8], quotient: Vector[T.i8], remainder:
 
 @kernel
 def guarded_against_zero(a: Vector[T.i8], b: Vector[T.i8], quotient: Vector[T.i8]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         divisor = where(b[i] == 0, 1, b[i])
         quotient[i] = a[i] // divisor
 
 
 @kernel
 def guard_read_before_a_store(a: Vector[T.i8], b: Vector[T.i8], quotient: Vector[T.i8]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         refused = b[i] == 0
         b[i] = 0
         divisor = where(refused, 1, b[i])
@@ -74,10 +75,11 @@ def test_a_division_its_own_guard_rules_out_divides_every_pair_on_every_device()
     refused = (b == 0) | ((a == -128) & (b == -1))
     divisor = np.where(refused, 1, b).astype(np.int8)
     for device in krn.devices():
-        quotient, remainder = (krn.empty(a.size, dtype=T.i8, device=device) for _ in range(2))
-        guarded[device](krn.tensor(a, device=device), krn.tensor(b, device=device), quotient, remainder)
-        np.testing.assert_array_equal(quotient.numpy(), a // divisor, err_msg=f"quotients on {device}")
-        np.testing.assert_array_equal(remainder.numpy(), a % divisor, err_msg=f"remainders on {device}")
+        with device:
+            quotient, remainder = (krn.empty(a.size, dtype=T.i8, device=device) for _ in range(2))
+            guarded(krn.tensor(a, device=device), krn.tensor(b, device=device), quotient, remainder)
+            np.testing.assert_array_equal(quotient.numpy(), a // divisor, err_msg=f"quotients on {device}")
+            np.testing.assert_array_equal(remainder.numpy(), a % divisor, err_msg=f"remainders on {device}")
 
 
 def test_a_guard_that_leaves_a_failure_open_still_raises_it_on_every_device() -> None:
@@ -91,8 +93,9 @@ def test_a_guard_that_leaves_a_failure_open_still_raises_it_on_every_device() ->
             quotient = krn.empty(1, dtype=T.i8, device=device)
 
             def launch(function=function, a=a, b=b, quotient=quotient, device=device) -> None:
-                function[device](a, b, quotient)
-                device.sync()
+                with device:
+                    function(a, b, quotient)
+                    device.sync()
 
             try:
                 completed = ran(device, launch)

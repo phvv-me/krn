@@ -99,7 +99,8 @@ class DRMProbe(Probe[GenericGPU]):
     def discover(self) -> tuple[GenericGPU, ...]:
         devices = []
         for path in _card_devices(self.root):
-            vendor_id = native.read_int(path / "vendor")
+            if (vendor_id := native.read_int(path / "vendor")) is None:
+                continue  # a platform device, such as a Tegra display controller or its host1x bus: not a GPU
             vendor = Vendor(vendor_id) if vendor_id in Vendor else Vendor.UNKNOWN
             index = int(path.parent.name.removeprefix("card"))
             identity = native.read_text(path / "device") or "unknown"

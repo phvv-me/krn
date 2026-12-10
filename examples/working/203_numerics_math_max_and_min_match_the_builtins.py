@@ -21,37 +21,37 @@ log = logging.getLogger("203_numerics_math_max_and_min_match_the_builtins")
 
 
 @kernel
-def clamp_with_builtins(x: T.vf32, lo: T.vf32, hi: T.vf32) -> T.vf32:
+def clamp_with_builtins(x, lo, hi) -> T.vf32:
     """The builtins: a clamp of each lane between its two bounds."""
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = min(max(x[i], lo[i]), hi[i])
     return out
 
 
 @kernel
-def clamp_with_math(x: T.vf32, lo: T.vf32, hi: T.vf32) -> T.vf32:
+def clamp_with_math(x, lo, hi) -> T.vf32:
     """`krn.math` spells the same clamp: `math.max` and `math.min` take any number of operands."""
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.min(math.max(x[i], lo[i]), hi[i])
     return out
 
 
 @kernel
-def largest_of_three(a: T.vu8, b: T.vu8, c: T.vu8) -> T.vu8:
+def largest_of_three(a, b, c) -> T.vu8:
     """Integer lanes fold n-ary too: the largest of three bytes, with the builtin."""
     out = empty_like(a)
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = max(a[i], b[i], c[i])
     return out
 
 
 @kernel
-def smallest_of_three(a: T.vf32, b: T.vf32, c: T.vf32) -> T.vf32:
+def smallest_of_three(a, b, c) -> T.vf32:
     """The same fold on floats: `math.min` of three, with a NaN in any operand propagating."""
     out = empty_like(a)
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.min(a[i], b[i], c[i])
     return out
 

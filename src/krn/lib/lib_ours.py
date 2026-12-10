@@ -6,7 +6,7 @@ from pathlib import Path
 from weakref import WeakKeyDictionary
 
 from ..compiler.contract import Reproducibility
-from ..facts.targets import Apple, Feature, Target
+from ..facts.targets import CPU, NV, Apple, Dtype, Feature, Target
 from ..frontend.geometry import Items, Tiles
 from ..frontend.tensor import Tensor
 from ..la.sparse import NM, Coo, clear, spmm, spmv, spmv_coo, spmv_vector
@@ -14,6 +14,7 @@ from ..lang.nv import loaded, nm_matmul, sparse_unit_refusal
 from ..runtime.api import Device, Stream, current_stream, default_device
 from ..types.numbers.floating import FloatingPoint, bf16, f16, f32, f64, name_of, widens_to
 from .candidates import (
+    EIGHT,
     Epilogue,
     MatmulCandidate,
     Op,
@@ -25,15 +26,15 @@ from .candidates import (
     SpmvCandidate,
     SpmvOperands,
 )
-from .lib_kernels import MatmulTiling, matmul_epilogue
+from .lib_kernels import PRODUCT_TILE, matmul_epilogue
 
 FLAGS = {
     Epilogue.NONE: {},
-    Epilogue.BIAS: {"bias": True},
+    Epilogue.BIAS: {"biased": True},
     Epilogue.RELU: {"relu": True},
     Epilogue.GELU: {"gelu": True},
-    Epilogue.BIAS_RELU: {"bias": True, "relu": True},
-    Epilogue.BIAS_GELU: {"bias": True, "gelu": True},
+    Epilogue.BIAS_RELU: {"biased": True, "relu": True},
+    Epilogue.BIAS_GELU: {"biased": True, "gelu": True},
     Epilogue.SILU: {"silu": True},
 }
 
@@ -46,7 +47,7 @@ def _digest(*names: str) -> str:
 
 @cache
 def _kernel_version() -> str:
-    return _digest("lib_kernels.py", "../la/sparse.py")
+    return _digest("lib_ours.py", "lib_kernels.py", "../la/sparse.py")
 
 
 @cache
@@ -55,17 +56,14 @@ def _nm_version() -> str:
 
 
 _EMPTY_BIAS: WeakKeyDictionary[Device, dict[type[FloatingPoint], Tensor]] = WeakKeyDictionary()
-
-
-def _no_bias(device: Device, dtype: type[FloatingPoint]) -> Tensor:
-    """The tensor a product with no bias passes the epilogue kernel, which never reads it: made once for each device
-    and type, since making it took 27 of the 49 us a call of this product cost over a launch at 256 cubed (2026-11-30).
-    It has 4,096 elements, since a launch that passes a tensor of one element costs 15 us more on the M4 Pro than one
-    that passes one of 4,096 (2026-11-30; the cause is not found)."""
-    held = _EMPTY_BIAS.setdefault(device, {})
-    if dtype not in held:
-        held[dtype] = device._empty(dtype, 4096)
-    return held[dtype]
+# Apple blocks as (rows, columns, K step, threads), from the sweeps of product-schedules.md#apple-schedules.
+APPLE_LARGE = (64, 64, 16, 128)
+APPLE_SMALL = (32, 32, 32, 128)
+APPLE_SMALL_ELEMENTS = 256 * 256
+# A launch that passes a tensor of one element costs 15 us more on the M4 Pro than one of 4,096 (2026-11-30).
+BIAS_ELEMENTS = 4096
+# A float of 8 bits takes the leaderboard's written schedule (L1_001_square_matmul/_krn.py): its instruction is 32 deep.
+BYTES = (64, 64, 32, 128)
 
 
 class _KernelVersion:
@@ -77,14 +75,70 @@ class Ours(_KernelVersion, MatmulCandidate):
     name, op, origin = "ours", Op.MATMUL, Origin.OURS
     guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
 
+    @staticmethod
+    def _no_bias(device: Device, dtype: type[FloatingPoint]) -> Tensor:
+        """The bias tensor of a product with none, which the kernel never reads, made once a device and type.
+
+        Making it took 27 of the 49 us a call of this product cost over a launch at 256 cubed (2026-11-30)."""
+        held = _EMPTY_BIAS.setdefault(device, {})
+        if dtype not in held:
+            held[dtype] = device._empty(dtype, BIAS_ELEMENTS)
+        return held[dtype]
+
+    @staticmethod
+    def _schedule(target: Target, problem: Problem) -> tuple[int, int, int, int] | None:
+        """The block of the product, or None where the kernel's own 16 by 16 by 8 tile stands."""
+        if problem.dtypes[0] in EIGHT:
+            return BYTES
+        if (
+            isinstance(target, NV)
+            and problem.dtypes[0] is bf16
+            and (depth := target.matrix_depth(Dtype.BF16, Dtype.BF16))
+        ):
+            return PRODUCT_TILE, PRODUCT_TILE, depth, target.warp_size
+        if not isinstance(target, Apple):
+            return None
+        m, n, _ = problem.shape
+        return APPLE_SMALL if m * n <= APPLE_SMALL_ELEMENTS else APPLE_LARGE
+
+    def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
+        """The launch of this product, with its empty bias, tile sizes and geometry made once.
+
+        The call it returns takes no argument and enqueues the kernel."""
+        a, b, out, device = operands.a, operands.b, operands.out, stream.device
+        bias = operands.bias or self._no_bias(stream.device, out.dtype)
+        flags: dict[str, bool | int] = dict(FLAGS[problem.epilogue])
+        launch = None
+        if (schedule := self._schedule(stream.device.target, problem)) is not None:
+            rows, cols, step, threads = schedule
+            flags |= {"bm": rows, "bn": cols, "bk": step}
+            launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads)
+
+        def enqueue() -> None:
+            matmul_epilogue(a, b, bias, out, launch=launch, **flags)
+
+        def run() -> None:
+            if (current_stream.get() or device.default_stream) is stream:
+                return enqueue()
+            with stream:
+                enqueue()
+
+        return run
+
     def refusal(self, problem: Problem, target: Target) -> str | None:
-        taken = (f16, *((bf16,) if isinstance(target, Apple) else ()), f32, f64)
-        if len(set(problem.dtypes)) != 1 or problem.dtypes[0] not in taken:
+        """Why the kernel cannot take `problem`: it multiplies two operands of one type into that type or f32.
+
+        CPU and Apple take bf16, as do NVIDIA targets with a native bf16 matrix product."""
+        takes_bf16 = isinstance(target, (Apple, CPU)) or (
+            isinstance(target, NV) and target.matrix_depth(Dtype.BF16, Dtype.BF16) is not None
+        )
+        taken = (*sorted(EIGHT, key=name_of), f16, *((bf16,) if takes_bf16 else ()), f32, f64)
+        a, b, out = problem.dtypes
+        if a != b or a not in taken or out not in (a, f32) or (a == f64) != (out == f64):
             names = [name_of(d) for d in taken]
             return (
-                "our matmul_epilogue kernel takes one F for a, b, bias and out: "
-                f"all dtypes must be the same {', '.join(names[:-1])} or {names[-1]}; "
-                f"got {', '.join(name_of(d) for d in problem.dtypes)}"
+                "our matmul_epilogue kernel multiplies two operands of one type into that type or f32, the type one of "
+                f"{', '.join(names[:-1])} or {names[-1]}; got {', '.join(name_of(d) for d in problem.dtypes)}"
             )
         if problem.dtypes[0] == f64 and Feature.FLOAT64 not in target.features:
             return (
@@ -95,50 +149,6 @@ class Ours(_KernelVersion, MatmulCandidate):
 
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
         self.prepare(problem, operands, stream)()
-
-    def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
-        """The launch of this product with what it holds made once: the empty bias a product with none takes, the
-        tiling, and the launch geometry. The call it returns takes no argument and enqueues the kernel."""
-        a, b, out, device = operands.a, operands.b, operands.out, stream.device
-        bias = operands.bias or _no_bias(stream.device, a.dtype)
-        flags = FLAGS[problem.epilogue]
-        if (schedule := schedule_of(stream.device.target, problem)) is None:
-            tiling, launch = MatmulTiling(**flags), None
-        else:
-            rows, cols, step, threads = schedule
-            tiling = MatmulTiling(bm=rows, bn=cols, bk=step, **flags)
-            launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads)
-
-        def enqueue() -> None:
-            if launch is None:
-                matmul_epilogue[tiling](a, b, bias, out)
-            else:
-                matmul_epilogue[tiling](a, b, bias, out, launch=launch)
-
-        def run() -> None:
-            if (current_stream.get() or device.default_stream) is stream:
-                return enqueue()
-            with stream:
-                enqueue()
-
-        return run
-
-
-# The schedules of the product on an Apple GPU, as (rows, columns, K step, threads) of one block: the sweeps of
-# 2026-11-30 (roadmap/05-profiling/product-schedules.md#apple-schedules) put the fastest block within 2% of 64 by 64
-# with a K step of 16 and 128 threads at every size from 512 cubed up and at every type, and 1.5 to 2 times faster
-# with 32 by 32 below it. Another target takes the kernel's own 16 by 16 by 8 tile.
-APPLE_SMALL = (32, 32, 32, 128)
-APPLE_LARGE = (64, 64, 16, 128)
-APPLE_SMALL_ELEMENTS = 256 * 256
-
-
-def schedule_of(target: Target, problem: Problem) -> tuple[int, int, int, int] | None:
-    """The block of the library's own product for `problem` on `target`, or None where the kernel's default stands."""
-    if not isinstance(target, Apple):
-        return None
-    m, n, _ = problem.shape
-    return APPLE_SMALL if m * n <= APPLE_SMALL_ELEMENTS else APPLE_LARGE
 
 
 def sparse_refusal(problem: Problem, target: Target) -> str | None:

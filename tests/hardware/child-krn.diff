@@ -1,0 +1,72 @@
+# Three tests run a child interpreter that imported the environment's installed krn instead of the krn under test:
+# `test_import_surface.py` with `python -I`, `test_registry_order.py` with no path, and `test_configuration.py` with
+# `-I`. A check that runs a stacked tree (stack.sh) therefore tested the stack in-process and the installed, unstacked
+# tree in those children. On the Jetson Thor the installed krn has no sm_110a target, so its discovery raised "NVIDIA
+# Thor is not an NVIDIA GPU with a CUDA ordinal" and the three failed (checks-1207-thor-suite.toml), while the stacked
+# tree's krn opened the GPU and the CPU (checks-1207-thor-flush.toml). Each child now takes this process's path as
+# PYTHONPATH, as `test_examples.py` already did, and the two isolated ones keep `-s -P` (no user site, no script
+# directory) in place of `-I`, which would drop PYTHONPATH. On the M4 Pro the three files pass (7). The rules gate
+# reports nothing new. Made against stack.txt's last line.
+diff -ruN a/tests/examples/test_configuration.py b/tests/examples/test_configuration.py
+--- a/tests/examples/test_configuration.py	2026-12-07 18:58:41
++++ b/tests/examples/test_configuration.py	2026-12-07 18:58:57
+@@ -27,4 +27,5 @@
+ assert current_settings().run.target is None and not current_settings().debug.keep
+ assert current_settings().cache.path == root
+ """
+-    subprocess.run([sys.executable, "-I", "-c", script, str(tmp_path)], env=os.environ | old, check=True, timeout=60)
++    child = os.environ | old | {"PYTHONPATH": os.pathsep.join(sys.path)}  # the krn under test, not the installed one
++    subprocess.run([sys.executable, "-s", "-P", "-c", script, str(tmp_path)], env=child, check=True, timeout=60)
+diff -ruN a/tests/integration/test_import_surface.py b/tests/integration/test_import_surface.py
+--- a/tests/integration/test_import_surface.py	2026-12-07 18:58:41
++++ b/tests/integration/test_import_surface.py	2026-12-07 18:58:57
+@@ -1,4 +1,5 @@
+ import json
++import os
+ import subprocess
+ import sys
+ 
+@@ -11,13 +12,20 @@
+ 
+ 
+ def observe(statements: str) -> tuple[set[str], bool]:
+-    """The top-level modules a fresh interpreter has loaded after `statements`, and whether a device session is open."""
++    """The top-level modules a fresh interpreter has loaded after `statements`, and whether a device session is open.
++
++    The interpreter imports the krn under test: it takes this process's path and skips the user's site."""
+     code = (
+         "import json, sys, krn; from krn.runtime import api; "
+         f"{statements}; print(json.dumps([sorted({{m.split('.')[0] for m in sys.modules}}), api._SESSION is not None]))"
+     )
+     completed = subprocess.run(
+-        [sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=600, check=True
++        [sys.executable, "-s", "-P", "-c", code],
++        capture_output=True,
++        text=True,
++        timeout=600,
++        check=True,
++        env=os.environ | {"PYTHONPATH": os.pathsep.join(sys.path)},
+     )
+     loaded, session = json.loads(completed.stdout)
+     return set(loaded), session
+diff -ruN a/tests/integration/test_registry_order.py b/tests/integration/test_registry_order.py
+--- a/tests/integration/test_registry_order.py	2026-12-07 18:58:41
++++ b/tests/integration/test_registry_order.py	2026-12-07 18:58:57
+@@ -1,4 +1,5 @@
+ import json
++import os
+ import subprocess
+ import sys
+ from pathlib import Path
+@@ -68,7 +69,10 @@
+ 
+ 
+ def _run(order: str, script: Path) -> dict[str, Record]:
+-    completed = subprocess.run([sys.executable, str(script), order], capture_output=True, text=True, timeout=600)
++    child = os.environ | {"PYTHONPATH": os.pathsep.join(sys.path)}  # the krn under test, not the installed one
++    completed = subprocess.run(
++        [sys.executable, str(script), order], capture_output=True, text=True, timeout=600, env=child
++    )
+     assert completed.returncode == 0, f"{order} exited {completed.returncode}:\n{completed.stderr[-4000:]}"
+     return json.loads(completed.stdout.strip().splitlines()[-1])
+ 

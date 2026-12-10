@@ -6,6 +6,6 @@ from krn import types as T
 @kernel
 def exp_of(x: Vector[T.f32]) -> Vector[T.f32]:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = krn.math.exp(x[i])
     return out

@@ -1,6 +1,6 @@
 """Feature folder M3 in MLX: a device copy of int32 values, an integer copy that keeps every bit, which stands in for
 the folder's bulk copy of each block's tile into shared memory, since MLX exposes none. The integer parts are taken
-on the host, as the krn version takes them."""
+on the host."""
 
 import mlx.core as mx
 import numpy as np

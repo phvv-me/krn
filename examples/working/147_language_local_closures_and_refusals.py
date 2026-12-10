@@ -27,27 +27,27 @@ log = logging.getLogger("147_language_local_closures_and_refusals")
 
 
 @kernel
-def scale_by_runtime_local(x: T.vf32) -> T.vf32:
+def scale_by_runtime_local(x) -> T.vf32:
     scale = x[0] + 1.0
     return x.map(lambda v: v * scale)
 
 
 @kernel
-def add_the_enclosing_shift(x: T.vf32, first: T.vf32, second: T.vf32) -> None:
+def add_the_enclosing_shift(x, first, second) -> None:
     shift = x[0]
 
     def add(v):
         return v + shift
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         first[i] = add(x[i])
     shift = x[1]
-    for i in items(x.shape[0]):
+    for i in items(x):
         second[i] = add(x[i])
 
 
 @kernel
-def rebind_with_nonlocal(x: T.vf32, out: T.vf32) -> None:
+def rebind_with_nonlocal(x, out) -> None:
     total = 0.0
 
     def accumulate(v):
@@ -55,16 +55,16 @@ def rebind_with_nonlocal(x: T.vf32, out: T.vf32) -> None:
         total = total + v
         return total
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = accumulate(x[i])
 
 
 @kernel
-def helper_calls_itself(x: T.vf32, out: T.vf32) -> None:
+def helper_calls_itself(x, out) -> None:
     def countdown(n):
         return countdown(n - 1)
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = countdown(x[i])
 
 
@@ -85,33 +85,36 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = np.array([1.0, 2.0, 3.0, 4.0], np.float32)
-    mapped = scale_by_runtime_local[device](x).numpy()
-    np.testing.assert_array_equal(mapped, x * np.float32(2.0))
-    log.info("%s a lambda closed over a runtime local maps to %s", level, mapped.tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = np.array([1.0, 2.0, 3.0, 4.0], np.float32)
+        mapped = scale_by_runtime_local(x).numpy()
+        np.testing.assert_array_equal(mapped, x * np.float32(2.0))
+        log.info("%s a lambda closed over a runtime local maps to %s", level, mapped.tolist())
 
-    first = np.zeros(4, np.float32)
-    second = np.zeros(4, np.float32)
-    add_the_enclosing_shift[device](x, first, second)
-    np.testing.assert_array_equal(first, x + x[0])
-    np.testing.assert_array_equal(second, x + x[1])
-    log.info("%s the same helper reads the binding at each call: %s then %s", level, first.tolist(), second.tolist())
+        first = np.zeros(4, np.float32)
+        second = np.zeros(4, np.float32)
+        add_the_enclosing_shift(x, first, second)
+        np.testing.assert_array_equal(first, x + x[0])
+        np.testing.assert_array_equal(second, x + x[1])
+        log.info(
+            "%s the same helper reads the binding at each call: %s then %s", level, first.tolist(), second.tolist()
+        )
 
-    out = np.zeros(4, np.float32)
-    refused(
-        level,
-        "nonlocal",
-        "`nonlocal` is not supported: return the new value and assign it",
-        lambda: rebind_with_nonlocal[device](x, out),
-    )
-    refused(
-        level,
-        "a helper that calls itself",
-        "recursion is not supported",
-        lambda: helper_calls_itself[device](x, out),
-    )
-    assert not out.any(), "a refused kernel wrote its output"
+        out = np.zeros(4, np.float32)
+        refused(
+            level,
+            "nonlocal",
+            "`nonlocal` is not supported: return the new value and assign it",
+            lambda: rebind_with_nonlocal(x, out),
+        )
+        refused(
+            level,
+            "a helper that calls itself",
+            "recursion is not supported",
+            lambda: helper_calls_itself(x, out),
+        )
+        assert not out.any(), "a refused kernel wrote its output"
 
 
 if __name__ == "__main__":

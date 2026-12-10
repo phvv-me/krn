@@ -18,7 +18,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Blocks, Const, Matrix, kernel, warp
+from krn import Blocks, Matrix, kernel, warp
 from krn import types as T
 from krn.debug import capture
 from krn.errors import CaptureError, TargetError
@@ -27,7 +27,7 @@ log = logging.getLogger("570_tiles_keep_the_top_k_of_each_row")
 
 
 @kernel
-def keep_top_k(a: Matrix[T.i32], out: Matrix[T.i32], k: Const[int]) -> None:
+def keep_top_k(a: Matrix[T.i32], out: Matrix[T.i32], k: int) -> None:
     # Kernels read no module variables, so the tile is 8 rows by 32 columns as literals. A sequence rebound inside a
     # `range` loop is not carried between iterations, so the mates are gathered by looping over the literal tuple.
     tile = a[0:8, 0:32].pad[0, 0](0)
@@ -63,9 +63,8 @@ def fragment_ragged(a: Matrix[T.i32], out: Matrix[T.i32]) -> None:
 
 
 def keep(a: np.ndarray, k: int) -> np.ndarray:
-    device = krn.device()
     out = np.zeros((8, 32), np.int32)
-    keep_top_k[device](a, out, k, launch=Blocks(1, 1, threads=32))
+    keep_top_k(a, out, k, launch=Blocks(1, 1, threads=32))
     return out
 
 

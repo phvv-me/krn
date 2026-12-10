@@ -137,6 +137,8 @@ class General[**P, R]:
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R:
         device, problem = self._site(*args, **kwargs)
+        if (current_stream.get() or device.default_stream).capturing:
+            return self.portable(*args, **kwargs)
         if (kept := self.chosen.get(problem)) is not None:
             try:
                 return kept(*args, **kwargs)
@@ -146,8 +148,6 @@ class General[**P, R]:
                 if not others:
                     raise
                 return next(iter(self._taking(others, args, kwargs, first=True).values()))
-        if (current_stream.get() or device.default_stream).capturing:
-            return self.portable(*args, **kwargs)
         bodies = self._bodies(device, problem[2])
         results = self._taking(bodies, args, kwargs)
 
@@ -156,11 +156,14 @@ class General[**P, R]:
 
         seconds = {body: _fastest(partial(run, body), device.sync) for body in results} if len(results) > 1 else {}
         fastest = self._first_within(seconds) if seconds else next(iter(results))
-        kept = self.chosen.setdefault(problem, fastest)
+        preferred = self.chosen.setdefault(problem, fastest)
+        selected = preferred if preferred in results else fastest
         log.info(
-            "%s: %s takes %s of %s", self.name, problem[0], _named(kept), {_named(b): s for b, s in seconds.items()}
+            "%s: %s takes %s of %s", self.name, problem[0], _named(selected), {_named(b): s for b, s in seconds.items()}
         )
-        return results[kept]
+        if selected is not next(reversed(results)):
+            return selected(*args, **kwargs)
+        return results[selected]
 
     def _taking(
         self, bodies: Sequence[Callable[P, R]], args: tuple, kwargs: dict, *, first: bool = False
@@ -190,21 +193,32 @@ class General[**P, R]:
         first plan of a problem times each body's prepared run, not its call, since a plan has no per-call work to
         count, and keeps the fastest for the plans of the problem; the plan has run once when it is made. The tensors
         are the call's, so the plan reads and writes them as they are when it runs."""
+        return self.plan_with_label(*args, **kwargs)[0]
+
+    def plan_with_label(self, *args: P.args, **kwargs: P.kwargs) -> tuple[Callable[[], R], str]:
+        """Build and run a plan, returning its callable and the label of the body that accepted these operands."""
         device, problem = self._site(*args, **kwargs)
-        bodies = self._bodies(device, problem[2])
         if (current_stream.get() or device.default_stream).capturing:
-            return self._prepared(self.portable, args, kwargs)
+            run = partial(self.portable, *args, **kwargs)
+            run()
+            return run, self.own
+        bodies = self._bodies(device, problem[2])
+        refusal: Exception | None = None
         if (kept := self.planned.get(problem)) is not None:
             try:
-                return self._prepared(kept, args, kwargs)
+                run = self._prepared(kept, args, kwargs)
+                run()
+                return run, self.labels.get(kept, self.own)
             except REFUSALS as refused:
                 log.info("%s: %s cannot plan this call: %s", self.name, _named(kept), refused)
+                refusal = refused
                 bodies = [body for body in bodies if body is not kept]
         runs: dict[Callable[P, R], Callable[[], R]] = {}
-        refusal: Exception | None = None
         for body in bodies:
             try:
-                runs[body] = self._prepared(body, args, kwargs)
+                run = self._prepared(body, args, kwargs)
+                run()
+                runs[body] = run
             except REFUSALS as refused:
                 log.info("%s: %s leaves the plan: %s", self.name, _named(body), refused)
                 refusal = refused
@@ -212,12 +226,15 @@ class General[**P, R]:
             raise refusal
         seconds = {body: _fastest(run, device.sync) for body, run in runs.items()} if len(runs) > 1 else {}
         fastest = self._first_within(seconds) if seconds else next(iter(runs))
-        kept = self.planned.setdefault(problem, fastest)
+        preferred = self.planned.setdefault(problem, fastest)
+        selected = preferred if preferred in runs else fastest
         log.info(
-            "%s: %s plans %s of %s", self.name, problem[0], _named(kept), {_named(b): s for b, s in seconds.items()}
+            "%s: %s plans %s of %s", self.name, problem[0], _named(selected), {_named(b): s for b, s in seconds.items()}
         )
-        runs[kept]()
-        return runs[kept]
+        run = runs[selected]
+        if seconds:
+            run()
+        return run, self.labels.get(selected, self.own)
 
     def _prepared(self, body: Callable[P, R], args: tuple, kwargs: dict) -> Callable[[], R]:
         """What runs `body` on these arguments: its prepared form where it has one, else the body with the arguments."""
@@ -249,7 +266,7 @@ class General[**P, R]:
         return ""
 
     def planned_label(self, *args: P.args, **kwargs: P.kwargs) -> str:
-        """The label of the body the plans of this problem run, which is `label`'s when no plan has been made."""
+        """The preferred body of the problem class. A particular operand layout may require another body."""
         _, problem = self._site(*args, **kwargs)
         if (kept := self.planned.get(problem)) is not None:
             return self.labels.get(kept, self.own)

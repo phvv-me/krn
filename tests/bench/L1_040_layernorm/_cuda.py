@@ -1,10 +1,10 @@
-"""LayerNorm over the three trailing axes in numba-cuda, each sample split over up to 256 blocks of 256 threads on one
+"""LayerNorm over the last three axes in Numba-CUDA-MLIR, each sample split over up to 256 blocks of 256 threads on one
 grid axis (block b * parts + p), so any batch launches and a short sample takes one block instead of 256. Three
 kernels: block partial sums, centered squares against the mean every block rebuilds from the partials, and the
 normalize pass, so no kernel waits on the host; a sample one block covers runs the three passes in one kernel instead.
 Two-pass statistics in float32.
 
-Block totals are warp shuffles (numba-cuda's shfl_xor_sync) then one partial per warp in shared memory, the reduction
+Block totals are warp shuffles (shfl_xor_sync) then one partial per warp in shared memory, the reduction
 of NVIDIA's "Faster Parallel Reductions on Kepler". The partials and the output are kept between calls of one shape,
 as a pooled allocator would, and nothing in the call synchronizes: the harness's context synchronize waits for it.
 numba-cuda-mlir 0.6 hangs when a conditional load feeds the shuffles, so the partials are read branch-free."""
@@ -14,13 +14,8 @@ from functools import lru_cache
 
 import numpy as np
 import pytest
-
-try:
-    from numba_cuda_mlir import cuda
-except ImportError:
-    from numba import cuda
-
 from kbench import setup
+from numba_cuda_mlir import cuda
 
 THREADS = 256
 WARPS = THREADS // 32
@@ -134,6 +129,6 @@ def layernorm(x):
 @setup
 def check(data, bench):
     if not cuda.is_available():
-        pytest.skip("unsupported: numba-cuda needs a CUDA device here")
+        pytest.skip("unsupported: Numba-CUDA-MLIR needs a CUDA device here")
     (x,) = data.inputs
     data.check(bench(layernorm)(cuda.to_device(x)).copy_to_host())

@@ -25,32 +25,32 @@ log = logging.getLogger("165_language_u1_masks_select_and_count")
 
 
 @kernel
-def band(x: T.vf32, lo: T.f32, hi: T.f32, inside: T.vu1) -> None:
+def band(x, lo: T.f32, hi: T.f32, inside) -> None:
     """The mask of the lanes inside [lo, hi]: two comparisons, combined with `&`."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         inside[i] = (x[i] >= lo) & (x[i] <= hi)
 
 
 @kernel
-def select(mask: T.vu1, x: T.vf32) -> T.vf32:
+def select(mask, x) -> T.vf32:
     """Keep the lanes the mask holds, and write -1 for the others: `where` takes a u1 condition."""
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = where(mask[i], x[i], -1.0)
     return out
 
 
 @kernel
-def widen(mask: T.vu1, counts: T.vu32) -> None:
+def widen(mask, counts) -> None:
     """A count is a sum of widened masks: each u1 becomes a u32 before anything adds it."""
-    for i in items(mask.shape[0]):
+    for i in items(mask):
         counts[i] = mask[i].to(T.u32)
 
 
 @kernel
-def nonzero_and_invert(x: T.vu8, nonzero: T.vu1, zero: T.vu1) -> None:
+def nonzero_and_invert(x, nonzero, zero) -> None:
     """`x != 0` is the u1 of a nonzero test, and `~` inverts a mask, so the zero test is `~nonzero`."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         nonzero[i] = x[i] != 0
         zero[i] = ~nonzero[i]
 

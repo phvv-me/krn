@@ -3,8 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .docstrings import DEFAULT_MATRIX
-from .model import VERSION, Evidence, Matrix, Result, Support, loads
+from .model import DEFAULT_MATRIX, VERSION, Evidence, Matrix, Result, Support, loads
 
 LOG = logging.getLogger(__name__)
 OUT = Path(__file__).resolve().parents[4] / "docs" / "maturity.md"

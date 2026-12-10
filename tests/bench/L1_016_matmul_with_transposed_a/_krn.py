@@ -1,27 +1,25 @@
-"""KernelBench level 1, problem 16 in krn, the written-kernel route: the tiled GEMM of problem 1 on the transposed
-view of A, which shares A's storage and copies nothing. `_krn_library.py` is the library route, `lib.matmul(a.T, b)`.
+"""KernelBench level 1, problem 16 in krn: `A.T @ B` as the host call `lib.matmul` on the transposed view of A, which
+shares A's storage and copies nothing.
+
+The dispatcher picks the route, as a user's call does: the vendor's library where the device has one (cuBLASLt on an
+NVIDIA card, which reads the view by its transpose flag), krn's own kernels elsewhere.
 """
 
 from kbench import setup
 
 import krn
-from krn import Matrix, T, Tiles, block, kernel, pipelined, zeros
+from krn import lib
+from tests.bench.common.py.block_products import check_product
 
-TILE = 128
 
-
-@kernel
-def matmul(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]):
-    rows, cols = block.tile(TILE, TILE)
-    acc = zeros(TILE, TILE)
-    for ks in pipelined(a.shape[1], 16):
-        acc += a[rows, ks] @ b[ks, cols]
-    out[rows, cols] = acc
+def matmul_at_b(a, b):
+    return lib.matmul(a.T, b)
 
 
 @setup
 def check(data, bench, device):
-    a, b = (krn.tensor(x, device=device) for x in data.inputs)
-    out = krn.empty((a.shape[1], b.shape[1]), dtype=T.f32, device=device)
-    bench(matmul)(a.T, b, out, launch=Tiles(out.shape, (TILE, TILE)))
-    data.check(out.numpy())
+    if data.encoded:
+        check_product(data, bench, device, transpose_a=True)
+        return
+    a, b = data.inputs
+    data.check(bench(matmul_at_b)(krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy())

@@ -138,7 +138,9 @@ def effective_arithmetic(problem: Problem, environ: Mapping[str, str]) -> Arithm
     return ArithmeticSpec(
         family=Family.MATRIX,
         product_input=_product_input(problem, environ),
-        accumulate=None if fast else compute_format,
+        # An FP8 product sums inside the matrix unit at the precision the target keeps there, which the compute type
+        # does not set: on Hopper about 13 bits between promotions, FAST_ACCUM or not (GH200, 2026-12-04).
+        accumulate=None if _is_fp8(problem) else compute_format,
         partial_storage=_partial_storage(reduction_schemes(problem), compute_format, output),
         fast_accumulation=fast,
         contraction=CONTRACTION["matrix unit"],
@@ -215,13 +217,18 @@ def _fast_accumulation(problem: Problem) -> bool:
     """Whether FP8 fast accumulation runs: the descriptor flag is the documented FP8 mode, so a request for it on any
     other product is not confirmed."""
     asked = bool(problem.arithmetic and problem.arithmetic.fast_accumulation)
-    return asked and all(dtype in _FP8 for dtype in problem.dtypes[:2])
+    return asked and _is_fp8(problem)
+
+
+def _is_fp8(problem: Problem) -> bool:
+    """Whether the product multiplies FP8 operands, which cuBLASLt takes only in pairs."""
+    return all(dtype in _FP8 for dtype in problem.dtypes[:2])
 
 
 def _bias_type(problem: Problem) -> type[FloatingPoint]:
     """The type cuBLASLt reads the bias of this product as: the result's type, except that an FP8 product with an f32
     result takes bf16."""
-    if problem.dtypes[2] is f32 and any(dtype in _FP8 for dtype in problem.dtypes[:2]):
+    if problem.dtypes[2] is f32 and _is_fp8(problem):
         return bf16
     return problem.dtypes[2]
 
@@ -614,12 +621,15 @@ class CublasLt(MatmulCandidate):
         return effective_arithmetic(problem, environ)
 
     def opaque(self, problem: Problem, target: Target) -> OpaqueBehavior | None:
-        """The FP8 fast accumulation or the reduced compute this routine runs, whichever the call selects."""
-        operation = (
-            "accumulate.fp8.fast"
-            if _fast_accumulation(problem)
-            else _OPAQUE_OPERATIONS.get(compute_type(problem.precision, problem.dtypes))
-        )
+        """The FP8 accumulation or the reduced compute this routine runs, whichever the call selects.
+
+        Without FAST_ACCUM cuBLASLt promotes to f32 between instructions, so what it fuses is the target's own FP8
+        matrix instruction."""
+        if _fast_accumulation(problem):
+            return opaque_for(target, "accumulate.fp8.fast")
+        if _is_fp8(problem):
+            return opaque_for(target, "accumulate.fp8") or opaque_for(target, "accumulate.fp8.mma")
+        operation = _OPAQUE_OPERATIONS.get(compute_type(problem.precision, problem.dtypes))
         return None if operation is None else opaque_for(target, operation)
 
     def stream_refusal(self, problem: Problem, streams: int, environ: Mapping[str, str]) -> str | None:

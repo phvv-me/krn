@@ -1,0 +1,70 @@
+# `Printer._unrolled` marked every loop over a thread's elements of 2 to 64 constant trips `llvm.loop.unroll.full`,
+# whatever its body held and however the loops nested. A block class row's sum reads its 2,048 elements a thread as
+# 4 blocks of 8 accesses of 64 elements written out, so L1_034_instance_norm's kernel at batch=100, whose kept IL is
+# 3,281 lines, had two nests of 4 by 8 trips over a body of 1,240 operations unrolled: libNVVM returned 73,828 lines
+# of PTX after 65 s and the six links of the register search took 32 s more (tests/hardware/first_call_profile.py
+# on a quarter GH200, PBS 4425618; 85 s a first call in the kbench session, 86 and 88 s on board 12). On Metal the
+# mxfp8 kernel of L1_094_mse_loss at batch=1000 unrolled a nest of 16 by 8 over 2,270 lines and its pipeline took
+# 89 s. Now a loop is unrolled whole only while its copies, with those of the unrolled loops inside it, write at
+# most `UNROLLED_OPERATIONS` (4,096, which 64 trips of 64 operations reach): `_copies` gives a loop's copies and
+# `_written` a region's operations once copied. A loop past the bound stays a loop, and the loops inside it are
+# judged alone.
+# Listed after `tail-block`, which removes the one loss the bound had: L1_047 at 1,000 cubed, 6.5 to 9.5 ms, whose
+# whole unroll had been folding away a test in every block, and for which no value of the bound served (a sweep from
+# 4,096 to 32,768, PBS 4425893). Alternating against the stack in one job on one slice of a GH200
+# (checks-1208-unroll-loss-abab-gh200-mig.toml, checks-1208-unroll-norm-gh200-mig.toml): first calls of 2 to 86 s
+# fall to about 1 s, and the kernels run faster, L1_094_mse_loss in the half types from 5,030 to 1,979 us at
+# batch=10000 and 55 to 36 at batch 1, in float32 from 9,692 to 2,770 at batch=10000 and within 4% below, instance
+# norm at batch=10 from 1,898 to 1,628 us in the half types, group norm at batch=100 from 20.7 to 15.9 ms in
+# bfloat16. On the M4 Pro's GPU the float16 loss at batch=1000 goes from 4.18 to 0.90 ms and the sums at batch=100
+# from 20.5 to 4.3 ms, with first calls of 7.4 s down to 0.18.
+# The whole integration folder with both diffs exits 0 on a quarter GH200 and its Grace cores but for the one replay
+# failure the stack had before (PBS 4425972 to 4425980), and the same on the M4 Pro. The stack's 108th line,
+# December 8, 2026.
+diff -ruN a/src/krn/_internals/il/print/printer.py b/src/krn/_internals/il/print/printer.py
+--- a/src/krn/_internals/il/print/printer.py	2026-12-08 03:31:19
++++ b/src/krn/_internals/il/print/printer.py	2026-12-08 03:36:09
+@@ -85,6 +85,7 @@
+ }
+ INLINE = {Inline.AUTO: "alwaysinline", Inline.ALWAYS: "alwaysinline", Inline.NEVER: "noinline"}
+ UNROLLED_TRIPS = 64  # a tile's elements a thread up to which their loop is unrolled whole (`_unrolled`)
++UNROLLED_OPERATIONS = 4096  # the operations a loop unrolled whole may write, 64 trips of 64 (`_copies`)
+ NO_SPELLING = (COORDINATE_REFUSED, MATH_REFUSED, COLLECTIVE_REFUSED, NODE_OPEN)
+ DIRECT = frozenset(
+     {Const, Unary, Binary, Math, Select, Cast, Pack, Extract, Insert, Index, Load, Store, PtrAdd}
+@@ -599,16 +600,28 @@
+         raise Refusal("for", "the sign of the nonzero loop step must be known", op.span)
+ 
+     def _unrolled(self, op: For) -> bool:
+-        """Whether `op` is unrolled whole: a loop over a thread's elements of a tile, whose trips are constants. Its
+-        registers are then named by constants and its addresses differ by constants, where ptxas would otherwise
++        """Whether `op`, a loop of constant trips over a thread's elements of a tile, is unrolled whole.
++
++        Its registers are then named by constants and its addresses differ by constants, where ptxas would otherwise
+         decide alone, differently for each small change, which of a kernel's loops to unroll. A host, which runs the
+         grid as loops, keeps a thread's elements in a local array instead, and the vectorizer needs the loop kept."""
++        return self._copies(op) > 1
++
++    def _copies(self, op: For) -> int:
++        """The copies of its body the module holds for `op`: its trips where it is unrolled whole, else 1.
++
++        A loop and the loops inside it write at most `UNROLLED_OPERATIONS` between them: a nest of 4 by 8 trips over
++        a block of 64 elements written out gave libNVVM 150,000 lines, and a first call of 85 s on a GH200."""
+         trips = trip_count(op, self.constants)
+-        return (
+-            not self.dialect.grid_loops
+-            and op.level is Level.ELEMENTS
+-            and trips is not None
+-            and 1 < trips <= UNROLLED_TRIPS
++        if self.dialect.grid_loops or op.level is not Level.ELEMENTS or trips is None or trips > UNROLLED_TRIPS:
++            return 1
++        return max(trips, 1) if trips * self._written(op.body) <= UNROLLED_OPERATIONS else 1
++
++    def _written(self, region: Region) -> int:
++        """The operations the module holds for `region`: each of its own, and those inside a loop once a copy."""
++        return sum(
++            1 + (self._copies(op) if isinstance(op, For) else 1) * sum(map(self._written, op.regions()))
++            for op in region.ops
+         )
+ 
+     def _for(self, op: For) -> None:

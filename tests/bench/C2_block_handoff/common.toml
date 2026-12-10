@@ -1,10 +1,12 @@
+operation = "Prefix scans"
 # Correctness folder C2 (block hand-off): an inclusive scan of each block's 256 values through shared memory, in
 # Hillis-Steele steps. Each step reads a neighbour's slot, then stores into a slot of its own, so a barrier orders every
 # read before the store that refills its slot, and a second barrier orders the store before the next step's reads.
-# Inputs are float32 values in [0, 1024); the host passes their integer parts to the kernel as int32, and every sum stays
+# Inputs are float32 values in [0, 1024); KRN converts the inputs to integer parts in the kernel, and every sum stays
 # below 2^31, so the check is exact. The planted missing barrier is refused at capture in
 # tests/integration/test_planted_barrier_scan.py.
-title = "Block-wide inclusive scan through shared memory with block barriers, exact against a serial scan"
+decade_axes = ["blocks"]
+title = "Block-wide inclusive scan in shared memory"
 topics = ["barriers", "shared memory", "hand-off", "scan"]
 seed = 20261113
 
@@ -51,3 +53,9 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the row loop of softmax.py, one block row a tile with the whole row in it, torch.cumsum along the row lowered to hl.cumsum, which stands in for the Hillis-Steele steps (Helion exposes no shared memory or block barrier); a fixed Config of one-row tiles and 8 warps; no autotuning"
 strictness = "bit exact: int32 sums below 2^31"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

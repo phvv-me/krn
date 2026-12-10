@@ -9,7 +9,7 @@ from krn import types as T
 
 @kernel
 def floats(a: Vector[T.f32], b: Vector[T.f32], c: Vector[T.f32], d: Vector[T.f32], out: Vector[T.f32], op: int) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         if op == 0:
             out[i] = math.fdim(a[i], b[i])
         elif op == 1:
@@ -30,7 +30,7 @@ def floats(a: Vector[T.f32], b: Vector[T.f32], c: Vector[T.f32], d: Vector[T.f32
 
 @kernel
 def turned(x: Vector[T.f32], sine: Vector[T.f32], cosine: Vector[T.f32], each: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         s, c = math.sincospi(x[i])
         sine[i] = s
         cosine[i] = c
@@ -41,7 +41,7 @@ def turned(x: Vector[T.f32], sine: Vector[T.f32], cosine: Vector[T.f32], each: V
 def differences(
     a: Vector[T.f32], b: Vector[T.f32], down: Vector[T.f32], up: Vector[T.f32], zero: Vector[T.f32]
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         down[i] = math.sub(a[i], b[i], T.rd)
         up[i] = math.sub(a[i], b[i], T.ru)
         zero[i] = math.sub(a[i], b[i], T.rz)
@@ -57,7 +57,7 @@ def integers(
     out: Vector[T.u32],
     op: int,
 ) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         if op == 0:
             out[i] = math.umul24(x[i], y[i])
         elif op == 1:
@@ -72,7 +72,7 @@ def integers(
 
 @kernel
 def swapped(short: Vector[T.u16], long: Vector[T.u64], out_short: Vector[T.u16], out_long: Vector[T.u64]) -> None:
-    for i in items(short.shape[0]):
+    for i in items(short):
         out_short[i] = math.bswap16(short[i])
         out_long[i] = math.bswap64(long[i])
 
@@ -127,25 +127,27 @@ def test_the_float_names_are_within_three_last_places_of_numpy_on_every_device()
             "scalbln": wide[0] * 8,
         }
     for device in krn.devices():
-        for op, (name, want) in enumerate(wants.items()):
-            out = np.zeros_like(a)
-            floats[device](a, b, c, d, out, op)
-            rounded = want.astype(np.float32)
-            assert np.array_equal(np.isnan(out), np.isnan(want)), (device.target.arch, name, "NaN")
-            assert np.array_equal(np.isinf(out), np.isinf(rounded)), (device.target.arch, name, "infinity")
-            kept = np.isfinite(rounded) & (np.abs(want) > 1e-37)
-            assert last_places(out[kept], want[kept]).max() <= 3, (device.target.arch, name)
+        with device:
+            for op, (name, want) in enumerate(wants.items()):
+                out = np.zeros_like(a)
+                floats(a, b, c, d, out, op)
+                rounded = want.astype(np.float32)
+                assert np.array_equal(np.isnan(out), np.isnan(want)), (device.target.arch, name, "NaN")
+                assert np.array_equal(np.isinf(out), np.isinf(rounded)), (device.target.arch, name, "infinity")
+                kept = np.isfinite(rounded) & (np.abs(want) > 1e-37)
+                assert last_places(out[kept], want[kept]).max() <= 3, (device.target.arch, name)
 
 
 def test_sincospi_is_the_pair_of_sinpi_and_cospi_on_every_device() -> None:
     x = np.concatenate([np.arange(-8, 8.5, 0.5), np.random.default_rng(5).uniform(-40, 40, 2000)]).astype(np.float32)
     angle = np.pi * np.fmod(x.astype(np.float64), 2.0)
     for device in krn.devices():
-        sine, cosine, each = (np.zeros_like(x) for _ in range(3))
-        turned[device](x, sine, cosine, each)
-        assert np.array_equal(sine + cosine, each), device.target.arch
-        assert np.allclose(sine, np.sin(angle), rtol=0, atol=4e-7), device.target.arch
-        assert np.allclose(cosine, np.cos(angle), rtol=0, atol=4e-7), device.target.arch
+        with device:
+            sine, cosine, each = (np.zeros_like(x) for _ in range(3))
+            turned(x, sine, cosine, each)
+            assert np.array_equal(sine + cosine, each), device.target.arch
+            assert np.allclose(sine, np.sin(angle), rtol=0, atol=4e-7), device.target.arch
+            assert np.allclose(cosine, np.cos(angle), rtol=0, atol=4e-7), device.target.arch
 
 
 def test_a_directed_difference_is_the_neighbor_of_the_exact_one_on_its_side_on_every_device() -> None:
@@ -159,16 +161,17 @@ def test_a_directed_difference_is_the_neighbor_of_the_exact_one_on_its_side_on_e
     a, b = a.astype(np.float32), b.astype(np.float32)
     exact = [Fraction(float(x)) - Fraction(float(y)) for x, y in zip(a, b, strict=True)]
     for device in krn.devices():
-        down, up, zero = (np.zeros_like(a) for _ in range(3))
-        differences[device](a, b, down, up, zero)
-        for index, value in enumerate(exact):
-            low, high = Fraction(float(down[index])), Fraction(float(up[index]))
-            assert low <= value <= high, (device.target.arch, a[index], b[index], down[index], up[index])
-            step = float(np.nextafter(down[index], np.float32(np.inf)))
-            assert high == low or float(up[index]) == step, (device.target.arch, a[index], b[index])
-            toward = down[index] if value >= 0 else up[index]
-            assert zero[index] == toward, (device.target.arch, a[index], b[index], zero[index])
-        assert not np.signbit(up[4]) and np.signbit(down[4]), device.target.arch
+        with device:
+            down, up, zero = (np.zeros_like(a) for _ in range(3))
+            differences(a, b, down, up, zero)
+            for index, value in enumerate(exact):
+                low, high = Fraction(float(down[index])), Fraction(float(up[index]))
+                assert low <= value <= high, (device.target.arch, a[index], b[index], down[index], up[index])
+                step = float(np.nextafter(down[index], np.float32(np.inf)))
+                assert high == low or float(up[index]) == step, (device.target.arch, a[index], b[index])
+                toward = down[index] if value >= 0 else up[index]
+                assert zero[index] == toward, (device.target.arch, a[index], b[index], zero[index])
+            assert not np.signbit(up[4]) and np.signbit(down[4]), device.target.arch
 
 
 def test_the_integer_intrinsics_match_their_definitions_bit_for_bit_on_every_device() -> None:
@@ -187,12 +190,21 @@ def test_the_integer_intrinsics_match_their_definitions_bit_for_bit_on_every_dev
     short = rng.integers(0, 2**16, 1000).astype(np.uint16)
     long = rng.integers(0, 2**63, 1000, dtype=np.uint64) * np.uint64(2) + np.uint64(1)
     for device in krn.devices():
-        for op, (name, want) in enumerate(zip(("umul24", "sad", "usad", "bswap32", "fns"), wants, strict=True)):
-            out = np.zeros_like(x)
-            integers[device](x, y, z, s, t, out, op)
-            wrong = np.flatnonzero(out != want)[:3]
-            assert wrong.size == 0, (device.target.arch, name, x[wrong], y[wrong], s[wrong], out[wrong], want[wrong])
-        out_short, out_long = np.zeros_like(short), np.zeros_like(long)
-        swapped[device](short, long, out_short, out_long)
-        assert np.array_equal(out_short, short.byteswap()), device.target.arch
-        assert np.array_equal(out_long, long.byteswap()), device.target.arch
+        with device:
+            for op, (name, want) in enumerate(zip(("umul24", "sad", "usad", "bswap32", "fns"), wants, strict=True)):
+                out = np.zeros_like(x)
+                integers(x, y, z, s, t, out, op)
+                wrong = np.flatnonzero(out != want)[:3]
+                assert wrong.size == 0, (
+                    device.target.arch,
+                    name,
+                    x[wrong],
+                    y[wrong],
+                    s[wrong],
+                    out[wrong],
+                    want[wrong],
+                )
+            out_short, out_long = np.zeros_like(short), np.zeros_like(long)
+            swapped(short, long, out_short, out_long)
+            assert np.array_equal(out_short, short.byteswap()), device.target.arch
+            assert np.array_equal(out_long, long.byteswap()), device.target.arch

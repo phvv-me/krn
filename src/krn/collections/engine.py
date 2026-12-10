@@ -14,14 +14,14 @@ class InsertResult(IntEnum):
 @kernel
 def bits32(keys: Vector[i32], out: Vector[u32]) -> None:
     """The two's-complement bits of each key: a negative key reads back as the unsigned value that wraps to it."""
-    for i in items(keys.shape[0]):
+    for i in items(keys):
         out[i] = u32(keys[i])
 
 
 @kernel
 def bits64(keys: Vector[i64], out: Vector[u64]) -> None:
     """The two's-complement bits of each key, as `bits32`."""
-    for i in items(keys.shape[0]):
+    for i in items(keys):
         out[i] = u64(keys[i])
 
 
@@ -75,13 +75,13 @@ def find[K: u32 | u64](table: Vector[K], side: Vector[u32], key: K) -> int:
 
 @kernel
 def add[K: u32 | u64](table: Vector[K], side: Vector[u32], keys: Vector[K], results: Vector[u32]) -> None:
-    for i in items(keys.shape[0]):
+    for i in items(keys):
         results[i] = insert(table, side, keys[i])
 
 
 @kernel
 def contains[K: u32 | u64](table: Vector[K], side: Vector[u32], keys: Vector[K], out: Vector[u1]) -> None:
-    for i in items(keys.shape[0]):
+    for i in items(keys):
         out[i] = find(table, side, keys[i]) >= 0
 
 
@@ -89,7 +89,7 @@ def contains[K: u32 | u64](table: Vector[K], side: Vector[u32], keys: Vector[K],
 def update[K: u32 | u64](
     table: Vector[K], side: Vector[u32], keys: Vector[K], results: Vector[u32], winners: Vector[u32]
 ) -> None:
-    for i in items(keys.shape[0]):
+    for i in items(keys):
         result = insert(table, side, keys[i])
         results[i] = result
         if result != 2:
@@ -99,7 +99,7 @@ def update[K: u32 | u64](
 
 @kernel
 def assign[V: Scalar](values: Vector[V], incoming: Vector[V], winners: Vector[u32]) -> None:
-    for slot in items(winners.shape[0]):
+    for slot in items(winners):
         winner = winners[slot]
         if winner != 0:
             values[slot] = incoming[winner - 1]
@@ -109,6 +109,6 @@ def assign[V: Scalar](values: Vector[V], incoming: Vector[V], winners: Vector[u3
 def get[K: u32 | u64, V: Scalar](
     table: Vector[K], side: Vector[u32], values: Vector[V], keys: Vector[K], fallback: V, out: Vector[V]
 ) -> None:
-    for i in items(keys.shape[0]):
+    for i in items(keys):
         slot = find(table, side, keys[i])
         out[i] = values[slot] if slot >= 0 else fallback

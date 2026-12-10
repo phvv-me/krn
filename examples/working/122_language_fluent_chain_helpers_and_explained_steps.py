@@ -18,7 +18,6 @@ import numpy as np
 
 import krn
 from krn import block, kernel
-from krn import types as T
 
 log = logging.getLogger("122_language_fluent_chain_helpers_and_explained_steps")
 
@@ -32,19 +31,19 @@ def sigmoid(v):
 
 
 @kernel
-def ten_helpers(x: T.mf32, out: T.mf32) -> None:
+def ten_helpers(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = step(step(step(step(step(step(step(step(step(step(x[rows, cols])))))))))) - 1.0
 
 
 @kernel
-def sigmoid_chain(x: T.mf32, out: T.mf32) -> None:
+def sigmoid_chain(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = sigmoid(x[rows, cols])
 
 
 @kernel
-def boundary_chain(x: T.mf32, out: T.mf32) -> None:
+def boundary_chain(x, out) -> None:
     rows, cols = block.tile(1, 16)
     values = x[rows, cols]
     out[rows, cols] = values * 2.0 - values.sum(axis=1, keepdims=True)
@@ -57,25 +56,28 @@ def main() -> None:
         expected = expected * np.float32(1.25) + np.float32(0.5)
     expected = expected - np.float32(1.0)
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        out = krn.tensor(np.zeros((4, 16), np.float32), device=device)
-        ten_helpers[device](krn.tensor(x, device=device), out)
-        np.testing.assert_allclose(out.numpy(), expected, rtol=2**-20)
-        log.info("%s ten inlined helpers give the chain's values", level)
+        with device:
+            level = f"[device {device.target.arch}]"
+            out = krn.tensor(np.zeros((4, 16), np.float32))
+            ten_helpers(krn.tensor(x), out)
+            np.testing.assert_allclose(out.numpy(), expected, rtol=2**-20)
+            log.info("%s ten inlined helpers give the chain's values", level)
 
-        regions = ten_helpers.explain(x, np.zeros_like(x)).regions
-        assert len(regions) == 1 and regions[0][1] == "none" and "one elementwise region" in regions[0][2], regions
-        log.info("%s the explanation names one elementwise region with no buffer: %s", level, regions[0][2])
+            regions = ten_helpers.explain(x, np.zeros_like(x)).regions
+            assert len(regions) == 1 and regions[0][1] == "none" and "one elementwise region" in regions[0][2], regions
+            log.info("%s the explanation names one elementwise region with no buffer: %s", level, regions[0][2])
 
-        sigmoid_out = krn.tensor(np.zeros((4, 16), np.float32), device=device)
-        sigmoid_chain[device](krn.tensor(x, device=device), sigmoid_out)
-        np.testing.assert_allclose(sigmoid_out.numpy(), 1.0 / (1.0 + np.exp(-(x.astype(np.float64) ** 2))), rtol=2**-20)
-        log.info("%s a helper that uses its argument twice gives the sigmoid form", level)
+            sigmoid_out = krn.tensor(np.zeros((4, 16), np.float32))
+            sigmoid_chain(krn.tensor(x), sigmoid_out)
+            np.testing.assert_allclose(
+                sigmoid_out.numpy(), 1.0 / (1.0 + np.exp(-(x.astype(np.float64) ** 2))), rtol=2**-20
+            )
+            log.info("%s a helper that uses its argument twice gives the sigmoid form", level)
 
-        explained = boundary_chain.explain(x, np.zeros_like(x))
-        boundary = [row for row in explained.steps if "region boundary" in str(row[2])]
-        assert boundary, explained.steps
-        log.info("%s the reduction prints its boundary reason: %s", level, boundary[0][2])
+            explained = boundary_chain.explain(x, np.zeros_like(x))
+            boundary = [row for row in explained.steps if "region boundary" in str(row[2])]
+            assert boundary, explained.steps
+            log.info("%s the reduction prints its boundary reason: %s", level, boundary[0][2])
 
 
 if __name__ == "__main__":

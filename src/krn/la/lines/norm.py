@@ -1,4 +1,4 @@
-from ... import Const, kernel, math, struct
+from ... import kernel, math, struct
 from .partials import highest, lowest, magnitudes_about, squares_about
 
 
@@ -6,7 +6,7 @@ from .partials import highest, lowest, magnitudes_about, squares_about
 class Norm:
     """The vector norm of the distances from the center, of `ord` 1, 2 or infinity."""
 
-    ord: Const[float] = 2.0
+    ord: float = 2.0
 
     @kernel
     def chunks(self, parts, row, middle, plan):

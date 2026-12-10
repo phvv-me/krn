@@ -1,6 +1,10 @@
+operation = "Floating-point behavior"
+native_only = true
+fixed_size = "small"
 # Correctness folder F2: NaN, infinity and signed-zero-free behavior of float16 conversion, abs and negation, over every
 # float16 bit pattern: 65536 codes, the whole input space, from the `codes` distribution of kbench. Each row is one
 # code and the columns are its value widened to float32, its absolute value and its negation.
+decade_axes = ["codes"]
 title = "Convert, abs and negate every float16 pattern, NaN and infinity included"
 topics = ["NaN semantics", "infinity", "conversions", "exhaustive"]
 seed = 20261113

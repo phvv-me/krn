@@ -11,12 +11,13 @@ from krn.profile import error_report
 def launched(device, kernel_fn, name: str, *arrays: np.ndarray) -> bool:
     """Launch over the first array. True when it ran; False when the target refuses `name` by name, which is checked to
     name the feature and its way out. No numeric result is claimed for a refused name."""
-    try:
-        kernel_fn[device](*arrays, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return False
-    return True
+    with device:
+        try:
+            kernel_fn(*arrays, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return False
+        return True
 
 
 def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float, atol: float) -> None:
@@ -27,79 +28,79 @@ def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float, at
 
 @kernel
 def chebyt_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.chebyt(n[i], x[i])
 
 
 @kernel
 def chebyu_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.chebyu(n[i], x[i])
 
 
 @kernel
 def chebyc_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.chebyc(n[i], x[i])
 
 
 @kernel
 def chebys_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.chebys(n[i], x[i])
 
 
 @kernel
 def sh_chebyt_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.sh_chebyt(n[i], x[i])
 
 
 @kernel
 def sh_chebyu_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.sh_chebyu(n[i], x[i])
 
 
 @kernel
 def sh_legendre_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.sh_legendre(n[i], x[i])
 
 
 @kernel
 def hermite_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.hermite(n[i], x[i])
 
 
 @kernel
 def hermitenorm_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.hermitenorm(n[i], x[i])
 
 
 @kernel
 def laguerre_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.laguerre(n[i], x[i])
 
 
 @kernel
 def legendre_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.legendre(n[i], x[i])
 
 
 @kernel
 def gegenbauer_each(n: Vector[T.i32], alpha: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.gegenbauer(n[i], alpha[i], x[i])
 
 
 @kernel
 def genlaguerre_each(n: Vector[T.i32], alpha: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.genlaguerre(n[i], alpha[i], x[i])
 
 
@@ -107,85 +108,85 @@ def genlaguerre_each(n: Vector[T.i32], alpha: Vector[T.f32], x: Vector[T.f32], o
 def jacobi_each(
     n: Vector[T.i32], alpha: Vector[T.f32], beta: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]
 ) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.jacobi(n[i], alpha[i], beta[i], x[i])
 
 
 @kernel
 def sh_jacobi_each(n: Vector[T.i32], p: Vector[T.f32], q: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.sh_jacobi(n[i], p[i], q[i], x[i])
 
 
 @kernel
 def torch_chebyshev_t_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.chebyshev_polynomial_t(x[i], n[i])
 
 
 @kernel
 def torch_chebyshev_u_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.chebyshev_polynomial_u(x[i], n[i])
 
 
 @kernel
 def torch_chebyshev_v_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.chebyshev_polynomial_v(x[i], n[i])
 
 
 @kernel
 def torch_chebyshev_w_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.chebyshev_polynomial_w(x[i], n[i])
 
 
 @kernel
 def torch_shifted_t_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.shifted_chebyshev_polynomial_t(x[i], n[i])
 
 
 @kernel
 def torch_shifted_u_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.shifted_chebyshev_polynomial_u(x[i], n[i])
 
 
 @kernel
 def torch_shifted_v_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.shifted_chebyshev_polynomial_v(x[i], n[i])
 
 
 @kernel
 def torch_shifted_w_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.shifted_chebyshev_polynomial_w(x[i], n[i])
 
 
 @kernel
 def torch_hermite_h_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.hermite_polynomial_h(x[i], n[i])
 
 
 @kernel
 def torch_hermite_he_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.hermite_polynomial_he(x[i], n[i])
 
 
 @kernel
 def torch_laguerre_l_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.laguerre_polynomial_l(x[i], n[i])
 
 
 @kernel
 def torch_legendre_p_each(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.legendre_polynomial_p(x[i], n[i])
 
 

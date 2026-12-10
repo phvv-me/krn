@@ -25,26 +25,26 @@ log = logging.getLogger("172_language_fluent_chain_compiles_once_and_agrees_acro
 
 
 @kernel
-def ten_steps(x: T.mf32, out: T.mf32) -> None:
+def ten_steps(x, out) -> None:
     rows, cols = block.tile(1, 16)
     v = x[rows, cols]
     out[rows, cols] = (((((v * 1.5 + 0.25) * v - 2.0) / 3.0 + v) * v).abs().sqrt() + v) * 0.5 - v
 
 
 @kernel
-def scaled_by_literal(x: T.mf32, out: T.mf32) -> None:
+def scaled_by_literal(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * 0.5
 
 
 @kernel
-def scaled_by_quarter(x: T.mf32, out: T.mf32) -> None:
+def scaled_by_quarter(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * 0.25
 
 
 @kernel
-def scaled_by_parameter(x: T.mf32, s: T.f32, out: T.mf32) -> None:
+def scaled_by_parameter(x, s: T.f32, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * s
 
@@ -66,22 +66,25 @@ def main() -> None:
     log.info("[inspect] three new arrays share one cache key: %s", keys[0])
 
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        source = krn.tensor(ragged, device=device)
-        out = krn.tensor(np.zeros((63, 13), np.float32), device=device)
-        ten_steps[device](source, out)
-        np.testing.assert_array_equal(out.numpy(), reference(ragged))
-        log.info("%s the ten-step chain on 819 ragged values equals the NumPy float32 evaluation bit for bit", level)
+        with device:
+            level = f"[device {device.target.arch}]"
+            source = krn.tensor(ragged)
+            out = krn.tensor(np.zeros((63, 13), np.float32))
+            ten_steps(source, out)
+            np.testing.assert_array_equal(out.numpy(), reference(ragged))
+            log.info(
+                "%s the ten-step chain on 819 ragged values equals the NumPy float32 evaluation bit for bit", level
+            )
 
-        for kernel_fn, factor in ((scaled_by_literal, 0.5), (scaled_by_quarter, 0.25)):
-            scaled = krn.tensor(np.zeros((63, 13), np.float32), device=device)
-            kernel_fn[device](source, scaled)
-            np.testing.assert_array_equal(scaled.numpy(), (ragged * np.float32(factor)))
-        for factor in (0.5, 0.25):
-            scaled = krn.tensor(np.zeros((63, 13), np.float32), device=device)
-            scaled_by_parameter[device](source, np.float32(factor), scaled)
-            np.testing.assert_array_equal(scaled.numpy(), ragged * np.float32(factor))
-        log.info("%s a literal 0.5, a literal 0.25 and a runtime scalar each give their own values", level)
+            for kernel_fn, factor in ((scaled_by_literal, 0.5), (scaled_by_quarter, 0.25)):
+                scaled = krn.tensor(np.zeros((63, 13), np.float32))
+                kernel_fn(source, scaled)
+                np.testing.assert_array_equal(scaled.numpy(), (ragged * np.float32(factor)))
+            for factor in (0.5, 0.25):
+                scaled = krn.tensor(np.zeros((63, 13), np.float32))
+                scaled_by_parameter(source, np.float32(factor), scaled)
+                np.testing.assert_array_equal(scaled.numpy(), ragged * np.float32(factor))
+            log.info("%s a literal 0.5, a literal 0.25 and a runtime scalar each give their own values", level)
 
 
 if __name__ == "__main__":

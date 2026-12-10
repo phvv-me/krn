@@ -18,7 +18,7 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import Const, block, empty, kernel, struct, zeros
+from krn import block, empty, kernel, zeros
 from krn import types as T
 from krn.errors import TargetError
 
@@ -26,21 +26,14 @@ log = logging.getLogger("647_dense_multiply_block_scaled_mxfp8")
 RUN = 32
 
 
-@struct
-class Product:
-    bm: Const[int] = 64
-    bn: Const[int] = 64
-    bk: Const[int] = 64
-
-
 @kernel
-def scaled_product(t: Product, a, a_scales, w, w_scales):
+def scaled_product(a, a_scales, w, w_scales, bm=64, bn=64, bk=64):
     c = empty((a.shape[0], w.shape[0]), dtype=T.f32)
-    rows, cols = block.tile(t.bm, t.bn)
-    acc = zeros(T.f32, t.bm, t.bn)
-    for step in range(a.shape[1] // t.bk):
+    rows, cols = block.tile(bm, bn)
+    acc = zeros(T.f32, bm, bn)
+    for step in range(a.shape[1] // bk):
         first = T.u32(step)
-        ks, runs = first.tile(t.bk), first.tile(t.bk // RUN)
+        ks, runs = first.tile(bk), first.tile(bk // RUN)
         acc += a[rows, ks].scaled(a_scales[rows, runs]) @ w[cols, ks].scaled(w_scales[cols, runs]).transpose()
     c[rows, cols] = acc
     return c
@@ -60,9 +53,9 @@ def main() -> None:
     m, k, n = 128, 192, 64
     a, a_exponents, a_scales = scaled(rng, m, k)
     w, w_exponents, w_scales = scaled(rng, n, k)
-    arguments = [krn.tensor(x, device=device) for x in (a, a_scales, w, w_scales)]
+    arguments = [krn.tensor(x) for x in (a, a_scales, w, w_scales)]
     try:
-        got = scaled_product[device](Product(), *arguments).numpy()
+        got = scaled_product(*arguments).numpy()
     except TargetError as error:
         assert "block-scaled product" in str(error), str(error)
         log.info("%s refused by name: %s", level, str(error).splitlines()[0])
@@ -71,11 +64,7 @@ def main() -> None:
         x.astype(np.float64) * np.repeat(np.exp2(e), RUN, axis=1) for x, e in ((a, a_exponents), (w, w_exponents))
     ]
     np.testing.assert_array_equal(got, (values[0] @ values[1].T).astype(np.float32))
-    said = [
-        why
-        for _, what, why in scaled_product.explain(Product(), *arguments).decisions
-        if what.startswith("instruction")
-    ]
+    said = [why for _, what, why in scaled_product.explain(*arguments).decisions if what.startswith("instruction")]
     log.info("%s %dx%dx%d exact with e8m0 scales a run of %d: %s", level, m, k, n, RUN, said[0].split(":")[0])
 
 

@@ -1,0 +1,19 @@
+# host-bound.diff again on a quarter GH200, after the rules gate moved its call from the collection hook to the first
+# benchmark item's setup. The two checks of checks-1208-host-bound-gh200-mig.toml (PBS 4427706, 4427712) ran with the
+# call in the collection hook, so this runs the cell that killed board 16's part 97n once more through the moved
+# call: flash_prefill at 100,000 queries on Grace in a 25 GiB job, in the four types. Each cell must end as a
+# capacity row by the allocator's name and the session must reach its last cell, where the part exited 137 at its
+# first. Written on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-16.
+name = "krn-check-1208-host-bound-moved-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:15:00"
+
+[[jobs]]
+name = "krn-check-1208-host-bound-moved-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/host-bound-moved-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/host-bound-moved-gh200-mig && s=${LOCALDIR:-/tmp}/krn-host-bound-moved && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all host-bound > $o/stack.log 2>&1 && { hostname; nproc; } > $o/node.log 2>&1; cat $o/node.log; cd $s/tree && mkdir -p $o/rows && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 600 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/flash_attention --bench-problem flash_prefill --bench-set queries=100000,keys=100000 --bench-places neon --bench-languages krn,krn_library --timeout 300 -q -W ignore --bench-compile-seconds 120 --bench-json $o/rows/ --bench-session moved:after:1:0 > $o/session.log 2>&1; echo "session exit $?"; tail -2 $o/session.log | cut -c1-200; grep -h -o "\"status\": \"[a-z]*\"" $o/rows/*.json | sort | uniq -c; grep -h -o "allocator exhausted[^\"]*" $o/rows/*.json | cut -c1-160 | sort | uniq -c | head -8' '''

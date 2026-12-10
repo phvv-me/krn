@@ -50,13 +50,16 @@ def test_a_float_scan_is_refused_under_portable_reproducibility_on_every_device(
     name: str, scan: krn.Kernel, dtype: type[FloatingPoint]
 ) -> None:
     for device in krn.devices():
-        portable = Portable(targets=(device.target.arch,), dtypes=(dtype,))
-        arrays = [krn.empty(THREADS, dtype=dtype, device=device) for _ in range(3 if scan is affine_pairs_f32 else 2)]
-        with (
-            configure(reproducibility=Reproducibility.PORTABLE, portable=portable),
-            pytest.raises((CaptureError, TargetError), match="reproducibility=portable"),
-        ):
-            scan[device](*arrays, launch=Blocks(1, threads=THREADS))
+        with device:
+            portable = Portable(targets=(device.target.arch,), dtypes=(dtype,))
+            arrays = [
+                krn.empty(THREADS, dtype=dtype, device=device) for _ in range(3 if scan is affine_pairs_f32 else 2)
+            ]
+            with (
+                configure(reproducibility=Reproducibility.PORTABLE, portable=portable),
+                pytest.raises((CaptureError, TargetError), match="reproducibility=portable"),
+            ):
+                scan(*arrays, launch=Blocks(1, threads=THREADS))
 
 
 @kernel
@@ -86,17 +89,18 @@ def tile_hillis_steele(x: np.ndarray, width: int) -> np.ndarray:
 def test_a_tile_float_scan_is_admitted_where_the_canonical_sum_is_and_refused_by_name_elsewhere() -> None:
     x = (np.random.default_rng(461).standard_normal(64) * 10).astype(np.float32)
     for device in krn.devices():
-        width = device.target.warp_size
-        portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
-        if capture.canonical_refusal(device.target, F32, "cg.plus") is not None:
-            with (
-                configure(reproducibility=Reproducibility.PORTABLE, portable=portable),
-                pytest.raises((CaptureError, TargetError), match=device.target.arch),
-            ):
-                tile_sum_f32[device](x, np.zeros_like(x), launch=Blocks(1, threads=64))
-            continue
-        out = np.zeros_like(x)
-        with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
-            tile_sum_f32[device](x, out, launch=Blocks(1, threads=64))
-        want = tile_hillis_steele(x, width)
-        np.testing.assert_array_equal(out.view(np.uint32), want.view(np.uint32), err_msg=str(device))
+        with device:
+            width = device.target.warp_size
+            portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
+            if capture.canonical_refusal(device.target, F32, "cg.plus") is not None:
+                with (
+                    configure(reproducibility=Reproducibility.PORTABLE, portable=portable),
+                    pytest.raises((CaptureError, TargetError), match=device.target.arch),
+                ):
+                    tile_sum_f32(x, np.zeros_like(x), launch=Blocks(1, threads=64))
+                continue
+            out = np.zeros_like(x)
+            with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
+                tile_sum_f32(x, out, launch=Blocks(1, threads=64))
+            want = tile_hillis_steele(x, width)
+            np.testing.assert_array_equal(out.view(np.uint32), want.view(np.uint32), err_msg=str(device))

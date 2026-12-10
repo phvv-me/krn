@@ -19,14 +19,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Blocks, Const, Vector, block, kernel, shared_array, thread
+from krn import Blocks, block, kernel, shared_array, thread
 from krn import types as T
 
 log = logging.getLogger("564_tiles_ragged_loop_after_a_barrier")
 
 
 @kernel
-def reverse_groups(x: Vector[T.i32], out: Vector[T.i32], width: Const[int]) -> None:
+def reverse_groups(x, out, width: int) -> None:
     staged = shared_array(T.i32, 64)
     t = thread.index().x
     for step in range(-(-x.shape[0] // width)):
@@ -55,7 +55,7 @@ def main() -> None:
         for size in (1, 31, 32, 33, 37, 64, 70, 100, 160):
             x = rng.integers(-1000, 1000, size, dtype=np.int32)
             out = np.zeros_like(x)
-            reverse_groups[device](x, out, width, launch=Blocks(1, threads=width))
+            reverse_groups(x, out, width, launch=Blocks(1, threads=width))
             np.testing.assert_array_equal(out, reference(x, width))
         log.info("%s 1 to 160 values at %d threads: each group reversed, a partial last one too", level, width)
 

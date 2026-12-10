@@ -36,13 +36,32 @@ def test_a_staged_tile_loop_with_no_product_sums_as_the_plain_loop_at_every_stag
     want = values.reshape(ROWS, steps, 8).sum(axis=1)
     launch = Tiles((ROWS, 8), (8, 8))
     for device in krn.devices():
-        a = krn.tensor(values, device=device)
-        out = krn.zeros((ROWS, 8), dtype=T.i32, device=device)
-        row_sums_auto[device](a, out, launch=launch)
-        np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages left out on {device}")
-        for stages in (1, 2, 3, 4, 8, 32):
+        with device:
+            a = krn.tensor(values, device=device)
             out = krn.zeros((ROWS, 8), dtype=T.i32, device=device)
-            row_sums[device](a, out, stages, launch=launch)
-            np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages={stages} on {device}")
-        with pytest.raises(CaptureError, match="write at most 32"):
-            row_sums[device](a, out, 33, launch=launch)
+            row_sums_auto(a, out, launch=launch)
+            np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages left out on {device}")
+            for stages in (1, 2, 3, 4, 8, 32):
+                out = krn.zeros((ROWS, 8), dtype=T.i32, device=device)
+                row_sums(a, out, stages, launch=launch)
+                np.testing.assert_array_equal(out.numpy(), want, err_msg=f"stages={stages} on {device}")
+            with pytest.raises(CaptureError, match="write at most 32"):
+                row_sums(a, out, 33, launch=launch)
+
+
+@pytest.mark.hardware
+@pytest.mark.parametrize(("rows", "cols"), [(1, 8), (8, 128), (10, 136)])
+def test_triton_pipeline_sums_partial_row_and_column_tiles_on_cuda(rows: int, cols: int) -> None:
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("the Triton pipeline comparison requires CUDA")
+    pytest.importorskip("triton")
+    from tests.bench.M1_async_copy_pipeline._triton import row_sums as triton_sums
+
+    values = np.random.default_rng(37).uniform(-8, 13, (rows, cols)).astype(np.float32)
+    for dtype in (torch.float32, torch.float16, torch.bfloat16):
+        a = torch.as_tensor(values, dtype=dtype, device="cuda")
+        rounded = np.floor(a.float().cpu().numpy()).astype(np.int64)
+        expected = rounded.reshape(rows, -1, 8).sum(axis=1)
+        for stages in (2, 3):
+            np.testing.assert_array_equal(triton_sums(a, stages).cpu().numpy(), expected)

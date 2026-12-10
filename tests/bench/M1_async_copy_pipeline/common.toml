@@ -1,9 +1,11 @@
+operation = "Memory copies"
 # Correctness folder M1 (async copy pipeline): the tiles of a row-sum loop over k, written as `pipelined(K, 8)` with the
 # stage count left to the compiler, with `stages=1`, with `stages=2` and with `stages=3`. Every variant must reproduce the same sums, so the
-# stage count never changes a result. Inputs are float32 values in [0, 1024); the host passes their integer parts as
+# stage count never changes a result. Inputs are float32 values in [0, 1024); the kernel sums their integer parts as
 # int32, and every sum stays below 2^31, so the check is exact.
-title = "Pipelined tile loop with copy stages: the stage count leaves the tiles and their sums exact"
-topics = ["pipelining", "async copy", "stages", "tiles"]
+decade_axes = ["rows"]
+title = "Pipelined eight-column tile sums"
+topics = ["pipelining", "reductions", "stages", "tiles"]
 seed = 20261113
 
 [sizes.small]
@@ -25,13 +27,14 @@ atol = 0.0
 [work]
 unit = "op"
 ops = "2 * rows * cols"
-bytes = "8 * rows * cols"
+bytes = "4 * rows * (cols + 8)"
+fixed_bytes = "4 * rows * 8"
 
 [provenance.krn]
 source = "written for krn: an 8 by 8 tile of sums over the tiles of each row, once per stage count"
 
 [provenance.torch]
-source = "written for this folder: each row viewed as tiles of 8 and summed over the tiles by torch.sum in int32; torch exposes no copy pipeline or stage count, so its reduction kernel stands in for the staged tile loop; the integer parts taken on the host, as the krn version takes them"
+source = "PyTorch floors the input on the device and sums each row's eight-column tiles in int32."
 strictness = "bit exact: int32 sums below 2^31"
 
 [provenance.triton]
@@ -49,3 +52,9 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the reduction loop of sum.py over each row viewed as tiles of 8, 8 rows a tile and 16 tiles of 8 a step; the Config's range_num_stages [0, 3] makes the inner loop tl.range(..., num_stages=3) in the generated Triton (seen in its output code, Helion 1.6.0, 2026-11-24), Triton's software pipeline over the loop's loads; accumulated in int64 (Helion's sum of int32 is int64) and stored as int32; 4 warps; no autotuning"
 strictness = "bit exact: integer sums"
+
+[types]
+names = ["float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn", "torch", "mlx", "triton", "helion"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

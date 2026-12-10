@@ -2,12 +2,14 @@
 Depends: #bench-examples
 Refs: bench-examples.md, bench-harness.md
 
+For the current registry, the strengths and costs of each option, and the Triton/TLX research, see the [qualitative leaderboard](language-tradeoffs.md). The table below records the earlier rollout.
+
 ### The matrix
 | Language | Kind | Runs on | Environment | State |
 | --- | --- | --- | --- | --- |
 | krn | kernel | M4 Pro, NVIDIA cards | `krn`, `krn-interop` | all folders |
 | Triton | kernel | NVIDIA cards | `krn-interop` (comes with torch), `bench` | eight folders written, verified on the 4090 |
-| numba-cuda, numba-cuda-mlir, CUDA-Python (`cuda.core`) | kernel | NVIDIA cards | `bench` (numpy < 2.5) | study versions of four examples exist |
+| numba-cuda-mlir (`_cuda.py`; numba-cuda removed, owner 2026-11-30), CUDA-Python (`cuda.core`) | kernel | NVIDIA cards | `bench` | eight versions; on silo (2026-11-30) six pass and the two matmuls overrun the 3 s run, 125 calls at 38 ms (3.6 TFLOP/s at 4096) |
 | CuTe DSL, cuTile | kernel | NVIDIA cards (Ampere and newer; cuTile pins its toolkit) | `bench` | study versions exist |
 | Helion | kernel | NVIDIA cards | `bench` | study versions exist |
 | Tilus | kernel | NVIDIA cards | none on Python 3.14 | declared unsupported (hidet transpiler and apache-tvm-ffi); revisit per release |
@@ -16,7 +18,7 @@ Refs: bench-examples.md, bench-harness.md
 CONTRIBUTING's fairness standard holds for every language: upstream examples first (the language's own tutorials and examples, with commit, path and license in `[provenance.<language>]`), an expert pass, the same tuning budget, strictness switches set to exact arithmetic or recorded in `[strictness]`, and a loss shown as a loss. The four study folders (`research/backend-study/examples/{000,100,520,600}`) already hold versions in most languages; they are adapted into the kernelbench folders for the same kernels (520 softmax rows for 23, 600 GEMM for 1 and 16) instead of rewritten.
 
 ### Running
-Environments differ per language (numpy < 2.5 for numba-cuda, a CUDA 13.2 torch against cuTile's toolkit, Mojo and Julia toolchains), so the batch runs one job per (host, environment): krn and the libraries in `krn-interop`, the CUDA competitors in `bench`, Mojo in `mojo`, Julia in `julia`, the Mac competitors in `bench-metal`. Every environment carries `kbench` (the standalone harness, no krn import), so one pytest plugin, one protocol and one record format serve all of them, and the report pools the records by machine.
+Environments differ per language (a CUDA 13.2 torch against cuTile's toolkit, Mojo and Julia toolchains), so the batch runs one job per (host, environment): krn and the libraries in `krn-interop`, the CUDA competitors in `bench`, Mojo in `mojo`, Julia in `julia`, the Mac competitors in `bench-metal`. Every environment carries `kbench` (the standalone harness, no krn import), so one pytest plugin, one protocol and one record format serve all of them, and the report pools the records by machine.
 
 ### Order
 1. `kbench` extracted from `krn.bench` (done 2026-11-11: packages/kbench, no krn import; krn's host registers under `kbench.hosts`).

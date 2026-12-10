@@ -94,7 +94,7 @@ class Table[K: Key]:
 
     def contains(self, keys: Vector[K]) -> Vector[u1]:
         batch = self._keys(keys)
-        out = self.device._upload(np.empty(keys.shape[0], np.bool_))
+        out: Vector[u1] = self.device._upload(np.empty(keys.shape[0], np.bool_))
         engine.contains(self._storage(), self._side, batch, out, launch=Items(keys.shape[0]))
         return out
 

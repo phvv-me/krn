@@ -16,6 +16,8 @@ from .llvm_type import TARGET, ScalarType
 INTRINSIC = {Fn.SQRT: "sqrt", Fn.ABS: "fabs", Fn.FLOOR: "floor", Fn.CEIL: "ceil", Fn.TRUNC: "trunc", Fn.ROUND: "rint"}
 LIBDEVICE = {Fn.EXP: "exp", Fn.LOG: "log"}
 APPROXIMATE = frozenset({"fast.sqrt", "fast.recip", "fast.div", "fast.tanh", "fast.exp2", "fast.rsqrt"})
+MUL_HIGH_NV = frozenset({"__nv_umulhi", "__nv_umul64hi"})
+MUL_HIGH = MUL_HIGH_NV | {"air.mul_hi.u.i32", "air.mul_hi.u.i64"}
 LIBDEVICE_ROWS = {
     "fast.exp": "fast_exp", "fast.exp10": "fast_exp10", "fast.log": "fast_log",
     "fast.log2": "fast_log2",
@@ -135,6 +137,8 @@ class MathFunctions:
     def named(self, row: str, dtype: Dtype, operands: tuple[str, ...], span: Span | None) -> str:
         """A printed name of a float scalar: a `libm.<name>` function, a fast row as the dialect's approximate form or
         its libdevice call, or `copysign` or `ldexp` as its libdevice call. A row with no name is refused by name."""
+        if row in MUL_HIGH:
+            return self.function.call(row, ScalarType.of(dtype, span), operands)
         if row.startswith(LIBM_PREFIX):
             return self.libm(row.removeprefix(LIBM_PREFIX), dtype, operands, span)
         if row.startswith(HEADER_PREFIX):
@@ -288,6 +292,7 @@ register_lowers(
 register_spelling(HOST.name, _spelled)
 register_lowers(HOST.name, lambda name: name.startswith(LIBM_PREFIX) and name.removeprefix(LIBM_PREFIX) in HOST_LIBM)
 register_lowers(NVVM.name, lambda name: name.startswith("llvm.nvvm.redux."))
+register_lowers(NVVM.name, MUL_HIGH_NV.__contains__)
 
 
 def _rounded_row(name: str) -> bool:

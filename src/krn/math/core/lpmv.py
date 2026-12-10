@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Tensor, Vector, empty_like, fp, i32, items, kernel, math, operation
 
 
@@ -26,7 +27,7 @@ def _lpmv_value[F: fp](m: i32 | int, order: F, v: F, x: F) -> F:
 @kernel
 def _lpmv_nodes[F: fp](index: Vector[F], m: i32 | int, order: F, v: F, x_min: F, v_max: F):
     value_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         x = index[i]
         value = _lpmv_value(m, order, v, x)
         outside = x * 0.0 / (x * 0.0)
@@ -37,11 +38,10 @@ def _lpmv_nodes[F: fp](index: Vector[F], m: i32 | int, order: F, v: F, x_min: F,
 def lpmv(m: int, v: float, x, dtype: type = np.float64, device=None) -> Tensor:
     """The associated Legendre function P_v^m(x) at each x of an array, as scipy.special.lpmv(m, v, x) with the
     Condon-Shortley phase, for integer m >= 0 and real v."""
-    if m < 0:
-        raise ValueError(f"lpmv needs an order m >= 0, got m = {m}")
-    values = np.asarray(x, dtype=dtype)
-    order, degree = dtype(m), dtype(v)
-    x_min, v_max = (-0.7, 12.5) if dtype is np.float64 else (0.9, 10.0)
-    if device is None:
+    with device or Device.current():
+        if m < 0:
+            raise ValueError(f"lpmv needs an order m >= 0, got m = {m}")
+        values = np.asarray(x, dtype=dtype)
+        order, degree = dtype(m), dtype(v)
+        x_min, v_max = (-0.7, 12.5) if dtype is np.float64 else (0.9, 10.0)
         return _lpmv_nodes(values, m, order, degree, dtype(x_min), dtype(v_max))
-    return _lpmv_nodes[device](values, m, order, degree, dtype(x_min), dtype(v_max))

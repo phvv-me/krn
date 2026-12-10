@@ -1,0 +1,21 @@
+# krn on GH200 without and with the stacked-product attention, in turn twice on one node (a b a b): every diff that
+# waits for replicate 1 through hot-match, raises.diff and filled.diff on both sides, and b/ adds softmax-masked.diff
+# (a row softmax keeps a lane of only -inf finite instead of NaN) and attention-products.diff (lib.attention also
+# times Q K^T and the weights' product with V by the library's stacked products around a row softmax, where the
+# prefill recomputes Q K^T for each 16 columns of V: 64 times at L1_097's width of 1,024). Side b first runs the two
+# touched integration files on the card.
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-attention"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-attention"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/attention"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/attention && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && stack="held-form rows-grid line-tiles hot-views serial-scan between-replicates default-replay planned-contest rules-cleanup tile-cells max-extremum tensor-rank softmax-exact fold-in-place wide-lines line-offset gb10-clusters c2-scan c3-columns m3-host-words c4-flip staged-valid broadcast-view register-run affine-markstein fallback-warning lib-call product-plans trip-runs waves line-totals line-grid row-opening fresh-output held-failures tile-reads nvdisasm-silent factory-refusal replay-keys gold-regressions narrow-index index-affine stage-pad elements-unroll banks hot-match raises filled" && for side in a b; do k=$s/krn-attention-$side && rm -rf $k && mkdir -p $k/home && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && (cd $k && for d in $stack; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done && if [ $side = b ]; then for d in softmax-masked attention-products; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done; fi); done && cd $s/krn-attention-b && HOME=$PWD/home KRN_HARDWARE=1 timeout -k 10 240 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q tests/integration/test_attention.py tests/integration/test_tensor_scans.py > $o/b-tests.log 2>&1; echo "b tests pytest_exit=$?"; cd - > /dev/null && for round in 1 2; do for side in a b; do k=$s/krn-attention-$side && mkdir -p $o/$side-$round && cd $k && HOME=$k/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 330 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/attention_block tests/bench/flash_attention tests/bench/L1_097_scaled_dot_product_attention -k "not (float8 or float6 or float4 or mxfp4 or mxfp6 or mxfp8 or nvfp4)" --bench-languages krn --bench-places sm_90a --bench-size decades --bench-run-seconds 2 --timeout 200 -q -W ignore --bench-json $o/$side-$round/ > $o/$side-$round/pytest.log 2>&1; echo "$side-$round pytest_exit=$?"; cd - > /dev/null; done; done' '''

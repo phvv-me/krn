@@ -1,6 +1,6 @@
 """Correctness folder M3 (bulk copy) in eager PyTorch: a direct copy of the integer parts by Tensor.clone, on CUDA or
 MPS. torch exposes no bulk copy into shared memory: its device copy stands in for the folder's cp.async.bulk of each
-block's tile. The integer parts are taken on the host, as the krn version takes them."""
+block's tile. The integer parts are taken on the host."""
 
 import numpy as np
 import pytest

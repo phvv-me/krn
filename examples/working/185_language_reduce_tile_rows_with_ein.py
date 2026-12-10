@@ -22,31 +22,31 @@ log = logging.getLogger("185_language_reduce_tile_rows_with_ein")
 
 
 @kernel
-def row_sum(x: T.mf32, out: T.vf32) -> None:
+def row_sum(x, out) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="sum")
 
 
 @kernel
-def row_mean(x: T.mf32, out: T.vf32) -> None:
+def row_mean(x, out) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="mean")
 
 
 @kernel
-def row_max(x: T.mf32, out: T.vf32) -> None:
+def row_max(x, out) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="max")
 
 
 @kernel
-def row_min(x: T.mf32, out: T.vf32) -> None:
+def row_min(x, out) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="min")
 
 
 @kernel
-def row_prod(x: T.mf32, out: T.vf32) -> None:
+def row_prod(x, out) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="prod")
 
@@ -61,18 +61,19 @@ def main() -> None:
         ("min", row_min, wide.min(axis=1)),
     )
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        for label, fn, want in cases:
-            out = krn.empty(8, dtype=T.f32, device=device)
-            fn[device](krn.tensor(x, device=device), out)
-            np.testing.assert_allclose(out.numpy(), want, rtol=1e-5, atol=1e-5, err_msg=f"{label} on {level}")
-        log.info("%s sum, mean, max and min over each row of a 4 by 64 tile match numpy", level)
-        try:
-            row_prod[device](krn.tensor(x, device=device), krn.empty(8, dtype=T.f32, device=device))
-        except CaptureError as error:
-            log.info('%s op="prod" is refused by name: %s', level, str(error).split(": ", 1)[-1][:80])
-        else:
-            raise AssertionError(f'{level} op="prod" was not refused')
+        with device:
+            level = f"[device {device.target.arch}]"
+            for label, fn, want in cases:
+                out = krn.empty(8, dtype=T.f32)
+                fn(krn.tensor(x), out)
+                np.testing.assert_allclose(out.numpy(), want, rtol=1e-5, atol=1e-5, err_msg=f"{label} on {level}")
+            log.info("%s sum, mean, max and min over each row of a 4 by 64 tile match numpy", level)
+            try:
+                row_prod(krn.tensor(x), krn.empty(8, dtype=T.f32))
+            except CaptureError as error:
+                log.info('%s op="prod" is refused by name: %s', level, str(error).split(": ", 1)[-1][:80])
+            else:
+                raise AssertionError(f'{level} op="prod" was not refused')
 
 
 if __name__ == "__main__":

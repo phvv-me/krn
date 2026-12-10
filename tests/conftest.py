@@ -1,6 +1,5 @@
 import ast
 import importlib.util
-import os
 import re
 import sys
 import sysconfig
@@ -12,6 +11,7 @@ import pytest
 from _pytest.terminal import TerminalReporter
 
 from krn import configure, host, lib
+from krn._internals.shortest import longs
 from krn.backends import _cuda_python
 from krn.errors import FormNotImplemented
 from krn.hw.devices import intel
@@ -97,6 +97,17 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             "krn has no unit tests, fakes or C source (owner rules, 2026-11-06 and 2026-11-07): test files belong in "
             f"tests/examples, tests/integration, tests/properties or tests/bench. Offending: {offending}"
         )
+    if long := _long_loops():
+        raise pytest.UsageError(
+            "a loop over every axis of a tensor is `items(x)`, not `items(x.shape[0], ...)` (owner, 2026-12-01); "
+            f"`mb run --env krn python -m krn._internals.shortest --write src tests examples` rewrites: {long}"
+        )
+
+
+def _long_loops() -> list[str]:
+    """Where `src`, `tests` and `examples` write `items(x.shape[0], ...)` over every axis of `x`."""
+    files = (p for tree in ("src", "tests", "examples") for p in sorted((ROOT / tree).rglob("*.py")) if not _hidden(p))
+    return [f"{found.path.relative_to(ROOT)}:{found.line}" for p in files for found in longs(p)]
 
 
 def _hidden(path: Path) -> bool:
@@ -172,9 +183,9 @@ def no_shared_builds(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def optional_native_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+def optional_native_probes(monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config) -> None:
     """OpenVINO's native plugin discovery aborts in the sandbox; opt into it with the other host probes."""
-    if os.environ.get("KRN_HARDWARE") != "1":
+    if not pytestconfig.getoption("hardware"):
         monkeypatch.setattr(intel, "openvino", None)
 
 
@@ -188,11 +199,21 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--hardware", action="store_true", help="run tests that use devices on this host")
+    parser.addoption("--krn-target", help="pin run.target for tests and their example scripts and notebooks")
+    parser.addoption("--release", action="store_true", help="test installable release artifacts")
+    parser.addoption("--release-index", metavar="VERSION", help="test an installed index release at this version")
+    parser.addoption("--write-receipts", type=Path, metavar="DIR", help="save record/replay receipts in DIR")
     parser.addoption("--require-hardware", action="store_true", help="fail if no selected device test passes")
     # tests/integration/test_math_functions.py: which functions, types and targets a session checks
     parser.addoption("--math", help="math functions to check, comma-separated, or `all`; the common ones when unset")
     parser.addoption("--math-types", help="float types to check among f4, f6, f8, f16, bf16, f32; all when unset")
     parser.addoption("--math-devices", help="words of a vendor or an arch (apple, sm_120); every device when unset")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if config.getoption("require_hardware"):
+        config.option.hardware = True
 
 
 def _gil_reenabled() -> bool:
@@ -224,5 +245,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
 
 @pytest.fixture(autouse=True)
-def isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def isolated_settings(monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config) -> None:
     monkeypatch.setattr(settings_state, "_published", list(settings_state._published))
+    if target := pytestconfig.getoption("krn_target"):
+        configure(target=target)

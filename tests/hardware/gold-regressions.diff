@@ -1,0 +1,82 @@
+--- a/src/krn/_internals/il/print/access.py
++++ b/src/krn/_internals/il/print/access.py
+@@ -20,6 +20,10 @@
+     return dtype.is_int and dtype.bits < 8 and not dtype.sub_byte and dtype != U1
+ 
+ 
++def _lanes(element: str, count: int) -> str:
++    return element if count == 1 else f"<{count} x {element}>"
++
++
+ @node
+ class Access:
+     """The memory accesses of one function."""
+@@ -50,22 +54,21 @@
+     def load(self, pointer: str, dtype: Dtype, count: int, align: int | None, span: Span | None) -> str:
+         """The `count` elements of `dtype` at `pointer`, a vector value when `count` is above one."""
+         f, element = self.function, stored(dtype, span)
+-        shape = element if count == 1 else f"<{count} x {element}>"
++        shape = _lanes(element, count)
+         loaded = f.compute(f"load {shape}, {pointer}, align {align or dtype.storage_bytes}")
+         if dtype == U1:
+-            return f.compute(f"icmp ne i8 {loaded}, 0")
++            return f.compute(f"icmp ne {shape} {loaded}, {'0' if count == 1 else 'zeroinitializer'}")
+         if _fills_a_byte(dtype):
+-            return f.compute(f"trunc i8 {loaded} to {ScalarType.of(dtype, span)}")
++            return f.compute(f"trunc {shape} {loaded} to {_lanes(ScalarType.of(dtype, span), count)}")
+         return loaded
+ 
+     def store(self, pointer: str, value: str, dtype: Dtype, count: int, align: int | None, span: Span | None) -> None:
+         """Stores `value`, one element or a vector of `count`, at `pointer`."""
+         f, element = self.function, stored(dtype, span)
++        shape = _lanes(element, count)
+         if dtype == U1:
+-            value = f.compute(f"zext i1 {value} to i8")
++            value = f.compute(f"zext {_lanes('i1', count)} {value} to {shape}")
+         elif _fills_a_byte(dtype):
+-            value = f.compute(
+-                f"{'sext' if dtype.kind is Kind.SINT else 'zext'} {ScalarType.of(dtype, span)} {value} to i8"
+-            )
+-        shape = element if count == 1 else f"<{count} x {element}>"
++            extend = "sext" if dtype.kind is Kind.SINT else "zext"
++            value = f.compute(f"{extend} {_lanes(ScalarType.of(dtype, span), count)} {value} to {shape}")
+         f.emit(f"store {shape} {value}, {pointer}, align {align or dtype.storage_bytes}")
+--- a/src/krn/_internals/cuda/core_device.py
++++ b/src/krn/_internals/cuda/core_device.py
+@@ -109,8 +109,12 @@
+         check(cu.cuMemFreeHost(address)[0], "cuMemFreeHost")
+ 
+     def page_locked(self, address: int) -> bool:
+-        status, _ = cu.cuPointerGetAttribute(cu.CUpointer_attribute.CU_POINTER_ATTRIBUTE_MEMORY_TYPE, address)
+-        return status == cu.CUresult.CUDA_SUCCESS
++        """Asked through the query of several attributes, which gives memory the driver does not know the type 0, where
++        the query of one fails and compute-sanitizer reports an API error on every copy from pageable memory."""
++        memory_type = cu.CUpointer_attribute.CU_POINTER_ATTRIBUTE_MEMORY_TYPE
++        status, (kind,) = cu.cuPointerGetAttributes(1, [memory_type], address)
++        check(status, "cuPointerGetAttributes")
++        return kind != 0
+ 
+     def sync(self) -> None:
+         check(cu.cuCtxSynchronize()[0], "cuCtxSynchronize")
+--- a/src/krn/la/lines/constants.py
++++ b/src/krn/la/lines/constants.py
+@@ -22,4 +22,6 @@
+     "apple": TileShape(values=256, per_thread=8, fewest=128, most_shared=512, longest=1024, step=1024, widest=1024),
+     "nv": TileShape(values=256, per_thread=16, fewest=32, most_shared=256, longest=4096, step=2048, widest=10240),
+ }
+-TILE_DEFAULT = TileShape(values=1024, per_thread=8, fewest=128, most_shared=512, longest=4096, step=4096, widest=4096)
++# `widest` elsewhere: a CPU's block-shared memory is a stack tile of 32 KiB, and a layer norm of 4096 float32 values
++# stages 40 KiB, its line, the line moved and a part of the line moved twice (example 298).
++TILE_DEFAULT = TileShape(values=1024, per_thread=8, fewest=128, most_shared=512, longest=2048, step=2048, widest=2048)
+--- a/src/stubs/cuda/bindings/driver.pyi
++++ b/src/stubs/cuda/bindings/driver.pyi
+@@ -55,6 +55,9 @@
+ def cuMemHostGetDevicePointer(p: int, Flags: int) -> tuple[CUresult, int]: ...
+ def cuMemFreeHost(p: int) -> tuple[CUresult]: ...
+ def cuPointerGetAttribute(attribute: CUpointer_attribute, ptr: int) -> tuple[CUresult, int]: ...
++def cuPointerGetAttributes(
++    numAttributes: int, attributes: list[CUpointer_attribute], ptr: int
++) -> tuple[CUresult, list[int]]: ...
+ def cuMemAllocAsync(bytesize: int, hStream: CUstream) -> tuple[CUresult, int]: ...
+ def cuMemFreeAsync(dptr: int, hStream: CUstream) -> tuple[CUresult]: ...
+ def cuMemsetD8Async(dstDevice: int, uc: int, N: int, hStream: CUstream) -> tuple[CUresult]: ...

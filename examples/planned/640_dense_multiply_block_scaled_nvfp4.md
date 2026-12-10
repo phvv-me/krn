@@ -7,11 +7,11 @@ This desired API is not runnable yet. Syntax and mathematical fixtures can be ch
 :::
 
 ```python
-from krn import Matrix, QMatrix, T, block, kernel, memory, pipelined, quantization, zeros
+from krn import Matrix, T, block, kernel, memory, pipelined, quantization, zeros
 
 
 @kernel
-def nvfp4_gemm(a: QMatrix[quantization.NVFP4], b: QMatrix[quantization.NVFP4], alpha: T.f32) -> Matrix[T.f32]:
+def nvfp4_gemm(a: Matrix[quantization.NVFP4], b: Matrix[quantization.NVFP4], alpha: T.f32) -> Matrix[T.f32]:
     out = memory.empty((a.shape[0], b.shape[1]), dtype=T.f32, space="global")
     rows, cols = block.tile(128, 128)
     acc = zeros(T.f32, 128, 128)
@@ -21,7 +21,7 @@ def nvfp4_gemm(a: QMatrix[quantization.NVFP4], b: QMatrix[quantization.NVFP4], a
     return out
 ```
 
-QMatrix already exists as a frontend type sketch, but its complete storage construction and lowering remain unfinished. This example makes that contract explicit rather than pretending NVFP4 is an ordinary scalar dtype.
+NVFP4 is an element type of the one `Matrix` (CONTRIBUTING rule 46), whose storage construction and lowering remain unfinished. This example makes that contract explicit: the format, not a separate matrix class, carries the codes and the scales.
 
 ## Expected result
 
@@ -30,7 +30,7 @@ QMatrix already exists as a frontend type sketch, but its complete storage const
 
 ## Cases to preserve
 
-- QMatrix carries logical shape, packed codes, block scales, tensor scale and contraction-axis layout; a raw uint8 matrix is insufficient.
+- A `Matrix[NVFP4]` carries logical shape, packed codes, block scales, tensor scale and contraction-axis layout; a raw uint8 matrix is insufficient.
 - Prepare operands before launch; each 16-value block uses its own reconstruction scale, including correct handling of zero groups.
 - Check packed-byte order, scale swizzle, axis choice and padding independently of GEMM; never apply K-varying scales only after the complete dot.
 - The chosen extents match the studied sample family; recheck legal dimensions on the exact target and library/compiler version.

@@ -1,0 +1,297 @@
+--- a/src/krn/_internals/cuda/failure.py
++++ b/src/krn/_internals/cuda/failure.py
+@@ -1,6 +1,6 @@
+ import ctypes
+ from collections.abc import Callable
+-from functools import cache
++from functools import cache, partial
+ 
+ import numpy as np
+ 
+@@ -40,12 +40,48 @@
+         ctypes.memset(self.host, 0, HEADER_BYTES)
+         _capacity(self.host).value = self.layout.capacity
+ 
+-    def read(self, origin: Callable[[], LaunchOrigin] | None) -> PendingLaunch:
++    def read(
++        self, origin: Callable[[], LaunchOrigin] | None, release: Callable[[], None] | None = None
++    ) -> PendingLaunch:
+         """The launch that settles this buffer: it reads the records in place once the kernel has run, names `origin`
+-        for a failure, and gives the buffer back."""
++        for a failure, and gives the buffer back, to the pool unless `release` takes it."""
+         return PendingLaunch(
+-            errors=self.errors, memory=self.memory, origin=origin, release=self._release, header=_header(self.host)
++            errors=self.errors,
++            memory=self.memory,
++            origin=origin,
++            release=self.release if release is None else release,
++            header=_header(self.host),
+         )
+ 
+-    def _release(self) -> None:
++    def release(self) -> None:
+         self.stream.give_mapped(self.layout.nbytes, (self.host, self.address))
++
++
++class HeldFailures:
++    """The failure buffers of one pinned launch of a failing kernel. Each launch writes into a buffer of its own, which
++    `slot` names when the launch is queued, and the marker that settles the launch gives the buffer back: to this launch
++    while no record was written in it, so its header is still zero and the next launch takes it as it is, else to the
++    pool. A launch then leases no buffer and writes no header."""
++
++    def __init__(self, stream: NativeStream, errors: ProgramErrors, capacity: int, slot: ctypes.c_uint64) -> None:
++        self.stream, self.errors, self.capacity, self.slot = stream, errors, capacity, slot
++        self._quiet: list[FailureBuffer] = []
++
++    def __del__(self) -> None:
++        for failures in self._quiet:
++            failures.release()
++
++    def arm(self, origin: Callable[[], LaunchOrigin] | None) -> PendingLaunch:
++        """The settlement of the next launch, whose buffer `slot` names from now on and whose failure names `origin`."""
++        try:
++            failures = self._quiet.pop()
++        except IndexError:
++            failures = FailureBuffer(self.stream, self.errors, self.capacity)
++        self.slot.value = failures.address
++        return failures.read(origin, partial(self._back, failures))
++
++    def _back(self, failures: FailureBuffer) -> None:
++        if _header(failures.host).value:
++            failures.release()
++        else:
++            self._quiet.append(failures)
+--- a/src/krn/backends/_cuda_python.py
++++ b/src/krn/backends/_cuda_python.py
+@@ -20,7 +20,7 @@
+ from .._internals.budget import SPECIALIZATIONS
+ from .._internals.cuda.cubins import Cubins
+ from .._internals.cuda.disassembler import listing, nvdisasm, tool_version
+-from .._internals.cuda.failure import FailureBuffer
++from .._internals.cuda.failure import FailureBuffer, HeldFailures
+ from .._internals.cuda.native_compiler import Build
+ from .._internals.cuda.toolchain import route
+ from .._internals.dataclass import value
+@@ -62,6 +62,7 @@
+     from .._internals.cuda.core_stack import CoreStack
+     from .._internals.cuda.native_compiler import Build
+     from .._internals.cuda.native_kernel import Argument, NativeKernel
++    from .._internals.cuda.native_stream import NativeStream
+     from .._internals.nvvm.module import Module
+     from ..compiler.dtypes import Dtype
+     from ..compiler.ir import Kernel as IrKernel
+@@ -224,24 +225,26 @@
+         self._encoded, self._slots, self._lock = encoded, slots, threading.Lock()
+ 
+     def pin(self, stream: Stream, arguments: Sequence[HostArgument]) -> PinnedLaunch | None:
+-        """The launch held to `arguments` on `stream`, in C values of its own that hold their pointers."""
++        """The launch held to `arguments` on `stream`, in C values of its own that hold their pointers, and the failure
++        buffers of its launches (`HeldFailures`) when the kernel can fail."""
+         encoded = self._encoded
+-        if encoded.errors is not None or encoded.cluster is not None or (grid := encoded.grid) is None:
++        if encoded.cluster is not None or (grid := encoded.grid) is None or not _placed(arguments):
+             return None
+-        if not _placed(arguments):
+-            return None
+         values, held = list(encoded.parameters), []
+         for place, slot in self._slots:
+             if not isinstance(tensor := arguments[place], LaunchTensor):
+                 return None
+             pinned = ctypes.c_uint64(tensor.pointer)
+-            values[next(at for at, value in enumerate(values) if value is slot)] = pinned
++            values[_at(values, slot)] = pinned
+             held.append((place, pinned))
++        core = core_stack().stream(_handle(stream))
++        failures = None
++        if encoded.errors is not None and encoded.failure is not None:
++            values[_at(values, encoded.failure)] = address = ctypes.c_uint64(0)
++            failures = HeldFailures(core, encoded.errors, current_settings().errors.capacity, address)
+         stream.note_traps(encoded.name, encoded.traps)
+-        launch = encoded.native.pinned(
+-            core_stack().stream(_handle(stream)), (grid, encoded.threads, encoded.shared), values
+-        )
+-        return PinnedLaunch(launch, stream, encoded, self, tuple(held))
++        launch = encoded.native.pinned(core, (grid, encoded.threads, encoded.shared), values)
++        return PinnedLaunch(launch, stream, core, encoded, self, tuple(held), failures)
+ 
+     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
+         with self._lock:
+@@ -259,13 +262,20 @@
+     whose C values hold each tensor's address in a slot of its own (`slots`, by the tensor's place among the
+     arguments), which `hold` rewrites."""
+ 
+-    __slots__ = ("_launch", "_name", "_prepared", "_slots", "_stream", "_written")
++    __slots__ = ("_core", "_failures", "_launch", "_name", "_origin", "_prepared", "_slots", "_stream", "_written")
+ 
+     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+-        if launches.session is not None:
++        """Queue the launch; a failing kernel's under a capture or a profiling session takes the prepared start, which
++        refuses the capture or spans the launch."""
++        if launches.session is not None or (self._failures is not None and self._core.capturing):
+             self._prepared.start(self._stream, arguments)
+             return
+-        self._launch()
++        if self._failures is None:
++            self._launch()
++        else:
++            pending = self._failures.arm(current_origin() or self._origin)
++            self._launch()
++            self._stream.expect(pending)
+         self._stream.produced(map(arguments.__getitem__, self._written))
+         self._stream.keep_launch(self._name, arguments)
+ 
+@@ -273,12 +283,19 @@
+         self,
+         launch: Callable[[], None],
+         stream: Stream,
++        core: NativeStream,
+         encoded: Encoded,
+         prepared: Prepared,
+         slots: tuple[tuple[int, ctypes.c_uint64], ...],
++        failures: HeldFailures | None,
+     ) -> None:
+-        self._launch, self._stream, self._prepared, self._slots = launch, stream, prepared, slots
+-        self._name, self._written = encoded.name, encoded.written
++        self._launch, self._stream, self._core, self._prepared, self._slots = launch, stream, core, prepared, slots
++        self._name, self._written, self._failures, self._origin = (
++            encoded.name,
++            encoded.written,
++            failures,
++            encoded.origin,
++        )
+ 
+     def hold(self, arguments: Sequence[HostArgument]) -> None:
+         for place, slot in self._slots:
+@@ -857,6 +874,11 @@
+     return not any(isinstance(argument, LaunchTensor) and argument.pointer % ALIGNMENT for argument in arguments)
+ 
+ 
++def _at(values: Sequence[Argument], slot: ctypes.c_uint64) -> int:
++    """The place of `slot`, the very C value a prepared launch owns, among its values."""
++    return next(at for at, value in enumerate(values) if value is slot)
++
++
+ def _value(argument: HostArgument) -> Value:
+     """The value one argument passes: a number or device tensor as it is, a struct as its fields by name. A dataclass
+     struct (a library's configuration or sparse layout) reads as the mapping of its fields."""
+--- a/src/krn/runtime/launcher.py
++++ b/src/krn/runtime/launcher.py
+@@ -177,10 +177,11 @@
+ PACKAGE = f"{Path(__file__).resolve().parents[1]}/"
+ 
+ 
+-def _caller_origin(kernel: str, target: str, geometry: str) -> Origin:
+-    """The origin of the user's call that led here: the first frame outside the krn package. Its line is read only when
+-    a failure needs it, so a launch that succeeds pays for the frame walk alone."""
+-    frame = sys._getframe(1)
++def _caller_origin(kernel: str, target: str, geometry: str, known: int = 0) -> Origin:
++    """The origin of the user's call that led here: the first frame outside the krn package, past `known` frames above
++    the caller that are krn's by construction, which the walk then never builds. Its line is read only when a failure
++    needs it, so a launch that succeeds pays for the frame walk alone."""
++    frame = sys._getframe(1 + known)
+     while frame is not None and frame.f_code.co_filename.startswith(PACKAGE):
+         frame = frame.f_back
+     if frame is None:
+@@ -220,13 +221,14 @@
+     the same launch stream, device scope and settings, the same discovery generation and operation tables, and no graph
+     recording. A tensor may be another of the same view on the same device, storage shared alike, as the result a
+     library call makes for each call is: the pinned launch is then held to the call's tensors (`Pinned.hold`), which
+-    the hot launch holds from then on."""
++    the hot launch holds from then on. A failure of a kernel that can fail names the call that queued the launch."""
+ 
+     __slots__ = (
+         "_bound",
+         "_context",
+         "_count",
+         "_device",
++        "_failing",
+         "_generation",
+         "_keys",
+         "_launch",
+@@ -259,6 +261,7 @@
+         self._replay = None if not kwargs and replay.order == tuple(range(len(args))) else replay
+         self._context = (current_stream.get(), current_device.get(), current_settings())
+         self._generation, self._stamp = launcher.device.generation, replay.stamp
++        self._failing = (self._name, launcher.device.target.arch, launcher.geometry) if replay.prepared.fails else None
+         self._lock = threading.Lock()
+ 
+     def _current(self) -> bool:
+@@ -329,7 +332,14 @@
+             self._device.require_open()
+             self._stream.admit(self._name, operands)
+             record_launch_device(self._device)
+-            self._pinned(operands)
++            if self._failing is None:
++                self._pinned(operands)
++                return True
++            token = _origin.set(_caller_origin(*self._failing, known=2))  # this method and the kernel's call
++            try:
++                self._pinned(operands)
++            finally:
++                _origin.reset(token)
+         return True
+ 
+ 
+@@ -567,7 +577,7 @@
+         """The hot launch of a call `replay` serves: its prepared launch pinned to the call's own tensors."""
+         args, _, kwargs = call
+         operands = replay.operands((*args, *kwargs.values()))
+-        if replay.prepared.fails or _recorder.get() is not None:
++        if _recorder.get() is not None:
+             return None
+         stream = self._stream(operands)
+         if (pinned := replay.prepared.pin(stream, operands)) is None:
+--- a/tests/integration/test_repeated_launch.py
++++ b/tests/integration/test_repeated_launch.py
+@@ -1,10 +1,11 @@
++import inspect
+ from functools import partial
+ 
+ import numpy as np
+ import pytest
+ 
+ import krn
+-from krn import Items, T, Vector, items, kernel, struct
++from krn import Items, T, Vector, items, kernel, math, struct
+ 
+ from ..helpers.example_kernels import saxpy
+ 
+@@ -121,3 +122,38 @@
+             for factor in (0.0, 0.0, 0.0, -0.0):
+                 scaled_by(x, out, factor)
+             assert np.signbit(out.numpy()).all(), (device, out.numpy())
++
++
++@kernel
++def floor_ints(x: Vector[T.f32], out: Vector[T.i32]) -> None:
++    for i in items(x):
++        out[i] = math.floor(x[i]).to(T.i32)
++
++
++def test_a_repeated_launch_of_a_failing_kernel_raises_each_failure_at_the_next_marker_on_every_device() -> None:
++    """Quiet launches of a kernel that can fail raise nothing; each failing launch raises at the next marker, naming its
++    own line; launches after the failure are quiet again."""
++    for device in krn.devices():
++        with device:
++            good = krn.tensor(np.arange(8, dtype=np.float32), device=device)
++            bad = krn.tensor(np.array([0, 1, np.nan, 3, 4, 5, 6, 7], np.float32), device=device)
++            out = krn.empty(8, dtype=T.i32, device=device)
++            for _ in range(LAUNCHES):
++                floor_ints(good, out)
++            device.sync()
++            lines = []
++            for _ in range(2):
++                frame = inspect.currentframe()
++                assert frame is not None
++                lines.append(frame.f_lineno + 1)
++                floor_ints(bad, out)
++            with pytest.raises(ExceptionGroup, match="2 launches failed") as failed:
++                device.sync()
++            notes = [" ".join(member.__notes__) for member in failed.value.exceptions]
++            assert all(f"{__file__}:{line} " in note for line, note in zip(lines, notes, strict=True)), (device, notes)
++            for _ in range(LAUNCHES):
++                floor_ints(good, out)
++            device.sync()
++            np.testing.assert_array_equal(
++                out.numpy(), np.arange(8), err_msg=f"the launches after a failure on {device}"
++            )

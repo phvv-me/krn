@@ -2,7 +2,7 @@
 
 `pdb` waits for a person, and a breakpoint that waits is a hang for an agent running a command. Python lets the hook
 behind `breakpoint()` be replaced with `PYTHONBREAKPOINT`. `krn.debug.record` was such a hook: it wrote the file, the
-line, the function and the repr of every local of the calling frame to `breakpoint-N.json` in `KRN_DEBUG_DUMP_DIR`,
+line, the function and the repr of every local of the calling frame to `breakpoint-N.json` in `debug.dump_dir`,
 then returned, and it went with the emulator's debugger. The kernel runs to the end and the agent reads the files; the
 locals are the thread's. `PYTHONBREAKPOINT=0` makes every `breakpoint()` do nothing, which a test run wants.
 
@@ -24,7 +24,6 @@ from unittest.mock import patch
 
 import numpy as np
 
-import krn
 from krn import Items, T, Vector, grid, kernel
 
 log = logging.getLogger("record")
@@ -47,7 +46,7 @@ def clip_values(values: list[float], hook: str) -> np.ndarray:
     """Run `clip` over `values` on the device, with `breakpoint()` handled by the hook named `hook`."""
     with patch.dict(os.environ, {"PYTHONBREAKPOINT": hook}):
         x, y = np.array(values, np.float32), np.zeros(len(values), np.float32)
-        clip[krn.device()](T.f32(LIMIT), x, y, launch=Items(len(values)))
+        clip(T.f32(LIMIT), x, y, launch=Items(len(values)))
     return y
 
 

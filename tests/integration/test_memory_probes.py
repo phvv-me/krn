@@ -13,7 +13,7 @@ N = 257
 
 @kernel
 def copy_each(x: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
 
 

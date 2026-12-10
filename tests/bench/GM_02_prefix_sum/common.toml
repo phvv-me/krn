@@ -1,6 +1,8 @@
+operation = "Prefix scans"
 # GPU MODE problem 2, PrefixSum: the inclusive prefix sum of n float32 values, out[i] = x[0] + ... + x[i]. kb is 2^24,
 # mid 2^21, small 1000 (ragged). kernelbench_level = 0 means "not a KernelBench level": GPU MODE problems carry it so the
 # folder layout and the harness stay the same. The prefix sums reach about 8e6 at kb, so the tolerance is relative.
+decade_axes = ["n"]
 title = "Inclusive prefix sum"
 kernelbench_level = 0
 kernelbench_id = 2
@@ -54,3 +56,9 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the reduce-then-scan split of L1_089's _triton_autotune.py in three kernels over the vector viewed as rows of chunks, the chunk the largest power of two up to 4096 dividing the length, as the Triton version: one kernel sums each chunk, one program scans the chunk sums once into their inclusive prefix, and the third starts each chunk from the prefix of the chunk before it (hl.load masked off for the first chunk) and runs L1_089's row scan, torch.cumsum (lowered to hl.cumsum) per 1024-column tile plus the running carry; fixed Configs (8 by 1024 for the sums, 1 by 1024 for the scan of the sums, 4 by 1024 for the chunks, 4 warps); no autotuning. The chunk sums get their own scan kernel: one kernel scanning both the chunk sums and the chunks alternated two specializations, which cost about 190 us of dispatch a call on the RTX 5080 (Helion 1.5.2, 2026-11-24)"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Configs; float32; the scan and sum orders are the compiler's"
+
+[types]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+names = ["float16", "bfloat16"]
+languages = ["krn"]

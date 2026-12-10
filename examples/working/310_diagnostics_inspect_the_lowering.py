@@ -56,7 +56,7 @@ def main() -> None:
     rng = np.random.default_rng(10)
     x_host = rng.standard_normal(n).astype(np.float32)
     y = np.zeros_like(x_host)
-    scale_and_shift[device](2.0, x_host, y, launch=Items(n))
+    scale_and_shift(2.0, x_host, y, launch=Items(n))
     np.testing.assert_allclose(y, np.float32(2.0) * x_host + 1.0, rtol=1e-6)
     log.info("%s the inspected kernel runs on the card: %d items agree with numpy", level, n)
 

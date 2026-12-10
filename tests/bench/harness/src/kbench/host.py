@@ -16,6 +16,8 @@ from pathlib import Path
 
 from ._values import value
 from .callee import Callee, Guard, Synchronized
+from .capacity import CPUAllocation
+from .capacity import host_memory_budget as host_memory_budget
 from .foreign import Run
 from .host_julia import JuliaRun
 from .host_mojo import MojoRun
@@ -70,6 +72,17 @@ class Machine:
     name: str
     vendor: str
     hardware_id: str
+    cpu_allocation: CPUAllocation | None = None
+
+    def same_placement(self, other: Machine) -> bool:
+        """Whether two probes in this process identify the same execution device."""
+        if self.kind != other.kind:
+            return False
+        if self.kind == RanOn.CPU:
+            return True
+        if UNKNOWN not in (self.hardware_id, other.hardware_id):
+            return self.hardware_id == other.hardware_id
+        return self.index is not None and (self.vendor, self.index) == (other.vendor, other.index)
 
     @property
     def short_name(self) -> str:
@@ -131,6 +144,8 @@ class Host(ABC):
         the call every CUDA language makes; on MPS it is torch's own, since torch's queue is not the timer's."""
         if torch is None:
             raise RuntimeError("torch is not installed, so its synchronize is unknown")
+        if self.machine.kind == RanOn.CPU:
+            return self.timer.synchronize
         return torch.mps.synchronize if torch.backends.mps.is_available() else self.timer.synchronize
 
     @cached_property
@@ -207,17 +222,18 @@ class GenericHost(Host):
 
     @cached_property
     def machine(self) -> Machine:
-        cpu = cpu_name(_cpu_model(), os.cpu_count() or 1)
+        cpu = local_cpu_name()
         if torch is not None and torch.cuda.is_available():
-            major, minor = torch.cuda.get_device_capability(0)
-            name = torch.cuda.get_device_name(0)
+            index = torch.cuda.current_device()
+            major, minor = torch.cuda.get_device_capability(index)
+            name = torch.cuda.get_device_name(index)
             return Machine(
                 arch=f"sm_{major}{minor}",
                 cpu=cpu,
                 gpu=gpu_name("nv", name),
-                index=torch.cuda.current_device(),
+                index=index,
                 kind="gpu",
-                memory_bytes=torch.cuda.get_device_properties(0).total_memory,
+                memory_bytes=torch.cuda.get_device_properties(index).total_memory,
                 name=name,
                 vendor="nv",
                 hardware_id=UNKNOWN,
@@ -229,7 +245,7 @@ class GenericHost(Host):
                 gpu=gpu_name("apple", name),
                 index=0,
                 kind="gpu",
-                memory_bytes=_physical_memory(),
+                memory_bytes=host_memory_budget(),
                 name=name,
                 vendor="apple",
                 hardware_id=UNKNOWN,
@@ -240,7 +256,7 @@ class GenericHost(Host):
             gpu=None,
             index=None,
             kind="cpu",
-            memory_bytes=_physical_memory(),
+            memory_bytes=host_memory_budget(),
             name=platform.processor() or platform.machine(),
             vendor="unknown",
             hardware_id=UNKNOWN,
@@ -249,7 +265,7 @@ class GenericHost(Host):
     @cached_property
     def timer(self) -> Timer:
         if torch is not None and torch.cuda.is_available():
-            return CUDATimer()
+            return CUDATimer(torch.cuda.current_device())
         if _metal_name() is not None:
             return MetalTimer()
         return self.cpu
@@ -272,19 +288,29 @@ def _metal_name() -> str | None:
     return str(device.name())
 
 
+@cache
+def local_cpu_name() -> str:
+    """One OS-derived CPU label across environments, independent of optional architecture packages."""
+    return cpu_name(_cpu_model(), os.cpu_count() or 1)
+
+
 def _cpu_model() -> str:
-    """The CPU's model: the brand string sysctl reads on macOS, the `model name` line of /proc/cpuinfo on Linux."""
+    """The OS model name, or the implementer and part of each type of Arm core."""
     if platform.system() == "Darwin":
         brand = ["sysctl", "-n", "machdep.cpu.brand_string"]
         return subprocess.run(brand, capture_output=True, text=True, check=True).stdout.strip()
-    for line in Path("/proc/cpuinfo").read_text().splitlines():
-        if line.startswith("model name"):
-            return line.partition(":")[2].strip()
+    parts = set()
+    cpuinfo = Path("/proc/cpuinfo")
+    for block in (cpuinfo.read_text() if cpuinfo.is_file() else "").split("\n\n"):
+        fields = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
+        fields = {key.strip(): value.strip() for key, value in fields.items()}
+        if model := fields.get("model name"):
+            return model
+        if "CPU implementer" in fields and "CPU part" in fields:
+            parts.add(f"{fields['CPU implementer']}/{fields['CPU part']}")
+    if parts:
+        return f"Arm {', '.join(sorted(parts))}"
     return platform.processor() or platform.machine()
-
-
-def _physical_memory() -> int:
-    return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
 
 
 @cache

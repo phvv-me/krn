@@ -1,0 +1,3 @@
+llvmlite 0.50.0 LLVM (22, 1, 0)
+1 ld2 instructions
+exit 0

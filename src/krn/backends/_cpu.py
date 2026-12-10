@@ -1,42 +1,41 @@
 import ctypes
-import os
-import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import TYPE_CHECKING
 
 from .. import debug
 from .._internals import jit
-from .._internals.launch import il_path
 from .._internals.nvvm.module import GRID
 from .._internals.passes import PASSES
 from ..compiler import boundary
 from ..compiler.admission import target_refusal
 from ..compiler.ir import Breakpoint, slots
 from ..compiler.numerics import check as check_numerics
-from ..compiler.plan import plan
+from ..compiler.plan import CPU_WORKERS, plan
 from ..compiler.validity import walk
 from ..errors import HardwareError, TargetError
 from ..exceptions.program import PendingLaunch, ProgramErrors
 from ..facts.targets import CPU, Target
 from ..hw.system import System
+from ..runtime import cpu_graph
 from ..runtime.compile_options import Opt
+from ..runtime.completion import Joined
 from ..runtime.cuda_launch import FORMATS, flatten
 from ..runtime.launcher import current_origin
 from ..runtime.settings import current_settings
 from .backend import Backend, refuse_cluster_launch, refuse_compile_setting, refuse_other_arch
+from .compiling import Compiling
 from .lanes import admit_lanes, value_of
 from .lowered import Lowered, launch_digest
 
 if TYPE_CHECKING:
     from llvmlite.binding import ExecutionEngine
 
-    from .._internals.il import Kernel as IlKernel
     from .._internals.nvvm.module import Module
     from ..compiler.ir import Kernel as IrKernel
     from ..compiler.ir import ParamType, Slot
     from ..frontend.geometry import Geometry
-    from ..runtime.api import Event, HostArgument, Stream
+    from ..runtime.api import Device, Event, Graph, HostArgument, Stream
 
 type CType = type[
     ctypes.c_bool
@@ -67,9 +66,8 @@ CTYPES: dict[str, CType] = {
     "d": ctypes.c_double,
 }
 GEOMETRY = (ctypes.c_int32,) * 6 + (ctypes.c_int64, ctypes.c_int64)
-WORKERS = os.cpu_count() or 1
 CHUNKS_PER_WORKER = 4
-_POOL = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="krn-cpu")
+_POOL = ThreadPoolExecutor(max_workers=CPU_WORKERS, thread_name_prefix="krn-cpu")
 
 
 def _run_blocks(program: Program, natives: list[int | float], geometry: tuple[int, int, int, int]) -> None:
@@ -77,10 +75,10 @@ def _run_blocks(program: Program, natives: list[int | float], geometry: tuple[in
     pool, and each chunk's call allocates its own block-shared arrays, so no two chunks share one."""
     x, y, z, threads = geometry
     blocks = x * y * z
-    if blocks == 1:
-        program.entry(*natives, x, y, z, threads, 1, 1, 0, 1)
+    if blocks == 1 or CPU_WORKERS == 1:
+        program.entry(*natives, x, y, z, threads, 1, 1, 0, blocks)
         return
-    step = -(-blocks // (WORKERS * CHUNKS_PER_WORKER))
+    step = -(-blocks // (CPU_WORKERS * CHUNKS_PER_WORKER))
     futures: list[Future[None]] = []
     try:
         for low in range(0, blocks, step):
@@ -110,11 +108,12 @@ class Program:
         self.key = lowered.key
         self.kernel = lowered.kernel
         self.engine = engine
-        address = engine.get_function_address(lowered.kernel.name + GRID)
-        self.entry = ctypes.CFUNCTYPE(None, *argtypes, *GEOMETRY)(address)
+        self.address = engine.get_function_address(lowered.kernel.name + GRID)
+        self.argtypes = (*argtypes, *GEOMETRY)
+        self.entry = ctypes.CFUNCTYPE(None, *self.argtypes)(self.address)
 
 
-class CPUBackend(Backend):
+class CPUBackend(Compiling[Program]):
     """Lowers each kernel to the host's LLVM IR once per key, JIT-compiles it, and calls the entry of each launch on the
     calling thread. Its state is the program of each key, which no device owns."""
 
@@ -122,15 +121,11 @@ class CPUBackend(Backend):
     source_suffix = "ll"
     makes = Backend.makes | {debug.Artifact.ASSEMBLY}
 
-    def __init__(self) -> None:
-        self._programs: dict[str, Program] = {}
-        self._programs_lock = threading.Lock()
-
     def unavailable_reason(self) -> str | None:
         if not jit.available():
             return "llvmlite is not installed, so the CPU backend cannot compile kernels: install krn[cpu]"
         try:
-            _ = System.detect().cpu_target
+            _ = System().cpu_target
         except HardwareError as error:
             return f"this machine has no CPU row: {error}"
         return None
@@ -141,7 +136,7 @@ class CPUBackend(Backend):
     def targets(self) -> frozenset[Target]:
         """The host's own row, which the CPU table gives this machine's architecture and CPU features."""
         try:
-            return frozenset({System.detect().cpu_target})
+            return frozenset({System().cpu_target})
         except HardwareError:
             return frozenset()
 
@@ -154,11 +149,6 @@ class CPUBackend(Backend):
         admit_lanes(kernel, threads, target)
         _refuse_breakpoints(kernel, target)
         _argument_types(kernel)
-
-    def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
-        return self._lowered(
-            kernel, target, geometry, lambda threads: il_path.printed(legal, target, threads, lineinfo=True)
-        )
 
     def _lowered(
         self, kernel: IrKernel, target: Target, geometry: Geometry, printed: Callable[[int], Module]
@@ -193,10 +183,6 @@ class CPUBackend(Backend):
             *lowered.decisions,
         )
 
-    def compile(self, lowered: Lowered) -> Lowered:
-        self._program(lowered)
-        return lowered
-
     def launch(self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream) -> Event:
         program = self._program(lowered)
         kernel = program.kernel
@@ -204,18 +190,35 @@ class CPUBackend(Backend):
         planned = plan(kernel, geometry, lowered.target)
         x, y, z = planned.grid
         threads = planned.threads
+        written = {path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}
+        recording = cpu_graph.active.get()
+        if recording is not None and recording.stream is not stream:
+            raise TargetError(
+                kernel.name,
+                lowered.target.arch,
+                "the launch left its graph's recording stream",
+                "capture a single stream",
+            )
         if 0 not in (x, y, z, threads):
-            natives = _natives(kernel.abi, arguments)
             pending = None if kernel.errors is None else self._pending(kernel.errors)
+            natives = _natives(kernel.abi, arguments)
             if pending is not None:
                 natives.append(pending.memory.ctypes.data)
+            if recording is not None:
+                values = (*natives, x, y, z, threads, 1, 1, 0, x * y * z)
+                recording.append(program, values, arguments, written, pending)
+                return Joined(())
             _run_blocks(program, natives, (x, y, z, threads))
             if pending is not None:
                 stream.expect(pending)
-        written = {path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}
+        elif recording is not None:
+            return Joined(())
         stream.produced(argument for (name, _), argument in zip(kernel.abi, arguments, strict=True) if name in written)
         stream.keep_launch(kernel.name, tuple(arguments))
         return stream.record()
+
+    def graph[**P](self, device: Device, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
+        return cpu_graph.capture(device, fn, *args, **kwargs)
 
     @staticmethod
     def _pending(errors: ProgramErrors) -> PendingLaunch:
@@ -223,16 +226,13 @@ class CPUBackend(Backend):
         memory = errors.buffer(current_settings().errors.capacity).zeros()
         return PendingLaunch(errors=errors, memory=memory, origin=current_origin())
 
-    def _program(self, lowered: Lowered) -> Program:
-        """The program of a lowered kernel, JIT-compiled on the first call for its key and kept after."""
-        with self._programs_lock:
-            if (program := self._programs.get(lowered.key)) is None:
-                argtypes = _argument_types(lowered.kernel)
-                engine = jit.compile(
-                    lowered.text, lowered.kernel.name + GRID, len(argtypes) + len(GEOMETRY), _optimization(lowered)
-                )
-                program = self._programs[lowered.key] = Program(lowered, engine, argtypes)
-            return program
+    def _built(self, lowered: Lowered) -> Program:
+        """The program of a lowered kernel, JIT-compiled."""
+        argtypes = _argument_types(lowered.kernel)
+        engine = jit.compile(
+            lowered.text, lowered.kernel.name + GRID, len(argtypes) + len(GEOMETRY), _optimization(lowered)
+        )
+        return Program(lowered, engine, argtypes)
 
     def inspect(self, lowered: Lowered, kinds: frozenset[debug.Artifact]) -> dict[debug.Artifact, str | bytes]:
         """The native assembly of the build the launch uses, after the pipeline its level names, when `kinds` asks."""

@@ -21,8 +21,7 @@ from rich.console import Console
 from rich.traceback import Traceback
 
 import krn
-from krn import Vector, cluster, grid, kernel, targets
-from krn import types as T
+from krn import cluster, grid, kernel, targets
 from krn.debug import capture
 from krn.errors import CaptureError, SettingError, TargetError
 
@@ -31,7 +30,7 @@ RTX_4090 = targets.Target.of("sm_89")
 
 
 @kernel
-def barrier_clusters(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+def barrier_clusters(x, out) -> None:
     """Each block of a cluster waits at the cluster barrier: an instruction the sm_89 target does not have."""
     i = grid.thread_rank()
     cluster.sync()
@@ -39,7 +38,7 @@ def barrier_clusters(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 
 
 @kernel
-def set_literal(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+def set_literal(x, out) -> None:
     """A set literal has no kernel form: the capture refuses it at its own line."""
     xs = {x[0], x[1]}
     out[0] = len(xs)

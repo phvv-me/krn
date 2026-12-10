@@ -1,0 +1,108 @@
+operation = "Attention"
+title = "Dense forward attention"
+seed = 20261202
+topics = ["attention", "online softmax", "KV cache"]
+decade_axes = ["queries", "keys"]
+
+[sizes.kb]
+batch = 1
+heads = 2
+queries = 1024
+keys = 1024
+width = 64
+
+[sizes.small]
+batch = 1
+heads = 2
+queries = 17
+keys = 17
+width = 64
+
+[inputs.q]
+dtype = "float32"
+distribution = "uniform"
+low = -1.0
+high = 1.0
+shape = ["queries", "batch", "heads", "width"]
+
+[inputs.k]
+dtype = "float32"
+distribution = "uniform"
+low = -1.0
+high = 1.0
+shape = ["keys", "batch", "heads", "width"]
+
+[inputs.v]
+dtype = "float32"
+distribution = "uniform"
+low = -1.0
+high = 1.0
+shape = ["keys", "batch", "heads", "width"]
+
+[check]
+batch = "queries"
+full_inputs = true
+max_whole_ops = 100000000
+
+# A flash kernel rounds its probabilities to the input type, so outputs near zero err by what they average. atol is
+# twice that error on the GH200, rounded up (docs/leaderboard-bugs.md, December 4)
+[tolerance]
+atol = 0.0002
+rtol = 0.001
+
+# bfloat16 keeps three fewer bits of the probabilities, so the same rule gives a tenfold atol
+[tolerance.bfloat16]
+atol = 0.002
+
+[work]
+unit = "FLOP"
+ops = "4 * batch * heads * queries * keys * width"
+bytes = "8 * batch * heads * (queries + keys) * width"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn", "mlx", "torch", "torch_compile", "flex_attention", "triton", "flash_attn2", "flash_attn3"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+
+[implementations]
+mlx = "Apple MLX fast SDPA"
+torch = "PyTorch SDPA"
+torch_compile = "Compiled PyTorch SDPA"
+flex_attention = "PyTorch FlexAttention (Triton)"
+triton = "Triton fused attention"
+flash_attn2 = "Upstream FlashAttention 2"
+flash_attn3 = "Upstream FlashAttention 3 (Hopper)"
+
+# Candidates for an explicit run of this folder. FP32 SDPA and native half-precision
+# upstream kernels have different coverage. Size and prefill/decode stay separate in the fit.
+[comparisons]
+torch = { targets = ["cpu", "apple", "nv"] }
+torch_compile = { targets = ["cpu", "apple", "nv"] }
+mlx = { targets = ["apple"] }
+triton = { targets = ["nv"] }
+flex_attention = { targets = ["nv"] }
+flash_attn2 = { targets = ["sm_80", "sm_86", "sm_87", "sm_89", "sm_90", "sm_90a"], dtypes = ["float16", "bfloat16"] }
+flash_attn3 = { targets = ["sm_90", "sm_90a"], dtypes = ["float16", "bfloat16"] }
+
+[problems.flash_prefill]
+title = "FlashAttention prefill · dense, unmasked forward"
+shape_source = "https://arxiv.org/pdf/2605.10905#page=14"
+# Non-causal forward shapes AFN1–AFN5, Table 6 of Guan et al., arXiv:2605.10905v2.
+sizes.tlx_afn1 = { batch = 4, heads = 48, queries = 1024, keys = 1024, width = 128 }
+sizes.tlx_afn2 = { batch = 4, heads = 48, queries = 2048, keys = 2048, width = 128 }
+sizes.tlx_afn3 = { batch = 4, heads = 48, queries = 4096, keys = 4096, width = 128 }
+sizes.tlx_afn4 = { batch = 4, heads = 48, queries = 8192, keys = 8192, width = 128 }
+sizes.tlx_afn5 = { batch = 4, heads = 48, queries = 16384, keys = 16384, width = 128 }
+
+[problems.flash_decode]
+title = "Flash Decoding · one query over a read-only KV cache"
+decade_axes = ["keys"]
+sizes.kb = { queries = 1 }
+sizes.small = { queries = 1, keys = 73 }
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/lib/attention.py",
+    "../../../src/krn/lib/tiles.py",
+]

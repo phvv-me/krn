@@ -1,14 +1,14 @@
 """Keeping the Python in the loop out of the way: three paths for one saxpy, each timed with benchmark samples
 
 The host side of a GPU program is Python, and its cost is the per-launch overhead. Three paths are timed here, each over
-`ITERATIONS` samples after `WARMUP` untimed calls. The slow path, `saxpy[device](a, x, y)`, infers the geometry and
-looks the specialization up on every call. The fast path, `launcher(a, x, y)`, holds the geometry, so a call looks up
-one cached plan and marshals the arguments. The bound path binds the arguments once with `bind(...)`, after which
-`bound()` is one driver call with no allocation, and `rebind(...)` overwrites the encoded pointers in place for the next
-batch. The first call of any path compiles the kernel and caches it by content hash, and the warm-up calls keep that out
-of the samples. Every call adds 0.5 x to y, so after the warm-up and the samples each y must equal the same update
-repeated in NumPy, bit for bit: 0.5 x is exact in float32, so the fused multiply-add rounds once, as the NumPy add does.
-The times describe this card and this run, so they are logged as observations.
+`ITERATIONS` samples after `WARMUP` untimed calls. The slow path, `saxpy(a, x, y)`, infers the geometry and looks the
+specialization up on every call. The fast path, `launcher(a, x, y)`, holds the geometry, so a call looks up one cached
+plan and marshals the arguments. The bound path binds the arguments once with `bind(...)`, after which `bound()` is one
+driver call with no allocation, and `rebind(...)` overwrites the encoded pointers in place for the next batch. The first
+call of any path compiles the kernel and caches it by content hash, and the warm-up calls keep that out of the samples.
+Every call adds 0.5 x to y, so after the warm-up and the samples each y must equal the same update repeated in NumPy,
+bit for bit: 0.5 x is exact in float32, so the fused multiply-add rounds once, as the NumPy add does. The times describe
+this card and this run, so they are logged as observations.
 
 Milestone: 7
 Topics: launch overhead, bind, rebind, benchmark samples, specialization cache
@@ -30,8 +30,8 @@ ITERATIONS, WARMUP = 5, 2
 
 
 @kernel
-def saxpy(a: T.f32, x: Vector[T.f32], y: Vector[T.f32]) -> None:
-    for i in items(y.shape[0]):
+def saxpy(a: T.f32, x, y) -> None:
+    for i in items(y):
         y[i] = math.fma(a, x[i], y[i])
 
 
@@ -59,8 +59,8 @@ def main() -> None:
     a = 0.5
     x_hosts = [rng.standard_normal(size).astype(np.float32) for _ in range(5)]
     y_hosts = [rng.standard_normal(size).astype(np.float32) for _ in range(5)]
-    xs = [krn.tensor(x, device=device) for x in x_hosts]
-    ys = [krn.tensor(y, device=device, copy=True) for y in y_hosts]  # the CPU shares a host array: each y gets a copy
+    xs = [krn.tensor(x) for x in x_hosts]
+    ys = [krn.tensor(y, copy=True) for y in y_hosts]  # the CPU shares a host array: each y gets a copy
     serve(xs, ys, T.f32(a), size)
     for x, y0, y in zip(x_hosts, y_hosts, ys, strict=True):
         np.testing.assert_array_equal(y.numpy(), 0.5 * x + y0)
@@ -68,11 +68,11 @@ def main() -> None:
 
     x_host, y_host = x_hosts[0], y_hosts[0]
     x = xs[0]
-    y_slow, y_fast, y_bound = (krn.tensor(y_host, device=device, copy=True) for _ in range(3))
+    y_slow, y_fast, y_bound = (krn.tensor(y_host, copy=True) for _ in range(3))
     launcher = device.launcher(saxpy, Items(size))
     bound = launcher.bind(a, x, y_bound)
     cases = {
-        "slow": lambda: saxpy[device](a, x, y_slow),
+        "slow": lambda: saxpy(a, x, y_slow),
         "fast": lambda: launcher(a, x, y_fast),
         "bound": bound,
     }

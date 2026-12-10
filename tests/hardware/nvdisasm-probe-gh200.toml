@@ -1,0 +1,18 @@
+# The env's nvdisasm printed nothing for `--version` on a GH200 compute node during the wide-lines check (job 4402006),
+# so krn refused SASS there, while the same file answers on the login node and on gold. The probe runs each candidate
+# as krn does, with HOME moved and with a bare environment, and lists the tool's libraries and the loader variables.
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-nvdisasm-probe"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:10:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-gh200-nvdisasm-probe"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/nvdisasm-probe"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/nvdisasm-probe && rm -rf $o/* && mkdir -p $o && cd krn/krn.py && { uname -a; ldd --version | head -n 1; env | grep -E "^(LD_|CUDA|PATH=|HOME=|TMPDIR=)"; for t in $(ls $CONDA_PREFIX/bin/nvdisasm $CONDA_PREFIX/lib/python3.14/site-packages/nvidia/cu13/bin/nvdisasm 2>/dev/null); do ls -la $t; file $t; ldd $t; done; } > $o/host.log 2>&1; PYTHONPATH=src timeout -k 10 300 python tests/hardware/nvdisasm-probe/probe.py > $o/probe.log 2>&1; echo "probe exit=$?"' '''

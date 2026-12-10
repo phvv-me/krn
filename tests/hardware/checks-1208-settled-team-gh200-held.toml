@@ -1,0 +1,20 @@
+# `settled-team` on the held whole node (72 Grace cores): the tree of stack.txt's 117 lines (`t117`) against the same
+# with the diff (`ts`), in turn twice, one session a cell on neon in every type: the cells of 4 to 16 chunks that got
+# slower with a team of every core (GM_01_vector_add and E1_floor at 100,000 values), three the bisect also times (the
+# mean of one value, layer norm at 10 to the 4th, argmax at 100 cubed), and three `whole-team` made faster (the sum
+# over a dimension at 100 cubed, E2_gamma at 10,000 values, gelu at 100). Then tests/hardware/team_sizes.py in `ts`
+# (a launch by its chunks as built, a wide and a narrow launch in turn, the threads born). Written on December 8,
+# 2026; roadmap/05-profiling/board-campaigns.md#board-17.
+name = "krn-check-1208-settled-team-gh200-held"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+mem_gb = 100
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-settled-team-gh200-held"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/settled-team-gh200-held"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/settled-team-gh200-held && s=${LOCALDIR:-/tmp}/krn-settled-team && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/t117 all > $o/stack-t117.log 2>&1 && sh tests/hardware/stack.sh $s/ts all settled-team > $o/stack-ts.log 2>&1 && { hostname; nproc; } > $o/node.log 2>&1; cat $o/node.log; cd $s/ts && PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware timeout -k 10 200 python $r/tests/hardware/team_sizes.py > $o/teams.log 2>&1; echo "teams exit $?"; cat $o/teams.log; for round in 1 2; do for side in t117 ts; do cd $s/$side && mkdir -p $o/$side$round && for part in "GM_01_vector_add - n=100000" "E_functions E1_floor n=100000" "L1_reduction L1_048_mean_reduction batch=1,dim1=1,dim2=1" "L1_040_layernorm - batch=10,features=10,dim1=10,dim2=10" "L1_reduction L1_051_argmax_over_a_dimension batch=100,dim1=100,dim2=100" "L1_047_sum_over_a_dimension - batch=100,dim1=100,dim2=100" "E_functions E2_gamma n=10000" "L1_026_gelu - batch=10,dim=10"; do set -- $part; p=""; [ $2 = - ] || p="--bench-problem $2"; PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 100 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/$1 $p --bench-set $3 --bench-places neon --bench-languages krn,krn_library --timeout 90 -q -W ignore --bench-compile-seconds 80 --bench-json $o/$side$round/ --bench-session settled:$side:$round:0 >> $o/$side$round.log 2>&1; echo "$side $round $1 $2 exit $?"; done; done; done; grep -h -o "\"status\": \"[a-z]*\"" $o/t*/*.json | sort | uniq -c' '''

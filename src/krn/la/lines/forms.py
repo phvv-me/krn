@@ -3,7 +3,7 @@ from functools import partial
 
 from ... import Tile, math
 from ... import types as T
-from .constants import AT_HIGHEST, AT_LOWEST, AT_MEAN, AT_ZERO
+from .constants import AT_HIGHEST, AT_LOWEST, AT_MEAN, AT_ZERO, Center
 from .defaults import origin, unit
 from .kinds import Scale
 from .mean_abs import MeanAbs
@@ -13,7 +13,7 @@ from .rms import Rms
 from .unit import Unit
 from .vector_norm import norm
 
-CENTERS: Mapping[Statistic, int] = {origin: AT_ZERO, math.mean: AT_MEAN, math.amin: AT_LOWEST, math.amax: AT_HIGHEST}
+CENTERS: Mapping[Statistic, Center] = {origin: AT_ZERO, math.mean: AT_MEAN, math.amin: AT_LOWEST, math.amax: AT_HIGHEST}
 SCALES: Mapping[Statistic, type[Scale]] = {
     unit: Unit,
     math.rms: Rms,
@@ -25,7 +25,7 @@ SCALES: Mapping[Statistic, type[Scale]] = {
 type Statistic = Callable[..., Tile | T.Scalar]
 
 
-def chunk_forms(center: Statistic, scale: Statistic) -> tuple[int, Scale]:
+def chunk_forms(center: Statistic, scale: Statistic) -> tuple[Center, Scale]:
     """The code of a center and the chunk form of a scale."""
     middle = _listed(center, CENTERS)
     base, keywords = _keywords(scale)

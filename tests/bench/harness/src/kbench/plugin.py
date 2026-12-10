@@ -6,7 +6,6 @@ It registers under the `pytest11` entry point, so `pytest <examples> --bench-jso
 
 import ast
 import fcntl
-import functools
 import gc
 import importlib.util
 import logging
@@ -17,6 +16,7 @@ import signal
 import sys
 import threading
 import time
+import tomllib
 from collections.abc import Callable, Generator, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import asdict, replace
@@ -24,17 +24,19 @@ from datetime import UTC, datetime
 from functools import partial
 from itertools import product
 from pathlib import Path
-from types import FrameType, SimpleNamespace
+from types import FrameType, ModuleType
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
 from _pytest.outcomes import Failed
 
-from . import languages, scaling
+from . import languages, resume, scaling
 from ._values import value
 from .callee import Callee
-from .common import SET, Common, is_version
+from .capacity import host_memory_budget
+from .common import MEMORY_SHARE, SET, Common, is_version
+from .constants import CACHE
 from .data import Data
 from .foreign import Run
 from .harness import Harness
@@ -42,9 +44,11 @@ from .host import FOREIGN, UNKNOWN_MACHINE, Host, Machine, default
 from .marker import BENCH
 from .memory import Watch
 from .placement import UNPLACED, Call, Placement, Probe, RanOn
-from .profile import ProfileFields
-from .protocol import Measurement, Protocol
-from .records import Recorder, Row, Session, exceeded, source_sha256, write_json
+from .precision import subbyte
+from .profile import ProfileFields, artifact_path
+from .protocol import Measurement, Protocol, Unfinishable
+from .records import Recorder, Row, Session, exceeded, write_json
+from .sources import version_source
 from .tokens import Tokens, measure, size_geomean
 
 if TYPE_CHECKING:
@@ -64,12 +68,12 @@ class MachineLock:
     other's timing and exhaust its memory. It is held until `release`, and the kernel drops it with the descriptor even
     if the session dies."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, report: Callable[[str], None]) -> None:
         self._file = path.open("a")
         try:
             fcntl.flock(self._file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            log.info("waiting for the benchmark machine lock %s, which another session on this host holds", path)
+            report(f"Waiting for another benchmark session on this host to release {path}")
             fcntl.flock(self._file, fcntl.LOCK_EX)
 
     def release(self) -> None:
@@ -80,10 +84,12 @@ class Overrun(Failed):
     """A benchmark phase outlived its bound. It is a `Failed`, which pytest reports as that phase's failure and whose
     teardown pytest catches, so the fixtures after it still tear down. No `except Exception` swallows it.
 
-    reason: the row's error, the bound and what it bounded (`exceeded 3 s in the run`)."""
+    reason: the row's error, the bound and what it bounded (`exceeded 3 s in the run`), then the projection that ended
+    a series before the bound did (`Unfinishable`)."""
 
-    def __init__(self, seconds: float, bound: str) -> None:
-        self.reason = f"{exceeded(seconds)} in the {bound}"
+    def __init__(self, seconds: float, bound: str, projection: str | None = None) -> None:
+        self.seconds = seconds
+        self.reason = ", ".join(filter(None, (f"{exceeded(seconds)} in the {bound}", projection)))
         super().__init__(self.reason)
 
 
@@ -147,7 +153,8 @@ def _abandon(item: pytest.Item, overrun: Overrun) -> None:
 
     The item is recorded as `timeout` and the rows are kept; the interpreter cannot unwind a thread waiting in native
     code, so the process exits at once."""
-    item.config.stash[RECORDER].add(_row(item, "timeout", f"{overrun.reason}, stuck in native code"))
+    failure = _row(item, "timeout", f"{overrun.reason}, stuck in native code")
+    item.config.stash[RECORDER].add(_cleanup_failure(item, failure))
     _keep(item.config)
     log.error("%s stuck %.0f s past its timeout in native code; the session ends", item.nodeid, STUCK_SECONDS)
     os._exit(STUCK_EXIT)
@@ -221,7 +228,7 @@ class Case:
             None if derive is None else pkgutil.resolve_name(derive),
             self.compiling,
         )
-        self.data = Data(_common(item), cell.size, cell.kind)
+        self.data = _drawn(item, cell)
         self.host = host
         self.run: Run | None = None
 
@@ -240,6 +247,8 @@ class Place[D]:
     index: int
     label: str
     device: D
+    host: Host | None = None
+    revision: Callable[[], str | None] | None = None
 
 
 @value
@@ -257,17 +266,22 @@ class Cell[D]:
         """The item's id: its problem in a family, then its size class, type and device, after the language where it
         is not the file's `own`."""
         language = None if self.language == own else self.language
-        parts = (self.problem, language, self.size, self.kind, self.place and self.place.label)
-        return "-".join(part for part in parts if part)
+        place = self.place.label if self.place is not None else None
+        return "-".join(filter(None, (self.problem, language, self.size, self.kind, place)))
 
 
 RECORDER = pytest.StashKey[Recorder]()
+DRAWN = pytest.StashKey[tuple[tuple[Path, str | None, int, str, str | None], Data] | None]()
+RESUME_KEY = pytest.StashKey[str]()
+RESUMED = pytest.StashKey[int]()
+MATCHED_CASE = pytest.StashKey[bool]()
+CHECKPOINT = pytest.StashKey[resume.Checkpoint]()
 RESULT = pytest.StashKey[Path]()
-DEVICES = pytest.StashKey[
-    tuple[tuple[str, object], ...]
-]()  # (label, device) pairs a session's conftest lists, in order
+DEVICES = pytest.StashKey[tuple[Place | tuple[str, object], ...]]()
 CASE = pytest.StashKey[Case]()
-RAN = pytest.StashKey[set[tuple[Path, str]]]()  # the version files, with their languages, a test of this session ran
+RAN = pytest.StashKey[set[tuple[Path, str, int | None]]]()
+COLLECTED_SOURCE = pytest.StashKey[dict[Path, tuple[str, str, Tokens]]]()
+ORACLE_STATUS = pytest.StashKey[str]()
 LOCK = pytest.StashKey[MachineLock]()
 MACHINE = pytest.StashKey[Machine]()
 TIMEOUT = pytest.StashKey[float]()
@@ -277,13 +291,18 @@ ROW = pytest.StashKey[Row]()
 WATCH = pytest.StashKey[Watch]()  # the device memory watch of an item that runs in this process
 
 
-class NamedRefusal(pytest.skip.Exception):
+# pytest publishes its skip exception on the function. Its runtime base is a class.
+class CapacityLimit(pytest.skip.Exception):  # ty: ignore[unsupported-base]
+    """A benchmark could not fit within the run's memory budget."""
+
+
+class NamedRefusal(pytest.skip.Exception):  # ty: ignore[unsupported-base]
     """Raised by a version after it asserts a refusal by name: krn refused the kernel with a named error, or the device
     cannot hold the example's warp. Its row is `unsupported` with the refusal as the reason, never a pass."""
 
     @staticmethod
     @contextmanager
-    def on(error: type[Exception], *, phrase: str, reason: str) -> Iterator[None]:
+    def on(error: type[Exception], *, phrase: str, reason: str) -> Generator[None]:
         """Refuse by name where the version's own toolchain refuses the device.
 
         An `error` whose text holds `phrase` becomes the refusal `reason`; any other error passes through."""
@@ -316,6 +335,11 @@ class Version(pytest.Module):
             if not isinstance(cause := error.__cause__, ImportError):
                 raise
             yield from _refused(self, f"{cause.name or cause} is not installed in this environment")
+        except RuntimeError as error:
+            cause = error.__cause__
+            if not isinstance(cause, OSError) or not str(error).startswith("Failed to load the shared library "):
+                raise
+            yield from _refused(self, f"{error}: {cause}")
 
     def _unsupported(self) -> str | None:
         common = Common.load(self.path.parent)
@@ -352,7 +376,10 @@ def _refused(collector: pytest.Module, reason: str) -> list[pytest.Function]:
 
 def _stubs(collector: pytest.Module, name: str, function: Callable[..., None]) -> list[pytest.Function]:
     """The items of a version file that is not imported: `function` under `name`, once per cell."""
-    collector.obj = SimpleNamespace(**{name: function})
+    module = ModuleType(collector.nodeid)
+    module.__file__ = str(collector.path)
+    setattr(module, name, function)
+    collector.obj = module
     return _items(collector, name, function)
 
 
@@ -376,7 +403,19 @@ def _foreign(case: Case) -> None:
     case.run.verify(case.data)
 
 
+NATIVE_PRECISION = pytest.StashKey[bool]()
+PRECISION_ERROR = pytest.StashKey[str]()
+MARK_NAMES = pytest.StashKey[set[str]]()
+LEADERBOARD_FORMATS = pytest.StashKey[tuple[str, ...]]()
+LEADERBOARD_SIZES = pytest.StashKey[tuple[int, ...]]()
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--bench-operation", help="collect cases belonging to this leaderboard operation")
+    parser.addoption("--bench-problem", help="collect the named manifest problem")
+    parser.addoption(
+        "--leaderboard", action="store_true", help="use the formats and sizes configured for the leaderboard"
+    )
     parser.addoption(
         "--bench-json",
         metavar="PATH",
@@ -391,8 +430,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--bench-languages",
         metavar="LANG,...",
-        help="run only the versions of these languages, comma-separated with no spaces (a -k expression with spaces "
-        "does not survive a task's passthrough); each unsupported or unimportable one still gets its own refused row",
+        help="run only the versions of these languages, comma-separated with no spaces; each unsupported or "
+        "unimportable one still gets its own refused row",
     )
     parser.addoption(
         "--bench-places",
@@ -415,10 +454,22 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
     parser.addoption(
         "--bench-session",
+        type=Session.parse,
         metavar="CAMPAIGN:ENVIRONMENT:REPLICATE:ORDER",
-        help="the campaign session this process is, which every row carries; the campaign runner sets it",
+        help="the campaign and environment names followed by integer replicate and order, recorded with every row",
+    )
+    parser.addoption(
+        "--bench-resume",
+        action="store_true",
+        help="reuse verified cells, of every language, in the leaderboard output directory for the same target, code "
+        "and replicate",
     )
     parser.addoption("--bench-no-lock", action="store_true", help="skip the machine lock, for tests")
+    parser.addoption(
+        "--bench-run-seconds",
+        type=float,
+        help="bound the complete timing protocol on this machine, including its cache flushes and warmup",
+    )
     parser.addoption(
         "--bench-compile-seconds",
         type=float,
@@ -428,14 +479,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--bench-size",
         metavar="CLASS,...",
-        help="run exactly these size classes (small, mid, kb), comma-separated, in place of small and the timed size "
-        "the device memory allows; an example without one has no item for it",
+        help="run decades (side lengths 1 through 1,000,000) or comma-separated size classes",
     )
     parser.addoption(
         "--bench-set",
         metavar="AXIS=EXTENT,...",
-        help="run one size this run names: the example's largest size class with these sizes over it, a row sized "
-        "set:<axis>=<extent>,...; an axis the example lacks is refused",
+        help="override dimensions of the largest size class. A family runs the problems that have every named axis",
     )
     parser.addoption(
         "--bench-seed",
@@ -445,45 +494,203 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    if config.getoption("leaderboard"):
+        if any(config.getoption(name) for name in ("bench_grid", "bench_ladder", "bench_set", "bench_size")):
+            raise pytest.UsageError("--leaderboard selects its own size sweep")
+        if config.getoption("bench_languages") is None:
+            config.option.bench_languages = "krn"
+    # A version whose import raises (Tilus on Python 3.14) fails its own file, reported and exiting 1, not the board
+    config.option.continue_on_collection_errors = True
     os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
-    # Triton's autotuner keeps its choice on disk, as Helion's does: a campaign's unrecorded first round tunes, and the
-    # recorded rounds, held to the 10 s compile bound, read the choice back instead of tuning again
+    # Triton and Helion keep tuned choices on disk, Helion's in Inductor's cache, for the recorded rounds to read back
     os.environ.setdefault("TRITON_CACHE_AUTOTUNING", "1")
+    os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", str(CACHE / "inductor"))
     config.addinivalue_line("markers", f"{BENCH}: the test of a benchmark version file, which `@setup` marks")
     config.stash[RECORDER] = Recorder()
-    lifted = config.getoption("bench_compile_seconds")
-    config.stash[PROTOCOL] = Protocol() if lifted is None else Protocol(compile_seconds=lifted)
+    protocol = Protocol()
+    compile_seconds = config.getoption("bench_compile_seconds")
+    run_seconds = config.getoption("bench_run_seconds")
+    config.stash[PROTOCOL] = replace(
+        protocol,
+        compile_seconds=protocol.compile_seconds if compile_seconds is None else compile_seconds,
+        run_seconds=protocol.run_seconds if run_seconds is None else run_seconds,
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Keep the items of the languages `--bench-languages` names, and deselect the rest by name."""
-    if (chosen := config.getoption("bench_languages")) is None:
-        return
-    wanted = set(chosen.split(","))
-    kept = [item for item in items if (cell := cell_of(item)) is None or cell.language in wanted]
-    deselected = [item for item in items if item not in kept]
-    items[:] = kept
-    config.hook.pytest_deselected(items=deselected)
+    """Keep the items of the languages `--bench-languages` names, deselecting the rest by name, then run the items of
+    one problem, size class and type together, every language and device of it in a row, so they share its data
+    (`_drawn`); the groups keep the order they first appear in."""
+    if (chosen := config.getoption("bench_languages")) is not None:
+        wanted = set(chosen.split(","))
+        kept = [item for item in items if (cell := cell_of(item)) is None or cell.language in wanted]
+        config.hook.pytest_deselected(items=[item for item in items if item not in kept])
+        items[:] = kept
+    groups: dict[tuple[Path, str | None, str, str | None] | pytest.Item, list[pytest.Item]] = {}
+    for item in items:
+        cell = cell_of(item)
+        groups.setdefault(item if cell is None else (item.path.parent, cell.problem, cell.size, cell.kind), []).append(
+            item
+        )
+    items[:] = [item for group in groups.values() for item in group]
+
+
+def _drawn(item: pytest.Item, cell: Cell) -> Data:
+    """The data of `cell`, drawn by the first item of its group (`pytest_collection_modifyitems`) and reused, findings
+    cleared, by the others while no version wrote into its inputs. The last group's arrays go before a new draw, so a
+    session holds one group's at a time, as it held one item's."""
+    common = _common(item)
+    key = (common.folder, common.problem, common.seed, cell.size, cell.kind)
+    held = item.config.stash.get(DRAWN, None)
+    if held is not None and held[0] == key and (data := held[1].reused()) is not None:
+        return data
+    item.config.stash[DRAWN] = None
+    data = Data(common, cell.size, cell.kind)
+    item.config.stash[DRAWN] = key, data
+    return data
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
     """Hold the machine lock from collection on, once a benchmark item exists, so that another benchmark session on this
     host waits for it. A session of other tests takes no lock."""
-    if session.config.getoption("bench_no_lock") or LOCK in session.config.stash:
-        return
-    if any(cell_of(item) is not None for item in session.items):
-        session.config.stash[LOCK] = MachineLock(LOCK_PATH)
+    config = session.config
+    if config.stash.get(MATCHED_CASE, True) is False and not session.testsfailed:
+        filters = [
+            f"--{name.replace('_', '-')}={value}"
+            for name in ("bench_problem", "bench_operation", "bench_set", "bench_size")
+            if (value := config.getoption(name))
+        ]
+        raise pytest.UsageError(f"no leaderboard case matches {' '.join(filters)}")
+    restart = config.getoption("bench_resume")
+    destination = config.getoption("bench_json")
+    if restart and not destination:
+        raise pytest.UsageError("--bench-resume needs a receipt destination (--bench-json)")
+    sources = {}
+    if destination and not config.getoption("bench_profile") and (restart or not config.option.collectonly):
+        sources = _pin_resume_keys(session)
+        if (root := os.environ.get("MB_CHECKPOINT")) and any(RESUME_KEY in item.stash for item in session.items):
+            config.stash[CHECKPOINT] = resume.Checkpoint(Path(root), resume.output_folder(destination))
+    if (
+        not config.option.collectonly
+        and not config.getoption("bench_no_lock")
+        and LOCK not in config.stash
+        and any(cell_of(item) is not None for item in session.items)
+    ):
+        terminal = session.config.pluginmanager.get_plugin("terminalreporter")
+
+        def report(message: str) -> None:
+            if terminal is None:
+                log.info(message)
+            else:
+                terminal.write_line(message)
+                terminal.flush()
+
+        config.stash[LOCK] = MachineLock(LOCK_PATH, report)
+    if restart and sources:
+        _resume_items(session, sources)
 
 
-def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.Collector | None:
-    """A version file: an underscore-named module, or a file of a language the host registry runs, in an example's
-    folder (`is_version`). Its language must be in the registry, so collection stops at a file naming an unknown one."""
+def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
+    """Bind each cell of a placed version, in any language, to the runtime loaded before the machine lock: its version
+    source, the environment's installed packages (`revision`) and the device. A board on a queue of short jobs (the
+    GH200's 30 minutes) continues every language's folder this way, not krn's alone."""
+    config = session.config
+    sources = {path: (entry, workload) for path, (entry, workload, _) in config.stash.get(COLLECTED_SOURCE, {}).items()}
+    inventory = tuple(
+        (p.label, p.host.machine.gpu) for p in config.stash.get(DEVICES, ()) if isinstance(p, Place) and p.host
+    )
+    settings = (asdict(config.stash[PROTOCOL]), str(config.getoption("bench_session")), inventory)
+    for item in session.items:
+        cell = cell_of(item)
+        if cell is None or cell.place is None or PRECISION_ERROR in item.stash:
+            continue
+        place = cell.place
+        if place.host is None or place.revision is None or (revision := place.revision()) is None:
+            continue
+        if item.path not in sources:
+            sources[item.path] = version_source(item.path)
+        machine = place.host.machine
+        common = _common(item)
+        item.stash[RESUME_KEY] = resume.digest(
+            sources[item.path],
+            item.path.parent.name,
+            item.path.name,
+            item.name,
+            common.seed,
+            settings,
+            revision,
+            place.label,
+            machine.name,
+            machine.vendor,
+            machine.cpu,
+            machine.gpu,
+            machine.index,
+            asdict(machine.cpu_allocation) if machine.kind == RanOn.CPU and machine.cpu_allocation else None,
+        )
+    return sources
+
+
+def _resume_items(session: pytest.Session, sources: dict[Path, tuple[str, str]]) -> None:
+    config = session.config
+    folder = resume.output_folder(config.getoption("bench_json"))
+    try:
+        checkpoint = config.stash.get(CHECKPOINT, None)
+        if checkpoint and not config.option.collectonly:
+            checkpoint.restore(folder)
+        attempts = resume.history(
+            folder, archived=checkpoint.files() if checkpoint and config.option.collectonly else ()
+        ).cells
+    except (ValueError, OSError) as error:
+        raise pytest.UsageError(f"could not read leaderboard receipts in {folder}: {error}") from error
+    current = {}
+    resumed = []
+    unseen = []
+    retries = []
+    for item in session.items:
+        key = item.stash.get(RESUME_KEY, None)
+        if key is None or key not in attempts:
+            unseen.append(item)
+            continue
+        stamp, verified = attempts[key]
+        if verified:
+            if item.path not in current:
+                current[item.path] = version_source(item.path)
+            if sources[item.path] == current[item.path]:
+                resumed.append(item)
+                continue
+        retries.append((stamp, item))
+    session.items[:] = [*unseen, *(item for _, item in sorted(retries, key=lambda pair: pair[0]))]
+    if resumed:
+        config.stash[RESUMED] = len(resumed)
+        config.hook.pytest_deselected(items=resumed)
+        if (terminal := config.pluginmanager.get_plugin("terminalreporter")) is not None:
+            terminal.write_line(f"Resumed {len(resumed)} verified leaderboard cells from {folder}")
+
+
+def pytest_collectstart(collector: pytest.Collector) -> None:
+    """Pin the code and its size before importing a version or waiting for the machine lock."""
+    if isinstance(collector, Version | Foreign) and not collector.config.option.collectonly:
+        sources = collector.config.stash.setdefault(COLLECTED_SOURCE, {})
+        if collector.path not in sources:
+            sources[collector.path] = (*version_source(collector.path), measure(collector.path))
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collect_file(
+    file_path: Path, parent: pytest.Collector
+) -> Generator[None, list[pytest.Collector], list[pytest.Collector]]:
+    """Use the benchmark collector once per version, even when pytest selects a Python file by path."""
+    collectors = yield
     if not is_version(file_path):
-        return None
-    languages.get(languages.language_of(file_path))
+        return collectors
+    own = languages.language_of(file_path)
+    languages.get(own)
+    chosen = parent.config.getoption("bench_languages")
+    if chosen is not None and set(chosen.split(",")).isdisjoint((own, *languages.derived(own))):
+        return []
     if file_path.suffix in FOREIGN:
-        return Foreign.from_parent(parent, path=file_path)
-    return Version.from_parent(parent, path=file_path)
+        return [Foreign.from_parent(parent, path=file_path)]
+    return [Version.from_parent(parent, path=file_path)]
 
 
 def pytest_pycollect_makeitem(
@@ -508,19 +715,54 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     folder = collector.path.parent
     own = languages.language_of(collector.path)
     timed = metafunc.definition.get_closest_marker(BENCH) is not None
-    places = _places(config) if timed and "device" in metafunc.fixturenames else [None]
+    explicit_device = timed and "device" in metafunc.fixturenames
+    refused_krn = config.getoption("leaderboard") and not timed and own == "krn"
+    places = _places(config) if explicit_device or refused_krn else _implicit_places(config, own)
     marked = []
-    for problem in Common.load(folder).problems or (None,):
-        common = Common.load(folder, problem)
-        if own in common.unsupported:
+    cases = Common.matching(
+        folder,
+        name=config.getoption("bench_problem"),
+        operation=config.getoption("bench_operation"),
+        dimensions=config.getoption("bench_set"),
+        presets=config.getoption("bench_size"),
+    )
+    config.stash[MATCHED_CASE] = config.stash.get(MATCHED_CASE, False) or bool(cases)
+    for common in cases:
+        problem = common.problem
+        if own in common.unsupported and not config.getoption("leaderboard"):
             continue
+        native = next(iter(common.inputs.values())).dtype
         runs = [own, *(name for name in languages.derived(own) if timed and name not in common.unsupported)]
         for language in runs:
-            kinds = [None, *common.types] if timed and language in common.typed else [None]
-            for size, kind, place in product(_default_sizes(common, config), kinds, places):
-                cell = Cell(language=language, size=size, kind=kind, place=place, problem=problem)
-                words = (cell.language, cell.size, cell.kind or "native", *common.topics, *filter(None, [problem]))
-                marked.append(pytest.param(cell, id=cell.label(own), marks=[mark(config, word) for word in words]))
+            kinds = [None, *common.types_for(language)]
+            if config.getoption("leaderboard"):
+                kinds = (
+                    [None]
+                    if common.native_only
+                    else [None if name == native else name for name in config.stash[LEADERBOARD_FORMATS]]
+                )
+            for place in places:
+                for size, kind in product(_default_sizes(common, config, place), kinds):
+                    cell = Cell(language=language, size=size, kind=kind, place=place, problem=problem)
+                    words = (
+                        cell.language,
+                        cell.size,
+                        kind or "native",
+                        kind or native,
+                        *common.topics,
+                        *filter(None, [problem]),
+                    )
+                    if common.operation:
+                        words = (*words, common.operation.lower())
+                    if config.getoption("leaderboard") and common.decade_axes:
+                        words = (*words, f"size_{common.at(size)[common.decade_axes[0]]}")
+                    if config.getoption("leaderboard") and common.fixed_size:
+                        words = (*words, "fixed_size")
+                    marked.append(
+                        pytest.param(
+                            cell, id=cell.label(own), marks=[mark(config, word) for word in dict.fromkeys(words)]
+                        )
+                    )
     metafunc.parametrize("cell", marked, indirect=True)
 
 
@@ -528,13 +770,34 @@ def _places(config: pytest.Config) -> list[Place | None]:
     """The devices the session's conftest lists under DEVICES, narrowed to the labels `--bench-places` names; one
     empty place where it lists none."""
     devices = config.stash.get(DEVICES, ())
-    places = [Place(index=index, label=label, device=device) for index, (label, device) in enumerate(devices)]
-    if devices and (named := config.getoption("--bench-places")):
-        places = [place for place in places if place.label in named.split(",")]
-        if not places:
-            labels = ", ".join(label for label, _ in devices)
-            raise pytest.UsageError(f"--bench-places={named} names none of the devices: {labels}")
-    return places or [None]
+    places = [
+        entry if isinstance(entry, Place) else Place(index=index, label=entry[0], device=entry[1])
+        for index, entry in enumerate(devices)
+    ]
+    if named := config.getoption("--bench-places"):
+        wanted = set(named.split(","))
+        if missing := wanted.difference(place.label for place in places):
+            labels = ", ".join(place.label for place in places)
+            raise pytest.UsageError(f"unknown --bench-places {', '.join(sorted(missing))}; available devices: {labels}")
+        places = [place for place in places if place.label in wanted]
+    return [*places] if places else [None]
+
+
+def _host(place: Place | None) -> Host:
+    return place.host if place is not None and place.host is not None else default()
+
+
+def _implicit_places(config: pytest.Config, language: str) -> list[Place | None]:
+    """The selected places a version that chooses its own device can actually use.
+
+    A CPU language runs on the default host when the session lists no CPU place, as on a GPU machine whose places are
+    its GPUs alone (board 8 lost every Numba row on the GH200 to an empty list, 2026-12-02)."""
+    if languages.get(language).clock is languages.Clock.CPU and config.stash.get(DEVICES, ()):
+        return [place for place in _places(config) if _host(place).machine.kind == RanOn.CPU][:1] or [None]
+    if not config.getoption("bench_places"):
+        return [None]
+    selected = _places(config)
+    return [place for place in selected if _host(place).machine.same_placement(default().machine)][:1]
 
 
 def cell_of(item: pytest.Item) -> Cell | None:
@@ -551,27 +814,45 @@ def _cell(item: pytest.Item) -> Cell:
     return cell
 
 
+def mark_precision(item: pytest.Item, cell: Cell, hardware_native: Callable[[str, str], bool]) -> None:
+    """Compute the precision decision at collection so selection and setup use the same result."""
+    common = _common(item)
+    dtype = cell.kind or next(iter(common.inputs.values())).dtype
+    if subbyte(dtype):
+        arch = _host(cell.place).machine.arch
+        if not hardware_native(dtype, arch):
+            item.stash[PRECISION_ERROR] = f"{arch} has no verified native {dtype} hardware support"
+        elif dtype not in common.native_kernels.get(cell.language, {}).get(arch, ()):
+            item.stash[PRECISION_ERROR] = f"{common.name} has no native {dtype} {cell.language} kernel for {arch}"
+        item.stash[NATIVE_PRECISION] = PRECISION_ERROR not in item.stash
+    if PRECISION_ERROR not in item.stash:
+        item.add_marker(mark(item.config, "native_dtype"))
+
+
 def mark(config: pytest.Config, word: str) -> pytest.MarkDecorator:
     """The mark named `word`, registered on first use, so `-m "krn and softmax and mid"` selects by language, topic,
     size and type."""
     name = re.sub(r"\W", "_", word)
-    config.addinivalue_line("markers", f"{name}: a benchmark item's language, size, type, topic or device")
+    registered = config.stash.setdefault(MARK_NAMES, set())
+    if name not in registered:
+        config.addinivalue_line("markers", f"{name}: a benchmark item's language, size, type, topic or device")
+        registered.add(name)
     return getattr(pytest.mark, name)
 
 
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> None:
-    """Record one row per benchmark item, once its teardown has reported. The verdict of its setup or call waits for
-    that report, so a teardown that overruns replaces it with `timeout` and the item keeps a single row."""
+    """Record one row after teardown, retaining both the first failure and any cleanup error."""
     if cell_of(item) is None or (call.when == "setup" and call.excinfo is None):
         return
     if call.when != "teardown":
         item.stash[ROW] = _verdict(item, call)
-    elif (overrun := _overrun(call)) is not None:
-        item.config.stash[RECORDER].add(_row(item, "timeout", overrun.reason))
-        _keep(item.config)
-    elif (row := item.stash.get(ROW, None)) is not None:
-        item.config.stash[RECORDER].add(row)
-        _keep(item.config)
+    else:
+        row = item.stash.get(ROW, None)
+        if call.excinfo is not None:
+            row = _cleanup_failure(item, _verdict(item, call))
+        if row is not None:
+            item.config.stash[RECORDER].add(row)
+            _keep(item.config)
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -588,25 +869,43 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Settings) -> bool | No
 def pytest_runtest_setup(item: pytest.Item) -> Generator[None]:
     """Bound a benchmark item's setup by the timeout, and start the watch of its device memory before any fixture runs,
     so the baseline is the memory the process held when the case began."""
-    if cell_of(item) is not None and (watch := _watch(item)) is not None:
+    cell = cell_of(item)
+    if cell is not None and MACHINE not in item.config.stash:
+        item.config.stash[MACHINE] = _host(cell.place).machine
+    if reason := item.stash.get(PRECISION_ERROR, None):
+        raise NamedRefusal(f"unsupported: {reason}, and sub-byte emulation is disabled for benchmarks")
+    if cell is not None and (watch := _watch(item)) is not None:
         item.stash[WATCH] = watch
-    with _bound(item, "setup"):
-        yield
+    try:
+        with _bound(item, "setup"):
+            yield
+    except MemoryError as error:
+        if cell_of(item) is None or not item.config.getoption("leaderboard"):
+            raise
+        raise CapacityLimit(f"allocator exhausted during setup: {error}") from error
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
     """Bound a benchmark item's body by the timeout (its inputs placed and its output checked; the first call inside it
     is bounded by the protocol's `compile_seconds`), then measure the call once the body passed, bounded by
-    `run_seconds`. Either overrun fails the call, so pytest reports it in the call's phase."""
+    `run_seconds`, or by its projection past them (`Unfinishable`). Either overrun fails the call, so pytest reports it
+    in the call's phase."""
     if cell_of(item) is None:
         yield
         return
     protocol = item.config.stash[PROTOCOL]
-    with _bound(item, "body"):
-        yield
-    with _bounded(item, protocol.run_seconds, "run"):
-        item.stash[ROW] = _measured(item)
+    try:
+        with _bound(item, "body"):
+            yield
+        with _bounded(item, protocol.run_seconds, "run"):
+            item.stash[ROW] = _measured(item)
+    except Unfinishable as projected:
+        raise Overrun(protocol.run_seconds, "run", projected.reason) from projected
+    except MemoryError as error:
+        if not item.config.getoption("leaderboard"):
+            raise
+        raise CapacityLimit(f"allocator exhausted during execution: {error}") from error
 
 
 @pytest.hookimpl(wrapper=True)
@@ -622,25 +921,29 @@ def pytest_runtest_teardown(item: pytest.Item) -> Generator[None]:
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
+    if session.exitstatus == pytest.ExitCode.NO_TESTS_COLLECTED and session.config.stash.get(RESUMED, 0):
+        session.exitstatus = pytest.ExitCode.OK
+    if session.config.option.collectonly:
+        return
     rows = session.config.stash[RECORDER].rows
     scaled = scaling.summaries(rows)
-    if (target := _result(session.config)) is not None:
-        write_json([*rows, *scaled], target)
+    if rows and (target := _result(session.config)) is not None:
+        archive = session.config.stash.get(CHECKPOINT, None)
+        write_json([*rows, *scaled], target, checkpoint=archive.output(target.name) if archive else None)
         log.info("wrote the benchmark rows to %s", target)
     if (lock := session.config.stash.get(LOCK, None)) is not None:
         lock.release()
 
 
-@pytest.fixture(scope="session")
-def host() -> Host:
-    """The host the runs measure on, whose clock and thermal guard time them."""
-    return default()
+@pytest.fixture
+def host(cell: Cell) -> Host:
+    """The host whose device runs this cell."""
+    return _host(cell.place)
 
 
-@pytest.fixture(scope="session")
-def machine(request: pytest.FixtureRequest, host: Host) -> Machine:
-    """The machine of the session, kept on the session for every row to name."""
-    request.config.stash[MACHINE] = host.machine
+@pytest.fixture
+def machine(host: Host) -> Machine:
+    """The machine running this cell."""
     return host.machine
 
 
@@ -656,13 +959,46 @@ def size_class(cell: Cell) -> str:
     return cell.size
 
 
+def _check_capacity(common: Common, cell: Cell, machine: Machine) -> None:
+    # The manifests count input/output traffic. Use a conservative share for operands, host references and temporaries.
+    sizes = common.at(cell.size)
+    moved = common.required_bytes(sizes)
+    host_budget = host_memory_budget()
+    budget = int(MEMORY_SHARE * min(machine.memory_bytes or host_budget, host_budget))
+    if moved > budget:
+        raise CapacityLimit(f"estimated {moved:.0f} bytes for {sizes}, budget {budget} bytes")
+
+
+def _admit_board(common: Common, cell: Cell, machine: Machine) -> None:
+    sizes = common.at(cell.size)
+    for axis, minimum in common.minimum_extent.items():
+        if sizes[axis] < minimum:
+            raise NamedRefusal(f"{axis}={sizes[axis]} requires at least {minimum}")
+    for axis, multiple in common.extent_multiple.items():
+        if sizes[axis] % multiple:
+            raise NamedRefusal(f"{axis}={sizes[axis]} requires a multiple of {multiple}")
+    for spec in common.inputs.values():
+        if spec.distribution == "codes" and any(sizes[axis] != common.largest[axis] for axis in spec.shape):
+            raise NamedRefusal(f"the exhaustive {spec.dtype} code input requires its declared shape")
+    if cell.language in common.unsupported:
+        raise NamedRefusal(common.unsupported[cell.language])
+    if cell.kind is not None and cell.kind not in common.types_for(cell.language):
+        raise NamedRefusal(f"no {cell.kind} implementation declared for {cell.language} on this problem")
+    _check_capacity(common, cell, machine)
+
+
 @pytest.fixture
 def case(request: pytest.FixtureRequest, cell: Cell, machine: Machine, host: Host) -> Case:
     """The run of this test, which the plugin keeps to record it. `machine` is set up so every row names the machine."""
+    if request.config.getoption("leaderboard"):
+        _admit_board(_common(request.node), cell, machine)
+    elif request.config.getoption("bench_size") == "decades":
+        _check_capacity(_common(request.node), cell, machine)
     ran = request.config.stash.setdefault(RAN, set())
-    run = (request.path, cell.language)
+    run = (request.path, cell.language, None if cell.place is None else cell.place.index)
     built = Case(item=request.node, cell=cell, host=host, cold=run not in ran)
-    ran.add(run)
+    if not built.data.empty_work:
+        ran.add(run)
     request.node.stash[CASE] = built
     return built
 
@@ -679,20 +1015,30 @@ def bench(case: Case) -> Bench:
     return case.bench
 
 
-def _default_sizes(common: Common, config: pytest.Config) -> tuple[str, ...]:
+def _default_sizes(common: Common, config: pytest.Config, place: Place | None) -> tuple[str, ...]:
     """The size classes a session runs for one example.
 
     They are `small` and the largest timed size the memory allows; exactly the classes `--bench-size` names that the
     example has; or the one size `--bench-set` names. Under `--bench-ladder` they are the rungs of the ladder that ends
     at the timed size, and nothing for an example without one; under `--bench-grid` the cells of its grid."""
+    if config.getoption("leaderboard"):
+        return (common.fixed_size,) if common.fixed_size else common.scaled_sizes(config.stash[LEADERBOARD_SIZES])
     if config.getoption("bench_grid"):
-        return common.cells(default().machine.memory_bytes)
+        return common.cells(_host(place).machine.memory_bytes)
     if (chosen := config.getoption("bench_set")) is not None:
-        common.at(SET + chosen)  # an axis the example lacks is refused at collection
+        try:
+            common.at(SET + chosen)
+        except ValueError as error:
+            raise pytest.UsageError(f"invalid --bench-set {chosen!r}: {error}") from error
         return (SET + chosen,)
-    if (named := config.getoption("bench_size")) is not None:
+    if (named := config.getoption("bench_size")) not in (None, "auto"):
+        if named == "decades":
+            try:
+                return common.decades()
+            except ValueError as error:
+                raise pytest.UsageError(str(error)) from error
         return tuple(name for name in named.split(",") if name in common.sizes)
-    timed = common.timed_size(default().machine.memory_bytes)
+    timed = common.timed_size(_host(place).machine.memory_bytes)
     if config.getoption("bench_ladder"):
         return tuple(common.ladder(timed))
     return tuple(dict.fromkeys(("small", timed)))
@@ -714,12 +1060,6 @@ def _missing_import(version: Path) -> str | None:
     return None
 
 
-@functools.cache
-def _tokens(version: Path) -> Tokens:
-    """The size of a version file, measured once for the size classes it runs at."""
-    return measure(version)
-
-
 def _device_label(item: pytest.Item, placed: Placement) -> str:
     """The name of the device an item ran on: the label the session's DEVICES gives it, else the name its records
     give."""
@@ -731,7 +1071,7 @@ def _device_index(item: pytest.Item, machine: Machine) -> int | None:
     """The position of the device an item runs on in the session's DEVICES, so each device of one machine is its own
     row; the machine's index for an item that takes no device."""
     place = _cell(item).place
-    return machine.index if place is None else place.index
+    return machine.index if place is None or place.host is not None else place.index
 
 
 def _watch(item: pytest.Item) -> Watch | None:
@@ -739,7 +1079,7 @@ def _watch(item: pytest.Item) -> Watch | None:
     device memory this process cannot read, and where the host reads no device memory."""
     if languages.get(_language(item)).clock is languages.Clock.CHILD:
         return None
-    host = default()
+    host = _host(_cell(item).place)
     host.timer.synchronize()  # the timer's flush buffer is made on first use, so it is built before the baseline
     memory = host.memory
     return None if memory is None else memory.watch()
@@ -757,25 +1097,38 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
     """The row of one item's run: its example, language, machine, size class and the file's sizes, with the verdict and
     the max error of its check when it ran one."""
     version = item.path
+    entry, workload, tokens = item.config.stash[COLLECTED_SOURCE][version]
+    try:
+        unchanged = (entry, workload) == version_source(version)
+    except FileNotFoundError, tomllib.TOMLDecodeError:
+        unchanged = False
     common = _common(item)
     cell = _cell(item)
     size_class = cell.size
     sizes = common.at(size_class)
-    machine = item.config.stash.get(MACHINE, UNKNOWN_MACHINE)
-    tokens = _tokens(version)
+    machine = _host(cell.place).machine
     case = item.stash.get(CASE, None)
     language = cell.language
-    placed = _placed(case, machine)
+    placed = UNPLACED if status == "empty" else _placed(case, machine)
+    first_call = None if case is None or status == "empty" else case.bench.first_call_ns
     return Row(
         arch=machine.arch,
-        bytes=common.work.moved(sizes, cell.kind),
+        bytes=case.data.work.bytes if case is not None else 0,
         cpu=machine.cpu,
+        cpu_allocation=machine.cpu_allocation if machine.kind == RanOn.CPU or placed.ran_on == RanOn.CPU else None,
         device=_device_label(item, placed),
         device_index=_device_index(item, machine),
+        empty_shape=case.data.empty_shape if case is not None and status == "empty" else None,
         error=error,
         example=common.name,
-        first_call_cold=None if case is None or case.bench.first_call_ns is None else case.cold,
-        first_call_ns=None if case is None else case.bench.first_call_ns,
+        folder=common.folder.name,
+        host_gpus=tuple(
+            name
+            for place in item.config.stash.get(DEVICES, ())
+            if isinstance(place, Place) and place.host is not None and (name := place.host.machine.gpu)
+        ),
+        first_call_cold=case.cold if case is not None and first_call is not None else None,
+        first_call_ns=first_call,
         flop=common.work.ops(sizes),
         gpu=machine.gpu,
         kernelbench_id=common.kernelbench_id,
@@ -788,9 +1141,22 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
         measured_at=datetime.now(UTC).isoformat(timespec="seconds"),
         peak_device_bytes=_peak_device_bytes(item, placed),
         ran_on=placed.ran_on,
+        requested_kind=(
+            machine.kind
+            if cell.place is not None or NATIVE_PRECISION in item.stash
+            else common.expected(language, machine.vendor)
+            if status == "empty"
+            else None
+        ),
+        native_precision=item.stash.get(NATIVE_PRECISION, None),
         size_class=size_class,
         dtype=cell.kind or next(iter(common.inputs.values())).dtype,
-        source_sha256=source_sha256(version),
+        input_revision=common.input_revision,
+        source_sha256=entry,
+        workload_sha256=workload if unchanged else None,
+        source_changed=not unchanged,
+        resume_sha256=item.stash.get(RESUME_KEY, None),
+        oracle_status=item.stash.get(ORACLE_STATUS, None),
         status=status,
         tokens_implementation=size_geomean(tokens.implementation),
         tokens_kernel=size_geomean(tokens.kernel),
@@ -799,7 +1165,7 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
         tokens_zstd=tokens.zstd_bytes,
         vendor=machine.vendor,
         seed=common.seed,
-        session=None if (session := item.config.getoption("--bench-session")) is None else Session.parse(session),
+        session=item.config.getoption("--bench-session"),
     )
 
 
@@ -838,15 +1204,22 @@ def _measured(item: pytest.Item) -> Row:
     and a verdict on the drift, the sample is never discarded. Under `--bench-profile` the row then takes the profile of
     that callee, which runs once more after the timing and carries the device counters."""
     case = item.stash.get(CASE, None)
+    if case is not None and case.data.empty_shape is not None:
+        item.stash[ORACLE_STATUS] = "empty"
+        return _row(item, "empty")
     status = "timed" if case is None or not case.data.checked else "loose" if case.data.loose else "correct"
     if (refusal := _misplaced(item, case)) is not None:
         return _row(item, "failed", refusal)
+    if case is not None and case.data.checked:
+        item.stash[ORACLE_STATUS] = status
     if case is None or (callee := _callee(item, case)) is None:
         return _row(item, status)
     if (watch := item.stash.get(WATCH, None)) is not None:
         watch.stop()  # its thread reads the device every millisecond, which no timed series may run beside
     protocol = item.config.stash[PROTOCOL]
-    harness = Harness.of(protocol, callee)
+    machine = _host(_cell(item).place).machine
+    allocation = machine.cpu_allocation if _placed(case, machine).ran_on == RanOn.CPU else None
+    harness = Harness.of(protocol, callee, cpu_allocation=allocation)
     measurement = protocol.measure(callee)
     stats = measurement.host
     work = case.data.work
@@ -882,20 +1255,16 @@ def _profile(item: pytest.Item, case: Case, callee: Callee[None]) -> ProfileFiel
     """The profile of the call the protocol timed, run once more inside one native window. A host with no window for the
     call, or a window that fails to open (mainboard raises ValueError when a tracer has no collector), names its reason
     in the row instead."""
+    receipt = _result(item.config)
+    artifact = None if receipt is None else artifact_path(receipt, item.nodeid)
     try:
-        window = case.host.profile(_language(item), callee, _artifact(item))
+        window = case.host.profile(_language(item), callee, artifact)
     except (RuntimeError, ValueError) as error:
         return ProfileFields.unavailable(error)
-    return ProfileFields.of(window, case.data.work)
-
-
-def _artifact(item: pytest.Item) -> Path | None:
-    """The file a profile is saved to: `<result stem>.profiles/<example>-<language>-<size>.json` beside the session's
-    result file, or None when the session names no result file."""
-    if (result := _result(item.config)) is None:
-        return None
-    name = f"{_common(item).name}-{_language(item)}-{_cell(item).size}.json"
-    return result.with_name(f"{result.stem}.profiles") / name
+    fields = ProfileFields.of(window, case.data.work)
+    if artifact is not None and receipt is not None and artifact.is_file():
+        return replace(fields, profile_artifact=artifact.relative_to(receipt.parent).as_posix())
+    return fields
 
 
 def _keep(config: pytest.Config) -> None:
@@ -903,9 +1272,8 @@ def _keep(config: pytest.Config) -> None:
     finished; the session's end writes them again with the scaling summaries."""
     if (target := _result(config)) is None:
         return
-    partial = target.with_name(target.name + ".partial")
-    write_json(config.stash[RECORDER].rows, partial)
-    partial.replace(target)
+    archive = config.stash.get(CHECKPOINT, None)
+    write_json(config.stash[RECORDER].rows, target, checkpoint=archive.output(target.name) if archive else None)
 
 
 def _result(config: pytest.Config) -> Path | None:
@@ -917,15 +1285,40 @@ def _result(config: pytest.Config) -> Path | None:
     return target
 
 
+def _cleanup_failure(item: pytest.Item, failure: Row) -> Row:
+    """Keep the first failure and completed measurements when cleanup also fails."""
+    previous = item.stash.get(ROW, None)
+    if previous is None:
+        return failure
+    return replace(
+        failure,
+        error=f"{previous.error}. Cleanup also failed with {failure.error}" if previous.error else failure.error,
+        status=previous.status if previous.status in {"failed", "timeout"} else failure.status,
+        bytes=previous.bytes,
+        device=previous.device,
+        ran_on=previous.ran_on,
+        first_call_cold=previous.first_call_cold,
+        first_call_ns=previous.first_call_ns,
+        oracle_status=previous.oracle_status or failure.oracle_status,
+        max_error=previous.max_error,
+        max_ulp=previous.max_ulp,
+        peak_device_bytes=previous.peak_device_bytes,
+    )
+
+
 def _verdict(item: pytest.Item, call: pytest.CallInfo[None]) -> Row:
-    """The row of a setup or call: the measured row of a passed call, else the status that the exception it raised
+    """The row of one phase: the measured row of a passed call, else the status that the exception it raised
     names. An overrun in any phase is `timeout`."""
     if call.excinfo is None:
         return item.stash[ROW]
     exc = call.excinfo.value
     match exc:
         case Overrun():
+            if call.when != "teardown":
+                item.stash[TIMEOUT] = min(item.stash.get(TIMEOUT, exc.seconds) or exc.seconds, exc.seconds)
             return _row(item, "timeout", exc.reason)
+        case CapacityLimit():
+            return _row(item, "capacity", _error_text(exc))
         case NamedRefusal():
             return _row(item, "unsupported", _error_text(exc))
         case pytest.skip.Exception() if getattr(item, "originalname", None) == UNSUPPORTED:
@@ -934,13 +1327,6 @@ def _verdict(item: pytest.Item, call: pytest.CallInfo[None]) -> Row:
             return _row(item, "skipped", _error_text(exc))
         case _:
             return _row(item, "failed", _error_text(exc))
-
-
-def _overrun(call: pytest.CallInfo[None]) -> Overrun | None:
-    """The overrun that ended a phase, or None when the phase ended any other way."""
-    if call.excinfo is not None and isinstance(exc := call.excinfo.value, Overrun):
-        return exc
-    return None
 
 
 def _language(item: pytest.Item) -> str:
@@ -967,11 +1353,16 @@ def _callee(item: pytest.Item, case: Case) -> Callee | None:
 def _misplaced(item: pytest.Item, case: Case | None) -> str | None:
     """Why a run is refused when its framework or driver says it ran on a device its language does not expect here: a
     silent CPU fallback is a failed row, not a slow one. A placement that no probe can read is no refusal."""
-    machine = item.config.stash.get(MACHINE, UNKNOWN_MACHINE)
+    cell = _cell(item)
+    machine = _host(cell.place).machine
     placed = _placed(case, machine)
     if placed.ran_on is RanOn.UNKNOWN:
         return None
-    expected = _common(item).expected(_language(item), machine.vendor)
+    expected = (
+        RanOn.of_kind(machine.kind)
+        if cell.place is not None or languages.get(cell.language).clock is languages.Clock.KRN
+        else _common(item).expected(cell.language, machine.vendor)
+    )
     if placed.ran_on == expected:
         return None
     return f"ran on {placed.ran_on}, expected {expected}"
@@ -999,11 +1390,10 @@ def _result_path(value: str, machine: Machine) -> Path:
     time it wrote and a short session id, so no run overwrites another. Any other value is the file itself, or a unique
     file beside it when that file exists. Missing folders are created."""
     target = Path(value)
-    is_folder = target.is_dir() or value.endswith(os.sep) or target.suffix != ".json"
-    if not is_folder and not target.exists():
+    folder = resume.output_folder(value)
+    if folder != target and not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         return target
-    folder = target if is_folder else target.parent
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     return folder / f"{machine.short_name}-{stamp}-{uuid4().hex[:8]}.json"

@@ -176,49 +176,53 @@ def test_cumsum_matches_numpy_on_every_device(
 ) -> None:
     rng = np.random.default_rng(481)
     for device in krn.devices():
-        if dtype is T.i32:
-            values = rng.integers(-50, 50, shape).astype(np.int32)
-        else:
-            values = (rng.standard_normal(shape) * 10).astype(np.float32)
-        out = krn.empty(shape, dtype=dtype, device=device)
-        blocks = (-(-shape[1] // tile[1]), -(-shape[0] // tile[0]))
-        launch = krn.Blocks(*blocks, threads=32)
-        if (refusal := REFUSES.get(device.target.arch)) is not None:
-            with pytest.raises((CaptureError, TargetError), match=refusal):
-                function[device](krn.tensor(values, device=device), out, launch=launch)
-            continue
-        function[device](krn.tensor(values, device=device), out, launch=launch)
-        want = reference(values, axis, exclusive)
-        if dtype is T.i32:
-            np.testing.assert_array_equal(out.numpy(), want, err_msg=f"{function.name} on {device}")
-        else:
-            bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(values), axis=axis)))
-            np.testing.assert_allclose(out.numpy(), want, rtol=1e-5, atol=bound, err_msg=f"{function.name} on {device}")
+        with device:
+            if dtype is T.i32:
+                values = rng.integers(-50, 50, shape).astype(np.int32)
+            else:
+                values = (rng.standard_normal(shape) * 10).astype(np.float32)
+            out = krn.empty(shape, dtype=dtype, device=device)
+            blocks = (-(-shape[1] // tile[1]), -(-shape[0] // tile[0]))
+            launch = krn.Blocks(*blocks, threads=32)
+            if (refusal := REFUSES.get(device.target.arch)) is not None:
+                with pytest.raises((CaptureError, TargetError), match=refusal):
+                    function(krn.tensor(values, device=device), out, launch=launch)
+                continue
+            function(krn.tensor(values, device=device), out, launch=launch)
+            want = reference(values, axis, exclusive)
+            if dtype is T.i32:
+                np.testing.assert_array_equal(out.numpy(), want, err_msg=f"{function.name} on {device}")
+            else:
+                bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(values), axis=axis)))
+                np.testing.assert_allclose(
+                    out.numpy(), want, rtol=1e-5, atol=bound, err_msg=f"{function.name} on {device}"
+                )
 
 
 def test_portable_float_cumsum_is_admitted_where_the_add_row_holds_and_refused_by_name_elsewhere() -> None:
     rng = np.random.default_rng(482)
     values = (rng.standard_normal((16, 8)) * 10).astype(np.float32)
     for device in krn.devices():
-        if device.target.warp_size != 32:
-            continue
-        portable = krn.Portable(targets=(device.target.arch,), dtypes=(T.f32,))
-        if canonical_refusal(device.target, F32, "cg.plus") is not None:
-            with (
-                krn.configure(reproducibility=krn.Reproducibility.PORTABLE, portable=portable),
-                pytest.raises((CaptureError, TargetError), match="reproducibility=portable"),
-            ):
-                f32_w8[device](
-                    krn.tensor(values, device=device),
-                    krn.empty((16, 8), dtype=T.f32, device=device),
-                    launch=krn.Blocks(1, 4, threads=32),
-                )
-            continue
-        out = krn.empty((16, 8), dtype=T.f32, device=device)
-        with krn.configure(reproducibility=krn.Reproducibility.PORTABLE, portable=portable):
-            f32_w8[device](krn.tensor(values, device=device), out, launch=krn.Blocks(1, 4, threads=32))
-        bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(values), axis=1)))
-        np.testing.assert_allclose(out.numpy(), np.cumsum(values, axis=1), rtol=1e-5, atol=bound)
+        with device:
+            if device.target.warp_size != 32:
+                continue
+            portable = krn.Portable(targets=(device.target.arch,), dtypes=(T.f32,))
+            if canonical_refusal(device.target, F32, "cg.plus") is not None:
+                with (
+                    krn.configure(reproducibility=krn.Reproducibility.PORTABLE, portable=portable),
+                    pytest.raises((CaptureError, TargetError), match="reproducibility=portable"),
+                ):
+                    f32_w8(
+                        krn.tensor(values, device=device),
+                        krn.empty((16, 8), dtype=T.f32, device=device),
+                        launch=krn.Blocks(1, 4, threads=32),
+                    )
+                continue
+            out = krn.empty((16, 8), dtype=T.f32, device=device)
+            with krn.configure(reproducibility=krn.Reproducibility.PORTABLE, portable=portable):
+                f32_w8(krn.tensor(values, device=device), out, launch=krn.Blocks(1, 4, threads=32))
+            bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(values), axis=1)))
+            np.testing.assert_allclose(out.numpy(), np.cumsum(values, axis=1), rtol=1e-5, atol=bound)
 
 
 @pytest.mark.parametrize(
@@ -230,64 +234,82 @@ def test_a_column_scan_under_portable_is_admitted_where_the_add_row_holds_and_re
     rng = np.random.default_rng(483)
     values = (rng.standard_normal((16, 8)) * 10).astype(np.float32)
     for device in krn.devices():
-        if (refusal := REFUSES.get(device.target.arch)) is not None:
-            with pytest.raises((CaptureError, TargetError), match=refusal):
-                function[device](
-                    krn.tensor(values, device=device),
-                    krn.empty((16, 8), dtype=T.f32, device=device),
-                    launch=krn.Blocks(2, 1, threads=32),
-                )
-            continue
-        portable = krn.Portable(targets=(device.target.arch,), dtypes=(T.f32,))
-        if canonical_refusal(device.target, F32, "cg.plus") is not None:
-            with (
-                krn.configure(reproducibility=krn.Reproducibility.PORTABLE, portable=portable),
-                pytest.raises((CaptureError, TargetError), match="reproducibility=portable"),
-            ):
-                function[device](
-                    krn.tensor(values, device=device),
-                    krn.empty((16, 8), dtype=T.f32, device=device),
-                    launch=krn.Blocks(2, 1, threads=32),
-                )
-            continue
-        out = krn.empty((16, 8), dtype=T.f32, device=device)
-        with krn.configure(reproducibility=krn.Reproducibility.PORTABLE, portable=portable):
-            function[device](krn.tensor(values, device=device), out, launch=krn.Blocks(2, 1, threads=32))
-        scaled = scale * values
-        bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(scaled), axis=0)))
-        np.testing.assert_allclose(
-            out.numpy(), np.cumsum(scaled, axis=0), rtol=1e-5, atol=bound, err_msg=f"{function.name} on {device}"
-        )
+        with device:
+            if (refusal := REFUSES.get(device.target.arch)) is not None:
+                with pytest.raises((CaptureError, TargetError), match=refusal):
+                    function(
+                        krn.tensor(values, device=device),
+                        krn.empty((16, 8), dtype=T.f32, device=device),
+                        launch=krn.Blocks(2, 1, threads=32),
+                    )
+                continue
+            portable = krn.Portable(targets=(device.target.arch,), dtypes=(T.f32,))
+            if canonical_refusal(device.target, F32, "cg.plus") is not None:
+                with (
+                    krn.configure(reproducibility=krn.Reproducibility.PORTABLE, portable=portable),
+                    pytest.raises((CaptureError, TargetError), match="reproducibility=portable"),
+                ):
+                    function(
+                        krn.tensor(values, device=device),
+                        krn.empty((16, 8), dtype=T.f32, device=device),
+                        launch=krn.Blocks(2, 1, threads=32),
+                    )
+                continue
+            out = krn.empty((16, 8), dtype=T.f32, device=device)
+            with krn.configure(reproducibility=krn.Reproducibility.PORTABLE, portable=portable):
+                function(krn.tensor(values, device=device), out, launch=krn.Blocks(2, 1, threads=32))
+            scaled = scale * values
+            bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(scaled), axis=0)))
+            np.testing.assert_allclose(
+                out.numpy(), np.cumsum(scaled, axis=0), rtol=1e-5, atol=bound, err_msg=f"{function.name} on {device}"
+            )
 
 
 def test_a_row_that_does_not_align_to_a_register_layout_matches_numpy_on_every_device() -> None:
     rng = np.random.default_rng(484)
     values = (rng.standard_normal((3, 13)) * 10).astype(np.float32)
     for device in krn.devices():
-        out = krn.empty(values.shape, dtype=T.f32, device=device)
-        launch = krn.Blocks(1, threads=39)
-        if (refusal := REFUSES.get(device.target.arch)) is not None:
-            with pytest.raises((CaptureError, TargetError), match=refusal):
-                f32_w13[device](krn.tensor(values, device=device), out, launch=launch)
-            continue
-        f32_w13[device](krn.tensor(values, device=device), out, launch=launch)
-        bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(values), axis=1)))
-        np.testing.assert_allclose(
-            out.numpy(), np.cumsum(values, axis=1), rtol=1e-5, atol=bound, err_msg=f"{f32_w13.name} on {device}"
-        )
+        with device:
+            out = krn.empty(values.shape, dtype=T.f32, device=device)
+            launch = krn.Blocks(1, threads=39)
+            if (refusal := REFUSES.get(device.target.arch)) is not None:
+                with pytest.raises((CaptureError, TargetError), match=refusal):
+                    f32_w13(krn.tensor(values, device=device), out, launch=launch)
+                continue
+            f32_w13(krn.tensor(values, device=device), out, launch=launch)
+            bound = 1e-5 * np.max(np.abs(np.cumsum(np.abs(values), axis=1)))
+            np.testing.assert_allclose(
+                out.numpy(), np.cumsum(values, axis=1), rtol=1e-5, atol=bound, err_msg=f"{f32_w13.name} on {device}"
+            )
 
 
 def test_other_ranks_and_axes_are_refused_by_name() -> None:
     for device in krn.devices():
-        with pytest.raises((CaptureError, TargetError), match="rank-2"):
-            f32_rank_three[device](
-                krn.tensor(np.zeros((8, 8, 2), np.float32), device=device),
-                krn.empty((8, 8, 2), dtype=T.f32, device=device),
-                launch=krn.Blocks(2, 2),
-            )
-        with pytest.raises((CaptureError, TargetError), match="out of range"):
-            f32_axis_two[device](
-                krn.tensor(np.zeros((8, 8), np.float32), device=device),
-                krn.empty((8, 8), dtype=T.f32, device=device),
-                launch=krn.Blocks(2, 2),
-            )
+        with device:
+            with pytest.raises((CaptureError, TargetError), match="rank-2"):
+                f32_rank_three(
+                    krn.tensor(np.zeros((8, 8, 2), np.float32), device=device),
+                    krn.empty((8, 8, 2), dtype=T.f32, device=device),
+                    launch=krn.Blocks(2, 2),
+                )
+            with pytest.raises((CaptureError, TargetError), match="out of range"):
+                f32_axis_two(
+                    krn.tensor(np.zeros((8, 8), np.float32), device=device),
+                    krn.empty((8, 8), dtype=T.f32, device=device),
+                    launch=krn.Blocks(2, 2),
+                )
+
+
+@kernel
+def scan_matrix(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+    out[:, :] = a[:, :].cumsum(axis=1)
+
+
+def test_grid_stride_scan_covers_every_row_of_a_ragged_matrix() -> None:
+    data = np.random.default_rng(326).integers(-7, 8, size=(101, 97)).astype(np.float32)
+    expected = np.cumsum(data, axis=1)
+    for device in krn.devices():
+        x = krn.tensor(data, device=device)
+        result = krn.empty(data.shape, dtype=T.f32, device=device)
+        scan_matrix(x, result)
+        np.testing.assert_array_equal(result.numpy(), expected, err_msg=device.target.arch)

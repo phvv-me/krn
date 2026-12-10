@@ -1,9 +1,12 @@
+operation = "Thread cooperation"
 # Correctness folder M2 (mbarrier phases): one shared mbarrier with 256 arrivals per phase. Each thread stores its value,
 # arrives and waits for phase one, doubles its value, then arrives and waits for phase two. Both phases must complete on
 # every thread, and the values must be the doubled inputs plus one. The order between the phases is NOT checked here: a
 # planted detection needs the shared-memory race checker, deferred by decision (manager ruling 2026-11-13). Inputs are
-# float32 values in [0, 1024); the host passes their integer parts as int32, so the check is exact. Targets without
+# float32 values in [0, 1024); krn converts the typed operands to int32 on the device, so the check is exact. Targets without
 # mbarrier (Apple, the CPU) refuse it by name.
+# The final block still contributes 256 arrivals at each phase. Only logical items produce output.
+decade_axes = ["items"]
 title = "Two phases of one shared mbarrier with 256 arrivals each: both complete on every thread, exact"
 topics = ["mbarrier", "phases", "arrive and wait", "sm_80"]
 seed = 20261113
@@ -32,7 +35,7 @@ bytes = "8 * items"
 source = "written for krn: mbarrier.init, then arrive and wait twice on one barrier, with the value doubled between the phases"
 
 [provenance.torch]
-source = "written for this folder: x * 2 + 1 on the int32 integer parts; torch has no mbarrier, so its two elementwise kernels in stream order stand in for the two barrier phases; the integer parts taken on the host, as the krn version takes them"
+source = "written for this folder: x * 2 + 1 on the int32 integer parts; torch has no mbarrier, so its two elementwise kernels in stream order stand in for the two barrier phases; the integer parts taken on the host"
 strictness = "bit exact: int32 arithmetic"
 
 [provenance.triton]
@@ -50,3 +53,8 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the 1-D tile loop of add.py over 256-item tiles (8 warps), each value doubled, then plus one; Helion exposes no mbarrier or shared memory, and each value stays in a register, so the two steps stand in for the two phases; no autotuning"
 strictness = "bit exact: int32 arithmetic"
+
+[types]
+names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn"]

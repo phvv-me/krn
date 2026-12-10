@@ -96,10 +96,11 @@ def portable(device: Device) -> Portable:
 
 def row_sums(device: Device, kernel_fn: Kernel, x: np.ndarray, width: int) -> np.ndarray | None:
     """The row sums of `x` on `device` under the current mode, or None when the device refuses the kernel by name."""
-    out = np.zeros((x.shape[0], 1), x.dtype)
-    if not ran(device, lambda: kernel_fn[device](x, out, launch=Tiles(x.shape, (1, width)))):
-        return None
-    return out.reshape(-1)
+    with device:
+        out = np.zeros((x.shape[0], 1), x.dtype)
+        if not ran(device, lambda: kernel_fn(x, out, launch=Tiles(x.shape, (1, width)))):
+            return None
+        return out.reshape(-1)
 
 
 def batched_row_sums(device: Device, kernel_fn: Kernel, x: np.ndarray, width: int, parts: int) -> np.ndarray | None:
@@ -112,12 +113,13 @@ def batched_row_sums(device: Device, kernel_fn: Kernel, x: np.ndarray, width: in
 
 def chain_sums(device: Device, x: np.ndarray, parts: int) -> np.ndarray:
     """The sequential float32 chain of `x`, launched as `parts` batches of rows."""
-    pieces = []
-    for part in np.array_split(x, parts):
-        piece = np.zeros(part.shape[0], np.float32)
-        sequential_row_sum[device](part, piece)
-        pieces.append(piece)
-    return np.concatenate(pieces)
+    with device:
+        pieces = []
+        for part in np.array_split(x, parts):
+            piece = np.zeros(part.shape[0], np.float32)
+            sequential_row_sum(part, piece)
+            pieces.append(piece)
+        return np.concatenate(pieces)
 
 
 def test_a_repeatable_float_row_sum_repeats_its_bits_and_stays_within_the_bound_on_every_device() -> None:
@@ -184,12 +186,13 @@ def test_a_portable_float_chain_is_bitwise_invariant_under_batch_split_or_refuse
 def test_a_portable_float_reduction_is_refused_by_name_on_every_device() -> None:
     x = ragged_rows(5)
     for device in krn.devices():
-        with configure(reproducibility=Reproducibility.PORTABLE, portable=portable(device)):
-            out = np.zeros((ROWS, 1), np.float32)
-            try:
-                float_row_sum_32[device](x, out, launch=Tiles(x.shape, (1, 32)))
-            except TargetError as error:
-                assert f"not available on {device.target.arch}" in str(error), str(error)
-                not_run(device, "portable float32 reduction")
-                continue
-        pytest.fail(f"a portable float32 reduction ran on {device.target.arch}")
+        with device:
+            with configure(reproducibility=Reproducibility.PORTABLE, portable=portable(device)):
+                out = np.zeros((ROWS, 1), np.float32)
+                try:
+                    float_row_sum_32(x, out, launch=Tiles(x.shape, (1, 32)))
+                except TargetError as error:
+                    assert f"not available on {device.target.arch}" in str(error), str(error)
+                    not_run(device, "portable float32 reduction")
+                    continue
+            pytest.fail(f"a portable float32 reduction ran on {device.target.arch}")

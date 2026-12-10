@@ -43,19 +43,21 @@ def test_metal_capture_of_an_untyped_kernel_without_a_rank_names_what_to_pass(de
 
 
 def test_metal_a_value_returned_from_a_kernel_annotated_none_is_refused_at_its_return(device) -> None:
-    x = krn.tensor(np.arange(4, dtype=np.float32), device=device)
-    with pytest.raises(CaptureError, match="`none_returns_array` is annotated `-> None`") as refused:
-        kernels.none_returns_array[device](x, launch=Items(4))
-    assert refused.value.span is not None and refused.value.span.line == marked_line("NONE-RETURN")
+    with device:
+        x = krn.tensor(np.arange(4, dtype=np.float32), device=device)
+        with pytest.raises(CaptureError, match="`none_returns_array` is annotated `-> None`") as refused:
+            kernels.none_returns_array(x, launch=Items(4))
+        assert refused.value.span is not None and refused.value.span.line == marked_line("NONE-RETURN")
 
 
 def test_metal_a_breakpoint_is_refused_at_its_line_with_python_and_xcode_remedies(device, monkeypatch) -> None:
-    if not device.target.arch.startswith("apple"):
-        pytest.skip("Metal refuses a breakpoint in a kernel; CUDA refuses it only without an attached debugger")
-    monkeypatch.delenv("PYTHONBREAKPOINT")
-    x = krn.tensor(np.arange(4, dtype=np.float32), device=device)
-    out = krn.empty(4, dtype=T.f32, device=device)
-    with pytest.raises(TargetError, match="breakpoint\\(\\) in breaks is not available on apple") as refused:
-        kernels.breaks[device](x, out, launch=Items(4))
-    assert refused.value.span is not None and refused.value.span.line == marked_line("BREAK-LINE")
-    assert "PYTHONBREAKPOINT=0" in str(refused.value) and "Xcode's GPU debugger" in str(refused.value)
+    with device:
+        if not device.target.arch.startswith("apple"):
+            pytest.skip("Metal refuses a breakpoint in a kernel; CUDA refuses it only without an attached debugger")
+        monkeypatch.delenv("PYTHONBREAKPOINT")
+        x = krn.tensor(np.arange(4, dtype=np.float32), device=device)
+        out = krn.empty(4, dtype=T.f32, device=device)
+        with pytest.raises(TargetError, match="breakpoint\\(\\) in breaks is not available on apple") as refused:
+            kernels.breaks(x, out, launch=Items(4))
+        assert refused.value.span is not None and refused.value.span.line == marked_line("BREAK-LINE")
+        assert "PYTHONBREAKPOINT=0" in str(refused.value) and "Xcode's GPU debugger" in str(refused.value)

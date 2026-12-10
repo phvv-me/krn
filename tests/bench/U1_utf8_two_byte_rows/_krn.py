@@ -22,10 +22,11 @@ def _strings(device, chars: np.ndarray, rows: int) -> S.Strings:
 
 
 def _decode(strings: S.Strings, first_bad, is_valid, characters, device) -> None:
-    rows = Items(is_valid.shape[0])
-    S.first_invalid_byte[device](strings, first_bad, launch=rows)
-    S.is_valid_utf8[device](strings, is_valid, launch=rows)
-    S.count_characters[device](strings, characters, launch=rows)
+    with device:
+        rows = Items(is_valid.shape[0])
+        S.first_invalid_byte(strings, first_bad, launch=rows)
+        S.is_valid_utf8(strings, is_valid, launch=rows)
+        S.count_characters(strings, characters, launch=rows)
 
 
 @setup

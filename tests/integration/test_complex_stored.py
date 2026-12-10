@@ -11,7 +11,7 @@ STORED_COMPLEX = np.dtype([("real", E4M3), ("imag", E4M3)])
 
 @kernel
 def turned(z: Vector[T.c16], wide: Vector[T.c64], out: Vector[T.c16]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         value = z[i].to(T.c64)
         wide[i] = value
         out[i] = (value * T.c64(0.0, 1.0) + 0.5).to(T.c16)
@@ -19,7 +19,7 @@ def turned(z: Vector[T.c16], wide: Vector[T.c64], out: Vector[T.c16]) -> None:
 
 @kernel
 def parts(z: Vector[T.c16], real: Vector[T.f8e4m3fn], imag: Vector[T.f32], swapped: Vector[T.c16]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         real[i] = z[i].real
         imag[i] = z[i].imag.to(T.f32)
         swapped[i] = T.c16(z[i].imag, z[i].real)
@@ -39,23 +39,25 @@ def test_a_c16_value_is_read_converted_and_stored_with_each_part_rounded_once_on
     exact = z["real"].astype(np.float32) + 1j * z["imag"].astype(np.float32)
     result = exact.astype(np.complex64) * np.complex64(1j) + np.float32(0.5)
     for device in krn.devices():
-        wide, out = np.zeros(256, np.complex64), np.zeros(256, STORED_COMPLEX)
-        turned[device](z, wide, out)
-        assert np.array_equal(wide, exact.astype(np.complex64)), device.target.arch
-        for name, part in (("real", result.real), ("imag", result.imag)):
-            codes = part.astype(E4M3).view(np.uint8)
-            assert np.array_equal(out[name].view(np.uint8), codes), (device.target.arch, name)
+        with device:
+            wide, out = np.zeros(256, np.complex64), np.zeros(256, STORED_COMPLEX)
+            turned(z, wide, out)
+            assert np.array_equal(wide, exact.astype(np.complex64)), device.target.arch
+            for name, part in (("real", result.real), ("imag", result.imag)):
+                codes = part.astype(E4M3).view(np.uint8)
+                assert np.array_equal(out[name].view(np.uint8), codes), (device.target.arch, name)
 
 
 def test_the_parts_of_a_c16_value_are_its_codes_and_two_codes_build_one_on_every_device() -> None:
     z = stored(64, 4)
     for device in krn.devices():
-        real, imag, swapped = np.zeros(64, E4M3), np.zeros(64, np.float32), np.zeros(64, STORED_COMPLEX)
-        parts[device](z, real, imag, swapped)
-        assert np.array_equal(real.view(np.uint8), z["real"].view(np.uint8)), device.target.arch
-        assert np.array_equal(imag, z["imag"].astype(np.float32)), device.target.arch
-        assert np.array_equal(swapped["real"].view(np.uint8), z["imag"].view(np.uint8)), device.target.arch
-        assert np.array_equal(swapped["imag"].view(np.uint8), z["real"].view(np.uint8)), device.target.arch
+        with device:
+            real, imag, swapped = np.zeros(64, E4M3), np.zeros(64, np.float32), np.zeros(64, STORED_COMPLEX)
+            parts(z, real, imag, swapped)
+            assert np.array_equal(real.view(np.uint8), z["real"].view(np.uint8)), device.target.arch
+            assert np.array_equal(imag, z["imag"].astype(np.float32)), device.target.arch
+            assert np.array_equal(swapped["real"].view(np.uint8), z["imag"].view(np.uint8)), device.target.arch
+            assert np.array_equal(swapped["imag"].view(np.uint8), z["real"].view(np.uint8)), device.target.arch
 
 
 E2M1 = ml_dtypes.float4_e2m1fn
@@ -66,7 +68,7 @@ NIBBLES = np.dtype([("nibbles", np.uint8)])
 def turned_in_a_byte(
     z: Vector[T.c8], wide: Vector[T.c64], out: Vector[T.c8], real: Vector[T.f4e2m1], imag: Vector[T.f32]
 ) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         value = z[i].to(T.c64)
         wide[i] = value
         out[i] = (value * T.c64(0.0, 1.0)).to(T.c8)
@@ -87,13 +89,14 @@ def test_a_c8_value_is_two_codes_in_one_byte_read_converted_and_stored_on_every_
     z = in_a_byte(real, imag)
     turned = (real + 1j * imag).astype(np.complex64) * np.complex64(1j)
     for device in krn.devices():
-        wide, out = np.zeros(256, np.complex64), np.zeros(256, NIBBLES)
-        low, high = np.zeros(256, E2M1), np.zeros(256, np.float32)
-        turned_in_a_byte[device](z, wide, out, low, high)
-        assert np.array_equal(wide.real, real) and np.array_equal(wide.imag, imag), device.target.arch
-        assert np.array_equal(low.view(np.uint8) & 15, z["nibbles"] & 15), device.target.arch
-        assert np.array_equal(high, imag), device.target.arch
-        stored = np.zeros(256, np.complex64)
-        stored.real = (out["nibbles"] & 15).view(E2M1).astype(np.float32)
-        stored.imag = (out["nibbles"] >> 4).view(E2M1).astype(np.float32)
-        assert np.array_equal(stored, turned), device.target.arch
+        with device:
+            wide, out = np.zeros(256, np.complex64), np.zeros(256, NIBBLES)
+            low, high = np.zeros(256, E2M1), np.zeros(256, np.float32)
+            turned_in_a_byte(z, wide, out, low, high)
+            assert np.array_equal(wide.real, real) and np.array_equal(wide.imag, imag), device.target.arch
+            assert np.array_equal(low.view(np.uint8) & 15, z["nibbles"] & 15), device.target.arch
+            assert np.array_equal(high, imag), device.target.arch
+            stored = np.zeros(256, np.complex64)
+            stored.real = (out["nibbles"] & 15).view(E2M1).astype(np.float32)
+            stored.imag = (out["nibbles"] >> 4).view(E2M1).astype(np.float32)
+            assert np.array_equal(stored, turned), device.target.arch

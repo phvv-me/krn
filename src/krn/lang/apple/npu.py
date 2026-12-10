@@ -23,7 +23,7 @@ from functools import cache
 
 from ..._internals.apple import ane
 from ..._internals.apple.ane import LOADED, Compilation, Program, Surface, programs, surface_of
-from ..._internals.metal_guards import metal_stream
+from ..._internals.metal_guards import metal_stream, product_stream
 from ...facts.targets import Apple
 from ...frontend.memory import Matrix
 from ...frontend.tensor import Tensor
@@ -67,7 +67,8 @@ def unavailable() -> str | None:
 
 def program(key: object, mil: str) -> Program:
     """The program of MIL text `mil`, compiled and loaded the first time `key` asks for it and kept until `LOADED`
-    others have been used since. A program the daemon refuses raises `Compilation` with its error text."""
+    others have been used since. Use `p.bind(named_inputs, named_outputs)` to obtain the port order for `p.evaluate`.
+    A program the daemon refuses raises `Compilation` with its error text."""
     return programs.get(key, lambda: mil)
 
 
@@ -76,13 +77,14 @@ def unload_all() -> None:
     programs.clear()
 
 
-def matmul_mil(m: int, k: int, n: int) -> str:
-    """The MIL of `c = a @ b` for float16 `a` (m, k) and `b` (k, n), both inputs of the program."""
+def matmul_mil(m: int, k: int, n: int, *, batches: int = 1) -> str:
+    """A native FP16 product over equally sized stacks of matrices."""
     return (
-        ane.MIL_HEADER + f"    func main<ios18>(tensor<fp16, [1, {m}, {k}]> a, tensor<fp16, [1, {k}, {n}]> b) {{\n"
+        ane.MIL_HEADER + f"    func main<ios18>(tensor<fp16, [{batches}, {m}, {k}]> a, "
+        f"tensor<fp16, [{batches}, {k}, {n}]> b) {{\n"
         '        bool tx = const()[name=string("tx"), val=bool(false)];\n'
         '        bool ty = const()[name=string("ty"), val=bool(false)];\n'
-        f"        tensor<fp16, [1, {m}, {n}]> c = matmul(transpose_x=tx, transpose_y=ty, x=a, y=b)"
+        f"        tensor<fp16, [{batches}, {m}, {n}]> c = matmul(transpose_x=tx, transpose_y=ty, x=a, y=b)"
         '[name=string("mm")];\n    } -> (c);\n}\n'
     )
 
@@ -105,11 +107,13 @@ def rows_of(m: int, n: int, k: int) -> int:
     devices that the measured splits fit (`NPU_LATENCY` a program, `GPU_LATENCY` a call, the rates above and
     `GPU_RATE`). 0 where the GPU alone is no more than `ADVANTAGE` slower than the best split, which the engine's
     latency decides for the small products."""
+    if m < LANE:
+        return 0
     work = 2 * k * n  # FLOP a row
-    split = m * work >= SPLIT_FLOP
+    split = m * work >= SPLIT_FLOP or m % LANE != 0 or m > EXTENT
     npu = {
         rows: NPU_LATENCY + rows * work / npu_rate(k, n) + (SPLIT_LATENCY if rows < m else 0.0)
-        for rows in (range(LANE, m + 1, LANE) if split else (m,))
+        for rows in (range(LANE, min(m, EXTENT) + 1, LANE) if split else (m,))
     }
     gpu = {rows: GPU_LATENCY + (m - rows) * work / GPU_RATE if rows < m else 0.0 for rows in npu}
     best = min(npu, key=lambda rows: max(npu[rows], gpu[rows]))
@@ -117,17 +121,19 @@ def rows_of(m: int, n: int, k: int) -> int:
     return best if max(npu[best], gpu[best]) * ADVANTAGE < alone else 0
 
 
-def refusal(a: Matrix, b: Matrix, out: Matrix) -> str | None:
+def refusal(a: Matrix, b: Matrix, out: Matrix | None) -> str | None:
     """Why the engine cannot multiply `a` by `b` into `out`, or None where it can."""
     if not isinstance(a.device.target, Apple):
         return f"the NPU is Apple's, and {a.device.target.arch} is not"
     if reason := unavailable():
         return reason
-    if (a.dtype, b.dtype, out.dtype) != (f16, f16, f16):
+    if a.dtype != f16 or b.dtype != f16 or (out is not None and out.dtype != f16):
         return "the NPU multiplies in float16, so it takes float16 operands and a float16 result"
+    if len(a.shape) != 2 or len(b.shape) != 2:
+        return "the NPU product requires two matrices"
     (m, k), n = a.shape, b.shape[1]
-    if max(m, n, k) > EXTENT or any(extent % LANE for extent in (m, n, k)):
-        return f"the NPU takes tensors up to {EXTENT} wide and high in whole rows of {LANE}, and this is {(m, n, k)}"
+    if m < LANE or min(n, k) < 1 or max(n, k) > EXTENT or n % LANE or k % LANE:
+        return f"the NPU needs at least {LANE} rows and widths divisible by {LANE} up to {EXTENT}, got {(m, n, k)}"
     return None
 
 
@@ -135,9 +141,9 @@ def matmul(
     a: Matrix, b: Matrix, out: Matrix | None = None, *, rows: int | None = None, stream: Stream | None = None
 ) -> Matrix:
     """`out = a @ b` for float16 matrices: the engine takes the first `rows` rows of the result, in place in the three
-    buffers, and MPS the rest at the same time on `stream` (the current one). `rows` is a multiple of `LANE` up to the
-    extent of `a` (the whole product on the engine alone), and by default the share `rows_of` models, which raises
-    `Declined` where the GPU alone is as fast. The call returns once the engine has finished; the GPU's rows are queued
+    buffers, and MPS the rest at the same time on `stream` (the current one). `rows` is a multiple of `LANE` up to
+    `min(a.shape[0], EXTENT)`. MPS can handle a longer or unaligned suffix. The default uses the share from
+    `rows_of` and raises `Declined` where the GPU alone is as fast. When the engine finishes, the GPU's rows are queued
     on the stream, as any kernel is. `out` is made when none is given."""
     return prepare(a, b, out, rows=rows, stream=stream)()
 
@@ -147,13 +153,13 @@ def prepare(
 ) -> Callable[[], Matrix]:
     """What `matmul` does for these matrices with the program loaded, the surfaces made and the GPU's share prepared:
     the call it returns takes no argument, runs the product and returns `out`."""
-    stream = stream or current_stream.get() or a.device.default_stream
+    if reason := refusal(a, b, out):
+        raise Declined(reason)
+    stream = product_stream(a, b, out, stream)
     if (queue := metal_stream(stream)) is None:
         raise Declined(f"the engine shares a product with a Metal queue, and a {type(stream).__name__} has none")
     if out is None:
         out = a.device._empty(f16, a.shape[0], b.shape[1])
-    if reason := refusal(a, b, out):
-        raise Declined(reason)
     (m, k), n = a.shape, b.shape[1]
     taken = rows_of(m, n, k) if rows is None else rows
     if rows is None and not taken:
@@ -161,13 +167,14 @@ def prepare(
             f"the GPU alone is as fast for a product of {(m, n, k)}: a program costs the NPU "
             f"{NPU_LATENCY * 1e3:.1f} ms whatever its size"
         )
-    if not 0 < taken <= m or taken % LANE:
-        raise Declined(f"the engine takes whole rows of {LANE} up to {m}, not {taken}")
-    surfaces = surface_of(a), surface_of(b), surface_of(out)
+    limit = min(m, EXTENT)
+    if not 0 < taken <= limit or taken % LANE:
+        raise Declined(f"the engine takes whole rows of {LANE} up to {limit}, not {taken}")
     try:
         loaded = programs.get((taken, k, n), lambda: matmul_mil(taken, k, n))
     except Compilation as refused:
         raise Declined(f"the daemon refused the product of {(m, n, k)}: {refused}") from None
+    ports = loaded.bind({"a": surface_of(a), "b": surface_of(b)}, {"c": surface_of(out)})
     gpu = mps.prepare(a, b, out, first=taken, stream=stream) if taken < m else None
     result = out
 
@@ -177,7 +184,7 @@ def prepare(
             gpu()
             queue.flush()
         try:
-            loaded.evaluate(surfaces[:2], surfaces[2:])
+            loaded.evaluate(*ports)
         except Compilation as refused:
             raise Declined(f"the daemon refused the product of {(m, n, k)}: {refused}") from None
         stream.produced((result,))
@@ -293,11 +300,15 @@ def prepare_graph(program: Net, *tensors: Tensor) -> Callable[[], None]:
         raise Declined(f"the daemon refused the graph: {refused}") from None
     count = len(program.inputs)
     outputs = tensors[count:]
+    ports = loaded.bind(
+        {f"v{id}": surface for id, surface in zip(program.inputs, surfaces[:count], strict=True)},
+        {f"v{id}": surface for id, surface in zip(program.outputs, surfaces[count:], strict=True)},
+    )
 
     def run() -> None:
         stream.record().wait()
         try:
-            loaded.evaluate(surfaces[:count], surfaces[count:])
+            loaded.evaluate(*ports)
         except Compilation as refused:
             raise Declined(f"the daemon refused the graph: {refused}") from None
         stream.produced(outputs)

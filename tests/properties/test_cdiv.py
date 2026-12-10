@@ -9,13 +9,13 @@ from krn import types as T
 
 @kernel
 def ceil_div_i32(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.cdiv(a[i], b[i])
 
 
 @kernel
 def ceil_div_u32(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.cdiv(a[i], b[i])
 
 
@@ -34,9 +34,10 @@ def test_signed_cdiv_equals_exact_ceiling_division_on_every_device(pairs: list[t
     b = np.array([p[1] for p in pairs], np.int32)
     want = [-((-x) // y) for x, y in pairs]
     for device in krn.devices():
-        out = np.zeros(a.size, np.int32)
-        ceil_div_i32[device](a, b, out, launch=Items(a.size))
-        np.testing.assert_array_equal(out, want)
+        with device:
+            out = np.zeros(a.size, np.int32)
+            ceil_div_i32(a, b, out, launch=Items(a.size))
+            np.testing.assert_array_equal(out, want)
 
 
 @settings(max_examples=25, deadline=None)
@@ -46,6 +47,7 @@ def test_unsigned_cdiv_equals_exact_ceiling_division_on_every_device(pairs: list
     b = np.array([p[1] for p in pairs], np.uint32)
     want = [-((-x) // y) for x, y in pairs]
     for device in krn.devices():
-        out = np.zeros(a.size, np.uint32)
-        ceil_div_u32[device](a, b, out, launch=Items(a.size))
-        np.testing.assert_array_equal(out, want)
+        with device:
+            out = np.zeros(a.size, np.uint32)
+            ceil_div_u32(a, b, out, launch=Items(a.size))
+            np.testing.assert_array_equal(out, want)

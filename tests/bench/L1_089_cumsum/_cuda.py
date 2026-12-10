@@ -1,4 +1,4 @@
-"""Cumulative sum along each row in numba-cuda: one block of 256 threads per row, the row walked in 1024-value chunks.
+"""Row cumulative sum in Numba-CUDA-MLIR: one block of 256 threads per row, the row walked in 1024-value chunks.
 Each thread scans its four consecutive values in registers, a warp scans the thread totals with shfl_up_sync, and one
 barrier per chunk publishes the eight warp totals, which every thread adds below its warp along with the row's carry.
 The warp totals alternate between two shared slots, so the next chunk never overwrites a total still being read. The
@@ -10,13 +10,8 @@ from functools import lru_cache
 
 import numpy as np
 import pytest
-
-try:
-    from numba_cuda_mlir import cuda
-except ImportError:
-    from numba import cuda
-
 from kbench import setup
+from numba_cuda_mlir import cuda
 
 THREADS = 256
 WARPS = THREADS // 32
@@ -85,6 +80,6 @@ def cumsum(x):
 @setup
 def check(data, bench):
     if not cuda.is_available():
-        pytest.skip("unsupported: numba-cuda needs a CUDA device here")
+        pytest.skip("unsupported: Numba-CUDA-MLIR needs a CUDA device here")
     (x,) = data.inputs
     data.check(bench(cumsum)(cuda.to_device(x)).copy_to_host())

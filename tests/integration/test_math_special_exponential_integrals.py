@@ -58,25 +58,25 @@ ORDER_GRID, X_GRID = ORDER_GRID[_KEEP], X_GRID[_KEEP]
 
 @kernel
 def exp1_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp1(x[i])
 
 
 @kernel
 def expi_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.expi(x[i])
 
 
 @kernel
 def expn_each[F: T.fp](n: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.expn(n[i], x[i])
 
 
 @kernel
 def sici_each[F: T.fp](x: Vector[F], si: Vector[F], ci: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         s, c = math.sici(x[i])
         si[i] = s
         ci[i] = c
@@ -84,7 +84,7 @@ def sici_each[F: T.fp](x: Vector[F], si: Vector[F], ci: Vector[F]) -> None:
 
 @kernel
 def shichi_each[F: T.fp](x: Vector[F], shi: Vector[F], chi: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         s, c = math.shichi(x[i])
         shi[i] = s
         chi[i] = c
@@ -92,7 +92,7 @@ def shichi_each[F: T.fp](x: Vector[F], shi: Vector[F], chi: Vector[F]) -> None:
 
 @kernel
 def spence_each[F: T.fp](z: Vector[F], out: Vector[F]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.spence(z[i])
 
 
@@ -126,10 +126,11 @@ def _assert_within_relative(got: np.ndarray, expected: np.ndarray, label: str) -
 
 def _run_each(kern, arrays, outputs: int, device, dtype) -> tuple[np.ndarray, ...]:
     """Launch a kernel over the arrays in the given float dtype, with `outputs` result arrays."""
-    args = tuple(a.astype(dtype) for a in arrays)
-    outs = tuple(np.zeros(arrays[0].size, dtype) for _ in range(outputs))
-    kern[device](*args, *outs, launch=Items(arrays[0].size))
-    return outs
+    with device:
+        args = tuple(a.astype(dtype) for a in arrays)
+        outs = tuple(np.zeros(arrays[0].size, dtype) for _ in range(outputs))
+        kern(*args, *outs, launch=Items(arrays[0].size))
+        return outs
 
 
 def _check_single(kern, reference, arrays, bound, magnitude, absolute, name) -> None:
@@ -222,13 +223,14 @@ def test_expn_excluded_points_match_mpmath_on_every_device() -> None:
     xs = np.array([row[1] for row in EXPN_MPMATH], np.float64)
     refs = np.array([float(row[2]) for row in EXPN_MPMATH], np.float64)
     for device in krn.devices():
-        out32 = np.zeros(orders.size, np.float32)
-        expn_each[device](orders.astype(np.float32), xs.astype(np.float32), out32, launch=Items(out32.size))
-        _assert_within_ulps(out32, refs.astype(np.float32), 14, f"expn constants float32 on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                expn_each[device](orders, xs, np.zeros(orders.size, np.float64), launch=Items(orders.size))
-            continue
-        out64 = np.zeros(orders.size, np.float64)
-        expn_each[device](orders, xs, out64, launch=Items(out64.size))
-        assert (np.abs(out64 - refs) <= 1e-12 * np.abs(refs)).all(), (device.target.arch, out64, refs)
+        with device:
+            out32 = np.zeros(orders.size, np.float32)
+            expn_each(orders.astype(np.float32), xs.astype(np.float32), out32, launch=Items(out32.size))
+            _assert_within_ulps(out32, refs.astype(np.float32), 14, f"expn constants float32 on {device.target.arch}")
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    expn_each(orders, xs, np.zeros(orders.size, np.float64), launch=Items(orders.size))
+                continue
+            out64 = np.zeros(orders.size, np.float64)
+            expn_each(orders, xs, out64, launch=Items(out64.size))
+            assert (np.abs(out64 - refs) <= 1e-12 * np.abs(refs)).all(), (device.target.arch, out64, refs)

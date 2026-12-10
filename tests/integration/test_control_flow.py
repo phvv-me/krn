@@ -7,7 +7,7 @@ from krn import types as T
 
 @kernel
 def collatz_steps(n: Vector[T.u32], steps: Vector[T.u32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         value = n[i]
         count = T.u32(0)
         while value != 1 and count < 1000:
@@ -44,15 +44,17 @@ def test_a_while_loop_with_a_branch_counts_its_steps_like_python_on_every_device
     n = np.arange(1, 1001, dtype=np.uint32)
     want = [collatz_reference(int(v)) for v in n]
     for device in krn.devices():
-        steps = np.zeros(n.size, np.uint32)
-        collatz_steps[device](n, steps, launch=Items(n.size))
-        np.testing.assert_array_equal(steps, want)
+        with device:
+            steps = np.zeros(n.size, np.uint32)
+            collatz_steps(n, steps, launch=Items(n.size))
+            np.testing.assert_array_equal(steps, want)
 
 
 def test_a_for_loop_that_breaks_at_its_first_hit_matches_python_on_every_device() -> None:
     x = np.random.default_rng(11).integers(1, 10_000, 500, dtype=np.uint32)
     want = [first_divisor_reference(int(v)) for v in x]
     for device in krn.devices():
-        out = np.zeros(x.size, np.int32)
-        first_divisor[device](x, out, launch=Items(x.size))
-        np.testing.assert_array_equal(out, want)
+        with device:
+            out = np.zeros(x.size, np.int32)
+            first_divisor(x, out, launch=Items(x.size))
+            np.testing.assert_array_equal(out, want)

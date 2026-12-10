@@ -57,42 +57,45 @@ def test_a_warp_uniform_branch_admits_a_warp_sum_on_every_device() -> None:
     """A warp of several lanes admits the warp sum under a uniform branch. The one-lane CPU warp (warp size 1) has no
     lanes to sum, so it refuses the sum by name, with the way out, and the launch never runs."""
     for device in krn.devices():
-        threads = 2 * device.target.warp_size
-        x = np.arange(1, threads + 1, dtype=np.float32)
-        for entry in (warp_zero_sums, uniform_local_sums):
-            out = np.zeros(threads, np.float32)
-            if device.target.warp_size == 1:
-                with pytest.raises(TargetError, match=r"one-lane warp(?s:.*)Instead: sum the tensor with"):
-                    entry[device](x, out, launch=Blocks(1, threads=threads))
-                continue
-            entry[device](x, out, launch=Blocks(1, threads=threads))
-            want = float(x[: device.target.warp_size].sum())
-            assert out[0] == want, (entry, device, out[0], want)
+        with device:
+            threads = 2 * device.target.warp_size
+            x = np.arange(1, threads + 1, dtype=np.float32)
+            for entry in (warp_zero_sums, uniform_local_sums):
+                out = np.zeros(threads, np.float32)
+                if device.target.warp_size == 1:
+                    with pytest.raises(TargetError, match=r"one-lane warp(?s:.*)Instead: sum the tensor with"):
+                        entry(x, out, launch=Blocks(1, threads=threads))
+                    continue
+                entry(x, out, launch=Blocks(1, threads=threads))
+                want = float(x[: device.target.warp_size].sum())
+                assert out[0] == want, (entry, device, out[0], want)
 
 
 def test_a_data_dependent_mask_names_its_participants_and_exchanges_on_every_device() -> None:
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = 2 * width
-        x = np.arange(1, threads + 1, dtype=np.float32)
-        out = np.zeros(threads, np.float32)
-        data_masked_exchange[device](x, out, launch=Blocks(1, threads=threads))
-        lanes = np.arange(threads)
-        partner = lanes - lanes % width + ((lanes % width) ^ 1) % width
-        np.testing.assert_array_equal(out, x[partner], err_msg=f"lane partners on {device}")
+        with device:
+            width = device.target.warp_size
+            threads = 2 * width
+            x = np.arange(1, threads + 1, dtype=np.float32)
+            out = np.zeros(threads, np.float32)
+            data_masked_exchange(x, out, launch=Blocks(1, threads=threads))
+            lanes = np.arange(threads)
+            partner = lanes - lanes % width + ((lanes % width) ^ 1) % width
+            np.testing.assert_array_equal(out, x[partner], err_msg=f"lane partners on {device}")
 
 
 def test_a_lane_vote_names_its_participants_under_a_lane_branch_on_every_device() -> None:
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = 2 * width
-        x = np.arange(1, threads + 1, dtype=np.float32)
-        out = np.zeros(threads, np.float32)
-        lane_vote_exchange[device](x, out, launch=Blocks(1, threads=threads))
-        lanes = np.arange(threads)
-        inside = lanes % width < 4
-        partner = lanes - lanes % width + ((lanes % width) ^ 1) % width
-        np.testing.assert_array_equal(out[inside], x[partner][inside], err_msg=f"lane vote on {device}")
+        with device:
+            width = device.target.warp_size
+            threads = 2 * width
+            x = np.arange(1, threads + 1, dtype=np.float32)
+            out = np.zeros(threads, np.float32)
+            lane_vote_exchange(x, out, launch=Blocks(1, threads=threads))
+            lanes = np.arange(threads)
+            inside = lanes % width < 4
+            partner = lanes - lanes % width + ((lanes % width) ^ 1) % width
+            np.testing.assert_array_equal(out[inside], x[partner][inside], err_msg=f"lane vote on {device}")
 
 
 def test_a_warp_sum_under_a_lane_branch_is_refused_by_name_on_every_device() -> None:

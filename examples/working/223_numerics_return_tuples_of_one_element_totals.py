@@ -25,10 +25,10 @@ log = logging.getLogger("223_numerics_return_tuples_of_one_element_totals")
 
 
 @kernel
-def sum_and_count(x: T.vu32, threshold: T.u32) -> tuple[T.vu32, T.vu32]:
+def sum_and_count(x, threshold: T.u32) -> tuple[T.vu32, T.vu32]:
     total = full(1, 0, dtype=T.u32)
     count = full(1, 0, dtype=T.u32)
-    for i in items(x.shape[0]):
+    for i in items(x):
         atomic.add(total, 0, x[i])
         if x[i] > threshold:
             atomic.add(count, 0, 1)
@@ -36,9 +36,9 @@ def sum_and_count(x: T.vu32, threshold: T.u32) -> tuple[T.vu32, T.vu32]:
 
 
 @kernel
-def total_twice(x: T.vu32) -> tuple[T.vu32, T.vu32]:
+def total_twice(x) -> tuple[T.vu32, T.vu32]:
     total = full(1, 0, dtype=T.u32)
-    for i in items(x.shape[0]):
+    for i in items(x):
         atomic.add(total, 0, x[i])
     return total, total
 
@@ -48,17 +48,18 @@ def main() -> None:
     values = rng.integers(0, 2**16, 5000, dtype=np.uint32)
     threshold = 40000
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        total, count = sum_and_count[device](krn.tensor(values, device=device), threshold)
-        assert total.item() == int(values.sum(dtype=np.uint64)), total.item()
-        assert count.item() == int(np.count_nonzero(values > threshold)), count.item()
-        log.info(
-            "%s sum %d and count %d above %d, as Python integers and numpy give",
-            level,
-            total.item(),
-            count.item(),
-            threshold,
-        )
+        with device:
+            level = f"[device {device.target.arch}]"
+            total, count = sum_and_count(krn.tensor(values), threshold)
+            assert total.item() == int(values.sum(dtype=np.uint64)), total.item()
+            assert count.item() == int(np.count_nonzero(values > threshold)), count.item()
+            log.info(
+                "%s sum %d and count %d above %d, as Python integers and numpy give",
+                level,
+                total.item(),
+                count.item(),
+                threshold,
+            )
 
     try:
         total_twice(values)

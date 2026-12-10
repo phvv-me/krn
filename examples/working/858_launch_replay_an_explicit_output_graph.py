@@ -2,8 +2,7 @@
 
 `device.graph(layer, x, h)` records the launch of `scale` once, with `h` as its output. The output is a tensor the
 caller allocated, which the graph borrows: each replay runs the recorded launch on the same two tensors and writes `h`
-again. After three replays `h` holds 3 times the input, bit for bit, on every GPU. The CPU backend records no graph
-yet, so the example runs on GPUs only. The input length 1003 is ragged against the block.
+again. After three replays `h` holds 3 times the input, bit for bit, on each CPU and GPU. The input length is 1003.
 
 Milestone: 8
 Topics: graphs, replay, borrowed explicit tensors, recorded launches
@@ -23,8 +22,8 @@ REPLAYS = 3
 
 
 @kernel
-def scale(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def scale(x, out) -> None:
+    for i in items(x):
         out[i] = x[i] * 3
 
 
@@ -35,7 +34,7 @@ def layer(x: Vector[T.f32], h: Vector[T.f32]) -> None:
 
 def main() -> None:
     source = np.arange(1003, dtype=np.float32)
-    for device in (card for card in krn.devices() if card.kind == "gpu"):
+    for device in krn.devices():
         level = f"[device {device.target.arch}]"
         x = krn.tensor(source, device=device)
         h = krn.empty((1003,), dtype=T.f32, device=device)

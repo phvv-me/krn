@@ -2,7 +2,7 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import Const, Items, block, empty, kernel, pipelined, struct, zeros
+from krn import Items, block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
 from krn.frontend.block_scaling import dequantize, dequantize_nvfp4
 
@@ -13,9 +13,9 @@ E2M1 = ml_dtypes.float4_e2m1fn
 
 @struct
 class Tiling:
-    bm: Const[int] = 32
-    bn: Const[int] = 32
-    bk: Const[int] = 32
+    bm: int = 32
+    bn: int = 32
+    bk: int = 32
 
 
 @kernel
@@ -69,8 +69,9 @@ def test_a_plain_product_of_element_tiles_multiplies_their_unscaled_values_on_ev
         b = rng.integers(-3, 4, size=(K, N)).astype(dtype)
         want = (a.astype(np.float64) @ b.astype(np.float64)).astype(np.float32)
         for device in krn.devices():
-            out = product[device](Tiling(), krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy()
-            np.testing.assert_array_equal(out, want, err_msg=f"{dtype} on {device}")
+            with device:
+                out = product(Tiling(), krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy()
+                np.testing.assert_array_equal(out, want, err_msg=f"{dtype} on {device}")
 
 
 def test_the_composed_mx_product_matches_the_closed_form_exactly_on_every_device() -> None:
@@ -81,20 +82,21 @@ def test_the_composed_mx_product_matches_the_closed_form_exactly_on_every_device
     b_want = decoded(bt_codes, bt_exponents, MX_BLOCK).T
     want = a_want @ b_want
     for device in krn.devices():
-        a_values = np.zeros(M * K, np.float32)
-        dequantize[device](
-            a_codes.reshape(-1).view(E2M1), as_e8m0(a_exponents).reshape(-1), a_values, launch=Items(M * K)
-        )
-        np.testing.assert_array_equal(a_values.reshape(M, K).astype(np.float64), a_want, err_msg=device.target.arch)
-        b_values = np.zeros(N * K, np.float32)
-        dequantize[device](
-            bt_codes.reshape(-1).view(E2M1), as_e8m0(bt_exponents).reshape(-1), b_values, launch=Items(N * K)
-        )
-        b = np.ascontiguousarray(b_values.reshape(N, K).T)
-        out = product[device](
-            Tiling(), krn.tensor(a_values.reshape(M, K), device=device), krn.tensor(b, device=device)
-        ).numpy()
-        np.testing.assert_array_equal(out, want.astype(np.float32), err_msg=f"MXFP4 product on {device.target.arch}")
+        with device:
+            a_values = np.zeros(M * K, np.float32)
+            dequantize(a_codes.reshape(-1).view(E2M1), as_e8m0(a_exponents).reshape(-1), a_values, launch=Items(M * K))
+            np.testing.assert_array_equal(a_values.reshape(M, K).astype(np.float64), a_want, err_msg=device.target.arch)
+            b_values = np.zeros(N * K, np.float32)
+            dequantize(
+                bt_codes.reshape(-1).view(E2M1), as_e8m0(bt_exponents).reshape(-1), b_values, launch=Items(N * K)
+            )
+            b = np.ascontiguousarray(b_values.reshape(N, K).T)
+            out = product(
+                Tiling(), krn.tensor(a_values.reshape(M, K), device=device), krn.tensor(b, device=device)
+            ).numpy()
+            np.testing.assert_array_equal(
+                out, want.astype(np.float32), err_msg=f"MXFP4 product on {device.target.arch}"
+            )
 
 
 def test_the_composed_nvfp4_product_matches_the_closed_form_exactly_on_every_device() -> None:
@@ -106,25 +108,28 @@ def test_the_composed_nvfp4_product_matches_the_closed_form_exactly_on_every_dev
     b_want = (decoded(bt_codes, bt_exponents, NV_BLOCK) * float(tensor_scale)).T
     want = a_want @ b_want
     for device in krn.devices():
-        a_values = np.zeros(M * K, np.float32)
-        dequantize_nvfp4[device](
-            a_codes.reshape(-1).view(E2M1),
-            as_e4m3(a_exponents).reshape(-1),
-            tensor_scale,
-            a_values,
-            launch=Items(M * K),
-        )
-        np.testing.assert_array_equal(a_values.reshape(M, K).astype(np.float64), a_want, err_msg=device.target.arch)
-        b_values = np.zeros(N * K, np.float32)
-        dequantize_nvfp4[device](
-            bt_codes.reshape(-1).view(E2M1),
-            as_e4m3(bt_exponents).reshape(-1),
-            tensor_scale,
-            b_values,
-            launch=Items(N * K),
-        )
-        b = np.ascontiguousarray(b_values.reshape(N, K).T)
-        out = product[device](
-            Tiling(), krn.tensor(a_values.reshape(M, K), device=device), krn.tensor(b, device=device)
-        ).numpy()
-        np.testing.assert_array_equal(out, want.astype(np.float32), err_msg=f"NVFP4 product on {device.target.arch}")
+        with device:
+            a_values = np.zeros(M * K, np.float32)
+            dequantize_nvfp4(
+                a_codes.reshape(-1).view(E2M1),
+                as_e4m3(a_exponents).reshape(-1),
+                tensor_scale,
+                a_values,
+                launch=Items(M * K),
+            )
+            np.testing.assert_array_equal(a_values.reshape(M, K).astype(np.float64), a_want, err_msg=device.target.arch)
+            b_values = np.zeros(N * K, np.float32)
+            dequantize_nvfp4(
+                bt_codes.reshape(-1).view(E2M1),
+                as_e4m3(bt_exponents).reshape(-1),
+                tensor_scale,
+                b_values,
+                launch=Items(N * K),
+            )
+            b = np.ascontiguousarray(b_values.reshape(N, K).T)
+            out = product(
+                Tiling(), krn.tensor(a_values.reshape(M, K), device=device), krn.tensor(b, device=device)
+            ).numpy()
+            np.testing.assert_array_equal(
+                out, want.astype(np.float32), err_msg=f"NVFP4 product on {device.target.arch}"
+            )

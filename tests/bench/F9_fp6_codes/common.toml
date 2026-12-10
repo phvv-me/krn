@@ -1,6 +1,11 @@
+operation = "Packing and decoding"
+case_label = "FP6 · decode and re-encode E2M3 and E3M2"
+native_only = true
+fixed_size = "small"
 # Correctness folder F9 (fp6 codes): the 64 codes of each 6-bit float format (E2M3 and E3M2), from kbench's `codes`
 # distribution with code_range [0, 63]. Each code is one byte on the device, the element type of the format. The row holds
 # the decoded value and the code re-encoded from it, for each format.
+decade_axes = ["codes"]
 title = "Decode and re-encode every code of the FP6 formats E2M3 and E3M2 against the OCP MX closed form"
 topics = ["fp6", "E2M3", "E3M2", "round trip", "signed zero", "exhaustive"]
 seed = 20261113

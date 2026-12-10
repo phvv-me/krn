@@ -74,45 +74,49 @@ def _trailing(word: int) -> int:
 def test_popcount_of_u32_matches_numpy_on_every_apple_device() -> None:
     x = _words()
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "air.popcount.i32" in repr(capture(count_bits_entry, target=device.target).body), device
-        out = np.zeros_like(x)
-        count_bits_entry[device](x, out, launch=Items(x.size))
-        assert np.array_equal(out, np.bitwise_count(x).astype(np.uint32)), (device, out[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "air.popcount.i32" in repr(capture(count_bits_entry, target=device.target).body), device
+            out = np.zeros_like(x)
+            count_bits_entry(x, out, launch=Items(x.size))
+            assert np.array_equal(out, np.bitwise_count(x).astype(np.uint32)), (device, out[:4])
 
 
 def test_leading_zeros_of_u32_counts_the_width_for_zero_on_every_apple_device() -> None:
     x = _words()
     expected = np.array([_leading(int(word), 32) for word in x], np.uint32)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "air.clz.i32" in repr(capture(leading_zeros_entry, target=device.target).body), device
-        out = np.zeros_like(x)
-        leading_zeros_entry[device](x, out, launch=Items(x.size))
-        assert np.array_equal(out, expected), (device, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "air.clz.i32" in repr(capture(leading_zeros_entry, target=device.target).body), device
+            out = np.zeros_like(x)
+            leading_zeros_entry(x, out, launch=Items(x.size))
+            assert np.array_equal(out, expected), (device, out[:4], expected[:4])
 
 
 def test_trailing_zeros_of_u32_counts_the_width_for_zero_on_every_apple_device() -> None:
     x = _words()
     expected = np.array([_trailing(int(word)) for word in x], np.uint32)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "air.ctz.i32" in repr(capture(trailing_zeros_entry, target=device.target).body), device
-        out = np.zeros_like(x)
-        trailing_zeros_entry[device](x, out, launch=Items(x.size))
-        assert np.array_equal(out, expected), (device, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "air.ctz.i32" in repr(capture(trailing_zeros_entry, target=device.target).body), device
+            out = np.zeros_like(x)
+            trailing_zeros_entry(x, out, launch=Items(x.size))
+            assert np.array_equal(out, expected), (device, out[:4], expected[:4])
 
 
 def test_leading_zeros_of_i32_reads_the_sign_bit_as_a_set_bit_on_every_apple_device() -> None:
     x = _words().view(np.int32)
     expected = np.array([_leading(int(word), 32) for word in x], np.int32)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "air.clz.i32" in repr(capture(leading_zeros_signed_entry, target=device.target).body), device
-        out = np.zeros_like(x)
-        leading_zeros_signed_entry[device](x, out, launch=Items(x.size))
-        assert np.array_equal(out, expected), (device, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "air.clz.i32" in repr(capture(leading_zeros_signed_entry, target=device.target).body), device
+            out = np.zeros_like(x)
+            leading_zeros_signed_entry(x, out, launch=Items(x.size))
+            assert np.array_equal(out, expected), (device, out[:4], expected[:4])

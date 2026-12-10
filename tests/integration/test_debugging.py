@@ -8,7 +8,7 @@ from krn import types as T
 
 @kernel
 def positive_only(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         assert x[i] > 0.0
         out[i] = 1.0 / x[i]
 

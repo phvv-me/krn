@@ -1,4 +1,4 @@
-from ... import Const, kernel, math, struct
+from ... import kernel, math, struct
 from .partials import squares_about
 
 
@@ -6,7 +6,7 @@ from .partials import squares_about
 class Rms:
     """The root mean square of the distances from the center, `eps` added under the root."""
 
-    eps: Const[float] = 0.0
+    eps: float = 0.0
 
     @kernel
     def chunks(self, parts, row, middle, plan):

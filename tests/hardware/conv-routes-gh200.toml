@@ -1,0 +1,38 @@
+# The convolution folder on GH200's GPU and Grace at the seven leaderboard types and batch 1, 10 and 100, on the whole
+# stack (stack.sh all), with INFO logs so each `General` choice is a line ("convolved: <target> takes <body> of
+# {<body>: seconds}"), beside the same run on the M4 Pro and gold (evidence/bench/checks-1206/conv-routes/). It answers
+# which body each device and type runs and where each breaks, before a fix (owner, 2026-12-06: "consider a problem on
+# all devices and dtypes"). A MIG slice gives the routes and the verdicts, not timings. rerun.sh resumes a session
+# that a cut call ends (status 75).
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-conv-routes"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:30:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-gh200-conv-routes-gpu-a"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/conv-routes/gh200-krn-a"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/conv-routes/gh200-krn-a && rm -rf $o/* && mkdir -p $o && k=${LOCALDIR:-/tmp}/krn-cr && cd krn/krn.py && sh tests/hardware/stack.sh $k all > $o/stack.log 2>&1 && cd $k && mkdir -p home && HOME=$k/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1700 sh tests/hardware/rerun.sh 6 --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution --leaderboard --bench-languages krn,krn_library --bench-places sm_90a -k "not 1000 and not float16 and not bfloat16" --bench-run-seconds 5 --bench-compile-seconds 120 --bench-resume --bench-json $o/ -q -W ignore -o log_cli=true --log-cli-level=INFO --timeout 400 > $o/pytest.log 2>&1; echo "pytest_exit=$?"' '''
+
+[[jobs]]
+name = "krn-check-gh200-conv-routes-gpu-b"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/conv-routes/gh200-krn-b"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/conv-routes/gh200-krn-b && rm -rf $o/* && mkdir -p $o && k=${LOCALDIR:-/tmp}/krn-cr && cd krn/krn.py && sh tests/hardware/stack.sh $k all > $o/stack.log 2>&1 && cd $k && mkdir -p home && HOME=$k/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1700 sh tests/hardware/rerun.sh 6 --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution --leaderboard --bench-languages krn,krn_library --bench-places sm_90a -k "not 1000 and (float16 or bfloat16)" --bench-run-seconds 5 --bench-compile-seconds 120 --bench-resume --bench-json $o/ -q -W ignore -o log_cli=true --log-cli-level=INFO --timeout 400 > $o/pytest.log 2>&1; echo "pytest_exit=$?"' '''
+
+[[jobs]]
+name = "krn-check-gh200-conv-routes-cpu"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/conv-routes/grace-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/conv-routes/grace-krn && rm -rf $o/* && mkdir -p $o && k=${LOCALDIR:-/tmp}/krn-cr && cd krn/krn.py && sh tests/hardware/stack.sh $k all > $o/stack.log 2>&1 && cd $k && mkdir -p home && HOME=$k/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1700 sh tests/hardware/rerun.sh 6 --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution --leaderboard --bench-languages krn,krn_library --bench-places neon -k "not 1000" --bench-run-seconds 5 --bench-compile-seconds 120 --bench-resume --bench-json $o/ -q -W ignore -o log_cli=true --log-cli-level=INFO --timeout 400 > $o/pytest.log 2>&1; echo "pytest_exit=$?"' '''
+
+[[jobs]]
+name = "krn-check-gh200-conv-routes-others"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/checks-1206/conv-routes/gh200-bench"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/conv-routes/gh200-bench && rm -rf $o/* && mkdir -p $o && k=${LOCALDIR:-/tmp}/krn-cr && cd krn/krn.py && sh tests/hardware/stack.sh $k all > $o/stack.log 2>&1 && cd $k && mkdir -p home && HOME=$k/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1700 sh tests/hardware/rerun.sh 6 --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution --leaderboard --bench-languages torch,torch_compile,triton -k "not 1000" --bench-run-seconds 5 --bench-compile-seconds 120 --bench-resume --bench-json $o/ -q -W ignore --timeout 400 > $o/pytest.log 2>&1; echo "pytest_exit=$?"' '''

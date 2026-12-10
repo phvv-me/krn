@@ -19,7 +19,7 @@ import numpy as np
 
 import krn
 import krn.asyncio
-from krn import Matrix, block, kernel
+from krn import block, kernel
 from krn import types as T
 
 log = logging.getLogger("812_launch_window_bounds_the_batches_in_flight")
@@ -29,23 +29,24 @@ BATCHES = 8
 
 
 @kernel
-def double(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+def double(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * 2.0
 
 
 async def run_batch(device: krn.host.Device, x, out, streams: list, state: dict) -> None:
-    state["started"] += 1
-    state["peak"] = max(state["peak"], state["started"])
-    async with device.stream() as stream:
-        streams.append(stream)
-        double[device](x, out)
-    state["started"] -= 1
+    with device:
+        state["started"] += 1
+        state["peak"] = max(state["peak"], state["started"])
+        async with device.stream() as stream:
+            streams.append(stream)
+            double(x, out)
+        state["started"] -= 1
 
 
 async def main(device: krn.host.Device) -> None:
     level = f"[device {device.target.arch}]"
-    assert sorted(krn.asyncio.__all__) == ["Slot", "Slots", "drain", "window"], krn.asyncio.__all__
+    assert sorted(krn.asyncio.__all__) == ["Slot", "Slots", "adrain", "awindow"], krn.asyncio.__all__
     rng = np.random.default_rng(0)
     inputs = [rng.standard_normal((4, 16)).astype(np.float32) for _ in range(BATCHES)]
     outputs = [krn.empty((4, 16), dtype=T.f32, device=device) for _ in range(BATCHES)]
@@ -54,9 +55,9 @@ async def main(device: krn.host.Device) -> None:
     state = {"started": 0, "peak": 0}
     coroutines = (run_batch(device, x, out, streams, state) for x, out in zip(xs, outputs, strict=True))
     completed = 0
-    async for _ in krn.asyncio.window(coroutines, depth=DEPTH):
+    async for _ in krn.asyncio.awindow(coroutines, depth=DEPTH):
         completed += 1
-    await krn.asyncio.drain(streams)
+    await krn.asyncio.adrain(streams)
     assert completed == BATCHES and state["peak"] <= DEPTH, (completed, state)
     for array, out in zip(inputs, outputs, strict=True):
         np.testing.assert_array_equal(out.numpy(), array * 2.0)

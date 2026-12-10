@@ -12,6 +12,7 @@ from threading import Thread
 from typing import TYPE_CHECKING, TypeGuard, overload
 
 from .._devices.access import require_stream_owner
+from .._internals.arithmetic import ceildiv
 from .._internals.dataclass import node, value
 from ..cache.tuning import TuningDb as TuningDb
 from ..compiler.arithmetic_spec import ArithmeticSpec, Family
@@ -23,19 +24,13 @@ from ..errors import PerformanceWarning, PrecisionWarning, Span, TargetError
 from ..facts.targets import NV, Apple, Target, all_targets
 from ..frontend.memory import Matrix, Tensor, Vector
 from ..hw.system import System
+from ..layout import product_shape
 from ..runtime.api import Device, Event, Stream, current_stream, default_device, place
 from ..runtime.settings import Settings, current_settings, retained
 from ..types.numbers.floating import (
     FloatingPoint,
+    acc,
     bf16,
-    f4e2m1,
-    f6e2m3,
-    f6e3m2,
-    f8e3m4,
-    f8e4m3fn,
-    f8e4m3fnuz,
-    f8e5m2,
-    f8e5m2fnuz,
     f16,
     f32,
     f64,
@@ -50,7 +45,11 @@ if TYPE_CHECKING:
 from ..lang.apple import mps, mpsgraph, npu
 from ..lang.nv import cublas, cublaslt, cusparse
 from . import lib_kernels, lib_ours
+from .attention import attention as attention
+from .attention import explain_attention as explain_attention
 from .candidates import (
+    EIGHT,
+    NARROW,
     PLANNED,
     Candidate,
     Compute,
@@ -75,10 +74,9 @@ from .candidates import (
     NoCandidate as NoCandidate,
 )
 from .general import General
+from .tiles import launches
 
 log = logging.getLogger(__name__)
-NARROW = frozenset({f4e2m1, f6e2m3, f6e3m2})  # floats of fewer than 8 bits, each value exact in f16
-EIGHT = frozenset({f8e5m2, f8e4m3fn, f8e4m3fnuz, f8e5m2fnuz, f8e3m4})  # floats of 8 bits, each value exact in f16
 TUNE_MILLISECONDS = 20.0
 FAR = 2.0  # a candidate this many times slower than the fastest is timed no further
 WARM_MILLISECONDS = 50.0  # what a candidate's first call is always given to finish
@@ -382,8 +380,8 @@ class Dispatcher:
         names = ",".join(name_of(d) for d in problem.dtypes)
         shape = f"{problem.bucket}|{problem.precision}|{problem.options.numerics_key}|{problem.options.threads}"
         key = (
-            f"{self.fingerprint}|{self.target.arch}|{problem.op}|{names}|{shape}|{problem.layout}|{problem.epilogue}"
-            f"|{problem.contract.key}|{problem.arithmetic}"
+            f"{self.fingerprint}|{self.target.arch}:{self.target.fingerprint[:12]}|{problem.op}|{names}|{shape}"
+            f"|{problem.layout}|{problem.epilogue}|{problem.contract.key}|{problem.arithmetic}"
         )
         return Choice(self.candidates, order, tuple(eligible), tuple(pool), key)
 
@@ -402,8 +400,18 @@ class Dispatcher:
         self, key: str, problem: Problem, contest: Sequence[Candidate[O]], operands: O
     ) -> None:
         """Time the contest, the static choice first, on a private stream outside any capture; persist the winner and
-        keep a record of every timing with its algorithm and numerical policy."""
-        times = asyncio.run(self._time_all(problem, contest, operands))
+        keep a record of every timing with its algorithm and numerical policy. A contest the device has no memory to
+        time, its private output beside the call's own tensors, leaves the static choice standing unpersisted."""
+        try:
+            times = asyncio.run(self._atime_all(problem, contest, operands))
+        except MemoryError as reason:
+            log.info(
+                "lib: %s %s has no memory to time its contest; the static choice stands: %s",
+                problem.op,
+                problem.bucket,
+                reason,
+            )
+            return
         algorithms = {c.name: c.algorithm(problem, operands) for c in contest if c.name in times}
         self.measurements += [
             Measurement(key, algorithms[name], problem.contract.key, ms) for name, ms in times.items()
@@ -416,7 +424,7 @@ class Dispatcher:
         self.tuning.put(key, best.name, self._envelope(best, problem, best.name).key)
         log.info("lib: %s %s -> %s %s", problem.op, problem.bucket, best.name, times)
 
-    async def _time_all[O: OperationOperands](
+    async def _atime_all[O: OperationOperands](
         self, problem: Problem, contest: Sequence[Candidate[O]], operands: O
     ) -> dict[str, float]:
         device = default_device()
@@ -431,11 +439,11 @@ class Dispatcher:
                     continue
                 if fastest is not None and fastest > CONTEST_MILLISECONDS and candidate.name not in times:
                     continue
-                if (milliseconds := await self._window(candidate, problem, operands, stream, fastest)) is not None:
+                if (milliseconds := await self._awindow(candidate, problem, operands, stream, fastest)) is not None:
                     times[candidate.name] = min(milliseconds, times.get(candidate.name, milliseconds))
         return times
 
-    async def _window[O: OperationOperands](
+    async def _awindow[O: OperationOperands](
         self, candidate: Candidate[O], problem: Problem, operands: O, stream: Stream, fastest: float | None
     ) -> float | None:
         """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem. A
@@ -452,7 +460,7 @@ class Dispatcher:
         if fastest is not None:
             limit = max(FAR * fastest, WARM_MILLISECONDS)
             try:
-                await asyncio.wait_for(_finished(stream.record()), limit / 1e3)
+                await asyncio.wait_for(_afinished(stream.record()), limit / 1e3)
             except TimeoutError:
                 return limit
         begin = stream.record()
@@ -474,7 +482,7 @@ class Dispatcher:
         return min(windows[1:])
 
 
-async def _finished(event: Event) -> None:
+async def _afinished(event: Event) -> None:
     await event
 
 
@@ -498,7 +506,7 @@ def _dispatcher(key: str, target: Target) -> Dispatcher:
     the NVIDIA ones on every NVIDIA machine, whose wheels the loader cannot see: each says in `unavailable` if its is
     missing."""
     snapshot = _snapshots[key]
-    machine = System.detect()
+    machine = System()
     listed: list[Candidate] = [*lib_ours.CANDIDATES]
     if "cublaslt" in target.libraries:
         listed += cublaslt.CANDIDATES
@@ -522,6 +530,15 @@ def _dispatcher(key: str, target: Target) -> Dispatcher:
         tune,
         scope=NumericContract.of(snapshot.numerics),
     )
+
+
+def _refuse_bias(bias: Vector | None, out: Matrix) -> None:
+    """Refuse a bias of another type than the product's output, which every body adds it in."""
+    if bias is not None and bias.dtype != out.dtype:
+        raise TypeError(
+            f"matmul's bias is {bias.dtype} and its output {out.dtype}: a bias takes the output's type, so convert the "
+            f"bias to {out.dtype}"
+        )
 
 
 def _call_device(*arguments: Tensor | Vector | None) -> Device:
@@ -730,7 +747,9 @@ def matmul[A: fp, B: fp, Y: fp](
     requirement: OperationRequirement | None = None,
 ) -> Matrix[Y]: ...
 @overload
-def matmul[S: fp](a: Tensor[S], b: Tensor[S], *, out: Tensor[S] | None = None) -> Tensor[S]: ...
+def matmul[S: fp](a: Tensor[S], b: Tensor[S], *, out: None = None) -> Tensor[S]: ...
+@overload
+def matmul[S: fp, Y: fp](a: Tensor[S], b: Tensor[S], *, out: Tensor[Y]) -> Tensor[Y]: ...
 @retained
 def matmul(
     a: Tensor,
@@ -754,10 +773,12 @@ def matmul(
     device = _call_device(a, b, bias, out)
     stream = current_stream.get() or device.default_stream
     require_stream_owner(stream.device, device)
+    shape = product_shape(a, b, out)
     precision = Compute(precision)
     held = _read_types(a, b, device.target)[2]
     left, right = _multiplied(a, device), _multiplied(b, device)
-    result = out if out is not None else device._empty(held, a.shape[0], b.shape[1])
+    result = out if out is not None else device._empty(held, shape[0], shape[1])
+    _refuse_bias(bias, result)
     if precision.reduced:
         caller = sys._getframe(2)
         _warn_reduced_accumulation(precision, device.target.arch, Span(caller.f_code.co_filename, caller.f_lineno, 1))
@@ -807,20 +828,22 @@ def plan_matmul(
     device = _call_device(a, b, bias, out)
     stream = current_stream.get() or device.default_stream
     require_stream_owner(stream.device, device)
+    if not (_plane(a) and _plane(b)):
+        raise ValueError(f"plan_matmul requires two matrices, got {a.shape} and {b.shape}")
+    shape = product_shape(a, b, out)
     if _widened(a.dtype, device.target) or _widened(b.dtype, device.target):
         raise NoCandidate(f"a plan multiplies its operands as they are stored, and {a.dtype} by {b.dtype} widens first")
-    result = out if out is not None else device._empty(product_type(a.dtype, b.dtype), a.shape[0], b.shape[1])
+    result = out if out is not None else device._empty(product_type(a.dtype, b.dtype), shape[0], shape[1])
+    _refuse_bias(bias, result)
     dtypes = (a.dtype, b.dtype, result.dtype)
     problem = _matmul_problem(a, b, dtypes, device.target, Compute(precision), epilogue, options, requirement)
     problem = dispatcher(device.target).resolved(problem)
     operands = Operands(a, b, result, bias)
     try:
-        run = multiplied.plan(operands, problem, stream)
+        run, algorithm = multiplied.plan_with_label(operands, problem, stream)
     except Declined as refused:
         raise _no_body(refused, device.target) from refused
-    return MatmulPlan(
-        out=result, algorithm=multiplied.planned_label(operands, problem, stream) or multiplied.own, run=run
-    )
+    return MatmulPlan(out=result, algorithm=algorithm, run=run)
 
 
 def _plane(x: Tensor) -> TypeGuard[Matrix]:
@@ -828,39 +851,47 @@ def _plane(x: Tensor) -> TypeGuard[Matrix]:
     return len(x.shape) == 2
 
 
+STACK_TYPES = (f16, bf16, f32, f64)
+
+
 def _stacks(a: Tensor, b: Tensor, out: Tensor | None) -> Tensor:
-    """`a[p] @ b[p]` for every matrix `p` over the leading axes the two stacks share, enqueued on the current stream
-    as one vendor call."""
+    """Enqueue one batched product over the leading axes the operands share."""
     device = _call_device(a, b, out)
     stream = current_stream.get() or device.default_stream
     require_stream_owner(stream.device, device)
-    if min(len(a.shape), len(b.shape)) < 3 or a.shape[:-2] != b.shape[:-2] or a.shape[-1] != b.shape[-2]:
-        raise ValueError(
-            "matmul takes two matrices, or two stacks with the same leading axes, whose inner extents agree, got "
-            f"{a.shape} and {b.shape}"
+    shape = product_shape(a, b, out)
+    dtype = out.dtype if out is not None else a.dtype
+    if a.dtype is not b.dtype or a.dtype not in STACK_TYPES or dtype not in (a.dtype, acc(a.dtype)):
+        raise TargetError(
+            f"a product of {name_of(a.dtype)} and {name_of(b.dtype)} stacks into {name_of(dtype)}",
+            device.target.arch,
+            "batched operands must share float16, bfloat16, float32 or float64 "
+            "and use their input or accumulator dtype for output",
+            "convert the operands or choose a matching output dtype",
         )
-    result = out if out is not None else device._empty(a.dtype, *a.shape[:-1], b.shape[-1])
-    stacked(a, b, result)
+    result = out if out is not None else device._empty(a.dtype, *shape)
+    if all(shape):
+        stacked(a, b, result)
     return result
 
 
 @General
 def stacked(a: Tensor, b: Tensor, out: Tensor) -> None:
-    """The product of two stacks, matrix by matrix. krn has no kernel of its own for it yet, so a device without a
-    vendor body refuses the call."""
-    raise TargetError(
-        f"a product of {name_of(a.dtype)} and {name_of(b.dtype)} stacks into {name_of(out.dtype)}",
-        a.device.target.arch,
-        "it runs as cuBLAS's strided batch, on an NVIDIA device and float32 or float64 stacks of one type",
-        "multiply matrix by matrix, `lib.matmul` on each matrix of the stacks",
-    )
+    """Tile all matrices in one launch. The leading axes collapse into a batch view."""
+    batches = prod(a.shape[:-2])
+    rows, inner = a.shape[-2:]
+    cols = b.shape[-1]
+    tile = lib_kernels.PRODUCT_TILE
+    left, right = a.reshape(batches, rows, inner), b.reshape(batches, inner, cols)
+    result = out.reshape(batches, rows, cols)
+    count = batches * ceildiv(rows, tile) * ceildiv(cols, tile)
+    for first, grid in launches(count, a.device.adapter.limits.max_grid):
+        lib_kernels.batched_matmul(left, right, result, first, launch=grid)
 
 
 @stacked.on(NV)
 def cublas_batch(a: Tensor, b: Tensor, out: Tensor) -> None:
     """cuBLAS's strided batch."""
-    if not cublas.takes(a, b, out):
-        raise Declined("cuBLAS multiplies float32 or float64 stacks of one type")
     cublas.multiply(a, b, out, a.device.launch_stream())
 
 
@@ -890,7 +921,8 @@ def _multiplied(x: Matrix, device: Device) -> Matrix:
         stacklevel=4,
     )
     wide = device._empty(f16, rows, columns)
-    lib_kernels.widened[device](x, wide)
+    with device:  # a library call runs where its input lives, whatever scope its caller is in
+        lib_kernels.widened(x, wide)
     return wide
 
 
@@ -901,15 +933,18 @@ def explain_matmul[A: fp, B: fp](
     *,
     precision: Precision = Compute.EXACT,
     epilogue: Epilogue = Epilogue.NONE,
+    out: Tensor | None = None,
     options: LibOptions | None = None,
     requirement: OperationRequirement | None = None,
 ) -> Realized:
     """What `matmul` with these arguments would run and guarantee, planned without enqueuing anything. The bias is left
-    out: choosing a candidate never reads it, and explaining builds no plan."""
-    device = _call_device(a, b)
-    problem = _matmul_problem(
-        a, b, _read_types(a, b, device.target), device.target, Compute(precision), epilogue, options, requirement
-    )
+    out: choosing a candidate never reads it, and explaining builds no plan. `out` is read for its type alone, which
+    changes the body: an FP8 product into f32 runs where one into FP8 does not."""
+    device = _call_device(a, b, out)
+    product_shape(a, b, out)
+    left, right, held = _read_types(a, b, device.target)
+    dtypes = (left, right, held if out is None else out.dtype)
+    problem = _matmul_problem(a, b, dtypes, device.target, Compute(precision), epilogue, options, requirement)
     dispatch = dispatcher(device.target)
     held = Operands(a, b, a)  # the tensors say where the call is; the result's type is the problem's
     if (label := multiplied.label(held, dispatch.resolved(problem), None)) not in ("", multiplied.own):

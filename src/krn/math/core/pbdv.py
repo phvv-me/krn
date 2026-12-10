@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Tensor, Vector, empty_like, fp, items, kernel, math
 from ._pcf_bounds import _pcf_bounds
 from ._pcf_point import _pcf_point
@@ -9,7 +10,7 @@ from ._pcf_point import _pcf_point
 def _pbdv_nodes[F: fp](index: Vector[F], v: F, x_switch: F, x_max: F, v_min: F, v_max: F):
     value_out = empty_like(index)
     slope_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         x = index[i]
         value, slope = _pcf_point(v, x, x_switch)
         outside = x * 0.0 / (x * 0.0)
@@ -21,9 +22,8 @@ def _pbdv_nodes[F: fp](index: Vector[F], v: F, x_switch: F, x_max: F, v_min: F, 
 
 def pbdv(v: float, x, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
     """D_v(x) and D_v'(x) at each x of an array, as scipy.special.pbdv(v, x), for real v."""
-    values = np.asarray(x, dtype=dtype)
-    order = dtype(v)
-    switch, x_max, v_min, v_max = _pcf_bounds(dtype)
-    if device is None:
+    with device or Device.current():
+        values = np.asarray(x, dtype=dtype)
+        order = dtype(v)
+        switch, x_max, v_min, v_max = _pcf_bounds(dtype)
         return _pbdv_nodes(values, order, switch, x_max, v_min, v_max)
-    return _pbdv_nodes[device](values, order, switch, x_max, v_min, v_max)

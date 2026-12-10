@@ -13,7 +13,7 @@ from krn.math import where
 
 @kernel
 def divide(a: Vector[T.i8], b: Vector[T.i8], out: Matrix[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         refused = (b[i] == 0) | ((a[i] == -128) & (b[i] == -1))
         divisor = where(refused, 1, b[i])
         out[i, 0] = where(refused, math.nan, (a[i] // divisor).to(T.f32))
@@ -22,9 +22,10 @@ def divide(a: Vector[T.i8], b: Vector[T.i8], out: Matrix[T.f32]) -> None:
 
 @setup
 def check(data, bench, device):
-    (codes,) = data.inputs
-    pairs = codes.view(np.uint8).reshape(-1, 2)
-    a, b = (krn.tensor(np.ascontiguousarray(pairs[:, byte]).view(np.int8), device=device) for byte in (1, 0))
-    out = krn.empty((codes.size, 2), dtype=T.f32, device=device)
-    bench(divide[device])(a, b, out)
-    data.check(out.numpy().astype(np.float64))
+    with device:
+        (codes,) = data.inputs
+        pairs = codes.view(np.uint8).reshape(-1, 2)
+        a, b = (krn.tensor(np.ascontiguousarray(pairs[:, byte]).view(np.int8), device=device) for byte in (1, 0))
+        out = krn.empty((codes.size, 2), dtype=T.f32, device=device)
+        bench(divide)(a, b, out)
+        data.check(out.numpy().astype(np.float64))

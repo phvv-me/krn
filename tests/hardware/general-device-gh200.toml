@@ -1,0 +1,21 @@
+# krn's library calls through a `General` on GH200 with general-device.diff on top of general-contest's stack: a
+# General's call runs on the device scope's device, else on its first tensor's, which the library function that calls
+# it placed already, in place of `place` over every argument again (2.4 against 1.0 us of `_site` on gold, and the
+# 4 x 8 sum from 20.5 to 16.7 us on the GB10; anatomy.md#anatomy-general-call). Side a is the stack through
+# general-contest, side b adds general-device. The job runs the integration files the General reaches on side b, then
+# `tests/hardware/lib-call/general_probe.py` on the GPU and the Grace CPU in turn, a, b, a, b.
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-general-device"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-general-device"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/general-device"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/general-device && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && stack="held-form rows-grid line-tiles hot-views serial-scan between-replicates default-replay planned-contest rules-cleanup tile-cells max-extremum tensor-rank softmax-exact fold-in-place wide-lines line-offset gb10-clusters c2-scan c3-columns m3-host-words c4-flip staged-valid broadcast-view register-run affine-markstein fallback-warning lib-call product-plans trip-runs waves line-totals line-grid row-opening fresh-output held-failures tile-reads nvdisasm-silent factory-refusal replay-keys gold-regressions narrow-index index-affine stage-pad elements-unroll banks hot-match raises filled softmax-masked attention-products general-contest" && for side in a b; do k=$s/krn-gd-$side && rm -rf $k && mkdir -p $k/home && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && (cd $k && for d in $stack; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed on $side"; done); done; cd $s/krn-gd-b && (patch -p1 -s < tests/hardware/general-device.diff || echo "patch general-device failed"); HOME=$s/krn-gd-b/home KRN_HARDWARE=1 timeout -k 10 900 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q tests/integration/test_general_dispatch.py tests/integration/test_general.py tests/integration/test_attention.py tests/integration/test_tensor_reductions.py tests/integration/test_tensor_scans.py tests/integration/test_matmul_stacks.py tests/integration/test_empty_mean.py tests/integration/test_whole_tensor_reduce.py tests/integration/test_portable_reduction.py tests/integration/test_graph.py tests/integration/test_graphs.py tests/integration/test_convolution.py > $o/tests.log 2>&1; echo "tests pytest_exit=$?"; for round in 1 2; do for side in a b; do cd $s/krn-gd-$side && HOME=$s/krn-gd-$side/home PYTHONPATH=src timeout -k 10 480 python tests/hardware/lib-call/general_probe.py gpu cpu > $o/probe-$side-$round.log 2>&1; echo "probe $side $round exit=$?"; done; done' '''

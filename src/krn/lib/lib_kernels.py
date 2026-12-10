@@ -1,42 +1,61 @@
 from .. import (
-    Const,
     Matrix,
     T,
+    Tensor,
     Vector,
     block,
     items,
     kernel,
     pipelined,
-    struct,
     zeros,
 )
+from .tiles import coordinates
 
-
-@struct
-class MatmulTiling:
-    bm: Const[int] = 16
-    bn: Const[int] = 16
-    bk: Const[int] = 8
-    bias: Const[bool] = False
-    relu: Const[bool] = False
-    gelu: Const[bool] = False
-    silu: Const[bool] = False
+PRODUCT_TILE = 16
 
 
 @kernel
-def matmul_epilogue[F: T.fp](t: MatmulTiling, a: Matrix[F], b: Matrix[F], bias: Vector[F], out: Matrix[F]) -> None:
-    """`out = activation(a @ b + bias)`; `bias` is read only when `t.bias` is set, so any vector will do otherwise."""
-    rows, cols = block.tile(t.bm, t.bn)
-    acc = zeros(t.bm, t.bn)
-    for ks in pipelined(a.shape[1], t.bk):
+def batched_matmul[E: T.fp, D: T.fp](
+    a: Tensor[E, T.L[3]], b: Tensor[E, T.L[3]], out: Tensor[D, T.L[3]], first: T.i64
+) -> None:
+    row_tiles = (a.shape[1] + PRODUCT_TILE - 1) // PRODUCT_TILE
+    col_tiles = (b.shape[2] + PRODUCT_TILE - 1) // PRODUCT_TILE
+    tx, ty, batch = coordinates(first, col_tiles, row_tiles)
+    row, col = ty * PRODUCT_TILE, tx * PRODUCT_TILE
+    acc = zeros(PRODUCT_TILE, PRODUCT_TILE)
+    for ks in pipelined(a.shape[2], PRODUCT_TILE):
+        acc += a[batch, row : row + PRODUCT_TILE, ks] @ b[batch, ks, col : col + PRODUCT_TILE]
+    out[batch, row : row + PRODUCT_TILE, col : col + PRODUCT_TILE] = acc.to(out.dtype)
+
+
+@kernel
+def matmul_epilogue[E: T.fp, D: T.fp](
+    a: Matrix[E],
+    b: Matrix[E],
+    bias: Vector[D],
+    out: Matrix[D],
+    biased=False,
+    relu=False,
+    gelu=False,
+    silu=False,
+    bm=16,
+    bn=16,
+    bk=8,
+) -> None:
+    """`out = activation(a @ b + bias)`, the operands multiplied as stored and the result in `out`'s type.
+
+    `bias` is read only when `biased` is set, so any vector will do otherwise."""
+    rows, cols = block.tile(bm, bn)
+    acc = zeros(bm, bn)
+    for ks in pipelined(a.shape[1], bk):
         acc += a[rows, ks] @ b[ks, cols]
-    if t.bias:
+    if biased:
         acc += bias[cols]
-    if t.relu:
+    if relu:
         acc = acc.relu()
-    if t.gelu:
+    if gelu:
         acc = acc.gelu()
-    if t.silu:
+    if silu:
         acc = acc.silu()
     out[rows, cols] = acc
 

@@ -17,7 +17,7 @@ import shutil
 import threading
 import weakref
 from collections import OrderedDict
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib.util import find_spec
@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 from ...frontend.tensor import Tensor
 from ...layout import layout_of
 from ...lib.candidates import LayoutDeclined
+from ...runtime.permission import Permission, check_write
 from ..metal_guards import metal_tensor
 
 if TYPE_CHECKING:
@@ -118,7 +119,15 @@ class Surface:
     """An IOSurface over `nbytes` of memory that starts at `address` (a page), which the engine reads and writes. The
     surface does not own the memory: `owner` is the buffer and its mapping, held as long as the surface lives."""
 
-    def __init__(self, address: int, nbytes: int, owner: tuple[Metal.MTLBuffer, memoryview]) -> None:
+    def __init__(
+        self,
+        address: int,
+        nbytes: int,
+        owner: tuple[Metal.MTLBuffer, memoryview],
+        *,
+        permission: Permission | None = None,
+        arch: str = "apple",
+    ) -> None:
         import objc
         from Foundation import NSDictionary, NSNumber
 
@@ -140,6 +149,8 @@ class Surface:
         made = send.objc_msgSend(classes.surface, send.sel_registerName(b"objectWithIOSurface:"), self.reference)
         self.object = objc.objc_object(c_void_p=made)
         self.owner = owner
+        self.permission = permission if permission is not None else Permission()
+        self.arch = arch
         self._release = classes.foundation.CFRelease
 
     def __del__(self) -> None:
@@ -166,12 +177,14 @@ def surface_of(tensor: Tensor) -> Surface:
     with _lock:
         key = held._storage
         if (found := _surfaces.get(key)) is None:
-            found = _surfaces[key] = Surface(address, buffer.length(), (buffer, view))
+            found = _surfaces[key] = Surface(
+                address, buffer.length(), (buffer, view), permission=tensor.permission, arch=tensor.device.target.arch
+            )
         return found
 
 
 class Program:
-    """One MIL program compiled and loaded. Its inputs and outputs are the ones its `main` function names, in order."""
+    """A loaded MIL program. The daemon assigns input and output indices when it compiles the program."""
 
     def __init__(self, mil: str) -> None:
         from Foundation import NSData, NSDictionary, NSTemporaryDirectory
@@ -196,6 +209,15 @@ class Program:
         self.lock = threading.Lock()
         self._requests: OrderedDict[tuple[int, ...], tuple[_ANERequest, tuple[Surface, ...]]] = OrderedDict()
 
+    def bind(
+        self, inputs: Mapping[str, Surface], outputs: Mapping[str, Surface]
+    ) -> tuple[tuple[Surface, ...], tuple[Surface, ...]]:
+        """Arrange surfaces named by MIL symbols into the compiled order used by `evaluate`."""
+        ports = self.model.modelAttributes()["ANEFModelDescription"]
+        reads = ports["kANEFModelInputSymbolsArrayKey"]
+        writes = (name.removesuffix("@output") for name in ports["kANEFModelOutputSymbolsArrayKey"])
+        return tuple(inputs[name] for name in reads), tuple(outputs[name] for name in writes)
+
     def evaluate(self, inputs: Sequence[Surface], outputs: Sequence[Surface]) -> None:
         """Run the program on `inputs` into `outputs`, each read or written at the start of its surface, and return once
         it has finished."""
@@ -212,6 +234,8 @@ class Program:
 
     @staticmethod
     def _request(inputs: Sequence[Surface], outputs: Sequence[Surface]) -> _ANERequest:
+        for index, surface in enumerate(outputs):
+            check_write(f"output[{index}]", surface.permission, surface.arch)
         request = runtime().request
         return request.requestWithInputs_inputIndices_outputs_outputIndices_weightsBuffer_perfStats_procedureIndex_(
             [each.object for each in inputs],

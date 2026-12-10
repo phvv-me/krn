@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Tensor, Vector, empty_like, fp, items, kernel
 from ._broadcast import _broadcast
 from ._lame_eigenvalue import _lame_eigenvalue
@@ -23,7 +24,7 @@ def _harm_nodes[F: fp](
     invalid: F,
 ):
     value_out = empty_like(s)
-    for i in items(s.shape[0]):
+    for i in items(s):
         h = h2[i]
         kk = k2[i]
         a = _lame_eigenvalue(h, kk, nu, e1, e2, qq, m, index)
@@ -39,10 +40,9 @@ def ellip_harm(
 ) -> Tensor:
     """The Lamé function E^p_n(s) at each element of the broadcast of h2, k2 and s, as scipy.special.ellip_harm(h2, k2,
     n, p, s, signm, signn), returned flat. NaN outside the validated region (module docstring)."""
-    h2_v, k2_v, s_v = _broadcast(h2, k2, s, dtype=dtype)
-    n_max = 17 if dtype is np.float64 else 8
-    scalars = _lame_scalars(n, p, (signm, signn), n_max, dtype)
-    nu, e1, e2, qq, m, index, m_sign, sign, invalid = scalars
-    if device is None:
+    with device or Device.current():
+        h2_v, k2_v, s_v = _broadcast(h2, k2, s, dtype=dtype)
+        n_max = 17 if dtype is np.float64 else 8
+        scalars = _lame_scalars(n, p, (signm, signn), n_max, dtype)
+        nu, e1, e2, qq, m, index, m_sign, sign, invalid = scalars
         return _harm_nodes(s_v, h2_v, k2_v, nu, e1, e2, qq, m, index, m_sign, sign, invalid)
-    return _harm_nodes[device](s_v, h2_v, k2_v, nu, e1, e2, qq, m, index, m_sign, sign, invalid)

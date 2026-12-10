@@ -21,31 +21,30 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import Vector, items, kernel, math
-from krn import types as T
+from krn import items, kernel, math
 
 log = logging.getLogger("218_numerics_compute_in_floats_of_8_bits_or_fewer")
 F8, F4 = ml_dtypes.float8_e4m3fn, ml_dtypes.float4_e2m1fn
 
 
 @kernel
-def eight(a: Vector[T.f8e4m3fn], b: Vector[T.f8e4m3fn], ratio: Vector[T.f8e4m3fn], length: Vector[T.f8e4m3fn]) -> None:
+def eight(a, b, ratio, length) -> None:
     """The quotient of 2 values and the length of the vector they form, each in `f8e4m3fn`."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         ratio[i] = a[i] / b[i]
         length[i] = math.sqrt(a[i] * a[i] + b[i] * b[i])
 
 
 @kernel
-def four(a: Vector[T.f4e2m1], b: Vector[T.f4e2m1], difference: Vector[T.f4e2m1], larger: T.vu1) -> None:
-    for i in items(a.shape[0]):
+def four(a, b, difference, larger) -> None:
+    for i in items(a):
         difference[i] = a[i] - b[i]
         larger[i] = a[i] > b[i]
 
 
 @kernel
-def bessel(a: Vector[T.f8e4m3fn], out: Vector[T.f8e4m3fn]) -> None:
-    for i in items(a.shape[0]):
+def bessel(a, out) -> None:
+    for i in items(a):
         out[i] = math.j0(a[i])
 
 
@@ -58,36 +57,41 @@ def main() -> None:
 
 
 def _check_eight(device: krn.host.Device, level: str) -> None:
-    a, b = np.array([7.0, 3.0, 1.5], F8), np.array([3.0, 4.0, 2.25], F8)
-    ratio, length = np.zeros(3, F8), np.zeros(3, F8)
-    eight[device](a, b, ratio, length)
-    assert ratio.astype(np.float64).tolist() == [2.25, 0.75, 0.6875], ratio
-    # each step rounds in the type: 7 * 7 is 49, which is 48 on a grid whose step there is 4, 48 + 9 is 56, and
-    # its root 7.48 is 7.5; 9 + 16 is 25, which is 24, and its root 4.9 is 5
-    assert length.astype(np.float64).tolist()[:2] == [7.5, 5.0], length
-    log.info("%s 7 / 3 in f8e4m3fn is %s, and the length of (3, 4) is %s", level, float(ratio[0]), float(length[1]))
+    with device:
+        a, b = np.array([7.0, 3.0, 1.5], F8), np.array([3.0, 4.0, 2.25], F8)
+        ratio, length = np.zeros(3, F8), np.zeros(3, F8)
+        eight(a, b, ratio, length)
+        assert ratio.astype(np.float64).tolist() == [2.25, 0.75, 0.6875], ratio
+        # each step rounds in the type: 7 * 7 is 49, which is 48 on a grid whose step there is 4, 48 + 9 is 56, and
+        # its root 7.48 is 7.5; 9 + 16 is 25, which is 24, and its root 4.9 is 5
+        assert length.astype(np.float64).tolist()[:2] == [7.5, 5.0], length
+        log.info("%s 7 / 3 in f8e4m3fn is %s, and the length of (3, 4) is %s", level, float(ratio[0]), float(length[1]))
 
 
 def _check_four(device: krn.host.Device, level: str) -> None:
-    a, b = np.array([3.0, 6.0, 0.5], F4), np.array([0.5, -6.0, 1.0], F4)
-    difference, larger = np.zeros(3, F4), np.zeros(3, np.bool_)
-    four[device](a, b, difference, larger)
-    # 2.5 is midway between 2 and 3 and goes to the even code; 12 is past the range, whose end is 6
-    assert difference.astype(np.float64).tolist() == [2.0, 6.0, -0.5], difference
-    assert larger.tolist() == [True, True, False], larger
-    log.info("%s 3 - 0.5 in f4e2m1 is %s, and 6 + 6 is held at %s", level, float(difference[0]), float(difference[1]))
+    with device:
+        a, b = np.array([3.0, 6.0, 0.5], F4), np.array([0.5, -6.0, 1.0], F4)
+        difference, larger = np.zeros(3, F4), np.zeros(3, np.bool_)
+        four(a, b, difference, larger)
+        # 2.5 is midway between 2 and 3 and goes to the even code; 12 is past the range, whose end is 6
+        assert difference.astype(np.float64).tolist() == [2.0, 6.0, -0.5], difference
+        assert larger.tolist() == [True, True, False], larger
+        log.info(
+            "%s 3 - 0.5 in f4e2m1 is %s, and 6 + 6 is held at %s", level, float(difference[0]), float(difference[1])
+        )
 
 
 def _check_emulated(device: krn.host.Device, level: str) -> None:
-    a, out = np.ones(2, F8), np.zeros(2, F8)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        bessel[device](a, out)
-    # j0(1) is 0.7652, and the grid of f8e4m3fn steps by 0.0625 there
-    assert out.astype(np.float64).tolist() == [0.75, 0.75], out
-    told = [str(warning.message) for warning in caught if "form on" in str(warning.message)]
-    assert told, [str(warning.message) for warning in caught]
-    log.info("%s j0(1) in f8e4m3fn is %s, with the warning: %s", level, float(out[0]), told[0])
+    with device:
+        a, out = np.ones(2, F8), np.zeros(2, F8)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            bessel(a, out)
+        # j0(1) is 0.7652, and the grid of f8e4m3fn steps by 0.0625 there
+        assert out.astype(np.float64).tolist() == [0.75, 0.75], out
+        told = [str(warning.message) for warning in caught if "form on" in str(warning.message)]
+        assert told, [str(warning.message) for warning in caught]
+        log.info("%s j0(1) in f8e4m3fn is %s, with the warning: %s", level, float(out[0]), told[0])
 
 
 if __name__ == "__main__":

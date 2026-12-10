@@ -1,0 +1,13 @@
+# Every measured device tag (tests/hardware/device/tags.py, roadmap #hw-probe-tags) on the Jetson Thor's GPU (sm_110a)
+# and its Arm CPU, on the full stack, which now holds thor-target (December 7).
+name = "krn-check-1207-thor-tags"
+
+[defaults]
+target = "thor"
+walltime = "01:00:00"
+
+[[jobs]]
+name = "krn-check-thor-tags"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/thor-tags"
+command = '''sh -c 'set -e && o=$PWD/krn/krn.py/evidence/bench/checks-1207/thor-tags && mkdir -p $o && rm -rf $o/* && s=/tmp/krn-thor-tags && rm -rf $s && mkdir -p $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/t all > $o/stack.log 2>&1 && cd $s/t && set +e && HOME=$s/home PYTHONPATH=src:. timeout -k 10 3000 python -W ignore tests/hardware/device/tags.py $o/tags-thor.json > $o/tags.log 2>&1; echo "tags exit=$?" >> $o/tags.log' '''

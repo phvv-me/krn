@@ -50,7 +50,7 @@ def main() -> None:
     dense = random_dense(rng, rows, columns, 0.15)
     x = rng.standard_normal(columns).astype(np.float32)
     b = rng.standard_normal((columns, width)).astype(np.float32)
-    xs, tb = floats(device, x), krn.tensor(b, device=device)
+    xs, tb = floats(device, x), krn.tensor(b)
     layouts = {
         "csr": csr(device, dense),
         "ell": ell(device, dense),

@@ -192,9 +192,9 @@ class ConstantsPass(Pass):
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         if missing := sorted(self.pins - self.values.keys()):
             raise Refusal(
-                f"argument `{missing[0]}`", "is declared `Const`, but the launch supplies no value for it", None
+                f"argument `{missing[0]}`", "is keyed as a constant, but the launch supplies no value for it", None
             )
-        keyed = {name: "it is declared `Const`" for name in sorted(self.pins)}
+        keyed = {name: "it is keyed as a constant" for name in sorted(self.pins)}
         while True:
             result = Folder(context, {n: self.values[n] for n in keyed}, keyed, self.pins).run(kernel)
             wanted = {
@@ -406,9 +406,8 @@ class Folder(Rewriter):
         if op.name in self.pins and not self.in_function:
             raise CaptureError(
                 op.span,
-                f"`Const` parameter `{op.name}` is stored here, but a constant has one value on every target; "
-                f"instead copy it into a local before the store (`{op.name}_copy = {op.name}`), or drop `Const` "
-                "from the parameter",
+                f"parameter `{op.name}` is keyed as a constant and stored here, but a constant has one value on "
+                f"every target; instead copy it into a local before the store (`{op.name}_copy = {op.name}`)",
             )
         value = self.lookup(op.value)
         if value in self.known and value.name is None:

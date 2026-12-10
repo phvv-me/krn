@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from tests.bench.L1_convolution.common import prepare as prepare
+
 
 def reference(x: np.ndarray, w: np.ndarray) -> np.ndarray:
     """The 1 by 1 cross-correlation: each pixel's channel vector times the filter matrix, in float64."""

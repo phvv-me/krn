@@ -11,7 +11,7 @@ from krn.debug import capture
 
 @kernel
 def plain(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
 
 
@@ -33,19 +33,20 @@ def test_a_snapshot_holds_each_alias_at_its_offset_on_every_device() -> None:
 
 @kernel
 def double(x: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         x[i] = x[i] * 2.0
 
 
 def test_the_snapshot_is_a_copy_that_a_later_launch_on_the_tensor_does_not_change() -> None:
     x_host = np.linspace(0.5, 2.0, 8, dtype=np.float32)
     for device in krn.devices():
-        captured = capture(plain, x_host, x_host.copy(), target=device.target)
-        replay = Replay.of(captured, [("x", Extent(0, 32, True))], frozenset())
-        x = krn.tensor(x_host, device=device, copy=True)
-        snapshot = Snapshot.take(device, replay, {"x": x}, after=device.record())
-        snapshot.ready.wait()
-        double[device](x, launch=Items(x_host.size))
-        device.sync()
-        np.testing.assert_array_equal(x.numpy(), 2.0 * x_host)
-        np.testing.assert_array_equal(snapshot.buffers[0].numpy()[:32], x_host.view(np.uint8))
+        with device:
+            captured = capture(plain, x_host, x_host.copy(), target=device.target)
+            replay = Replay.of(captured, [("x", Extent(0, 32, True))], frozenset())
+            x = krn.tensor(x_host, device=device, copy=True)
+            snapshot = Snapshot.take(device, replay, {"x": x}, after=device.record())
+            snapshot.ready.wait()
+            double(x, launch=Items(x_host.size))
+            device.sync()
+            np.testing.assert_array_equal(x.numpy(), 2.0 * x_host)
+            np.testing.assert_array_equal(snapshot.buffers[0].numpy()[:32], x_host.view(np.uint8))

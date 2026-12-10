@@ -8,6 +8,8 @@ from kbench.tensors import best_device
 
 
 def conv1d(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    if x.shape[0] < w.shape[0]:
+        return x[:0]
     return F.conv1d(x.reshape(1, 1, -1), w.reshape(1, 1, -1)).reshape(-1)
 
 

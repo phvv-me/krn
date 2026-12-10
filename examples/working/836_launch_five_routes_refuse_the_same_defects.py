@@ -1,12 +1,12 @@
 """Five ways to launch one kernel refuse each defect with the same exception and the same message, and give the same
 bytes when they succeed
 
-A kernel can be launched as `kernel[device](x, out)`, with `launch=Items(n)`, through `device.launcher(...)`, through
-its `bind(...)` call, or through `submit(...)`. For a float64 array for an f32 parameter, an output that aliases the
-input and a read-only output, every route raises the same exception type with the same message, and the good launch
-gives the same bytes on every route. An array from the other device of the Mac is refused on every route, but the routes
-do not agree on the type yet: the call raises PlacementError and the other four raise AccessError. The example reports
-that split and does not assert one type, so the gap stays visible.
+A kernel can be launched as `kernel(x, out)`, with `launch=Items(n)`, through `device.launcher(...)`, through its
+`bind(...)` call, or through `submit(...)`. For a float64 array for an f32 parameter, an output that aliases the input
+and a read-only output, every route raises the same exception type with the same message, and the good launch gives the
+same bytes on every route. An array from the other device of the Mac is refused on every route, but the routes do not
+agree on the type yet: the call raises PlacementError and the other four raise AccessError. The example reports that
+split and does not assert one type, so the gap stays visible.
 
 Milestone: 8
 Topics: launch routes, one validation path, refusal messages shared by routes, identical bytes across routes
@@ -29,19 +29,20 @@ N = 4
 
 @kernel
 def scale(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = x[i] * 2.0
 
 
 def routes(device: krn.host.Device, kern, *arguments):
     """The five launch routes, each as a thunk that launches and syncs."""
-    launcher = device.launcher(kern, Items(N))
-    return {
-        "call": lambda: (kern[device](*arguments, launch=Items(N)), device.sync()),
-        "launcher": lambda: (launcher(*arguments), device.sync()),
-        "bind": lambda: (launcher.bind(*arguments)(), device.sync()),
-        "submit": lambda: (launcher.submit(*arguments), device.sync()),
-    }
+    with device:
+        launcher = device.launcher(kern, Items(N))
+        return {
+            "call": lambda: (kern(*arguments, launch=Items(N)), device.sync()),
+            "launcher": lambda: (launcher(*arguments), device.sync()),
+            "bind": lambda: (launcher.bind(*arguments)(), device.sync()),
+            "submit": lambda: (launcher.submit(*arguments), device.sync()),
+        }
 
 
 def outcome(thunk) -> tuple[str, str] | None:

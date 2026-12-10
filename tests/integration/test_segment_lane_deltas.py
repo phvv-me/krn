@@ -34,18 +34,21 @@ def expected(x: np.ndarray, lanes: int, direction: int) -> np.ndarray:
 
 def _check(kernel_fn, name: str, direction: int) -> None:
     for device in krn.devices():
-        lanes = device.target.warp_size
-        if lanes < WIDTH:
-            with pytest.raises(CaptureError, match="width"):
-                kernel_fn[device](
-                    np.zeros(2 * lanes, np.int32), np.zeros(2 * lanes, np.int32), launch=Blocks(1, threads=2 * lanes)
-                )
-            continue
-        threads = 2 * lanes
-        x = np.arange(threads, dtype=np.int32) * 37 + 11
-        out = np.zeros(threads, np.int32)
-        kernel_fn[device](x, out, launch=Blocks(1, threads=threads))
-        np.testing.assert_array_equal(out, expected(x, lanes, direction), err_msg=f"{name} on {device}")
+        with device:
+            lanes = device.target.warp_size
+            if lanes < WIDTH:
+                with pytest.raises(CaptureError, match="width"):
+                    kernel_fn(
+                        np.zeros(2 * lanes, np.int32),
+                        np.zeros(2 * lanes, np.int32),
+                        launch=Blocks(1, threads=2 * lanes),
+                    )
+                continue
+            threads = 2 * lanes
+            x = np.arange(threads, dtype=np.int32) * 37 + 11
+            out = np.zeros(threads, np.int32)
+            kernel_fn(x, out, launch=Blocks(1, threads=threads))
+            np.testing.assert_array_equal(out, expected(x, lanes, direction), err_msg=f"{name} on {device}")
 
 
 def test_a_per_lane_shfl_up_delta_reads_the_lane_below_on_every_device() -> None:

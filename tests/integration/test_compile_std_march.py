@@ -37,27 +37,29 @@ def test_std_is_refused_by_name_when_lowered_for_nvidia(arch: str, tmp_path: Pat
 def test_std_is_refused_by_name_on_cpu_and_metal_at_launch() -> None:
     x = np.arange(8, dtype=np.int32)
     for device in krn.devices():
-        setting = {"cpu": "compile.cpu.std", "apple": "compile.metal.std"}.get(device.target.vendor)
-        if setting is None:
-            continue
-        with krn.configure(**{setting: "c++17"}), pytest.raises(TargetError, match=re.escape(f"{setting}='c++17'")):
-            add_one[device](krn.tensor(x, device=device), krn.empty(8, dtype=T.i32, device=device))
+        with device:
+            setting = {"cpu": "compile.cpu.std", "apple": "compile.metal.std"}.get(device.target.vendor)
+            if setting is None:
+                continue
+            with krn.configure(**{setting: "c++17"}), pytest.raises(TargetError, match=re.escape(f"{setting}='c++17'")):
+                add_one(krn.tensor(x, device=device), krn.empty(8, dtype=T.i32, device=device))
 
 
 def test_cpu_march_takes_native_or_the_host_cpu_and_refuses_another_on_every_cpu_device() -> None:
     x = np.arange(8, dtype=np.int32)
     for device in krn.devices():
-        if device.target.vendor != "cpu":
-            continue
-        out = krn.empty(8, dtype=T.i32, device=device)
-        with krn.configure(**{"compile.cpu.march": "native"}):
-            add_one[device](krn.tensor(x, device=device), out)
-        np.testing.assert_array_equal(out.numpy(), x + 1, err_msg=f"march native on {device}")
-        with (
-            krn.configure(**{"compile.cpu.march": "not-this-cpu"}),
-            pytest.raises(TargetError, match=r"compile\.cpu\.march='not-this-cpu'"),
-        ):
-            add_one[device](krn.tensor(x, device=device), krn.empty(8, dtype=T.i32, device=device))
+        with device:
+            if device.target.vendor != "cpu":
+                continue
+            out = krn.empty(8, dtype=T.i32, device=device)
+            with krn.configure(**{"compile.cpu.march": "native"}):
+                add_one(krn.tensor(x, device=device), out)
+            np.testing.assert_array_equal(out.numpy(), x + 1, err_msg=f"march native on {device}")
+            with (
+                krn.configure(**{"compile.cpu.march": "not-this-cpu"}),
+                pytest.raises(TargetError, match=r"compile\.cpu\.march='not-this-cpu'"),
+            ):
+                add_one(krn.tensor(x, device=device), krn.empty(8, dtype=T.i32, device=device))
 
 
 def test_nvidia_march_takes_the_device_architecture_and_refuses_another(tmp_path: Path) -> None:

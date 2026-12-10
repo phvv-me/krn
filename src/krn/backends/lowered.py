@@ -39,7 +39,7 @@ class Lowered:
     @cached_property
     def key(self) -> str:
         identity = (
-            self.target.arch,
+            self.target.fingerprint,
             self.text,
             self.lines,
             self.options,

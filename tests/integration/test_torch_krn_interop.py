@@ -27,13 +27,13 @@ OP_AFFINE = torch_ops.register("krn_interop_affine", affine)
 
 @kernel
 def square_into(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * x[i]
 
 
 @kernel
 def double_in_place(x: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         x[i] = x[i] * 2.0
 
 
@@ -54,14 +54,15 @@ def aligned_torch(values: np.ndarray) -> tuple[mmap.mmap, torch.Tensor]:
 def test_a_krn_output_is_consumed_by_a_torch_operator_of_the_adapter_on_every_device() -> None:
     values = normal_values(71, 1000)
     for device in krn.devices():
-        x = krn.tensor(values, device=device)
-        out = krn.tensor(np.zeros(values.size, np.float32), device=device)
-        square_into[device](x, out, launch=Items(values.size))
-        device.sync()
-        settled = out.numpy().copy()
-        produced = torch.from_numpy(settled)
-        result = OP_AFFINE(produced, produced, 0.5)
-        np.testing.assert_array_equal(result.numpy(), (0.5 * values * values + values * values).astype(np.float32))
+        with device:
+            x = krn.tensor(values, device=device)
+            out = krn.tensor(np.zeros(values.size, np.float32), device=device)
+            square_into(x, out, launch=Items(values.size))
+            device.sync()
+            settled = out.numpy().copy()
+            produced = torch.from_numpy(settled)
+            result = OP_AFFINE(produced, produced, 0.5)
+            np.testing.assert_array_equal(result.numpy(), (0.5 * values * values + values * values).astype(np.float32))
 
 
 def test_a_torch_tensor_is_read_by_a_krn_kernel_in_stream_order_on_the_apple_gpu() -> None:
@@ -74,12 +75,12 @@ def test_a_torch_tensor_is_read_by_a_krn_kernel_in_stream_order_on_the_apple_gpu
     expected = (1.5 * values).astype(np.float32)
     imported = import_dlpack(producer, T.f32)
     out = krn.tensor(np.zeros(ELEMENTS, np.float32), device=device)
-    square_into[device](imported, out, launch=Items(ELEMENTS))
+    square_into(imported, out, launch=Items(ELEMENTS))
     device.sync()
     np.testing.assert_array_equal(out.numpy(), expected * expected)
     producer.mul_(2.0)
     imported_again = import_dlpack(producer, T.f32)
-    square_into[device](imported_again, out, launch=Items(ELEMENTS))
+    square_into(imported_again, out, launch=Items(ELEMENTS))
     device.sync()
     np.testing.assert_array_equal(out.numpy(), (2.0 * expected) * (2.0 * expected))
     del mapping
@@ -92,7 +93,7 @@ def test_a_krn_store_into_a_torch_buffer_is_consumed_by_a_torch_operator_after_s
     values = normal_values(79, ELEMENTS)
     mapping, producer = aligned_torch(values)
     imported = import_dlpack(producer, T.f32, write=True)
-    double_in_place[device](imported, launch=Items(ELEMENTS))
+    double_in_place(imported, launch=Items(ELEMENTS))
     device.sync()
     result = OP_AFFINE(producer, producer, 0.0)
     np.testing.assert_array_equal(result.numpy(), (2.0 * values).astype(np.float32))

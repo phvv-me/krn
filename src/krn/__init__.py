@@ -6,7 +6,6 @@ from .errors import PerformanceWarning, PrecisionWarning
 from .facts import catalog, targets
 from .facts.portability import Portable
 from .facts.targets import Feature, MatrixUnit
-from .frontend import rng
 from .frontend.atomic import atomic
 from .frontend.blocks import block_op
 from .frontend.geometry import Blocks, Geometry, Items, Tiles
@@ -24,8 +23,6 @@ from .frontend.kernel import (
 from .frontend.memory import (
     Matrix,
     PingPong,
-    QMatrix,
-    QTile,
     Schedule,
     Space,
     SupportsDLPack,
@@ -34,10 +31,10 @@ from .frontend.memory import (
     Uniform,
     Vector,
     WarpSpecialized,
+    acopy,
     arange,
     bounded,
     chunks,
-    copy,
     empty,
     empty_like,
     eye,
@@ -45,7 +42,7 @@ from .frontend.memory import (
     pipelined,
     zeros,
 )
-from .frontend.records import AUTO, Auto, Const, struct
+from .frontend.records import AUTO, Auto, struct
 from .frontend.scopes import (
     Mask,
     shared_array,
@@ -78,7 +75,7 @@ from .runtime.settings import (
 )
 
 # isort: split
-from . import la
+from . import la, rng
 
 __version__ = "0.0.1"
 
@@ -95,7 +92,6 @@ __all__ = [
     "Cache",
     "ColMajor",
     "Compile",
-    "Const",
     "Differentiable",
     "Errors",
     "Family",
@@ -116,8 +112,6 @@ __all__ = [
     "Portable",
     "Precision",
     "PrecisionWarning",
-    "QMatrix",
-    "QTile",
     "Receipt",
     "ReplayMismatch",
     "Reproducibility",
@@ -135,6 +129,7 @@ __all__ = [
     "Vector",
     "Warn",
     "WarpSpecialized",
+    "acopy",
     "arange",
     "asarray",
     "atomic",
@@ -148,7 +143,6 @@ __all__ = [
     "cluster",
     "config",
     "configure",
-    "copy",
     "debug",
     "device",
     "devices",

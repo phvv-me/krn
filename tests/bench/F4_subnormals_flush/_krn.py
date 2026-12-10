@@ -19,7 +19,7 @@ SMALLEST_NORMAL = 2.0**-126
 
 @kernel
 def scale(x: Vector[T.f32], copied: Vector[T.f32], scaled: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         copied[i] = x[i]
         scaled[i] = x[i] * 2.0
 
@@ -35,8 +35,9 @@ def documented_product(exact: np.ndarray, flushes: Flush) -> np.ndarray:
 
 
 def _scale(sources, outs, device):
-    for x, (copied, scaled) in zip(sources, outs, strict=True):
-        scale[device](x, copied, scaled)
+    with device:
+        for x, (copied, scaled) in zip(sources, outs, strict=True):
+            scale(x, copied, scaled)
 
 
 @setup

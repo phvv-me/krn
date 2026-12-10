@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Tensor, Vector, empty_like, fp, items, kernel, math, operation
 
 
@@ -81,7 +82,7 @@ def _weber_at[F: fp](a: F, x: F) -> tuple[F, F]:
 def _pbwa_nodes[F: fp](index: Vector[F], a: F, x_max: F):
     value_out = empty_like(index)
     slope_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         x = index[i]
         value, slope = _weber_at(a, x)
         outside = x * 0.0 / (x * 0.0)
@@ -93,9 +94,8 @@ def _pbwa_nodes[F: fp](index: Vector[F], a: F, x_max: F):
 
 def pbwa(a: float, x, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
     """W(a, x) and W'(a, x) at each x of an array, as scipy.special.pbwa(a, x), for real a."""
-    values = np.asarray(x, dtype=dtype)
-    order = dtype(a)
-    x_max = dtype(6.0) if -4.0 <= a <= 2.0 else dtype(-1.0)
-    if device is None:
+    with device or Device.current():
+        values = np.asarray(x, dtype=dtype)
+        order = dtype(a)
+        x_max = dtype(6.0) if -4.0 <= a <= 2.0 else dtype(-1.0)
         return _pbwa_nodes(values, order, x_max)
-    return _pbwa_nodes[device](values, order, x_max)

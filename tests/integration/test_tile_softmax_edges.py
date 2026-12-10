@@ -28,10 +28,11 @@ def test_a_float16_tile_folds_in_f32_and_returns_float16_on_every_device() -> No
     x = np.random.default_rng(11).uniform(-4.0, 4.0, (4, 64)).astype(np.float16)
     want = _softmax(x.astype(np.float64))
     for device in krn.devices():
-        out = np.zeros_like(x)
-        softmax_f16[device](x, out)
-        assert out.dtype == np.float16, str(device)
-        np.testing.assert_allclose(out.astype(np.float64), want, rtol=2e-3, atol=1e-3, err_msg=str(device))
+        with device:
+            out = np.zeros_like(x)
+            softmax_f16(x, out)
+            assert out.dtype == np.float16, str(device)
+            np.testing.assert_allclose(out.astype(np.float64), want, rtol=2e-3, atol=1e-3, err_msg=str(device))
 
 
 def test_a_negative_infinity_score_beside_finite_ones_weighs_zero_on_every_device() -> None:
@@ -40,27 +41,30 @@ def test_a_negative_infinity_score_beside_finite_ones_weighs_zero_on_every_devic
     want = _softmax(x.astype(np.float64))
     assert want[0, 3] == 0.0 and want[0, 40] == 0.0
     for device in krn.devices():
-        out = np.zeros_like(x)
-        softmax_f32[device](x, out)
-        np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-7, err_msg=str(device))
-        assert out[0, 3] == 0.0 and out[0, 40] == 0.0, str(device)
+        with device:
+            out = np.zeros_like(x)
+            softmax_f32(x, out)
+            np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-7, err_msg=str(device))
+            assert out[0, 3] == 0.0 and out[0, 40] == 0.0, str(device)
 
 
 def test_a_row_with_a_nan_raises_value_error_on_every_device() -> None:
     x = np.random.default_rng(13).uniform(-4.0, 4.0, (4, 64)).astype(np.float32)
     x[2, 5] = np.nan
     for device in krn.devices():
-        out = np.zeros_like(x)
-        with pytest.raises(ValueError):
-            softmax_f32[device](x, out)
-            device.sync()
+        with device:
+            out = np.zeros_like(x)
+            with pytest.raises(ValueError):
+                softmax_f32(x, out)
+                device.sync()
 
 
 def test_a_row_of_negative_infinities_raises_zero_division_on_every_device() -> None:
     x = np.random.default_rng(14).uniform(-4.0, 4.0, (4, 64)).astype(np.float32)
     x[1, :] = -np.inf
     for device in krn.devices():
-        out = np.zeros_like(x)
-        with pytest.raises(ZeroDivisionError):
-            softmax_f32[device](x, out)
-            device.sync()
+        with device:
+            out = np.zeros_like(x)
+            with pytest.raises(ZeroDivisionError):
+                softmax_f32(x, out)
+                device.sync()

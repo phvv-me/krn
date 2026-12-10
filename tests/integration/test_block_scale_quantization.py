@@ -75,14 +75,15 @@ def test_every_e2m1_code_round_trips_through_the_mx_codec_at_every_scale_on_ever
     for exponent in (-5, -1, 0, 4, 9):
         x = np.array([e2m1_value(code) for code in codes.tolist()], np.float32) * np.float32(2.0**exponent)
         for device in krn.devices():
-            out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(2, E8M0)
-            quantize[device](x, out_codes, out_scales, launch=Items(2))
-            what = (exponent, device.target.arch)
-            assert np.array_equal(out_codes.view(np.uint8), codes), what
-            assert np.array_equal(out_scales.view(np.uint8), np.full(2, 127 + exponent, np.uint8)), what
-            out = np.zeros(x.size, np.float32)
-            dequantize[device](out_codes, out_scales, out, launch=Items(x.size))
-            assert np.array_equal(out.view(np.uint32), x.view(np.uint32)), what
+            with device:
+                out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(2, E8M0)
+                quantize(x, out_codes, out_scales, launch=Items(2))
+                what = (exponent, device.target.arch)
+                assert np.array_equal(out_codes.view(np.uint8), codes), what
+                assert np.array_equal(out_scales.view(np.uint8), np.full(2, 127 + exponent, np.uint8)), what
+                out = np.zeros(x.size, np.float32)
+                dequantize(out_codes, out_scales, out, launch=Items(x.size))
+                assert np.array_equal(out.view(np.uint32), x.view(np.uint32)), what
 
 
 def midpoint_blocks() -> np.ndarray:
@@ -105,11 +106,12 @@ def test_every_midpoint_rounds_to_the_even_code_through_the_mx_codec_on_every_de
     want_scales, want_codes = mx_reference(x)
     assert np.all(want_scales == 127), "every block of the tie cases takes scale 1"
     for device in krn.devices():
-        out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(want_scales.size, E8M0)
-        quantize[device](x, out_codes, out_scales, launch=Items(out_scales.size))
-        what = device.target.arch
-        assert np.array_equal(out_scales.view(np.uint8), want_scales), what
-        assert np.array_equal(out_codes.view(np.uint8), want_codes), what
+        with device:
+            out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(want_scales.size, E8M0)
+            quantize(x, out_codes, out_scales, launch=Items(out_scales.size))
+            what = device.target.arch
+            assert np.array_equal(out_scales.view(np.uint8), want_scales), what
+            assert np.array_equal(out_codes.view(np.uint8), want_codes), what
 
 
 def test_floor_scales_and_saturation_on_exact_block_maxima_on_every_device() -> None:
@@ -124,11 +126,12 @@ def test_floor_scales_and_saturation_on_exact_block_maxima_on_every_device() -> 
     x[:, 0] = maxima * np.where(rng.integers(0, 2, maxima.size) == 0, 1, -1).astype(np.float32)
     want_scales, want_codes = mx_reference(x.reshape(-1))
     for device in krn.devices():
-        out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(maxima.size, E8M0)
-        quantize[device](x.reshape(-1), out_codes, out_scales, launch=Items(out_scales.size))
-        what = device.target.arch
-        assert np.array_equal(out_scales.view(np.uint8), want_scales), what
-        assert np.array_equal(out_codes.view(np.uint8), want_codes), what
+        with device:
+            out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(maxima.size, E8M0)
+            quantize(x.reshape(-1), out_codes, out_scales, launch=Items(out_scales.size))
+            what = device.target.arch
+            assert np.array_equal(out_scales.view(np.uint8), want_scales), what
+            assert np.array_equal(out_codes.view(np.uint8), want_codes), what
 
 
 def nvfp4_reference(x: np.ndarray, tensor_scale: np.float32) -> tuple[np.ndarray, np.ndarray]:
@@ -171,16 +174,17 @@ def test_nvfp4_scales_round_to_the_nearest_e4m3_on_every_tie_and_neighbour_on_ev
     want_scales, want_codes = nvfp4_reference(x, tensor_scale)
     assert want_scales[-1] == 0, "the zero block takes scale zero"
     for device in krn.devices():
-        out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(want_scales.size, E4M3)
-        quantize_nvfp4[device](x, out_codes, out_scales, tensor_scale, launch=Items(out_scales.size))
-        what = device.target.arch
-        assert np.array_equal(out_scales.view(np.uint8), want_scales), what
-        assert np.array_equal(out_codes.view(np.uint8), want_codes), what
-        out = np.zeros(x.size, np.float32)
-        dequantize_nvfp4[device](out_codes, out_scales, tensor_scale, out, launch=Items(x.size))
-        stored = np.repeat(np.array([float(E4M3_MAGNITUDES[c]) for c in want_scales.tolist()]), 16)
-        want = np.array([e2m1_value(c) for c in want_codes.tolist()]) * stored * float(tensor_scale)
-        assert np.array_equal(out.astype(np.float64), want), what
+        with device:
+            out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(want_scales.size, E4M3)
+            quantize_nvfp4(x, out_codes, out_scales, tensor_scale, launch=Items(out_scales.size))
+            what = device.target.arch
+            assert np.array_equal(out_scales.view(np.uint8), want_scales), what
+            assert np.array_equal(out_codes.view(np.uint8), want_codes), what
+            out = np.zeros(x.size, np.float32)
+            dequantize_nvfp4(out_codes, out_scales, tensor_scale, out, launch=Items(x.size))
+            stored = np.repeat(np.array([float(E4M3_MAGNITUDES[c]) for c in want_scales.tolist()]), 16)
+            want = np.array([e2m1_value(c) for c in want_codes.tolist()]) * stored * float(tensor_scale)
+            assert np.array_equal(out.astype(np.float64), want), what
 
 
 @kernel
@@ -201,13 +205,14 @@ def curved_blocks(codes, scales, out, out_scales) -> None:
 
 def stepped(device: krn.host.Device, codes: np.ndarray, scales: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """MX codes and scales of tanh of an MX vector by 3 launches, of the dtype and shape of the operands."""
-    held = np.zeros(codes.size, np.float32)
-    dequantize[device](codes, scales, held, launch=Items(codes.size))
-    results = np.zeros_like(held)
-    curved_each[device](held, results)
-    want, want_scales = np.zeros_like(codes), np.zeros_like(scales)
-    quantize[device](results, want, want_scales, launch=Items(scales.size))
-    return want, want_scales
+    with device:
+        held = np.zeros(codes.size, np.float32)
+        dequantize(codes, scales, held, launch=Items(codes.size))
+        results = np.zeros_like(held)
+        curved_each(held, results)
+        want, want_scales = np.zeros_like(codes), np.zeros_like(scales)
+        quantize(results, want, want_scales, launch=Items(scales.size))
+        return want, want_scales
 
 
 def test_a_function_of_an_mx_vector_is_its_3_steps_fused_and_keeps_the_format_on_every_device() -> None:
@@ -215,10 +220,11 @@ def test_a_function_of_an_mx_vector_is_its_3_steps_fused_and_keeps_the_format_on
     values = (rng.standard_normal((48, 32)) * np.exp2(rng.uniform(-8, 4, (48, 1)))).astype(np.float32).reshape(-1)
     for elem in (E4M3, ml_dtypes.float8_e5m2, ml_dtypes.float6_e2m3fn, ml_dtypes.float6_e3m2fn, E2M1):
         for device in krn.devices():
-            codes, scales = np.zeros(values.size, elem), np.zeros(48, E8M0)
-            quantize[device](values, codes, scales, launch=Items(48))
-            want, want_scales = stepped(device, codes, scales)
-            out, out_scales = np.zeros_like(codes), np.zeros_like(scales)
-            curved_blocks[device](codes, scales, out, out_scales, launch=Items(48))
-            same = (out.tobytes(), out_scales.tobytes()) == (want.tobytes(), want_scales.tobytes())
-            assert same and (out_scales.astype(np.float32) <= 1.0).all(), (elem.__name__, device.target.arch)
+            with device:
+                codes, scales = np.zeros(values.size, elem), np.zeros(48, E8M0)
+                quantize(values, codes, scales, launch=Items(48))
+                want, want_scales = stepped(device, codes, scales)
+                out, out_scales = np.zeros_like(codes), np.zeros_like(scales)
+                curved_blocks(codes, scales, out, out_scales, launch=Items(48))
+                same = (out.tobytes(), out_scales.tobytes()) == (want.tobytes(), want_scales.tobytes())
+                assert same and (out_scales.astype(np.float32) <= 1.0).all(), (elem.__name__, device.target.arch)

@@ -5,11 +5,11 @@ weights."""
 
 from kbench import setup
 
-import krn
 from krn.lib.convolution import Conv
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 @setup
 def check(data, bench, device):
-    x, w = (krn.tensor(a, device=device) for a in data.inputs)
-    data.check(bench(Conv())(x, w).numpy())
+    inputs, unpack = place_inputs(data, device)
+    data.check(measure(bench, unpack, Conv(), *inputs).numpy())

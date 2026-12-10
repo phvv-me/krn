@@ -13,9 +13,10 @@ TURN = 6.2832
 
 def fast(device: krn.host.Device, name: str, x: np.ndarray) -> np.ndarray:
     """The fast function `name` of each element of `x` on a device: the dtype and shape of `x`."""
-    out = np.zeros_like(x)
-    EACH[name][device](x, out)
-    return out
+    with device:
+        out = np.zeros_like(x)
+        EACH[name](x, out)
+        return out
 
 
 @pytest.mark.parametrize("grid", half_exact.GRIDS)

@@ -20,13 +20,13 @@ FLOATS = {"f16": np.float16, "bf16": ml_dtypes.bfloat16, "f32": np.float32, "f64
 
 @kernel
 def powers[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.poly(x[i], (0.5, -1.25, 0.75, 2.0, -0.125, 0.0625, 3.5))
 
 
 @kernel
 def series[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cheb(
             x[i],
             (
@@ -41,20 +41,20 @@ def series[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
 
 @kernel
 def series_of_an_expression[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cheb(2.0 * x[i] - 1.0, (0.25, -0.5, 0.125))
 
 
 @kernel
 def one_coefficient[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.poly(x[i], (1.0,))
 
 
 @kernel
 def named_coefficients[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     coefficients = (1.0, 0.5, 0.25)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.poly(x[i], coefficients)
 
 
@@ -93,29 +93,32 @@ def _held(got: np.ndarray, x: np.ndarray, exact: Exact, units: float, label: str
 def test_a_polynomial_and_a_chebyshev_series_match_their_sums_on_every_device(label: str) -> None:
     x = _sample(FLOATS[label])
     for device in krn.devices():
-        if label == "f64" and device.target.no_float64:
-            continue
-        out = np.zeros(x.size, FLOATS[label])
-        powers[device](x, out, launch=Items(x.size))
-        _held(out, x, _exact_powers, 2 * len(POWERS), f"poly {label} on {device.target.arch}")
-        series[device](x, out, launch=Items(x.size))
-        exact = partial(_exact_series, coefficients=CHEBYSHEV)
-        _held(out, x, exact, 4 * len(CHEBYSHEV), f"cheb {label} on {device.target.arch}")
+        with device:
+            if label == "f64" and device.target.no_float64:
+                continue
+            out = np.zeros(x.size, FLOATS[label])
+            powers(x, out, launch=Items(x.size))
+            _held(out, x, _exact_powers, 2 * len(POWERS), f"poly {label} on {device.target.arch}")
+            series(x, out, launch=Items(x.size))
+            exact = partial(_exact_series, coefficients=CHEBYSHEV)
+            _held(out, x, exact, 4 * len(CHEBYSHEV), f"cheb {label} on {device.target.arch}")
 
 
 def test_a_series_of_an_expression_reads_the_expression_once_and_matches_its_sum() -> None:
     x = (_sample(np.float32) + np.float32(1.0)) / np.float32(2.0)
     for device in krn.devices():
-        out = np.zeros(x.size, np.float32)
-        series_of_an_expression[device](x, out, launch=Items(x.size))
-        mapped = np.float32(2.0) * x - np.float32(1.0)
-        _held(out, mapped, partial(_exact_series, coefficients=(0.25, -0.5, 0.125)), 12, f"on {device.target.arch}")
+        with device:
+            out = np.zeros(x.size, np.float32)
+            series_of_an_expression(x, out, launch=Items(x.size))
+            mapped = np.float32(2.0) * x - np.float32(1.0)
+            _held(out, mapped, partial(_exact_series, coefficients=(0.25, -0.5, 0.125)), 12, f"on {device.target.arch}")
 
 
 def test_coefficients_that_are_no_tuple_of_two_or_more_at_the_call_are_refused_by_name() -> None:
     x = np.zeros(4, np.float32)
     for device in krn.devices():
-        with pytest.raises(CaptureError, match="tuple of 2 or more written at the call"):
-            one_coefficient[device](x, np.zeros(4, np.float32), launch=Items(4))
-        with pytest.raises(CaptureError, match="tuple of 2 or more written at the call"):
-            named_coefficients[device](x, np.zeros(4, np.float32), launch=Items(4))
+        with device:
+            with pytest.raises(CaptureError, match="tuple of 2 or more written at the call"):
+                one_coefficient(x, np.zeros(4, np.float32), launch=Items(4))
+            with pytest.raises(CaptureError, match="tuple of 2 or more written at the call"):
+                named_coefficients(x, np.zeros(4, np.float32), launch=Items(4))

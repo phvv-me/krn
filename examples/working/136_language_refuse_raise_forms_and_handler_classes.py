@@ -17,7 +17,7 @@ import numpy as np
 
 import krn
 import krn.errors as errors
-from krn import Vector, items, kernel
+from krn import items, kernel
 from krn import types as T
 from krn.errors import CaptureError
 
@@ -33,53 +33,53 @@ class Mine(ValueError):
 
 
 @kernel
-def attribute_raise(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for _ in items(out.shape[0]):
+def attribute_raise(x, out) -> None:
+    for _ in items(out):
         raise errors.CaptureError("bad")
 
 
 @kernel
-def value_raise(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for _ in items(out.shape[0]):
+def value_raise(x, out) -> None:
+    for _ in items(out):
         message = "boom"
         raise message
 
 
 @kernel
-def instance_raise(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for _ in items(out.shape[0]):
+def instance_raise(x, out) -> None:
+    for _ in items(out):
         error = ValueError("x")
         raise error
 
 
 @kernel
-def keyword_raise(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for _ in items(out.shape[0]):
+def keyword_raise(x, out) -> None:
+    for _ in items(out):
         raise ValueError("x", code=1)
 
 
 @kernel
-def vector_payload(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def vector_payload(x, out) -> None:
+    for i in items(out):
         if x[i] < 0.0:
             raise ValueError(x)
 
 
 @kernel
-def keyboard_raise(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for _ in items(out.shape[0]):
+def keyboard_raise(x, out) -> None:
+    for _ in items(out):
         raise KeyboardInterrupt()
 
 
 @kernel
-def bare_raise_outside_handler(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for _ in items(out.shape[0]):
+def bare_raise_outside_handler(x, out) -> None:
+    for _ in items(out):
         raise
 
 
 @kernel
-def host_handler(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def host_handler(x, out) -> None:
+    for i in items(out):
         try:
             out[i] = 1.0
         except OSError:
@@ -87,8 +87,8 @@ def host_handler(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 
 
 @kernel
-def local_class_handler(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def local_class_handler(x, out) -> None:
+    for i in items(out):
         try:
             out[i] = 1.0
         except Mine:
@@ -113,23 +113,24 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = krn.tensor(np.array([1, -1], np.float32), device=device)
-    out = krn.zeros(2, dtype=T.f32, device=device)
-    cases = [
-        ("errors.CaptureError", "import the class by name", attribute_raise),
-        ("a string held in a variable", "unsupported literal 'boom'", value_raise),
-        ("an instance built in a variable", "unsupported call", instance_raise),
-        ("keywords in raise", "a raise passes positional arguments only", keyword_raise),
-        ("a Vector payload", "cannot be a raise argument", vector_payload),
-        ("KeyboardInterrupt", "KeyboardInterrupt", keyboard_raise),
-        ("bare raise outside a handler", "no active exception", bare_raise_outside_handler),
-        ("OSError handler", "host resources", host_handler),
-        ("device-unsafe Mine handler", "Mine.code is a property", local_class_handler),
-    ]
-    for name, fragment, kern in cases:
-        refused(f"{level} {name}", fragment, lambda kern=kern: kern[device](x, out))
-    assert not out.numpy().any(), out.numpy()
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = krn.tensor(np.array([1, -1], np.float32))
+        out = krn.zeros(2, dtype=T.f32)
+        cases = [
+            ("errors.CaptureError", "import the class by name", attribute_raise),
+            ("a string held in a variable", "unsupported literal 'boom'", value_raise),
+            ("an instance built in a variable", "unsupported call", instance_raise),
+            ("keywords in raise", "a raise passes positional arguments only", keyword_raise),
+            ("a Vector payload", "cannot be a raise argument", vector_payload),
+            ("KeyboardInterrupt", "KeyboardInterrupt", keyboard_raise),
+            ("bare raise outside a handler", "no active exception", bare_raise_outside_handler),
+            ("OSError handler", "host resources", host_handler),
+            ("device-unsafe Mine handler", "Mine.code is a property", local_class_handler),
+        ]
+        for name, fragment, kern in cases:
+            refused(f"{level} {name}", fragment, lambda kern=kern: kern(x, out))
+        assert not out.numpy().any(), out.numpy()
 
 
 if __name__ == "__main__":

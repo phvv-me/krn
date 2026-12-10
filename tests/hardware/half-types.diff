@@ -1,0 +1,299 @@
+--- a/tests/bench/L1_023_softmax/common.toml
++++ b/tests/bench/L1_023_softmax/common.toml
+@@ -217,7 +217,8 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune"]
++languages = ["krn", "torch", "triton", "triton_autotune"]
++by_language.cuda = ["float16"]
+ 
+ 
+ [implementations]
+--- a/tests/bench/L1_026_gelu/common.toml
++++ b/tests/bench/L1_026_gelu/common.toml
+@@ -158,7 +158,7 @@
+ [unsupported]
+ taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
+ cutile = "unsupported: cuTile has no erf (its math is exp, tanh and the like), so the exact erf GELU cannot be written in it"
+-pallas = "unsupported: JAX 0.12.0.1's Pallas Triton lowering has no rule for erf (NotImplementedError: Unimplemented primitive in Pallas Triton lowering: erf), so the exact erf GELU cannot compile on a CUDA card"
++pallas = "unsupported: JAX 0.12.1's Pallas Triton lowering has no rule for erf (NotImplementedError: Unimplemented primitive in Pallas Triton lowering: erf), so the exact erf GELU cannot compile on a CUDA card"
+ 
+ [provenance.torch_compile]
+ source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+@@ -199,4 +199,7 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune"]
++by_language.cuda = ["float16"]
++by_language.cupy = ["float16", "bfloat16"]
++by_language.jax = ["float16", "bfloat16"]
+--- a/tests/bench/L1_040_layernorm/common.toml
++++ b/tests/bench/L1_040_layernorm/common.toml
+@@ -222,4 +222,5 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune"]
++by_language.cuda = ["float16"]
+--- a/tests/bench/L1_047_sum_over_a_dimension/common.toml
++++ b/tests/bench/L1_047_sum_over_a_dimension/common.toml
+@@ -208,4 +208,5 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune", "cupy", "jax"]
++by_language.cuda = ["float16"]
+--- a/tests/bench/L1_047_sum_over_a_dimension/_torch.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_torch.py
+@@ -3,7 +3,7 @@
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def sum_over_dim1(x: torch.Tensor) -> torch.Tensor:
+@@ -15,4 +15,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_over_dim1)(torch.as_tensor(x, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(sum_over_dim1)(hold(x, name))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_triton.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_triton.py
+@@ -8,6 +8,7 @@
+ import triton
+ import triton.language as tl
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ BLOCK_R = 64
+ BLOCK_C = 128
+@@ -40,4 +41,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: triton needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(sum_dim1)(hold(x, "cuda"))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_triton_autotune.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_triton_autotune.py
+@@ -9,6 +9,7 @@
+ import triton
+ import triton.language as tl
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ CONFIGS = [
+     triton.Config({"BLOCK_R": r, "BLOCK_C": c}, num_warps=w) for r in (32, 64, 128) for c in (64, 128) for w in (4, 8)
+@@ -41,4 +42,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: triton needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(sum_dim1)(hold(x, "cuda"))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_helion.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_helion.py
+@@ -1,5 +1,5 @@
+-"""Sum over the middle axis of a float32 (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion: each
+-program owns one batch row and a tile of 128 columns, and folds dim1 in 64-element tiles into a float32 accumulator."""
++"""Sum over the middle axis of a (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion: each program
++owns one batch row and a tile of 128 columns, and folds dim1 in 64-element tiles into a float32 accumulator."""
+ 
+ import helion
+ import helion.language as hl
+@@ -7,6 +7,7 @@
+ import torch
+ from helion.autotuner.config_fragment import BooleanFragment
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ 
+ @helion.kernel(config=helion.Config(block_sizes=[1, 128, 64], num_warps=4, _triton_config_enable_fp_fusion=False))
+@@ -33,4 +34,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: helion needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_over_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(sum_over_dim1)(hold(x, "cuda"))))
+--- a/tests/bench/L1_047_sum_over_a_dimension/_helion_autotune.py
++++ b/tests/bench/L1_047_sum_over_a_dimension/_helion_autotune.py
+@@ -1,5 +1,5 @@
+-"""Sum over the middle axis of a float32 (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion and
+-its default autotuner at effort quick: each program owns one batch row and a tile of columns, and folds dim1 in
++"""Sum over the middle axis of a (batch, dim1, dim2) tensor, kept as an axis of length one, with Helion and its
++default autotuner at effort quick: each program owns one batch row and a tile of columns, and folds dim1 in
+ tiles into a float32 accumulator. The tile sizes are searched on the first call, outside the timed call. The fp
+ fusion switch has one choice."""
+ 
+@@ -9,6 +9,7 @@
+ import torch
+ from helion.autotuner.config_fragment import EnumFragment
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ 
+ # In-process candidates, as Triton's autotuner has them: a subprocess per candidate copies the kb input and runs out of
+@@ -37,4 +38,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: helion needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(sum_over_dim1)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(sum_over_dim1)(hold(x, "cuda"))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/common.toml
++++ b/tests/bench/L1_088_mingpt_new_gelu/common.toml
+@@ -206,4 +206,6 @@
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ names = ["float16", "bfloat16"]
+-languages = ["krn"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune", "cupy", "jax"]
++by_language.cuda = ["float16"]
++by_language.cutile = ["float16"]
+--- a/tests/bench/L1_088_mingpt_new_gelu/_torch.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_torch.py
+@@ -5,7 +5,7 @@
+ import pytest
+ import torch
+ from kbench import setup
+-from kbench.tensors import best_device
++from kbench.tensors import best_device, hold, to_numpy
+ 
+ 
+ def new_gelu(x: torch.Tensor) -> torch.Tensor:
+@@ -17,4 +17,4 @@
+     if (name := best_device()) is None:
+         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device=name)).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, name))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_triton.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_triton.py
+@@ -1,12 +1,14 @@
+ """KernelBench level 1, problem 88 in Triton: MinGPT's tanh GELU.
+ One element per lane and 1024 lanes per program, the elementwise kernel of the
+-Triton vector-add tutorial with the tanh body, tanh written through exp."""
++Triton vector-add tutorial with the tanh body, tanh written through exp. A half input
++is computed in float32, since tl.exp takes no half type, and stored back in its own type."""
+ 
+ import pytest
+ import torch
+ import triton
+ import triton.language as tl
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ BLOCK = 1024
+ 
+@@ -15,7 +17,7 @@
+ def new_gelu_kernel(y_ptr, x_ptr, n_elements, BLOCK: tl.constexpr):
+     offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+     mask = offsets < n_elements
+-    x = tl.load(x_ptr + offsets, mask=mask)
++    x = tl.load(x_ptr + offsets, mask=mask).to(tl.float32)
+     z = 0.7978845608028654 * (x + 0.044715 * x * x * x)
+     t = 1.0 - 2.0 / (tl.exp(2.0 * z) + 1.0)
+     tl.store(y_ptr + offsets, 0.5 * x * (1.0 + t), mask=mask)
+@@ -33,4 +35,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: triton needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_triton_autotune.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_triton_autotune.py
+@@ -1,12 +1,14 @@
+ """KernelBench level 1, problem 88 in Triton with autotuning: MinGPT's tanh GELU, one element per lane, the
+ elementwise kernel of the Triton vector-add tutorial with the tanh body, tanh written through exp. The block size
+-and warp count are tuned: the first call picks the best of 12 configs per element count, outside the timed call."""
++and warp count are tuned: the first call picks the best of 12 configs per element count, outside the timed call. A
++half input is computed in float32, since tl.exp takes no half type, and stored back in its own type."""
+ 
+ import pytest
+ import torch
+ import triton
+ import triton.language as tl
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ CONFIGS = [triton.Config({"BLOCK": b}, num_warps=w) for b in (256, 512, 1024, 2048) for w in (2, 4, 8)]
+ 
+@@ -16,7 +18,7 @@
+ def new_gelu_kernel(y_ptr, x_ptr, n_elements, BLOCK: tl.constexpr):
+     offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+     mask = offsets < n_elements
+-    x = tl.load(x_ptr + offsets, mask=mask)
++    x = tl.load(x_ptr + offsets, mask=mask).to(tl.float32)
+     z = 0.7978845608028654 * (x + 0.044715 * x * x * x)
+     t = 1.0 - 2.0 / (tl.exp(2.0 * z) + 1.0)
+     tl.store(y_ptr + offsets, 0.5 * x * (1.0 + t), mask=mask)
+@@ -34,4 +36,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: triton needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_helion.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_helion.py
+@@ -1,5 +1,5 @@
+-"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), in float32 with Helion: 16 by 1024 tiles over
+-the input, ragged tiles masked by the compiler, FMA contraction off."""
++"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), with Helion: 16 by 1024 tiles over the input,
++ragged tiles masked by the compiler, FMA contraction off."""
+ 
+ import helion
+ import helion.language as hl
+@@ -7,6 +7,7 @@
+ import torch
+ from helion.autotuner.config_fragment import BooleanFragment
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ 
+ @helion.kernel(config=helion.Config(block_sizes=[16, 1024], num_warps=4, _triton_config_enable_fp_fusion=False))
+@@ -31,4 +32,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: helion needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))
+--- a/tests/bench/L1_088_mingpt_new_gelu/_helion_autotune.py
++++ b/tests/bench/L1_088_mingpt_new_gelu/_helion_autotune.py
+@@ -1,5 +1,5 @@
+-"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), in float32 with Helion and its default
+-autotuner at effort quick: the tiles over the input are searched on the first call, outside the timed call, and
++"""MinGPT's tanh GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))), with Helion and its default autotuner at
++effort quick: the tiles over the input are searched on the first call, outside the timed call, and
+ ragged tiles are masked by the compiler. FMA contraction is off: the fp fusion switch has one choice."""
+ 
+ import helion
+@@ -8,6 +8,7 @@
+ import torch
+ from helion.autotuner.config_fragment import EnumFragment
+ from kbench import setup
++from kbench.tensors import hold, to_numpy
+ 
+ 
+ # In-process candidates, as Triton's autotuner has them: a subprocess per candidate copies the kb input and runs out of
+@@ -34,4 +35,4 @@
+     if not torch.cuda.is_available():
+         pytest.skip("unsupported: helion needs a CUDA device here")
+     (x,) = data.inputs
+-    data.check(bench(new_gelu)(torch.as_tensor(x, device="cuda")).cpu().numpy())
++    data.check(to_numpy(bench(new_gelu)(hold(x, "cuda"))))
+--- a/tests/bench/L1_089_cumsum/common.toml
++++ b/tests/bench/L1_089_cumsum/common.toml
+@@ -213,6 +213,7 @@
+ # once for every one of them.
+ [types]
+ names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+-languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
++languages = ["krn", "torch", "triton", "triton_autotune", "helion", "helion_autotune"]
++by_language.cuda = ["float16"]
+ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

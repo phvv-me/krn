@@ -26,7 +26,7 @@ log = logging.getLogger("125_language_view_a_transpose_without_copying")
 
 
 @kernel
-def copy_matrix(x: T.mf32, out: T.mf32) -> None:
+def copy_matrix(x, out) -> None:
     # The kernel reads `x` and writes `out` by index; it does not know that `x` is a view.
     rows, cols = block.tile(16, 16)
     out[rows, cols] = x[rows, cols]
@@ -37,11 +37,11 @@ def main() -> None:
     level = f"[device {device.target.arch}]"
 
     a = np.arange(6, dtype=np.float32).reshape(2, 3)
-    view = krn.tensor(a, device=device).T
+    view = krn.tensor(a).T
     assert view.shape == (3, 2)
     assert view.numpy().strides == a.T.strides, view.numpy().strides
     np.testing.assert_array_equal(view.numpy(), a.T)
-    read = krn.empty((3, 2), dtype=T.f32, device=device)
+    read = krn.empty((3, 2), dtype=T.f32)
     copy_matrix(view, read)
     np.testing.assert_array_equal(read.numpy(), a.T)
     log.info(
@@ -52,8 +52,8 @@ def main() -> None:
     )
 
     values = np.arange(6, dtype=np.float32).reshape(3, 2) * 10
-    base = krn.tensor(np.zeros((2, 3), np.float32), device=device)
-    copy_matrix(krn.tensor(values, device=device), base.T)
+    base = krn.tensor(np.zeros((2, 3), np.float32))
+    copy_matrix(krn.tensor(values), base.T)
     np.testing.assert_array_equal(base.numpy(), values.T)
     log.info("%s a write through base.T lands in base: %s", level, base.numpy().tolist())
 

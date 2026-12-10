@@ -101,7 +101,8 @@ def _target_device(session: DeviceSession, run_target: str | None) -> Device:
     architectures = sorted({d.adapter.architecture for d in session.devices if d.adapter.architecture is not None})
     raise DeviceLookupError(
         f"no visible device has architecture {run_target}",
-        f"visible architectures are {', '.join(architectures) or 'none'}; set KRN_TARGET to one of them or unset it",
+        f"visible architectures are {', '.join(architectures) or 'none'}; "
+        "select one with krn.configure(target=...) or clear the pin with target=None",
     )
 
 

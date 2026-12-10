@@ -31,9 +31,9 @@ def scale(x: T.f32, factor: T.f32) -> T.f32:
 
 
 @kernel
-def transform(x: T.vf32, fn: krn.Kernel[[T.f32], T.f32]) -> T.vf32:
+def transform(x, fn: krn.Kernel[[T.f32], T.f32]) -> T.vf32:
     y = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = fn(x[i])
     return y
 

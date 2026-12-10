@@ -23,7 +23,7 @@ log = logging.getLogger("515_tiles_write_a_row_softmax")
 
 
 @kernel
-def softmax_rows(x: Matrix[T.f32]) -> Matrix[T.f32]:
+def softmax_rows(x) -> Matrix[T.f32]:
     y = empty_like(x)
     rows, cols = block.tile(1, 8)  # one row per block, and 8 columns cover a row of 7 with one invalid lane
     values = x[rows, cols]

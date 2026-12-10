@@ -16,19 +16,18 @@ import numpy as np
 
 import krn
 from krn import block, kernel
-from krn import types as T
 
 log = logging.getLogger("120_language_mutate_arrays_and_tiles_with_stores")
 
 
 @kernel
-def square_root(x: T.mf32, out: T.mf32) -> None:
+def square_root(x, out) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     out[rows, cols] = x[rows, cols].sqrt()
 
 
 @kernel
-def square_root_inplace(x: T.mf32) -> None:
+def square_root_inplace(x) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     tile = x[rows, cols]
     tile.sqrt_()
@@ -42,13 +41,13 @@ def main() -> None:
     original = source.copy()
 
     out = np.zeros_like(source)
-    square_root[device](source, out)
+    square_root(source, out)
     np.testing.assert_array_equal(out[:, :4], np.sqrt(source[:, :4]))
     np.testing.assert_array_equal(out[:, 4:], 0)
     np.testing.assert_array_equal(source, original)
     log.info("%s out[0]=%s; x unchanged", level, out[0].tolist())
 
-    square_root_inplace[device](source)
+    square_root_inplace(source)
     np.testing.assert_array_equal(source[:, :4], np.sqrt(original[:, :4]))
     np.testing.assert_array_equal(source[:, 4:], original[:, 4:])
     log.info("%s x[0]=%s; the explicit tile store changed the first four columns only", level, source[0].tolist())

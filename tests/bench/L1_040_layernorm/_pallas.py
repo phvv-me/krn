@@ -70,14 +70,14 @@ def _chunk_sums(x_ref, parts_ref, *, span: int) -> None:
     parts_ref[row, 1, chunk] = jnp.sum(squares)
 
 
-def _chunk_normalize(x_ref, parts_ref, y_ref, *, span: int, width: int) -> None:
-    chunks = parts_ref.shape[2]
+def _chunk_normalize(x_ref, parts_ref, y_ref, *, span: int) -> None:
+    chunks = pl.num_programs(0)
     chunk = chunks - 1 - pl.program_id(0)
     row = pl.num_programs(1) - 1 - pl.program_id(1)
     n = x_ref.shape[1]
-    inside = jnp.arange(width) < chunks
-    shifted = jnp.sum(pltriton.load(parts_ref.at[row, 0, pl.ds(0, width)], mask=inside, other=0.0)) / n
-    squares = jnp.sum(pltriton.load(parts_ref.at[row, 1, pl.ds(0, width)], mask=inside, other=0.0)) / n
+    inside = jnp.arange(parts_ref.shape[2]) < chunks
+    shifted = jnp.sum(pltriton.load(parts_ref.at[row, 0, :], mask=inside, other=0.0)) / n
+    squares = jnp.sum(pltriton.load(parts_ref.at[row, 1, :], mask=inside, other=0.0)) / n
     scale = lax.rsqrt(squares - shifted * shifted + EPS)
     mean = x_ref[row, 0] + shifted
 
@@ -99,14 +99,15 @@ def layer_norm(x: jax.Array) -> jax.Array:
     blocks = pl.cdiv(n, BLOCK)
     chunks = min(CHUNKS, pl.cdiv(blocks, CHUNK_MIN_BLOCKS))
     span = pl.cdiv(blocks, chunks)
+    # the chunk sums padded to a power of two, the width a Triton block takes; the lanes past `chunks` stay unread
     parts = pl.pallas_call(
         partial(_chunk_sums, span=span),
-        out_shape=jax.ShapeDtypeStruct((count, 2, chunks), jnp.float32),
+        out_shape=jax.ShapeDtypeStruct((count, 2, 1 << (chunks - 1).bit_length()), jnp.float32),
         grid=(chunks, count),
         compiler_params=PARAMS,
     )(rows)
     y = pl.pallas_call(
-        partial(_chunk_normalize, span=span, width=1 << (chunks - 1).bit_length()),
+        partial(_chunk_normalize, span=span),
         out_shape=jax.ShapeDtypeStruct(rows.shape, x.dtype),
         grid=(chunks, count),
         compiler_params=PARAMS,

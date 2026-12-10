@@ -1,17 +1,14 @@
 from ... import Blocks, Matrix, Tensor, block, kernel, math
 from ... import types as T
-from .constants import AT_HIGHEST, AT_LOWEST, AT_MEAN
+from .constants import AFFINE, AT_HIGHEST, AT_LOWEST, AT_MEAN, EXP, LOG, Center, Write
 from .kinds import MeanAbs, Norm, Range, Rms, Scale
 from .log_softmax import LogSoftmax
-from .partials import PARTS, Plan, allocate, chunk_peaks, chunk_sums, middle
+from .partials import PARTS, Plan, allocate, center_parts, chunk_peaks, chunk_sums
 from .softmax import Softmax
 
 LANES = 512
 BLOCKS = 2048
 STEP = 8192
-AFFINE = 0
-EXP = 1
-LOG = 2
 
 
 @kernel
@@ -21,15 +18,15 @@ def write_chunk(x, parts, y, scale, plan):
     line = block.index().x if chunks == 1 else parts.shape[0] - 1 - block.index().x
     part = chunks - 1 - block.index().y
     row, piece = line + part // plan.pieces * parts.shape[0], part % plan.pieces
-    found = middle(parts, line, plan)
-    divisor = scale.chunks(parts, line, found, plan)
+    anchor, offset = center_parts(parts, line, plan)
+    divisor = scale.chunks(parts, line, anchor + offset, plan)
     if plan.write == LOG:
-        found, divisor = found + math.log(divisor), 1.0
+        offset, divisor = offset + math.log(divisor), 1.0
     for start in range(piece * plan.chunk, (piece + 1) * plan.chunk, STEP):
         if plan.write == EXP:
-            y[row, start : start + STEP] = math.exp(x[row, start : start + STEP].to(T.f32) - found) / divisor
+            y[row, start : start + STEP] = math.exp(x[row, start : start + STEP].to(T.f32) - anchor - offset) / divisor
         else:
-            y[row, start : start + STEP] = (x[row, start : start + STEP].to(T.f32) - found) / divisor
+            y[row, start : start + STEP] = (x[row, start : start + STEP].to(T.f32) - anchor - offset) / divisor
 
 
 @kernel
@@ -47,7 +44,7 @@ def line_block[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], y: Matrix[E], scale,
     write_chunk(x, parts, y, scale, plan)
 
 
-def affine(rows: Tensor, out: Tensor, center: int, scale: Scale, across: int = 1) -> None:
+def affine(rows: Tensor, out: Tensor, center: Center, scale: Scale, across: int = 1) -> None:
     """`(x - center) / scale` on each long line, the center a code of `constants`. A line is one matrix row, or with
     `across` the rows a stride of lines apart: row `o * lines + k` for each `o` below `across`."""
     _run(rows, out, center, scale, AFFINE, across, _needs(center, scale))
@@ -63,7 +60,7 @@ def log_softmax(lines: Tensor, out: Tensor) -> None:
     _run(lines, out, AT_HIGHEST, LogSoftmax(), LOG)
 
 
-def _needs(center: int, scale: Scale) -> tuple[bool, bool, bool]:
+def _needs(center: Center, scale: Scale) -> tuple[bool, bool, bool]:
     """Whether the center and the scale read the moments (the shifted sum and sum of squares), the peaks (the largest
     and smallest value) and the sum of magnitudes of a line."""
     first = isinstance(scale, MeanAbs) or (isinstance(scale, Norm) and scale.ord == 1)
@@ -75,9 +72,9 @@ def _needs(center: int, scale: Scale) -> tuple[bool, bool, bool]:
 def _run(
     rows: Tensor,
     out: Tensor,
-    center: int,
+    center: Center,
     scale: Scale,
-    write: int,
+    write: Write,
     across: int = 1,
     needs: tuple[bool, bool, bool] = (False, False, False),
 ) -> None:
@@ -94,7 +91,7 @@ def _run(
     chunk_write(rows, parts, out, scale, plan, launch=launch)
 
 
-def _plan(count: int, span: int, across: int, write: int, center: int, needs: tuple[bool, bool, bool]) -> Plan:
+def _plan(count: int, span: int, across: int, write: Write, center: Center, needs: tuple[bool, bool, bool]) -> Plan:
     """The plan of `count` matrix rows of `span` values, `across` of them a line, with the partials it `needs`."""
     pieces = max(1, min(BLOCKS // count, span // LANES))
     chunk = -(-span // (pieces * STEP)) * STEP

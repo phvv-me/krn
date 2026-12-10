@@ -11,8 +11,6 @@ from ..frontend.geometry import Blocks
 from ..runtime.compile_options import Opt
 
 if TYPE_CHECKING:
-    from _typeshed import DataclassInstance
-
     from .._internals.il import Kernel as IlKernel
     from ..compiler.ir import Kernel as IrKernel
     from ..frontend.geometry import Geometry
@@ -101,6 +99,11 @@ class Backend(ABC):
     def targets(self) -> frozenset[Target]:
         """The targets this backend admits. A launch on any other target is refused before it is captured."""
 
+    def admits(self, target: Target) -> bool:
+        """Whether this backend builds `target`. A device's target is its row corrected by the driver, so the answer
+        is by architecture, which the correction keeps."""
+        return self.may_admit(target) and target.arch in {row.arch for row in self.targets()}
+
     @abstractmethod
     def admit(self, kernel: IrKernel, target: Target, geometry: Geometry) -> None:
         """Raise the explained error of the first feature the target lacks; return None when it admits the kernel. The
@@ -144,18 +147,17 @@ class Backend(ABC):
         """The launch of these device tensors and numbers, encoded for resubmission."""
         return None
 
-    def launcher[**P, R, S, **Q](
+    def launcher[**P, R](
         self,
         device: Device,
-        kernel: Kernel[P, R, S, Q],
+        kernel: Kernel[P, R],
         launch: Launch | None = None,
-        configuration: DataclassInstance | None = None,
         type_arguments: Mapping[str, Dtype] | None = None,
     ) -> Launcher[P]:
         """The launcher a device hands back for `kernel` on this backend."""
         from ..runtime.launcher import Launcher
 
-        return Launcher(self, device, kernel, launch, configuration, type_arguments)
+        return Launcher(self, device, kernel, launch, type_arguments)
 
     def graph[**P](self, device: Device, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
         """The graph `fn` records on this backend. A backend that records none refuses it by name, with the way out."""

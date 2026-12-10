@@ -2,7 +2,7 @@
 three private classes it looks up (`lookUpClass` answers each of them by name)."""
 
 from collections.abc import Mapping, Sequence
-from typing import Literal, overload
+from typing import Literal, TypedDict, overload
 
 from Foundation import NSData, NSDictionary
 
@@ -32,10 +32,18 @@ class _ANEInMemoryModelDescriptor(objc_object):
         cls, text: NSData, weights: NSDictionary, options: None
     ) -> _ANEInMemoryModelDescriptor | None: ...
 
+class _ModelDescription(TypedDict):
+    kANEFModelInputSymbolsArrayKey: Sequence[str]
+    kANEFModelOutputSymbolsArrayKey: Sequence[str]
+
+class _ModelAttributes(TypedDict):
+    ANEFModelDescription: _ModelDescription
+
 class _ANEInMemoryModel(objc_object):
     @classmethod
     def inMemoryModelWithDescriptor_(cls, descriptor: _ANEInMemoryModelDescriptor) -> _ANEInMemoryModel: ...
     def hexStringIdentifier(self) -> str: ...
+    def modelAttributes(self) -> _ModelAttributes: ...
     def compileWithQoS_options_error_(
         self, qos: int, options: Mapping[str, int], error: None
     ) -> tuple[bool, str | None]: ...

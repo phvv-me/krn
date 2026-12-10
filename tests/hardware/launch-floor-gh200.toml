@@ -1,0 +1,30 @@
+# krn's library calls on GH200 without and with launch-floor.diff, in turn twice on one node (a b a b): every diff that
+# waits for replicate 1 through filled.diff on both sides, and b/ adds launch-floor (a device keeps as many buffers of
+# a small size as a keep window frees, a partial made again at each call matches the held one, and a new tensor of the
+# held view matches by the view it holds). The four line folders and the vector add in float32 at every decade, where a
+# small call is host time (board-campaigns.md, the launch floor). Side b first runs the launch and memory integration
+# files on the card.
+#
+# The second job reruns krn-check-gh200-attention's two folders that its sessions never reached: attention_block's
+# prefill stuck in native code at 100,000 tokens on both sides and ended each session first.
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-launch-floor"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-launch-floor"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/launch-floor"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/launch-floor && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && stack="held-form rows-grid line-tiles hot-views serial-scan between-replicates default-replay planned-contest rules-cleanup tile-cells max-extremum tensor-rank softmax-exact fold-in-place wide-lines line-offset gb10-clusters c2-scan c3-columns m3-host-words c4-flip staged-valid broadcast-view register-run affine-markstein fallback-warning lib-call product-plans trip-runs waves line-totals line-grid row-opening fresh-output held-failures tile-reads nvdisasm-silent factory-refusal replay-keys gold-regressions narrow-index index-affine stage-pad elements-unroll banks hot-match raises filled" && for side in a b; do k=$s/krn-lf-$side && rm -rf $k && mkdir -p $k/home && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && (cd $k && for d in $stack; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done && if [ $side = b ]; then patch -p1 -s < tests/hardware/launch-floor.diff || echo "patch launch-floor failed"; fi); done && cd $s/krn-lf-b && HOME=$PWD/home KRN_HARDWARE=1 timeout -k 10 300 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q tests/integration/test_alignment_and_aliasing.py tests/integration/test_allocation_provider.py tests/integration/test_graph_replay_streams.py tests/integration/test_kernel_arguments.py tests/integration/test_launch.py tests/integration/test_launch_brackets.py tests/integration/test_launch_origin.py tests/integration/test_memory.py tests/integration/test_normalize.py tests/integration/test_repeated_launch.py tests/integration/test_softmax_infinite_rows.py tests/integration/test_thread_streams.py tests/integration/test_tile_softmax.py tests/integration/test_tile_softmax_edges.py tests/integration/test_profile_while_launching.py > $o/b-tests.log 2>&1; echo "b tests pytest_exit=$?"; cd - > /dev/null && for round in 1 2; do for side in a b; do k=$s/krn-lf-$side && mkdir -p $o/$side-$round && cd $k && HOME=$k/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 330 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_040_layernorm tests/bench/L1_089_cumsum tests/bench/GM_01_vector_add -k "not (float16 or bfloat16 or float8 or float6 or float4 or mxfp or nvfp or int or uint)" --bench-languages krn --bench-places sm_90a --bench-size decades --bench-run-seconds 2 --timeout 200 -q -W ignore --bench-json $o/$side-$round/ > $o/$side-$round/pytest.log 2>&1; echo "$side-$round pytest_exit=$?"; cd - > /dev/null; done; done' '''
+
+[[jobs]]
+name = "krn-check-gh200-attention2"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/attention2"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/attention2 && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && stack="held-form rows-grid line-tiles hot-views serial-scan between-replicates default-replay planned-contest rules-cleanup tile-cells max-extremum tensor-rank softmax-exact fold-in-place wide-lines line-offset gb10-clusters c2-scan c3-columns m3-host-words c4-flip staged-valid broadcast-view register-run affine-markstein fallback-warning lib-call product-plans trip-runs waves line-totals line-grid row-opening fresh-output held-failures tile-reads nvdisasm-silent factory-refusal replay-keys gold-regressions narrow-index index-affine stage-pad elements-unroll banks hot-match raises filled" && for side in a b; do k=$s/krn-attention2-$side && rm -rf $k && mkdir -p $k/home && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && (cd $k && for d in $stack; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done && if [ $side = b ]; then for d in softmax-masked attention-products; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done; fi); done && for round in 1 2; do for side in a b; do k=$s/krn-attention2-$side && mkdir -p $o/$side-$round && cd $k && HOME=$k/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 400 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_097_scaled_dot_product_attention tests/bench/flash_attention -k "not (float8 or float6 or float4 or mxfp4 or mxfp6 or mxfp8 or nvfp4)" --bench-languages krn --bench-places sm_90a --bench-size decades --bench-run-seconds 2 --timeout 200 -q -W ignore --bench-json $o/$side-$round/ > $o/$side-$round/pytest.log 2>&1; echo "$side-$round pytest_exit=$?"; cd - > /dev/null; done; done' '''

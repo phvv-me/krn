@@ -1,8 +1,12 @@
+operation = "Hashing"
+native_only = true
+fixed_size = "small"
 # Correctness folder H1: murmur3_32 and xxh32 of one four-byte key, at two seeds, over every key below 2^16. The input is the
 # 65536 uint32 patterns of kbench's `codes` distribution, 0 to 65535, so every key is checked at seed 0 and at the seed
 # 0x9E3779B1. Each key hashes as its four little-endian bytes. The published algorithms are checked against the published
 # vectors in tests/integration/test_hash_published_vectors.py, which also covers keys with high bits set, before this folder
 # trusts its references. The codes distribution enumerates patterns, so random 32-bit keys are not drawn here.
+decade_axes = ["keys"]
 title = "murmur3_32 and xxh32 of every 16-bit key at two seeds"
 topics = ["hash functions", "integer arithmetic", "exhaustive", "published vectors"]
 seed = 20261113
@@ -40,7 +44,7 @@ ops = "8 * keys"
 bytes = "24 * keys"
 
 [provenance.krn]
-source = "written for krn: krn.hashlib.murmur3_32 and krn.hashlib.xxh32 of each key, one item per key, at two seeds"
+source = "written for krn: krn.hashlib.murmur3 and krn.hashlib.xxh of each key, one item per key, at two seeds"
 
 [provenance.numpy]
 source = "NumPy uint32 arrays: the same published steps, with the wrapping operators on whole vectors"
@@ -64,3 +68,12 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the 1-D tile loop of add.py over the keys, the published steps of common.py in torch ops on int64 words masked to 32 bits, as the torch version, the two seeds unrolled by hl.static_range; a fixed Config of 1024-key tiles and 4 warps; no autotuning"
 strictness = "bit exact: integer arithmetic only"
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/hashlib/murmur.py",
+    "../../../src/krn/hashlib/xxh.py",
+    "../../../src/krn/hashlib/parts.py",
+    "../../../src/krn/hashlib/constants.py",
+    "../../../src/krn/frontend/bits.py",
+]

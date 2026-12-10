@@ -58,7 +58,7 @@ def barrier_clusters(x: T.vf32, out: T.vf32) -> None:
 
 @kernel
 def scale(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * 2.0
 
 
@@ -72,15 +72,16 @@ def check_refusal(error: TargetError, target: str) -> None:
 
 def refused_on(device: host.Device) -> TargetError:
     """The TargetError that a launch of `barrier_clusters` raises on this device, before any device work runs."""
-    x = krn.tensor(np.arange(4, dtype=np.float32), device=device)
-    out = krn.zeros(4, dtype=T.f32, device=device)
-    try:
-        barrier_clusters[device](x, out)
-        device.sync()
-    except TargetError as error:
-        return error
-    else:
-        raise AssertionError("expected TargetError")
+    with device:
+        x = krn.tensor(np.arange(4, dtype=np.float32))
+        out = krn.zeros(4, dtype=T.f32)
+        try:
+            barrier_clusters(x, out)
+            device.sync()
+        except TargetError as error:
+            return error
+        else:
+            raise AssertionError("expected TargetError")
 
 
 def main() -> None:
@@ -128,21 +129,22 @@ def main() -> None:
         raise AssertionError("expected TargetError for sm_89")
 
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        if targets.Feature.CLUSTERS in device.target.features:
-            log.info("%s has thread block clusters, so cluster.sync is not refused there", level)
-        else:
-            error = refused_on(device)
-            check_refusal(error, device.target.arch)
-            assert isinstance(error, CaptureError) and type(error).__module__ == "krn.errors"
-            log.info("%s refused by name, before any device work: %s", level, str(error).splitlines()[0])
+        with device:
+            level = f"[device {device.target.arch}]"
+            if targets.Feature.CLUSTERS in device.target.features:
+                log.info("%s has thread block clusters, so cluster.sync is not refused there", level)
+            else:
+                error = refused_on(device)
+                check_refusal(error, device.target.arch)
+                assert isinstance(error, CaptureError) and type(error).__module__ == "krn.errors"
+                log.info("%s refused by name, before any device work: %s", level, str(error).splitlines()[0])
 
-        x = krn.tensor(np.arange(4, dtype=np.float32), device=device)
-        out = krn.zeros(4, dtype=T.f32, device=device)
-        scale[device](x, out)
-        device.sync()
-        np.testing.assert_array_equal(out.numpy(), 2 * np.arange(4, dtype=np.float32))
-        log.info("%s the kernel that scales its input runs: %s", level, out.numpy().tolist())
+            x = krn.tensor(np.arange(4, dtype=np.float32))
+            out = krn.zeros(4, dtype=T.f32)
+            scale(x, out)
+            device.sync()
+            np.testing.assert_array_equal(out.numpy(), 2 * np.arange(4, dtype=np.float32))
+            log.info("%s the kernel that scales its input runs: %s", level, out.numpy().tolist())
 
     try:
         with krn.configure(**{"errors.capacity": 0}):

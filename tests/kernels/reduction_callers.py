@@ -1,4 +1,4 @@
-from krn import Matrix, block, kernel, zeros
+from krn import Matrix, Vector, block, items, kernel, zeros
 from krn import types as T
 
 
@@ -32,6 +32,12 @@ def row_norm(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
     total = zeros(T.f32, 4, 1)
     total += x[rows, cols].norm(axis=1, keepdims=True)
     out[rows, slice(0, 1)] = total
+
+
+@kernel
+def scalar_logsumexp(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
+    for row in items(out):
+        out[row] = x[row, :].logsumexp()
 
 
 @kernel

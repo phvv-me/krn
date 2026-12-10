@@ -1,0 +1,18 @@
+# The launch paths of GM_07_transpose's cells on the Hopper with and without hot-first.diff. The A/B (PBS 4427233)
+# reads every float32 cell at 0.57 to 0.69 of its time and one cell slower in both rounds: mxfp8 at 100 by 100, 11.3
+# to 12.1 us before and 15.6 to 16.6 after. tests/hardware/launch_paths.py counts each cell's taken, refused and
+# built launches in the stack's 114 lines and in the same with the diff. A quarter GH200. Written on December 8,
+# 2026; roadmap/05-profiling/board-campaigns.md#board-16.
+name = "krn-check-1208-hot-first-paths-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-hot-first-paths-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/hot-first-paths-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/hot-first-paths-gh200-mig && s=${LOCALDIR:-/tmp}/krn-hot-first-paths && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/before all > $o/stack-before.log 2>&1 && sh tests/hardware/stack.sh $s/after all hot-first > $o/stack-after.log 2>&1 && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for side in before after; do cd $s/$side && mkdir -p $o/$side && LAUNCH_PATHS=$o/$side.tsv timeout -k 10 500 python -m pytest --confcutdir=tests/bench -p no:cacheprovider -p launch_paths --no-cov tests/bench/L1_089_cumsum tests/bench/L1_040_layernorm tests/bench/GM_07_transpose --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 120 --bench-json $o/$side/ --bench-session paths:$side:1:0 > $o/$side.log 2>&1; echo "$side exit $?"; grep -E "m=100,n=100-(mxfp8|sm)" $o/$side.tsv | cut -c1-150; done' '''

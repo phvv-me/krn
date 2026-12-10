@@ -1,9 +1,14 @@
+operation = "Memory copies"
 # Correctness folder M3 (bulk copy, cp.async.bulk; descriptor-driven TMA is open): each block copies its 256 int32
 # values (1024 bytes) from global memory into
 # shared memory with one bulk copy that completes on an mbarrier, then every thread reads its own element. The output must
 # equal a direct copy of the input exactly. Inputs are float32 values in [0, 1024); the host passes their integer parts as
 # int32. Targets without bulk copies (Apple, the CPU) refuse the copy by name, and the row is unsupported there.
-title = "One bulk copy of a 1024-byte tile into shared memory, completed on an mbarrier, exact against a direct copy"
+# The last transaction reads a padded 1024-byte tile. Its output contains only the requested items.
+# Helion uses a four-row descriptor box and pads to 1024 int32 words before the timed copy.
+# Reported work counts logical items, including at sizes smaller than one physical transfer.
+decade_axes = ["items"]
+title = "Bulk copy into shared memory with a transaction barrier"
 topics = ["bulk copy", "cp.async.bulk", "mbarrier", "shared memory", "sm_90a"]
 seed = 20261113
 
@@ -31,7 +36,7 @@ bytes = "8 * items"
 source = "written for krn: one bulk.copy of a tile per block, arrive_expect_tx on an mbarrier, a wait, then a block barrier"
 
 [provenance.torch]
-source = "written for this folder: Tensor.clone of the int32 integer parts; torch exposes no bulk copy into shared memory, so its device copy stands in for the per-block cp.async.bulk; the integer parts taken on the host, as the krn version takes them"
+source = "written for this folder: Tensor.clone of the int32 integer parts; torch exposes no bulk copy into shared memory, so its device copy stands in for the per-block cp.async.bulk; the integer parts taken on the host"
 strictness = "bit exact: a copy"
 
 [provenance.triton]
@@ -45,7 +50,12 @@ strictness = "bit exact: a copy"
 [provenance.helion]
 source = "https://github.com/pytorch/helion"
 path = "helion/runtime/config.py (indexing); helion/_compiler/indexing_strategy.py (TensorDescriptorIndexingStrategy); examples/add.py"
-revision = "v1.6.0"
+revision = "v1.6.1"
 license = "BSD-3-Clause"
 adapted = "a tile loop copying the input viewed as rows of 256 (one row a krn block), the Config's indexing tensor_descriptor turning its load and store into tl.make_tensor_descriptor loads and stores (seen in the generated Triton, Helion 1.6.0, 2026-11-24), TMA copies; Helion takes the descriptor path only for 2 to 5 dimensions, static shapes and at least 16 bytes in every box dimension, so a tile is 4 rows (4 KB, four of the folder's tiles), since with one row a tile it falls back to pointer loads; static_shapes, 8 warps; no autotuning"
 strictness = "bit exact: a copy"
+
+[types]
+names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn"]

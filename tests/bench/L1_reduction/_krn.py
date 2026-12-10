@@ -6,22 +6,23 @@ from kbench import setup
 
 import krn
 from krn import Matrix, T, Tensor, items, kernel, math
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 @kernel
-def reduced(x: Tensor[T.f32, T.L[3]], y: Matrix[T.f32], *, op) -> None:
-    for b, j in items(y.shape[0], y.shape[1]):
-        y[b, j] = op(x[b, :, j])
+def reduced[E: T.fp](x: Tensor[E, T.L[3]], y: Matrix[E], *, op) -> None:
+    for b, j in items(y):
+        y[b, j] = op(x[b, :, j].to(T.f32)).to(y.dtype)
 
 
 @kernel
-def argument(x: Tensor[T.f32, T.L[3]], out: Matrix[T.i64], sign: T.f32) -> None:
-    for b, c in items(out.shape[0], out.shape[1]):
-        best = x[b, 0, c] * sign
+def argument[E: T.fp](x: Tensor[E, T.L[3]], out: Matrix[T.i64], sign: T.f32) -> None:
+    for b, c in items(out):
+        best = x[b, 0, c].to(T.f32) * sign
         at = 0
         for r in range(x.shape[1]):
-            if x[b, r, c] * sign > best:
-                best = x[b, r, c] * sign
+            if x[b, r, c].to(T.f32) * sign > best:
+                best = x[b, r, c].to(T.f32) * sign
                 at = r
         out[b, c] = at
 
@@ -32,11 +33,11 @@ SIGNS = {"argmax": 1.0, "argmin": -1.0}
 
 @setup
 def check(data, bench, device):
-    (x,) = data.inputs
+    (x,), unpack = place_inputs(data, device)
     op = data.params["op"]
-    y = krn.empty((x.shape[0], x.shape[2]), dtype=T.i64 if op in SIGNS else T.f32, device=device)
+    y = krn.empty((x.shape[0], x.shape[2]), dtype=T.i64 if op in SIGNS else x.dtype, device=device)
     if op in SIGNS:
-        bench(argument)(krn.tensor(x, device=device), y, SIGNS[op])
+        measure(bench, unpack, argument, x, y, SIGNS[op])
     else:
-        bench(reduced)(krn.tensor(x, device=device), y, op=OPS[op])
+        measure(bench, unpack, reduced, x, y, op=OPS[op])
     data.check(y.numpy())

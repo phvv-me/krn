@@ -8,8 +8,9 @@ takes `singles` samples, each after a flush of the caches. Each series runs with
 stops on its own spread: a noisy version keeps its noise, and the statistics downstream widen their intervals for it.
 
 Two bounds are the protocol's too, and the bench plugin enforces them: a version's first call, with its compile (a child
-process's build, start and first call), gets `compile_seconds`, and the timed series together get `run_seconds`; the
-rest of the body, its inputs placed and its output checked, has the item's timeout. Every count is a field of one value,
+process's build, start and first call), gets `compile_seconds`, and the timed series together get `run_seconds`, which a
+series whose first warm call shows it cannot fit (`Unfinishable`) gives up at once; the rest of the body, its inputs
+placed and its output checked, has the item's timeout. Every count is a field of one value,
 loadable from TOML. Every callee is timed on one clock, the host clock around synchronizes, so no language is ranked on
 a device counter that another lacks."""
 
@@ -33,6 +34,22 @@ if TYPE_CHECKING:
 _NS = 1e9
 _MAD_TO_SIGMA = 1.4826  # the consistency constant of the median absolute deviation for a normal spread
 _RHO_CAP = 0.95  # the largest lag-1 autocorrelation a series is credited with, so one never counts as a single sample
+# How far past `run_seconds` one warm call times the series' least calls must reach before the series ends at once: the
+# rest of its calls would have to run this many times faster than the first warm one to fit. On the GH200 a Grace
+# matmul of 10000 cubed takes 24 s a call, so its series met the 180 s bound after three minutes, 15 times in one shard
+_PROJECTED = 2.0
+
+
+class Unfinishable(Exception):
+    """A series that cannot end inside `run_seconds`: its first warm call, the one after the compiling call, times the
+    calls the protocol makes at the least passes the bound `_PROJECTED` times over. The row is the `timeout` the bound
+    would have given, without the bound's wait.
+
+    reason: the projection, for the row's error."""
+
+    def __init__(self, call_ns: int, calls: int) -> None:
+        self.reason = f"projected from a warm call of {call_ns / _NS:.3g} s and the {calls} calls of its series"
+        super().__init__(self.reason)
 
 
 class Flush(StrEnum):
@@ -242,10 +259,19 @@ class Protocol:
             conditions=callee.conditions(),
         )
 
+    @property
+    def least_calls(self) -> int:
+        """The calls a series makes at the least: the warmup's, one a steady batch, the settling and isolated ones."""
+        return self.warm_calls + self.batches + self.settle_calls + self.singles
+
     def _warm[Out](self, callee: Callee[Out]) -> Warmup:
-        """Call back to back `warm_calls` times, and on until `warm_seconds` have passed."""
-        times: list[int] = []
+        """Call back to back `warm_calls` times, and on until `warm_seconds` have passed. Raise `Unfinishable` when the
+        first call shows the series cannot fit `run_seconds`."""
         began = time.perf_counter_ns()
+        first = callee.call(device=False).host_ns
+        if first * self.least_calls > _PROJECTED * self.run_seconds * _NS:
+            raise Unfinishable(first, self.least_calls)
+        times = [first]
         while len(times) < self.warm_calls or time.perf_counter_ns() - began < self.warm_seconds * _NS:
             times.append(callee.call(device=False).host_ns)
         return Warmup(calls=len(times), median_ns=_median(times[-self.warm_calls :]))

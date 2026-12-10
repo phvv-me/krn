@@ -1,9 +1,13 @@
+operation = "Thread cooperation"
+native_only = true
+fixed_size = "small"
 # Correctness folder C1 (partial votes): ballot, all and any under a partial member mask, over every 16-bit code. Each code
 # is one warp of 32 lanes (65536 warps, 2097152 threads): lanes 16 to 31 always take part, and bit j of the code decides
 # lane j below 16, so every partial member mask of the lower half occurs once. The predicate is bit (j + 5) mod 16.
 # A device refuses a vote under a partial member mask by name (apple_m4, Metal's simdgroup votes): that item is skipped as
 # unsupported, never a pass; the NumPy version carries the closed form on every thread.
-title = "Ballot, all and any under every partial member mask of a 32-lane warp, against the closed form"
+decade_axes = ["warps"]
+title = "Masked warp ballot, all and any"
 topics = ["collectives", "partial masks", "votes", "exhaustive"]
 seed = 20261113
 

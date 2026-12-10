@@ -76,17 +76,18 @@ def _segment_source(name: str, lane: np.ndarray) -> np.ndarray:
 def test_a_segment_shuffle_of_width_eight_reads_inside_its_segment_on_every_device(name: str) -> None:
     entry = SEGMENT_CASES[name]
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = 2 * width
-        x = np.arange(1, threads + 1, dtype=np.float32)
-        out = np.zeros(threads, np.float32)
-        if width >= SEGMENT:
-            entry[device](x, out, launch=Blocks(1, threads=threads))
-            want = x[_segment_source(name, np.arange(threads) % width)]
-            np.testing.assert_array_equal(out, want, err_msg=f"{name} on {device}")
-        else:
-            with pytest.raises((CaptureError, TargetError), match="width"):
-                entry[device](x, out, launch=Blocks(1, threads=threads))
+        with device:
+            width = device.target.warp_size
+            threads = 2 * width
+            x = np.arange(1, threads + 1, dtype=np.float32)
+            out = np.zeros(threads, np.float32)
+            if width >= SEGMENT:
+                entry(x, out, launch=Blocks(1, threads=threads))
+                want = x[_segment_source(name, np.arange(threads) % width)]
+                np.testing.assert_array_equal(out, want, err_msg=f"{name} on {device}")
+            else:
+                with pytest.raises((CaptureError, TargetError), match="width"):
+                    entry(x, out, launch=Blocks(1, threads=threads))
 
 
 SOURCES = {
@@ -101,12 +102,13 @@ SOURCES = {
 def test_a_shuffle_source_is_taken_modulo_the_warp_width_on_every_device(name: str) -> None:
     entry, source = SOURCES[name]
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = 2 * width
-        x = np.arange(1, threads + 1, dtype=np.float32)
-        out = np.zeros(threads, np.float32)
-        entry[device](x, out, launch=Blocks(1, threads=threads))
-        lanes = np.arange(threads) % width
-        base = np.arange(threads) - lanes
-        want = x[base + source(lanes, width)]
-        np.testing.assert_array_equal(out, want, err_msg=f"{name} on {device}")
+        with device:
+            width = device.target.warp_size
+            threads = 2 * width
+            x = np.arange(1, threads + 1, dtype=np.float32)
+            out = np.zeros(threads, np.float32)
+            entry(x, out, launch=Blocks(1, threads=threads))
+            lanes = np.arange(threads) % width
+            base = np.arange(threads) - lanes
+            want = x[base + source(lanes, width)]
+            np.testing.assert_array_equal(out, want, err_msg=f"{name} on {device}")

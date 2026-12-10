@@ -25,15 +25,15 @@ log = logging.getLogger("186_language_checked_assert_and_empty_folds_fail_by_nam
 
 
 @kernel
-def checked_inverse(x: T.vf32, out: T.vf32) -> None:
-    for i in items(out.shape[0]):
+def checked_inverse(x, out) -> None:
+    for i in items(out):
         assert x[i] != 0.0, "x must not be zero"
         out[i] = 1.0 / x[i]
 
 
 @kernel
-def largest(x: T.vf32, n: T.u32, out: T.vf32) -> None:
-    for i in items(out.shape[0]):
+def largest(x, n: T.u32, out) -> None:
+    for i in items(out):
         out[i] = max(x[j] for j in range(n))
 
 
@@ -48,40 +48,41 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    path = str(Path(__file__))
-    level = f"[device {device.target.arch}]"
+    with device:
+        path = str(Path(__file__))
+        level = f"[device {device.target.arch}]"
 
-    x = krn.tensor(np.array([2, 0, 0, 4], np.float32), device=device)  # lanes 1 and 2 fail the same assert
-    out = krn.zeros(4, dtype=T.f32, device=device)
-    try:
-        checked_inverse[device](x, out)  # the failing launch
-        device.sync()
-    except KernelErrorGroup as failure:
-        (error,) = failure.exceptions
-        group_notes = failure.__notes__
-    else:
-        raise AssertionError("the assert did not fail")
-    notes = error.__notes__
-    assert str(error) == "x must not be zero", str(error)
-    line = line_of("assert x[i] != 0.0")
-    assert notes[0].startswith(f"raised in kernel checked_inverse at {path}:{line}:"), notes
-    assert notes[1] == "item 1 (block 0, thread 1)", notes
-    assert notes[2] == "1 other lane failed identically", notes
-    launch = line_of("# the failing launch")
-    assert any(f"launched at {path}:{launch} " in note for note in group_notes), group_notes
-    np.testing.assert_array_equal(out.numpy(), np.array([0.5, 0.0, 0.0, 0.25], np.float32))
-    log.info("%s assert: notes %s; lanes 0 and 3 kept their writes", level, notes)
+        x = krn.tensor(np.array([2, 0, 0, 4], np.float32))  # lanes 1 and 2 fail the same assert
+        out = krn.zeros(4, dtype=T.f32)
+        try:
+            checked_inverse(x, out)  # the failing launch
+            device.sync()
+        except KernelErrorGroup as failure:
+            (error,) = failure.exceptions
+            group_notes = failure.__notes__
+        else:
+            raise AssertionError("the assert did not fail")
+        notes = error.__notes__
+        assert str(error) == "x must not be zero", str(error)
+        line = line_of("assert x[i] != 0.0")
+        assert notes[0].startswith(f"raised in kernel checked_inverse at {path}:{line}:"), notes
+        assert notes[1] == "item 1 (block 0, thread 1)", notes
+        assert notes[2] == "1 other lane failed identically", notes
+        launch = line_of("# the failing launch")
+        assert any(f"launched at {path}:{launch} " in note for note in group_notes), group_notes
+        np.testing.assert_array_equal(out.numpy(), np.array([0.5, 0.0, 0.0, 0.25], np.float32))
+        log.info("%s assert: notes %s; lanes 0 and 3 kept their writes", level, notes)
 
-    x = krn.tensor(np.array([1, 2, 3], np.float32), device=device)
-    try:
-        largest[device](x, np.uint32(0), krn.zeros(3, dtype=T.f32, device=device))
-        device.sync()
-    except KernelErrorGroup as failure:
-        (error,) = failure.exceptions
-        assert isinstance(error, ValueError) and str(error) == "max() iterable argument is empty", str(error)
-        log.info("%s max over an empty range fails by name: %s", level, str(error))
-    else:
-        raise AssertionError("max over an empty range was honored")
+        x = krn.tensor(np.array([1, 2, 3], np.float32))
+        try:
+            largest(x, np.uint32(0), krn.zeros(3, dtype=T.f32))
+            device.sync()
+        except KernelErrorGroup as failure:
+            (error,) = failure.exceptions
+            assert isinstance(error, ValueError) and str(error) == "max() iterable argument is empty", str(error)
+            log.info("%s max over an empty range fails by name: %s", level, str(error))
+        else:
+            raise AssertionError("max over an empty range was honored")
 
 
 if __name__ == "__main__":

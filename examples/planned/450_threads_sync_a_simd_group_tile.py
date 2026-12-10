@@ -17,7 +17,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Blocks, Const, Vector, block, cg, grid, kernel, shared_array, targets, thread
+from krn import Blocks, Vector, block, cg, grid, kernel, shared_array, targets, thread
 from krn import types as T
 from krn.debug import capture, emit
 from krn.errors import CaptureError, TargetError
@@ -28,7 +28,7 @@ LAUNCH = Blocks(4, threads=THREADS)
 
 
 @kernel
-def rotate_within_tiles(x: Vector[T.u32], out: Vector[T.u32], rounds: Const[int]) -> None:
+def rotate_within_tiles(x: Vector[T.u32], out: Vector[T.u32], rounds: int) -> None:
     tile = cg.tiled_partition(cg.this_thread_block(), 32)
     scratch = shared_array(T.u32, 64)
     t = thread.index().x
@@ -56,7 +56,7 @@ def main() -> None:
     x = rng.permutation(4 * THREADS).astype(np.uint32)
     out = np.zeros_like(x)
     try:
-        rotate_within_tiles[device](x, out, ROUNDS, launch=LAUNCH)
+        rotate_within_tiles(x, out, ROUNDS, launch=LAUNCH)
     except CaptureError as refusal:  # a 32-lane tile needs a 32-lane warp, and a CPU warp is one lane
         assert device.target.warp_size == 1 and "target warp size 1" in str(refusal), str(refusal)
         log.info("%s 32-lane tiles are refused before any launch: a CPU warp is one lane", level)

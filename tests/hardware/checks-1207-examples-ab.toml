@@ -1,0 +1,26 @@
+# test_examples.py in stack.txt's tree (e) and with item-digits and products-chunks (d), failures named; i2's rest in d.
+name = "krn-check-1207-examples-ab"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:30:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-1207-examples-e"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/examples-ab"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/examples-ab && s=${LOCALDIR:-/tmp}/krn-xe && mkdir -p $p && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-xe-$PBS_JOBID && mkdir -p $s/home; }; } && export TMPDIR=$s HOME=$s/home && nvidia-smi -L > $p/device-e.log 2>&1; cd $r && sh tests/hardware/stack.sh $s/e all > $p/stack-e.log 2>&1 && cd $s/e && KRN_HARDWARE=1 timeout -k 10 1620 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -rf --timeout 300 tests/examples/test_examples.py > $p/examples-e.log 2>&1; echo "exit $?" >> $p/examples-e.log; case $s in /work/*) rm -rf $s;; esac; echo done' '''
+
+[[jobs]]
+name = "krn-check-1207-examples-d"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/examples-ab"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/examples-ab && s=${LOCALDIR:-/tmp}/krn-xd && mkdir -p $p && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-xd-$PBS_JOBID && mkdir -p $s/home; }; } && export TMPDIR=$s HOME=$s/home && nvidia-smi -L > $p/device-d.log 2>&1; cd $r && sh tests/hardware/stack.sh $s/d all item-digits products-chunks > $p/stack-d.log 2>&1 && cd $s/d && KRN_HARDWARE=1 timeout -k 10 1620 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -rf --timeout 300 tests/examples/test_examples.py > $p/examples-d.log 2>&1; echo "exit $?" >> $p/examples-d.log; case $s in /work/*) rm -rf $s;; esac; echo done' '''
+
+[[jobs]]
+name = "krn-check-1207-i2-rest-d"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/examples-ab"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/examples-ab && s=${LOCALDIR:-/tmp}/krn-ir && mkdir -p $p && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-ir-$PBS_JOBID && mkdir -p $s/home; }; } && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/d all item-digits products-chunks > $p/stack-i2r.log 2>&1 && cd $s/d && f=$(ls tests/integration/test_*.py | sed -n 109,216p | sed -n "/test_math_zeros/,\$p") && KRN_HARDWARE=1 timeout -k 10 1620 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -rf --timeout 600 $f > $p/i2-rest-d.log 2>&1; echo "exit $?" >> $p/i2-rest-d.log; case $s in /work/*) rm -rf $s;; esac; echo done' '''

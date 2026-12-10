@@ -6,16 +6,10 @@ from math import prod
 from types import ModuleType
 
 from ..._internals.cuda import libraries
-from ...facts.targets import NV
 from ...frontend.memory import Tensor
 from ...lib.candidates import Declined
 from ...runtime.api import Stream
-from ...types.numbers.floating import FloatingPoint, f32, f64
-
-ROUTINES: dict[type[FloatingPoint], tuple[str, type[ctypes.c_float | ctypes.c_double]]] = {
-    f32: ("sgemm_strided_batched", ctypes.c_float),
-    f64: ("dgemm_strided_batched", ctypes.c_double),
-}
+from ...types.numbers.floating import f64
 
 
 @cache
@@ -25,13 +19,6 @@ def library() -> ModuleType | None:
         return import_module("nvmath.bindings.cublas")
     except ImportError, OSError:
         return None
-
-
-def takes(a: Tensor, b: Tensor, out: Tensor) -> bool:
-    """Whether cuBLAS multiplies these stacks: an NVIDIA device, one element type it has for all three, and the wheel in
-    the environment."""
-    one_type = a.dtype is b.dtype is out.dtype and a.dtype in ROUTINES
-    return isinstance(a.device.target, NV) and one_type and library() is not None
 
 
 class Session:
@@ -74,8 +61,10 @@ def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
     the operands until it completes. cuBLAS reads column-major memory, so it is given the transposed product
     `out[p].T = b[p].T @ a[p].T`, whose operands are the same bytes."""
     api = library()
-    assert api is not None
-    name, scalar = ROUTINES[out.dtype]
+    if api is None or a.shape[-1] == 0:
+        raise Declined("cuBLAS strided batch needs its bindings and a nonempty contraction")
+    double = a.dtype is f64
+    scalar = ctypes.c_double if double else ctypes.c_float
     *lead, m, k = a.shape
     n = b.shape[-1]
     (left, left_held), (right, right_held), (result, result_held) = _stack(a), _stack(b), _stack(out)
@@ -84,24 +73,35 @@ def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
     session = _sessions()
     api.set_stream(session.handle, libraries.handle(stream))
     one, zero = scalar(1), scalar(0)
-    getattr(api, name)(
-        session.handle,
-        api.Operation.T if right_held else api.Operation.N,
-        api.Operation.T if left_held else api.Operation.N,
-        n,
-        m,
-        k,
-        ctypes.addressof(one),
-        right,
-        k if right_held else n,
-        k * n,
-        left,
-        m if left_held else k,
-        m * k,
-        ctypes.addressof(zero),
-        result,
-        n,
-        m * n,
-        prod(lead),
-    )
+    input_type = libraries.data_type(a.dtype)
+    try:
+        api.gemm_strided_batched_ex(
+            session.handle,
+            api.Operation.T if right_held else api.Operation.N,
+            api.Operation.T if left_held else api.Operation.N,
+            n,
+            m,
+            k,
+            ctypes.addressof(one),
+            right,
+            input_type,
+            k if right_held else n,
+            k * n,
+            left,
+            input_type,
+            m if left_held else k,
+            m * k,
+            ctypes.addressof(zero),
+            result,
+            libraries.data_type(out.dtype),
+            n,
+            m * n,
+            prod(lead),
+            api.ComputeType.COMPUTE_64F if double else api.ComputeType.COMPUTE_32F,
+            api.GemmAlgo.DFALT,
+        )
+    except api.cuBLASError as error:
+        if error.status in (api.Status.NOT_SUPPORTED, api.Status.ARCH_MISMATCH):
+            raise Declined(f"cuBLAS cannot run this batched product on {a.device.target.arch}: {error}") from error
+        raise
     stream.keep(a, b, out)

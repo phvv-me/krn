@@ -1,0 +1,80 @@
+# A loop-carried tile takes its initial value's registers when the loop reads that value last and once, in the region
+# that defines it, and a carry's write skips a value already in its registers. The stacked product's accumulator is
+# carried through the step loop and the depth loop inside it, and was copied into a fresh local before the depth loop
+# and back after it at every step, its byte mask beside it (7 local stores in the IL, now 3). On gold's CPU the f32
+# product at 8 x 512 cubed went from 287 to 354 GFLOP/s (bf16 282 and 285, bound by its casts), and attention's
+# products body from 212 to 200 ms at L1_097's 100 tokens. The carried-tile device tests pass on gold's GPU and CPU.
+--- a/src/krn/_internals/il/passes/tiles.py
++++ b/src/krn/_internals/il/passes/tiles.py
+@@ -311,6 +311,7 @@
+         self.readers: dict[int, list[Reader]] = {}
+         self.writes: list[tuple[int, int | None]] = []
+         self.carries: dict[int, Carry] = {}
++        self.defined_in: dict[int, int] = {}
+         self.nonneg: set[int] = set()
+         self.verdicts: dict[int, Verdict] = {}
+         self.folds: dict[int, int] = {}
+@@ -414,6 +415,7 @@
+                     raise Refusal("for", "a loop that carries a tile ends in a yield", op.span)
+                 carry = Carry(init, op.body.args[1 + position], end.values[position], op.results[position])
+                 self.carries[carry.arg.id] = self.carries[carry.result.id] = carry
++                self.defined_in[carry.arg.id] = id(op.body)
+                 if inner_local or id(op) in self.local_ops or init.id in self.local:
+                     self.local.update((carry.arg.id, carry.result.id))
+                 self.invalid[carry.arg.id] = self.invalid[carry.result.id] = self.invalid.get(init.id, False) or ragged
+@@ -671,6 +673,18 @@
+             and (prod(lead) == 1 or cols % self.fold_lanes(op) == 0)
+         )
+ 
++    def lends(self, init: Value, op: ops.For) -> bool:
++        """Whether the loop `op` reads `init` last and once, in the region that defines it, so the tile it carries from
++        `init` may take its home: no read through a fused expression comes later, inside the loop or after it."""
++        loop = next((reader.site for reader in self.readers.get(init.id, ()) if reader.site.op is op), None)
++        defined = self.producer[init.id].region if init.id in self.producer else self.defined_in.get(init.id)
++        return (
++            loop is not None
++            and defined == loop.region
++            and sum(value.id == init.id for value in op.inits) == 1
++            and max(self.reads(init)[0]) == loop.order
++        )
++
+     def reads(self, value: Value) -> tuple[set[int], bool, bool, bool]:
+         """The roots, in-place reads, broadcasts and gathers, including reads through fused expressions."""
+         roots: set[int] = set()
+@@ -1299,11 +1313,23 @@
+         self.note(op, f"{op.head} kept in {verdict.home}{along}", self.plan.dist(value))
+ 
+     def keep(self, carry: Carry, op: ops.For) -> None:
+-        """Hold the next iteration in registers. Publish an addressable copy when other lanes or coordinates read it."""
++        """Hold the next iteration in registers. Publish an addressable copy when other lanes or coordinates read it.
++
++        The registers are the initial value's own when the loop is its last reader: a product's accumulator, carried
++        through the step loop and the depth loop inside it, was otherwise copied in and back at every step."""
+         tile = _tile(carry.arg)
+         dist = self.plan.dist(carry.arg)
+-        valids = self.local(U1, dist.registers) if self.plan.invalid[carry.arg.id] else None
+-        registers = Registers(self.local(tile.dtype, dist.registers), valids, dist)
++        invalid = self.plan.invalid[carry.arg.id]
++        registers = self.homes.get(carry.init.id)
++        if not (
++            isinstance(registers, Registers)
++            and registers.dist == dist
++            and (registers.valids is not None) == invalid
++            and self.plan.lends(carry.init, op)
++        ):
++            valids = self.local(U1, dist.registers) if invalid else None
++            registers = Registers(self.local(tile.dtype, dist.registers), valids, dist)
++        valids = registers.valids
+         self.carry_registers[carry.arg.id] = registers
+         if all(in_place for _, in_place, _, _ in map(self.plan.reads, (carry.arg, carry.result))):
+             self.homes[carry.arg.id] = registers
+@@ -1588,7 +1614,8 @@
+         groups: dict[Distribution, list[tuple[Registers, Value, Value]]] = {}
+         for target, source in pairs:
+             home = self.carry_registers[target.id]
+-            groups.setdefault(home.dist, []).append((home, target, source))
++            if self.homes.get(source.id) is not home:
++                groups.setdefault(home.dist, []).append((home, target, source))
+         for dist, group in groups.items():
+ 
+             def write(frame: Frame, group: list[tuple[Registers, Value, Value]] = group) -> None:

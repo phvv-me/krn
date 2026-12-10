@@ -9,11 +9,12 @@ from ..kernels import touched as kernels
 def test_a_cached_launch_touches_what_its_cold_capture_touched() -> None:
     x = np.linspace(0.0, 1.0, 9, dtype=np.float32)
     for device in krn.devices():
-        with recording() as cold:
-            first = kernels.exp_of[device](x).numpy()
-        with recording() as warm:
-            second = kernels.exp_of[device](x).numpy()
-        np.testing.assert_allclose(first, np.exp(x.astype(np.float64)), rtol=1e-5)
-        np.testing.assert_array_equal(first, second)
-        assert cold, device
-        assert cold == warm
+        with device:
+            with recording() as cold:
+                first = kernels.exp_of(x).numpy()
+            with recording() as warm:
+                second = kernels.exp_of(x).numpy()
+            np.testing.assert_allclose(first, np.exp(x.astype(np.float64)), rtol=1e-5)
+            np.testing.assert_array_equal(first, second)
+            assert cold, device
+            assert cold == warm

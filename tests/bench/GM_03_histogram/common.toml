@@ -1,6 +1,9 @@
+operation = "Histograms"
+native_only = true
 # GPU MODE problem 3, Histogram: counts of n integer codes in [0, 256), out[b] = number of codes equal to b. kb is 2^24,
 # mid 2^21, small 1000 (ragged). kernelbench_level = 0 means "not a KernelBench level": GPU MODE problems carry it so the
 # folder layout and the harness stay the same. Counts are integers, so the tolerance admits no difference.
+decade_axes = ["n"]
 title = "Histogram of byte codes"
 kernelbench_level = 0
 kernelbench_id = 3

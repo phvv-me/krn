@@ -3,9 +3,32 @@ import pytest
 
 import krn
 from krn import Lib, T, configure, lib
+from krn.lib.candidates import NoCandidate
 
 M, K, N = 96, 80, 64
 TOLERANCE = {np.float32: 1e-4, np.float16: 5e-2}
+
+
+@pytest.mark.hardware
+def test_replanning_a_product_fills_each_output_and_reports_a_pinned_layout_refusal() -> None:
+    a = np.arange(35, dtype=np.float32).reshape(7, 5)
+    b = np.arange(45, dtype=np.float32).reshape(5, 9)
+    for device in krn.devices():
+        left, right = (krn.tensor(x, device=device) for x in (a, b))
+        for _ in range(2):
+            out = krn.tensor(np.zeros((7, 9), np.float32), device=device)
+            plan = lib.plan_matmul(left, right, out=out)
+            assert plan.out is out
+            np.testing.assert_array_equal(out.numpy(), a @ b)
+        if "mps" in device.target.libraries:
+            view = krn.tensor(np.zeros((9, 7), np.float32), device=device).T
+            with configure(lib=Lib(matmul="mps")):
+                assert lib.plan_matmul(left, right, out=out).algorithm == "mps"
+                with pytest.raises(NoCandidate, match=r"mps.*transposed view"):
+                    lib.plan_matmul(left, right, out=view)
+            fallback = lib.plan_matmul(left, right, out=view)
+            assert fallback.algorithm != "mps"
+            np.testing.assert_array_equal(view.numpy(), a @ b)
 
 
 @pytest.mark.hardware

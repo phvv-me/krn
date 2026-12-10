@@ -1,0 +1,18 @@
+# `rows-take-blocks` on a whole node (72 Grace cores), the width a board measures at: the launch shapes of the diff's
+# tree (tests/hardware/launch_shapes.py) at 1,000 rows of 1,000 and 100 of 1,000, then every size and type of
+# L1_089_cumsum on neon in the tree of stack.txt's lines (`base`) and in the same with the diff (`rg`), in turn
+# twice. The quarter-node reading is checks-1208-rows-take-blocks-gh200-mig.toml. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-19.
+name = "krn-check-1208-rows-take-blocks-gh200-held"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+mem_gb = 100
+walltime = "00:14:00"
+
+[[jobs]]
+name = "krn-check-1208-rows-take-blocks-gh200-held-scan"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/rows-take-blocks-gh200-held/scan"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/rows-take-blocks-gh200-held/scan && s=${LOCALDIR:-/tmp}/krn-rtb-held && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/rg all rows-take-blocks > $o/stack-rg.log 2>&1 && { hostname; nproc; } > $o/node.log 2>&1; cat $o/node.log; cd $s/rg && for shape in "1000 1000" "100 1000"; do PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 60 python tests/hardware/launch_shapes.py $shape 200 >> $o/shapes.log 2>&1; done; grep -a -o "declared.*" $o/shapes.log | sed -e "s/:.*chunks of/: chunks of/"; e=$(($(date +%s) + 520)); for pass in base1 rg1 base2 rg2; do cd $s/${pass%[12]} && mkdir -p $o/$pass && [ $(date +%s) -lt $e ] && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 150 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_089_cumsum --bench-places neon --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 80 --bench-json $o/$pass/ --bench-session rows:$pass:1:0 >> $o/$pass.log 2>&1; echo "$pass exit $?"; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''

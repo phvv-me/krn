@@ -57,7 +57,7 @@ def fast_ops(x: T.mf32, out: T.mf32) -> None:
 
 @kernel
 def fast_reciprocal(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast_math.recip(x[i])
 
 
@@ -79,9 +79,10 @@ SPECIAL_RESULTS = np.tile(
 
 def evaluate(device: host.Device, kernel_: Kernel, x: np.ndarray) -> np.ndarray:
     """The three rows of `kernel_` on the card for the three rows of `x`, as float32."""
-    out = np.zeros_like(x)
-    kernel_[device](x, out)
-    return out
+    with device:
+        out = np.zeros_like(x)
+        kernel_(x, out)
+        return out
 
 
 def check_signatures() -> int:

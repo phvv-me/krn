@@ -32,7 +32,7 @@ NO_FLOAT64 = "64-bit float"
 @kernel
 def converted[S: T.Scalar, D: T.Scalar](x: Vector[S], out: Matrix[D]) -> None:
     """Row k of `out` is `x` converted to the type of `out` by mode k of `MODES`."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = x[i].to(out.dtype, T.rn)
         out[1, i] = x[i].to(out.dtype, T.rd)
         out[2, i] = x[i].to(out.dtype, T.ru)
@@ -41,14 +41,14 @@ def converted[S: T.Scalar, D: T.Scalar](x: Vector[S], out: Matrix[D]) -> None:
 
 @kernel
 def exact(whole: Vector[T.i32], real: Vector[T.f32], wide: Vector[T.i64], kept: Vector[T.f32]) -> None:
-    for i in items(whole.shape[0]):
+    for i in items(whole):
         wide[i] = whole[i].to(T.i64, T.rd)
         kept[i] = real[i].to(T.f32, T.ru)
 
 
 @kernel
 def flagged(x: Vector[T.f32], out: Vector[T.u1]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i].to(T.u1, T.rz)
 
 
@@ -58,13 +58,14 @@ def named(pair: Pair) -> str:
 
 def launched(device: krn.host.Device, operands: np.ndarray, target: type[np.generic]) -> np.ndarray | None:
     """The 4 rows of `converted` on a device, of dtype `target` and shape (4, n) for the n operands."""
-    out = np.zeros((len(MODES), operands.size), target)
-    if np.float64 in (operands.dtype.type, target) and Feature.FLOAT64 not in device.target.features:
-        with pytest.raises(TargetError, match=NO_FLOAT64):
-            converted[device](operands, out)
-        return None
-    converted[device](operands, out)
-    return out
+    with device:
+        out = np.zeros((len(MODES), operands.size), target)
+        if np.float64 in (operands.dtype.type, target) and Feature.FLOAT64 not in device.target.features:
+            with pytest.raises(TargetError, match=NO_FLOAT64):
+                converted(operands, out)
+            return None
+        converted(operands, out)
+        return out
 
 
 def on_side(exact: Fraction, grid: type[np.floating], mode: str, zero: float) -> np.floating:
@@ -152,13 +153,14 @@ def test_an_integer_becomes_the_float_on_the_side_its_mode_names_on_every_device
 def test_a_mode_changes_nothing_where_a_conversion_is_exact_on_every_device() -> None:
     whole, real = np.array([-7, 0, 5, 2**31 - 1], np.int32), np.array([0.5, -2.5, 1e-3, 7.0], np.float32)
     for device in krn.devices():
-        wide, kept = np.zeros(4, np.int64), np.zeros(4, np.float32)
-        exact[device](whole, real, wide, kept)
-        assert np.array_equal(wide, whole) and np.array_equal(kept, real), (device.target.arch, wide, kept)
+        with device:
+            wide, kept = np.zeros(4, np.int64), np.zeros(4, np.float32)
+            exact(whole, real, wide, kept)
+            assert np.array_equal(wide, whole) and np.array_equal(kept, real), (device.target.arch, wide, kept)
 
 
 def test_a_mode_is_refused_by_name_where_it_names_no_side_on_every_device() -> None:
     real = np.array([0.5, 2.0], np.float32)
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=r"f32 to u1 is no such conversion"):
-            flagged[device](real, np.zeros(2, np.bool_))
+        with device, pytest.raises(CaptureError, match=r"f32 to u1 is no such conversion"):
+            flagged(real, np.zeros(2, np.bool_))

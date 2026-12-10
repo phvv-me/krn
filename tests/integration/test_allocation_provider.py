@@ -51,7 +51,7 @@ N = 4 * mmap.PAGESIZE // 4
 
 @kernel
 def scale(x: Vector[T.f32], y: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = x[i] * 2.0
 
 
@@ -159,7 +159,7 @@ def test_the_deleter_runs_exactly_once_after_the_last_launch_that_reads_an_impor
 def test_a_refused_import_on_a_device_with_no_zero_copy_route_exports_nothing() -> None:
     exporter = Exporter()
     for device in krn.devices():
-        if isinstance(device.target, (Apple, CPU)):
+        if device.shares_host:
             continue
         with pytest.raises(TargetError):
             device._import_dlpack(exporter, T.f32)

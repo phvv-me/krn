@@ -50,10 +50,11 @@ def test_the_affine_tile_is_exact_on_every_admitted_nvidia_route(name: str) -> N
     devices = _devices_for(name)
     x = np.random.default_rng(17).standard_normal((32, 32)).astype(np.float32)
     for device in devices:
-        out = np.zeros_like(x)
-        with configure(backend=name):
-            affine_tile[device](x, out, launch=Tiles(x.shape, (8, 8)))
-        np.testing.assert_array_equal(out, x * np.float32(2.0) + np.float32(1.0), err_msg=f"{name} on {device}")
+        with device:
+            out = np.zeros_like(x)
+            with configure(backend=name):
+                affine_tile(x, out, launch=Tiles(x.shape, (8, 8)))
+            np.testing.assert_array_equal(out, x * np.float32(2.0) + np.float32(1.0), err_msg=f"{name} on {device}")
 
 
 @pytest.mark.parametrize("name", ROUTE_NAMES)
@@ -65,7 +66,8 @@ def test_the_gemm_tile_agrees_with_numpy_within_the_float32_bound_on_every_admit
     exact = a.astype(np.float64) @ b.astype(np.float64)
     bound = 64 * 2.0**-24 * (np.abs(a).astype(np.float64) @ np.abs(b).astype(np.float64))
     for device in devices:
-        out = np.zeros_like(a)
-        with configure(backend=name):
-            gemm_tile[device](a, b, out, launch=Tiles(a.shape, (TILE, TILE)))
-        assert (np.abs(out - exact) <= bound + 1e-30).all(), f"{name} on {device}"
+        with device:
+            out = np.zeros_like(a)
+            with configure(backend=name):
+                gemm_tile(a, b, out, launch=Tiles(a.shape, (TILE, TILE)))
+            assert (np.abs(out - exact) <= bound + 1e-30).all(), f"{name} on {device}"

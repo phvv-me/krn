@@ -19,7 +19,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, Matrix, block, kernel, math, struct
+from krn import Matrix, block, kernel, math, struct
 from krn import types as T
 
 log = logging.getLogger("505_tiles_keep_the_block_shape")
@@ -27,8 +27,8 @@ log = logging.getLogger("505_tiles_keep_the_block_shape")
 
 @struct
 class Tiling:
-    rows: Const[int] = 8
-    cols: Const[int] = 256
+    rows: int = 8
+    cols: int = 256
 
 
 @kernel
@@ -68,7 +68,7 @@ def main() -> None:
 
     small = np.arange(8, dtype=np.float32).reshape(1, 8)
     y = np.zeros((1, 8), np.float32)
-    softmax_blocks[device](Tiling(rows=1, cols=8), small, y)
+    softmax_blocks(Tiling(rows=1, cols=8), small, y)
     error = np.abs(y - softmax(small.astype(np.float64)).astype(np.float32)).max()
     assert error <= tolerance, f"max abs error {error:.3g} > {tolerance:.3g}"
     log.info("%s 1x8 input, one softmax block: max abs error %.3g <= %.3g", level, error, tolerance)
@@ -76,7 +76,7 @@ def main() -> None:
     rng = np.random.default_rng(0)  # seed 0; 16 tiles of 8 by 256 hold 4096 blocks
     source = rng.standard_normal((64, 512)).astype(np.float32)
     y = np.zeros((64, 512), np.float32)
-    softmax_blocks[device](Tiling(), source, y)
+    softmax_blocks(Tiling(), source, y)
     want = softmax(source.astype(np.float64).reshape(64, 64, 8)).reshape(64, 512).astype(np.float32)
     error = np.abs(y - want).max()
     assert error <= tolerance, f"max abs error {error:.3g} > {tolerance:.3g}"
@@ -84,21 +84,21 @@ def main() -> None:
 
     small = np.arange(16, dtype=np.float32).reshape(4, 4)
     x = small.copy()  # the centering writes the array it is given, so the reference keeps the input
-    center_blocks[device](Tiling(rows=4, cols=4), x)
+    center_blocks(Tiling(rows=4, cols=4), x)
     np.testing.assert_allclose(x[:2, :2], [[-2.5, -1.5], [1.5, 2.5]], rtol=0, atol=0)  # block (0, 0) by hand
     np.testing.assert_allclose(x, center(small), rtol=0, atol=1e-6)
     log.info("%s 4x4 input, blocks centered in place, top-left block %s", level, x[:2, :2].tolist())
 
     source = rng.standard_normal((32, 512)).astype(np.float32)  # seed 0; 8 tiles of 8 by 256, cut into 4096 blocks
     x = source.copy()
-    center_blocks[device](Tiling(), x)
+    center_blocks(Tiling(), x)
     error = np.abs(x - center(source)).max()
     tolerance = 8 * np.finfo(np.float32).eps * np.abs(source).max()  # two mean steps over 4 terms, then a subtraction
     assert error <= tolerance, f"max abs error {error:.3g} > {tolerance:.3g}"
     log.info("%s 32x512 input, 4096 centered 2 by 2 blocks: max abs error %.3g <= %.3g", level, error, tolerance)
 
     x = source.copy()
-    floor_in_place[device](Tiling(), x, 0.0)
+    floor_in_place(Tiling(), x, 0.0)
     np.testing.assert_array_equal(x, np.maximum(source, np.float32(0.0)))
     log.info("%s 32x512 input, builtin max(a, b) clamps every tile in place, exact against numpy", level)
 

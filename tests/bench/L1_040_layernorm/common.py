@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from tests.bench.common.py.same_size_inputs import prepare as prepare
+
 
 def reference(x: np.ndarray) -> np.ndarray:
     """Each sample normalized over its features, dim1 and dim2 elements by the population mean and variance in float64.

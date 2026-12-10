@@ -291,8 +291,8 @@ class Builder:
     def alloc_local(self, dtype: Dtype, count: int, *, name: str | None = None) -> Value:
         return self._one(ops.AllocLocal, PtrType(Space.LOCAL, dtype), dtype, count, name=name)
 
-    def barrier(self, scope: BarrierScope = BarrierScope.BLOCK) -> None:
-        self.emit(ops.Barrier(scope))
+    def barrier(self, scope: BarrierScope = BarrierScope.BLOCK, mask: Value | None = None) -> None:
+        self.emit(ops.Barrier(scope, mask))
 
     def atomic(
         self,
@@ -334,9 +334,16 @@ class Builder:
         return self._one(ops.Scan, x.type, op, x, scope, exclusive, identity, width, name=name)
 
     def shuffle(
-        self, mode: ShuffleMode, x: Value, lane: Value, width: int | None = None, *, name: str | None = None
+        self,
+        mode: ShuffleMode,
+        x: Value,
+        lane: Value,
+        width: int | None = None,
+        mask: Value | None = None,
+        *,
+        name: str | None = None,
     ) -> Value:
-        return self._one(ops.Shuffle, x.type, mode, x, lane, width, name=name)
+        return self._one(ops.Shuffle, x.type, mode, x, lane, width, mask, name=name)
 
     def ballot(
         self, pred: Value, scope: CollectiveScope = CollectiveScope.GROUP, type_: Type = U32, *, name: str | None = None

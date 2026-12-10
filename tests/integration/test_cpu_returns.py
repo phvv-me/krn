@@ -26,31 +26,37 @@ def double_f32(x: Vector[T.f32]):
 def test_a_returned_array_has_the_input_shape_and_the_declared_type_on_every_device() -> None:
     x = np.arange(200, dtype=np.uint8)
     for device in krn.devices():
-        out = square_as_u8[device](x).numpy()
-        assert out.shape == x.shape and out.dtype == np.uint8, str(device.target.arch)
-        np.testing.assert_array_equal(out, (x.astype(np.uint16) ** 2).astype(np.uint8), err_msg=str(device.target.arch))
+        with device:
+            out = square_as_u8(x).numpy()
+            assert out.shape == x.shape and out.dtype == np.uint8, str(device.target.arch)
+            np.testing.assert_array_equal(
+                out, (x.astype(np.uint16) ** 2).astype(np.uint8), err_msg=str(device.target.arch)
+            )
 
 
 def test_a_returned_array_never_aliases_the_input_on_every_device() -> None:
     x = np.linspace(-3.0, 3.0, 64, dtype=np.float32)
     for device in krn.devices():
-        tensor = krn.tensor(x, device=device)
-        out = double_f32[device](tensor)
-        np.testing.assert_array_equal(out.numpy(), x * np.float32(2.0), err_msg=str(device.target.arch))
-        np.testing.assert_array_equal(tensor.numpy(), x, err_msg=str(device.target.arch))
+        with device:
+            tensor = krn.tensor(x, device=device)
+            out = double_f32(tensor)
+            np.testing.assert_array_equal(out.numpy(), x * np.float32(2.0), err_msg=str(device.target.arch))
+            np.testing.assert_array_equal(tensor.numpy(), x, err_msg=str(device.target.arch))
 
 
 def test_a_zero_length_launch_returns_an_empty_array_on_every_device() -> None:
     x = np.zeros(0, dtype=np.float32)
     for device in krn.devices():
-        out = double_f32[device](x).numpy()
-        assert out.shape == (0,) and out.dtype == np.float32, str(device.target.arch)
+        with device:
+            out = double_f32(x).numpy()
+            assert out.shape == (0,) and out.dtype == np.float32, str(device.target.arch)
 
 
 def test_a_numpy_copy_of_a_returned_array_is_independent_of_the_device_tensor_on_every_device() -> None:
     x = np.arange(32, dtype=np.float32)
     for device in krn.devices():
-        returned = double_f32[device](x)
-        copy = returned.numpy()
-        copy[:] = -1.0
-        np.testing.assert_array_equal(returned.numpy(), x * np.float32(2.0), err_msg=str(device.target.arch))
+        with device:
+            returned = double_f32(x)
+            copy = returned.numpy()
+            copy[:] = -1.0
+            np.testing.assert_array_equal(returned.numpy(), x * np.float32(2.0), err_msg=str(device.target.arch))

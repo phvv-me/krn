@@ -10,11 +10,12 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .callee import JSON, Pipe
+from .child import Child
 from .common import Common
+from .constants import CACHE
 from .data import Data
-from .foreign import Child, Run, Work, placement
-from .placement import Placement
+from .foreign import Run
+from .work import Work
 
 if TYPE_CHECKING:
     from .host import Host
@@ -23,7 +24,7 @@ DRIVER = Path(__file__).parent / "drivers" / "driver.mojo"
 SHARED = "common/mojo"  # beside the example folders: the modules their versions share
 ENV = "mojo"
 TIMEOUT_S = 1800
-CACHE = Path("/tmp/kbench-mojo")
+BINARIES = CACHE / "mojo"
 
 
 @cache
@@ -49,9 +50,9 @@ def _binary(version: Path) -> Path:
     shared = version.parent.parent / SHARED
     sources = [version, DRIVER, *sorted(shared.glob("*.mojo"))]
     digest = hashlib.sha256(b"".join(source.read_bytes() for source in sources)).hexdigest()[:16]
-    binary = CACHE / f"{version.parent.name}-{digest}"
+    binary = BINARIES / f"{version.parent.name}-{digest}"
     if not binary.exists():
-        CACHE.mkdir(parents=True, exist_ok=True)
+        BINARIES.mkdir(parents=True, exist_ok=True)
         partial = binary.with_name(binary.name + ".partial")
         command = mb(
             "mojo",
@@ -74,8 +75,8 @@ def _binary(version: Path) -> Path:
     return binary
 
 
-class MojoRun(Run[JSON]):
-    """A Mojo version on one size class: its child, which holds the version's job from its start."""
+class MojoRun(Run):
+    """A Mojo version on one size class, run by its built binary."""
 
     @classmethod
     def build(cls, version: Path) -> None:
@@ -87,18 +88,5 @@ class MojoRun(Run[JSON]):
 
     def __init__(self, version: Path, data: Data, host: Host) -> None:
         binary = _binary(version)
-        super().__init__(Work(data, Common.load(version.parent)))
-        constants = [f"{key}={value}" for key, value in self.work.constants.items()]
-        self._child = Child(mb(str(binary), str(self.work.path), *constants), host, cwd=_workspace())
-
-    @property
-    def callee(self) -> Pipe:
-        return self._child
-
-    def _execute(self) -> Placement:
-        self._child.call(device=False)
-        return placement(self._child.outputs())
-
-    def close(self) -> None:
-        self._child.close()
-        self.work.close()
+        work = Work(data, Common.load(version.parent))
+        super().__init__(work, Child(mb(str(binary), str(work.path), *work.arguments), host, cwd=_workspace()))

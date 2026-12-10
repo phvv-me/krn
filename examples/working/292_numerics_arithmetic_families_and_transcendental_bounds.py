@@ -36,25 +36,25 @@ SEED = 292
 
 
 @kernel
-def apply_log(x: T.mf32, out: T.mf32) -> None:
+def apply_log(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols].log(method="precise")
 
 
 @kernel
-def apply_sin(x: T.mf32, out: T.mf32) -> None:
+def apply_sin(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols].sin(method="precise")
 
 
 @kernel
-def apply_exp(x: T.mf32, out: T.mf32) -> None:
+def apply_exp(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols].exp(method="precise")
 
 
 @kernel
-def apply_exp_default(x: T.mf32, out: T.mf32) -> None:
+def apply_exp_default(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols].exp()
 
@@ -75,42 +75,48 @@ def check_families() -> None:
 
 
 def check_bounds(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    rng = np.random.default_rng(SEED)
-    positive = rng.uniform(1e-3, 1e3, (COUNT // 16, 16)).astype(np.float32)
-    signed = rng.uniform(-100.0, 100.0, (COUNT // 16, 16)).astype(np.float32)
-    small = rng.uniform(-80.0, 80.0, (COUNT // 16, 16)).astype(np.float32)
-    exact_exp = np.exp(small.astype(np.float64))
-    cases = (
-        ("log", apply_log, positive, np.log(positive.astype(np.float64))),
-        ("sin", apply_sin, signed, np.sin(signed.astype(np.float64))),
-        ("exp", apply_exp, small, exact_exp),
-    )
-    for name, function, inputs, exact in cases:
-        out = np.zeros_like(inputs)
-        function[device](inputs, out)
-        worst = float(spacings(out, exact).max())
-        assert worst <= BOUND, f"{name} is {worst:.2f} spacings from float64, above {BOUND}"
-        log.info('%s %s with method="precise": worst %.2f float32 spacings over %d inputs', level, name, worst, COUNT)
-    out = np.zeros_like(small)
-    apply_exp_default[device](small, out)
-    relative = float((np.abs(out.astype(np.float64) - exact_exp) / exact_exp).max())
-    assert relative <= APPROX_BOUND, f"the default exp is {relative:.2e} relative to float64, above {APPROX_BOUND:.2e}"
-    log.info("%s exp with the default method: worst relative error %.2e, within 2**-11", level, relative)
+    with device:
+        level = f"[device {device.target.arch}]"
+        rng = np.random.default_rng(SEED)
+        positive = rng.uniform(1e-3, 1e3, (COUNT // 16, 16)).astype(np.float32)
+        signed = rng.uniform(-100.0, 100.0, (COUNT // 16, 16)).astype(np.float32)
+        small = rng.uniform(-80.0, 80.0, (COUNT // 16, 16)).astype(np.float32)
+        exact_exp = np.exp(small.astype(np.float64))
+        cases = (
+            ("log", apply_log, positive, np.log(positive.astype(np.float64))),
+            ("sin", apply_sin, signed, np.sin(signed.astype(np.float64))),
+            ("exp", apply_exp, small, exact_exp),
+        )
+        for name, function, inputs, exact in cases:
+            out = np.zeros_like(inputs)
+            function(inputs, out)
+            worst = float(spacings(out, exact).max())
+            assert worst <= BOUND, f"{name} is {worst:.2f} spacings from float64, above {BOUND}"
+            log.info(
+                '%s %s with method="precise": worst %.2f float32 spacings over %d inputs', level, name, worst, COUNT
+            )
+        out = np.zeros_like(small)
+        apply_exp_default(small, out)
+        relative = float((np.abs(out.astype(np.float64) - exact_exp) / exact_exp).max())
+        assert relative <= APPROX_BOUND, (
+            f"the default exp is {relative:.2e} relative to float64, above {APPROX_BOUND:.2e}"
+        )
+        log.info("%s exp with the default method: worst relative error %.2e, within 2**-11", level, relative)
 
 
 def check_portable_refusal(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = np.ones((1, 16), np.float32)
-    neon_only = Portable(targets=("neon",), dtypes=(T.f32,))
-    try:
-        with krn.configure(reproducibility=Reproducibility.PORTABLE, portable=neon_only):
-            apply_exp_default[device](x, np.zeros_like(x))
-    except TargetError as error:
-        assert "is not available on neon" in str(error), str(error)
-        log.info("%s a PORTABLE default exp is refused: %s", level, error)
-    else:
-        raise AssertionError(f"{level} a PORTABLE default exp was accepted")
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = np.ones((1, 16), np.float32)
+        neon_only = Portable(targets=("neon",), dtypes=(T.f32,))
+        try:
+            with krn.configure(reproducibility=Reproducibility.PORTABLE, portable=neon_only):
+                apply_exp_default(x, np.zeros_like(x))
+        except TargetError as error:
+            assert "is not available on neon" in str(error), str(error)
+            log.info("%s a PORTABLE default exp is refused: %s", level, error)
+        else:
+            raise AssertionError(f"{level} a PORTABLE default exp was accepted")
 
 
 def main() -> None:

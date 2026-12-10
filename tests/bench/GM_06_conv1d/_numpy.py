@@ -5,6 +5,8 @@ from kbench import setup
 
 
 def conv1d(x: np.ndarray, w: np.ndarray) -> np.ndarray:
+    if x.shape[0] < w.shape[0]:
+        return x[:0]
     return np.correlate(x, w, mode="valid").astype(np.float32)
 
 

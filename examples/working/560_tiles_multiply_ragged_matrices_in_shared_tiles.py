@@ -18,7 +18,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Blocks, Matrix, block, kernel, shared_array, thread
+from krn import Blocks, block, kernel, shared_array, thread
 from krn import types as T
 
 log = logging.getLogger("560_tiles_multiply_ragged_matrices_in_shared_tiles")
@@ -27,7 +27,7 @@ THREADS = TILE * TILE
 
 
 @kernel
-def matmul_tile(a: Matrix[T.i32], b: Matrix[T.i32], out: Matrix[T.i32]) -> None:
+def matmul_tile(a, b, out) -> None:
     a_tile = shared_array(T.i32, 64)
     b_tile = shared_array(T.i32, 64)
     t = thread.index().x
@@ -52,10 +52,9 @@ def matmul_tile(a: Matrix[T.i32], b: Matrix[T.i32], out: Matrix[T.i32]) -> None:
 
 
 def matmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    device = krn.device()
     rows, cols = a.shape[0], b.shape[1]
     out = np.zeros((rows, cols), np.int32)
-    matmul_tile[device](a, b, out, launch=Blocks(-(-cols // TILE), -(-rows // TILE), threads=THREADS))
+    matmul_tile(a, b, out, launch=Blocks(-(-cols // TILE), -(-rows // TILE), threads=THREADS))
     return out
 
 

@@ -40,7 +40,7 @@ def undefined_annotation(x: Nope, out: T.vf32) -> None:  # noqa: F821
 
 @kernel
 def forward_alias(x: Vector[Element], out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] + 1
 
 
@@ -58,7 +58,7 @@ def string_annotation(x: "Vector[Missing]", out: T.vf32) -> None:  # noqa: F821,
 
 @kernel
 def cyclic_alias(x: Vector[CycleA], out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = 1.0
 
 
@@ -90,34 +90,36 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = np.arange(4, dtype=np.float32)
-    out = np.zeros(4, np.float32)
-    refused(
-        level,
-        "an undefined annotation",
-        f"{THIS.name}:{position_of('Nope', 'def undefined_annotation')}: error: undefined name `Nope` in an annotation",
-        lambda: undefined_annotation[device](x, out),
-    )
-    quoted = '"Vector[Missing]"'
-    refused(
-        level,
-        "a string annotation naming nothing",
-        f"{THIS.name}:{position_of(quoted, 'def string_annotation')}: error: undefined name `Missing`",
-        lambda: string_annotation[device](x, out),
-    )
-    refused(
-        level,
-        "a cycle of aliases",
-        "type alias cycle `CycleA -> CycleB -> CycleA`",
-        lambda: cyclic_alias[device](x, out),
-    )
-    forward_alias[device](x, out)
-    np.testing.assert_array_equal(out, x + 1)
-    log.info("%s the alias defined after the kernel resolves: %s", level, out.tolist())
-    type_checking_import[device](x, out)
-    np.testing.assert_array_equal(out, x * 2)
-    log.info("%s a name imported only under TYPE_CHECKING resolves: %s", level, out.tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = np.arange(4, dtype=np.float32)
+        out = np.zeros(4, np.float32)
+        refused(
+            level,
+            "an undefined annotation",
+            f"{THIS.name}:{position_of('Nope', 'def undefined_annotation')}: "
+            "error: undefined name `Nope` in an annotation",
+            lambda: undefined_annotation(x, out),
+        )
+        quoted = '"Vector[Missing]"'
+        refused(
+            level,
+            "a string annotation naming nothing",
+            f"{THIS.name}:{position_of(quoted, 'def string_annotation')}: error: undefined name `Missing`",
+            lambda: string_annotation(x, out),
+        )
+        refused(
+            level,
+            "a cycle of aliases",
+            "type alias cycle `CycleA -> CycleB -> CycleA`",
+            lambda: cyclic_alias(x, out),
+        )
+        forward_alias(x, out)
+        np.testing.assert_array_equal(out, x + 1)
+        log.info("%s the alias defined after the kernel resolves: %s", level, out.tolist())
+        type_checking_import(x, out)
+        np.testing.assert_array_equal(out, x * 2)
+        log.info("%s a name imported only under TYPE_CHECKING resolves: %s", level, out.tolist())
 
 
 if __name__ == "__main__":

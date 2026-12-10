@@ -1,0 +1,12 @@
+# Board 20 on the Thor: board 10's plan on the whole stack, krn's rows, then the competitors' in one job.
+name = "krn-board20-thor"
+
+[defaults]
+target = "thor"
+walltime = "60:00:00"
+
+[[jobs]]
+name = "krn-board20-thor"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board20"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/tests/hardware/board10-gh200.plan && o=$r/evidence/bench/board20 && mkdir -p $o && cd $r && l=cuda,cupy,cute,cutile,flash_attn2,flash_attn3,flex_attention,helion,jax,numba,numpy,nvmath,pallas,quack,tilelang,torch,torch_compile,triton,warp && timeout -k 30 104400 sh $r/tests/hardware/host_board.sh board20 $o/thor-krn all $p; echo "krn board exit $?"; . $HOME/.mb-jobs/.mb/envs/bench/activate.sh && timeout -k 30 104400 sh $r/tests/hardware/host_board.sh board20 $o/thor-bench all $p $l; echo "bench board exit $?"' '''

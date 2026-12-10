@@ -1,45 +1,62 @@
-"""Correctness folder C3 (grid sync) in krn: every thread stores a value, grid.sync() orders the stores of all blocks
-before any read, and each thread sums what every block stored at its position, against the reference of common.py.
+from functools import partial
 
-grid.sync() needs a cooperative launch, which the call makes the kernel. Apple and the CPU have no grid barrier, so the
-launch is refused by name at capture, naming grid.sync, the target and the cooperative launch it needs. That refusal is
-this version's named error, and the row is unsupported. tests/integration/test_async_feature_refusals.py asserts the
-same refusal on every device that lacks GRID_SYNC.
-"""
-
-import numpy as np
 from kbench import setup
-from kbench.plugin import NamedRefusal
 
 import krn
-from krn import Blocks, Vector, grid, kernel
+from krn import Feature, Items, Vector, grid, items, kernel, math
 from krn import types as T
-from krn.errors import TargetError
-
-THREADS = 256
+from tests.bench.C3_grid_sync.common import THREADS
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 @kernel
-def grid_sum(x: Vector[T.i32], stored: Vector[T.i32], out: Vector[T.i32], blocks: int) -> None:
-    i = grid.thread_rank()
-    t = i % 256
-    stored[i] = x[i] + 1
+def word(value):
+    return math.floor(value.to(T.f32)).to(T.i32) + 1
+
+
+@kernel
+def write_column(stored, out, lane, width):
+    total = T.i32(0)
+    for j in range(lane, stored.shape[0], width):
+        total += stored[j]
+    for i in range(lane, out.shape[0], width):
+        out[i] = total
+
+
+@kernel
+def grid_sum[E: T.fp](x: Vector[E], stored: Vector[T.i32], out: Vector[T.i32], width: int) -> None:
+    start, stride = grid.thread_rank().to(T.i64), grid.num_threads().to(T.i64)
+    chunks = (x.shape[0] + stride - 1) // stride
+    for chunk in range(chunks):
+        i = start + chunk * stride
+        if i < x.shape[0]:
+            stored[i] = word(x[i])
     grid.sync()
-    total = 0
-    for k in range(blocks):
-        total += stored[k * 256 + t]
-    out[i] = total
+    columns = min(width, out.shape[0])
+    for group in range((columns + stride - 1) // stride):
+        lane = start + group * stride
+        if lane < columns:
+            write_column(stored, out, lane, width)
+
+
+@kernel
+def publish[E: T.fp](x: Vector[E], stored: Vector[T.i32]) -> None:
+    for i in items(stored):
+        stored[i] = word(x[i])
+
+
+@kernel
+def read_columns(stored: Vector[T.i32], out: Vector[T.i32], width: int) -> None:
+    for lane in items(min(width, out.shape[0])):
+        write_column(stored, out, lane, width)
 
 
 @setup
 def check(data, bench, device):
-    (values,) = data.inputs
-    x = krn.tensor(np.floor(values).astype(np.int32), device=device)
-    stored, out = (krn.zeros(values.size, dtype=T.i32, device=device) for _ in range(2))
-    blocks = values.size // THREADS
-    try:
-        bench(grid_sum[device])(x, stored, out, blocks, launch=Blocks(blocks, threads=THREADS))
-    except TargetError as error:
-        assert "grid.sync" in str(error) and device.target.arch in str(error), str(error)
-        raise NamedRefusal(f"unsupported on {device.target.arch}: {error.reason}") from error
-    data.check(out.numpy().astype(np.float64))
+    (x,), unpack = place_inputs(data, device)
+    stored, out = (krn.empty(x.shape, dtype=T.i32, device=device) for _ in range(2))
+    if device.target.has(Feature.GRID_SYNC):
+        measure(bench, unpack, grid_sum, x, stored, out, THREADS, launch=Items(x.shape[0]))
+    else:
+        measure(bench, (*unpack, partial(publish, x, stored)), read_columns, stored, out, THREADS)
+    data.check(out.numpy())

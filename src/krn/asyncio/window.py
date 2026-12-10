@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator, Awaitable, Iterable
 from itertools import islice
 
 
-async def window[T](items: Iterable[Awaitable[T]], depth: int) -> AsyncIterator[T]:
+async def awindow[T](items: Iterable[Awaitable[T]], depth: int) -> AsyncIterator[T]:
     """Await `items` in order with at most `depth` of them started and not yet yielded."""
     if depth < 1:
         raise ValueError(f"a window needs a depth of at least 1, not {depth}")

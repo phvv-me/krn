@@ -1,4 +1,6 @@
+operation = "Array reductions"
 # KernelBench level 1, problem 47: the sum over dimension 1 with keepdim, on float32 input of 128 x 4096 x 4095.
+decade_axes = ["batch", "dim1", "dim2"]
 title = "Sum over a dimension, kept as an axis of length one"
 kernelbench_level = 1
 kernelbench_id = 47
@@ -173,7 +175,7 @@ adapted = "written for this version: one thread per output element and a serial 
 strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
 
 [unsupported]
-taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
 
 [provenance.torch_compile]
 source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
@@ -201,3 +203,9 @@ license = "BSD-3-Clause"
 adapted = "the untuned middle-axis sum with its fixed Config removed, so the default autotuner searches the tile sizes on the first call; autotune_effort quick"
 strictness = "_triton_config_enable_fp_fusion is registered with EnumFragment((False,)), so the search has one value and cannot enable FMA contraction; the sum order is the compiler's tile reduction"
 tuning = "Helion 1.5.2 (bench environment), default autotuner LFBOTreeSearch at autotune_effort quick, with the quick profile's caps in helion/autotuner/effort_profile.py and no time budget; Helion's local cache keeps the chosen config per shape and hardware, so a rerun on the same host reuses it; candidates are benchmarked in-process (autotune_benchmark_subprocess False), since the per-candidate subprocess copies the kb input and ran out of memory on the 24 GB card"
+
+[types]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+names = ["float16", "bfloat16"]
+languages = ["krn"]

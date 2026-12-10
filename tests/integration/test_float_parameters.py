@@ -7,13 +7,13 @@ from krn import types as T
 
 @kernel
 def scaled(x: Vector[T.f32], out: Vector[T.f32], factor: float = 2.0) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * factor
 
 
 @kernel
 def shifted(x: Vector[T.f32], out: Vector[T.f32], by: float, steps: int) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] + by * steps
 
 

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Blocks, Const, Vector, block, grid, kernel, shared_array, thread
+from krn import Blocks, Vector, block, grid, kernel, shared_array, thread
 from krn import types as T
 from krn.facts.targets import Apple
 
@@ -11,7 +11,7 @@ ROUNDS = 200
 
 
 @kernel
-def rotate_through_barriers(x: Vector[T.u32], out: Vector[T.u32], rounds: Const[int]) -> None:
+def rotate_through_barriers(x: Vector[T.u32], out: Vector[T.u32], rounds: int) -> None:
     scratch = shared_array(T.u32, 256)
     t = thread.index().x
     scratch[t] = x[grid.thread_rank()]
@@ -33,5 +33,6 @@ def test_a_neighbor_exchange_through_block_barriers_is_exact_over_200_rounds_on_
         pytest.skip("no Apple device is listed")
     for device in apple:
         out = np.zeros_like(x)
-        rotate_through_barriers[device](x, out, ROUNDS, launch=Blocks(blocks, threads=THREADS))
+        with device:
+            rotate_through_barriers(x, out, ROUNDS, launch=Blocks(blocks, threads=THREADS))
         np.testing.assert_array_equal(out, want, err_msg=f"block barrier on {device.target.arch}")

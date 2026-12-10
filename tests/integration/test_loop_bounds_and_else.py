@@ -11,7 +11,7 @@ from krn.errors import CaptureError
 
 @kernel
 def bound_is_read_once(x: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         n = x[i]
         for _ in range(n):
             n = n * 0
@@ -20,7 +20,7 @@ def bound_is_read_once(x: Vector[T.u32], out: Vector[T.u32]) -> None:
 
 @kernel
 def while_test_is_recomputed(limit: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(limit.shape[0]):
+    for i in items(limit):
         n = limit[i]
         k = 0
         while k < n:
@@ -43,7 +43,7 @@ def first_hit(x: Matrix[T.f32], key: Vector[T.f32], out: Vector[T.i32]) -> None:
 
 @kernel
 def zero_trip_else(width: Vector[T.u32], out: Vector[T.i32]) -> None:
-    for i in items(width.shape[0]):
+    for i in items(width):
         out[i] = 0
         for j in range(width[i]):
             out[i] = 1
@@ -55,7 +55,7 @@ def zero_trip_else(width: Vector[T.u32], out: Vector[T.i32]) -> None:
 
 @kernel
 def while_else(limit: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(limit.shape[0]):
+    for i in items(limit):
         n = limit[i]
         out[i] = 0
         while n > 0:
@@ -69,7 +69,7 @@ def while_else(limit: Vector[T.u32], out: Vector[T.u32]) -> None:
 
 @kernel
 def nested_else(x: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = 0
         for _ in range(3):
             for k in range(2):
@@ -83,7 +83,7 @@ def nested_else(x: Vector[T.u32], out: Vector[T.u32]) -> None:
 
 @kernel
 def else_on_items(x: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = 1
     else:
         out[0] = 2
@@ -104,13 +104,14 @@ def first_hit_reference(rows: np.ndarray, keys: np.ndarray) -> np.ndarray:
 def test_a_range_bound_is_read_once_and_a_while_test_is_recomputed_on_every_device() -> None:
     x = np.array([0, 1, 3, 5], np.uint32)
     for device in krn.devices():
-        out = np.zeros(x.size, np.uint32)
-        bound_is_read_once[device](x, out)
-        np.testing.assert_array_equal(out, x, err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros(x.size, np.uint32)
+            bound_is_read_once(x, out)
+            np.testing.assert_array_equal(out, x, err_msg=str(device.target.arch))
 
-        out = np.zeros(x.size, np.uint32)
-        while_test_is_recomputed[device](x, out)
-        np.testing.assert_array_equal(out, x, err_msg=str(device.target.arch))
+            out = np.zeros(x.size, np.uint32)
+            while_test_is_recomputed(x, out)
+            np.testing.assert_array_equal(out, x, err_msg=str(device.target.arch))
 
 
 def test_a_loop_else_runs_only_without_break_and_after_a_zero_trip_loop_on_every_device() -> None:
@@ -118,25 +119,26 @@ def test_a_loop_else_runs_only_without_break_and_after_a_zero_trip_loop_on_every
     keys = np.array([3, 7, 0], np.float32)
     limits = np.array([0, 1, 2, 3, 4], np.uint32)
     for device in krn.devices():
-        out = np.zeros(keys.size, np.int32)
-        first_hit[device](rows, keys, out)
-        np.testing.assert_array_equal(out, first_hit_reference(rows, keys), err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros(keys.size, np.int32)
+            first_hit(rows, keys, out)
+            np.testing.assert_array_equal(out, first_hit_reference(rows, keys), err_msg=str(device.target.arch))
 
-        out = np.zeros(2, np.int32)
-        zero_trip_else[device](np.array([0, 3], np.uint32), out)
-        np.testing.assert_array_equal(out, [9, 1], err_msg=str(device.target.arch))
+            out = np.zeros(2, np.int32)
+            zero_trip_else(np.array([0, 3], np.uint32), out)
+            np.testing.assert_array_equal(out, [9, 1], err_msg=str(device.target.arch))
 
-        out = np.zeros(limits.size, np.uint32)
-        while_else[device](limits, out)
-        want = [5 if n > 2 else 1 for n in limits.tolist()]
-        np.testing.assert_array_equal(out, want, err_msg=str(device.target.arch))
+            out = np.zeros(limits.size, np.uint32)
+            while_else(limits, out)
+            want = [5 if n > 2 else 1 for n in limits.tolist()]
+            np.testing.assert_array_equal(out, want, err_msg=str(device.target.arch))
 
-        out = np.zeros(2, np.uint32)
-        nested_else[device](np.array([0, 5], np.uint32), out)
-        np.testing.assert_array_equal(out, [10, 13], err_msg=str(device.target.arch))
+            out = np.zeros(2, np.uint32)
+            nested_else(np.array([0, 5], np.uint32), out)
+            np.testing.assert_array_equal(out, [10, 13], err_msg=str(device.target.arch))
 
 
 def test_an_else_on_items_is_refused_by_name_at_capture_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=re.escape("`else` on `items(n)` would run once per thread")):
-            else_on_items[device](np.zeros(4, np.uint32), np.zeros(4, np.uint32))
+        with device, pytest.raises(CaptureError, match=re.escape("`else` on `items(n)` would run once per thread")):
+            else_on_items(np.zeros(4, np.uint32), np.zeros(4, np.uint32))

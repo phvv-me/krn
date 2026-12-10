@@ -1,0 +1,121 @@
+# A check the compiler inserts is a statement of its own before the one it guards, and the bridge built every
+# expression where it stood, so an operand that a check and its statement both read was built once a reading. A
+# checked float to integer conversion reads its operand five times (the NaN check twice, the range check twice, the
+# conversion): M1_async_copy_pipeline's `acc += math.floor(a[rows, ks]).to(T.i32)` loaded each tile three times and
+# floored it five, and neither NVVM nor Metal's compiler folded the copies, since each sits behind the branch of the
+# raise before it. Now a run of checks and the statement after them builds a repeated expression once
+# (`Bridge._run`, `REPEATED`): a check writes nothing, so a part it built holds the same value in the statement it
+# guards. The parts are kept for the region the run stands in alone (`Builder.open`), under the names bound there
+# (a helper's argument, a held load), with 0.0 and -0.0 apart; a statement that updates memory inside an expression
+# (an atomic, a collective, a call of a function that writes) builds every part where it stands, as before.
+# tests/hardware/async_variants.py, us a call of the three-stage kernel at 1, 1,000 and 100,000 rows: on a quarter
+# GH200 51.8 to 43.1, 83.8 to 64.5 and 5,615.6 to 4,048.2 (PBS 4424461 and 4424611); on the M4 Pro's GPU 72 to 51 at
+# one row and 194 to 111 at 1,000. Every result is right and the folder's kbench session exits 0 on the GH200.
+# What is left of the kernel's cost is the checks themselves: a body that converts once a result runs in 16.8, 20.3
+# and 1,703.4 us there, since each lane carries a failed flag that gates every later load and check of the loop.
+# Verified with the stack under it: on the M4 Pro ten integration files and the folder's kbench session exit 0; on
+# a quarter GH200 the integration files a to f (PBS 4424612), n to o (4424803) and the math and matrix tail (4424960)
+# exit 0, g to o ran 73% and l to m 85% with no failure before their half hours ended (4424614, 4424802), and
+# p to z has the one replay failure the stack had before it (4424616). Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-14.
+diff -ruN a/src/krn/_internals/il/bridge.py b/src/krn/_internals/il/bridge.py
+--- a/src/krn/_internals/il/bridge.py	2026-12-08 00:20:51
++++ b/src/krn/_internals/il/bridge.py	2026-12-08 00:34:50
+@@ -79,6 +79,8 @@
+     "bulk.",
+     "dsmem.",
+ )
++# The expressions a statement and the checks before it build once where they repeat one (`Bridge._run`).
++REPEATED = ir.Load | ir.TileLoad | ir.Unary | ir.Binary | ir.Math | ir.Cast | ir.Bitcast | ir.Select | ir.Local
+ # The calls of NVIDIA's asynchronous instructions that the legal stage builds by name: for each, the operands that name
+ # an element, which the instruction takes by address, and whether it defines a value.
+ NV_ELEMENTS: dict[str, tuple[tuple[int, ...], bool]] = {
+@@ -134,6 +136,8 @@
+         self.bound: dict[str, Value] = {}
+         self.items: list[ir.Var] = []
+         self.hoisted: dict[ir.Expr, Value] = {}
++        self.once: dict[tuple[ir.Expr, frozenset[tuple[str, int]], tuple[str, ...]], Value] = {}
++        self.once_in: list[ops.Op] | None = None
+         self.deferred = (exits.deferred_checks(kernel) | self._stranded(kernel)) if kernel.can_fail else frozenset()
+         self.functions = {function.name: function for function in kernel.functions}
+         self.impure = _impure_functions(kernel.functions)
+@@ -283,11 +287,42 @@
+         """The statements in order; an immediate `raise` ends its region, so what follows it is never emitted. A
+         deferred one (exits Rule 5) lets its lane go on to the barriers after it."""
+         for statement in body:
++            self._run(statement)
+             with self.b.at(statement.span):
+                 self._statement(statement)
++            if not (isinstance(statement, ir.Raise) and statement.cond is not None):
++                self.once_in = None
+             if isinstance(statement, ir.Raise) and statement.cond is None and statement.site.id not in self.deferred:
+                 return
+ 
++    def _run(self, statement: ir.Stmt) -> None:
++        """Start a run of checks and the statement they guard, or go on with it.
++
++        Each builds a repeated part once. A check writes nothing, so a part it built holds the same value in the
++        statement after it: a checked conversion's operand is read by two checks and the conversion. A statement whose
++        expression updates memory builds every part where it stands."""
++        if self.once_in is not self.b.open:
++            self.once, self.once_in = {}, self.b.open
++        if any(self._updates(e) for e in expressions(statement)):
++            self.once_in = None
++
++    def _updates(self, e: ir.Expr) -> bool:
++        """Whether `e` holds an atomic, a collective or a call of a function that writes.
++
++        Building such a part twice is not building it once; a load alone reads the same value again."""
++        return any(
++            isinstance(part, ir.Atomic)
++            or (isinstance(part, ir.Intrinsic) and bool(part.args) and part.name.startswith(EFFECTFUL_PREFIXES))
++            or (isinstance(part, ir.Call) and part.function in self.impure)
++            for part in nested(e)
++        )
++
++    @staticmethod
++    def _zeros(e: ir.Expr) -> tuple[str, ...]:
++        """The float zeros of `e` as written: 0.0 and -0.0 compare equal and are different constants."""
++        values = (part.value for part in nested(e) if isinstance(part, ir.Const))
++        return tuple(repr(value) for value in values if isinstance(value, float) and value == 0)
++
+     def _region(self, body: Iterable[ir.Stmt], args: tuple[Value, ...] = ()) -> Region:
+         with self.b.region(args) as scope:
+             self._statements(body)
+@@ -450,8 +485,19 @@
+         )
+         if found is not None:
+             return found
+-        with self.b.at(e.span):
+-            return self._build(e)
++        if self.once_in is not self.b.open or not isinstance(e, REPEATED):
++            with self.b.at(e.span):
++                return self._build(e)
++        key = (e, frozenset((name, id(value)) for name, value in self.bound.items()), self._zeros(e))
++        if key not in self.once:
++            with self.b.at(e.span):
++                self.once[key] = self._value_of(e)
++        return self.once[key]
++
++    def _value_of(self, e: ir.Expr) -> Value:
++        if (value := self._build(e)) is None:
++            raise Refusal("a value from an operation with none", f"`{type(e).__name__}` defines no value", e.span)
++        return value
+ 
+     def _build(self, e: ir.Expr) -> Value | None:
+         match e:
+diff -ruN a/src/krn/_internals/il/builder.py b/src/krn/_internals/il/builder.py
+--- a/src/krn/_internals/il/builder.py	2026-12-08 00:20:51
++++ b/src/krn/_internals/il/builder.py	2026-12-08 00:21:08
+@@ -172,6 +172,11 @@
+         """The operations of the region being built, so far."""
+         return tuple(self._stack[-1])
+ 
++    @property
++    def open(self) -> list[Op]:
++        """The list the region being built collects into, whose identity tells one open region from another."""
++        return self._stack[-1]
++
+     @contextmanager
+     def noted(self, *notes: Attr) -> Generator[None]:
+         """Add `notes` (attrs such as `("row", "reduce add i32 NV>=sm_80")`) to every operation emitted inside the

@@ -1,4 +1,3 @@
-import os
 import re
 import sys
 from collections.abc import Iterable
@@ -11,7 +10,6 @@ from nbformat import NotebookNode
 
 from . import example_launch, mirror
 
-PRELUDE = "from tests.helpers.notebook_run import Run\n_run = Run()\n"
 TRAILER = "_run.end()\n"
 ANSI_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -19,11 +17,11 @@ ANSI_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 class Run:
     """One notebook's run in its kernel: the level counts, and the card's device scope on a card row."""
 
-    def __init__(self) -> None:
-        example_launch.configured()
+    def __init__(self, *, hardware: bool, mirrored: bool, backend: str | None, target: str | None) -> None:
+        example_launch.configured(hardware=hardware, backend=backend, target=target)
         self._scopes = ExitStack()
         self._counts = self._scopes.enter_context(example_launch.observing())
-        self._device = self._scopes.enter_context(mirror.scope()) if os.environ.get("KRN_MIRROR") else None
+        self._device = self._scopes.enter_context(mirror.scope()) if mirrored else None
 
     def end(self) -> None:
         """Print the `observed:` line, and the `mirror:` line on a card row, then leave the scopes."""
@@ -41,12 +39,16 @@ def read_notebook(path: Path) -> NotebookNode:
     return notebook
 
 
-def main(path: Path) -> None:
+def main(path: Path, *, hardware: bool, mirrored: bool, backend: str | None, target: str | None) -> None:
     """Run the notebook at `path` in a fresh kernel and print its report. A failing cell ends the run with SystemExit,
     which names the cell, its error and its traceback."""
+    prelude = (
+        "from tests.helpers.notebook_run import Run\n"
+        f"_run = Run(hardware={hardware!r}, mirrored={mirrored!r}, backend={backend!r}, target={target!r})"
+    )
     cells = [cell for cell in read_notebook(path).cells if cell.cell_type == "code"]
     run = nbformat.v4.new_notebook(
-        cells=[nbformat.v4.new_code_cell(PRELUDE), *cells, nbformat.v4.new_code_cell(TRAILER)]
+        cells=[nbformat.v4.new_code_cell(prelude), *cells, nbformat.v4.new_code_cell(TRAILER)]
     )
     client = NotebookClient(
         run, timeout=300, kernel_name="python3", allow_errors=True, resources={"metadata": {"path": str(path.parent)}}
@@ -83,4 +85,5 @@ def _print_streams(cells: Iterable[NotebookNode]) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    args = example_launch.arguments()
+    main(args.path, hardware=args.hardware, mirrored=args.mirror, backend=args.backend, target=args.target)

@@ -1,20 +1,41 @@
-"""GPU MODE problem 4 in krn: one item per pixel, the three channels read and the luma written to an out-parameter."""
+"""One item reads an interleaved RGB pixel and writes its luma."""
 
 from kbench import setup
 
 import krn
 from krn import Matrix, T, Vector, items, kernel
+from tests.bench.common.py.block_operands import scaled_value
 
 
 @kernel
-def grayscale(rgb: Matrix[T.f32], gray: Vector[T.f32]) -> None:
-    for i in items(rgb.shape[0]):
-        gray[i] = 0.299 * rgb[i, 0] + 0.587 * rgb[i, 1] + 0.114 * rgb[i, 2]
+def luma(r, g, b):
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+@kernel
+def grayscale[E: T.fp](rgb: Matrix[E], gray: Vector[E]) -> None:
+    for i in items(gray):
+        gray[i] = luma(rgb[i, 0].to(T.f32), rgb[i, 1].to(T.f32), rgb[i, 2].to(T.f32)).to(gray.dtype)
+
+
+@kernel
+def scaled_grayscale(codes, scales, table, gray, bits: int, width: int, factor: T.f32):
+    for i in items(gray):
+        r = scaled_value(codes, scales, table, 3 * i, bits, width, factor)
+        g = scaled_value(codes, scales, table, 3 * i + 1, bits, width, factor)
+        b = scaled_value(codes, scales, table, 3 * i + 2, bits, width, factor)
+        gray[i] = luma(r, g, b)
 
 
 @setup
 def check(data, bench, device):
-    (rgb,) = data.inputs
-    gray = krn.empty(rgb.shape[0], dtype=T.f32, device=device)
-    bench(grayscale)(krn.tensor(rgb, device=device), gray)
+    if data.encoded:
+        (a,) = data.encoded
+        buffers = [krn.tensor(x, device=device) for x in (a.codes, a.scales, a.table)]
+        gray = krn.empty(data.sizes["n"], dtype=T.f32, device=device)
+        bench(scaled_grayscale)(*buffers, gray, a.bits, a.block, float(a.tensor_scale))
+    else:
+        rgb = krn.tensor(data.inputs[0], device=device)
+        gray = krn.empty(rgb.shape[0], dtype=rgb.dtype, device=device)
+        bench(grayscale)(rgb, gray)
     data.check(gray.numpy())

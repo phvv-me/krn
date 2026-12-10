@@ -1,46 +1,20 @@
-import logging
-from collections import Counter
-from collections.abc import Callable
-from dataclasses import fields, replace
-from functools import cache, cached_property, partial
-from importlib import import_module
-from typing import TYPE_CHECKING
-
-from patos import value_dispatch
+from dataclasses import field
+from functools import cached_property
 
 from .._internals.dataclass import value
-from ..errors import HardwareError, ProbeError
+from ..errors import HardwareError
 from ..facts.targets import Target
 from ..runtime.settings import current_settings
-from .devices.base import Adapter, DeviceMemory, Probe, ReadingAdapter, Sensors, descriptor_match, same_adapter
+from .devices.base import Adapter, DeviceMemory, ReadingAdapter, Sensors
+from .devices.capabilities import Capabilities
+from .devices.discovery import found
 from .enums import DeviceKind, Vendor
 from .host import CPU, OS, Limits, Memory, PythonRuntime, Volume, psutil
 from .insights import RULES, Insight
 from .libraries import available_libraries
-from .platforms import system_key
 from .topology import Topology, detect_topology
 
-if TYPE_CHECKING:
-    from _typeshed import DataclassInstance
-
-logger = logging.getLogger(__name__)
-
 _RUNTIME_MASKS = {"HIP_VISIBLE_DEVICES": Vendor.AMD, "ZE_AFFINITY_MASK": Vendor.INTEL}
-
-
-def _combined(primary: Callable[[], Sensors], fallback: Callable[[], Sensors]) -> Sensors:
-    first, second = primary(), fallback()
-    values = {
-        f.name: getattr(first, f.name) if getattr(first, f.name) is not None else getattr(second, f.name)
-        for f in fields(Sensors)
-        if f.name != "sources"
-    }
-    sources = {
-        name: first.sources.get(name, "") if getattr(first, name) is not None else second.sources.get(name, "")
-        for name, value in values.items()
-        if value is not None
-    }
-    return Sensors(**values, sources=sources)
 
 
 def _host_telemetry(interval: float | None = None) -> Sensors:
@@ -65,154 +39,80 @@ class _HostCPU(ReadingAdapter):
         return _host_telemetry(interval)
 
 
-def _first[T](primary: T | None, fallback: T | None) -> T | None:
-    return primary if primary is not None else fallback
-
-
-def _fill[T: DataclassInstance](primary: T, fallback: T) -> T:
-    """A fact group with each unknown field taken from the fallback group."""
-    return replace(
-        primary, **{f.name: _first(getattr(primary, f.name), getattr(fallback, f.name)) for f in fields(primary)}
-    )
-
-
-def _merged(primary: ReadingAdapter, fallback: ReadingAdapter) -> ReadingAdapter:
-    """The same physical adapter seen by two sources: primary readings, with unknown facts filled from the fallback."""
-    return replace(
-        primary,
-        uuid=_first(primary.uuid, fallback.uuid),
-        registry_id=_first(primary.registry_id, fallback.registry_id),
-        integrated=_first(primary.integrated, fallback.integrated),
-        pci_bus_id=_first(primary.pci_bus_id, fallback.pci_bus_id),
-        product_id=_first(primary.product_id, fallback.product_id),
-        driver=_first(primary.driver, fallback.driver),
-        architecture=_first(primary.architecture, fallback.architecture),
-        backend=_first(primary.backend, fallback.backend),
-        description=_first(primary.description, fallback.description),
-        boot_display=_first(primary.boot_display, fallback.boot_display),
-        coherence_facts=_first(primary.coherence_facts, fallback.coherence_facts),
-        memory_facts=_fill(primary.memory_facts, fallback.memory_facts),
-        limit_facts=_fill(primary.limit_facts, fallback.limit_facts),
-        pci=_fill(primary.pci, fallback.pci),
-        telemetry_reader=partial(_combined, primary.telemetry, fallback.telemetry),
-        process_reader=primary.processes if primary.process_reader else fallback.processes,
-    )
-
-
-def _absorb(known: list[ReadingAdapter], found: tuple[ReadingAdapter, ...]) -> tuple[list[ReadingAdapter], list[str]]:
-    """Merge one provider's records into the adapters of earlier providers, in place."""
-    earlier = tuple(known)
-    claims = [tuple(i for i, d in enumerate(earlier) if descriptor_match(d, record)) for record in found]
-    owners = Counter(i for indices in claims for i in indices)
-    rejected, notes = [], []
-    for record, candidates in zip(found, claims, strict=True):
-        physical = next((i for i, d in enumerate(earlier) if same_adapter(d, record)), None)
-        if physical is not None:
-            known[physical] = _merged(known[physical], record)
-        elif not candidates:
-            known.append(record)
-        elif len(candidates) == 1 and owners[candidates[0]] == 1:
-            known[candidates[0]] = _merged(known[candidates[0]], record)
-        else:
-            rejected.append(record)
-            count = len(candidates) if len(candidates) != 1 else owners[candidates[0]]
-            notes.append(f"{record.source}: {record.name!r} matches {count} adapters; not merged")
-    return rejected, notes
-
-
-@value_dispatch(kind="system")
-def discovery_order() -> tuple[Probe[ReadingAdapter], ...]:
-    raise ProbeError(
-        f"Unsupported system; known keys: {tuple(discovery_order.registry)}", "Use a supported operating system"
-    )
-
-
-def _probe(module: str, name: str) -> Probe[ReadingAdapter]:
-    """An instance of `name` from `krn.hw.devices.<module>`, imported when its platform is detected, so a vendor
-    package loads only on a system that probes for it."""
-    return getattr(import_module(f".devices.{module}", __package__), name)()
-
-
-@discovery_order.register("Darwin")
-def _mac_probes() -> tuple[Probe[ReadingAdapter], ...]:
-    return _probe("apple", "AppleProbe"), _probe("intel", "IntelProbe"), _probe("webgpu", "WGPUProbe")
-
-
-@discovery_order.register("Linux")
-def _linux_probes() -> tuple[Probe[ReadingAdapter], ...]:
-    return (
-        _probe("nv", "NVProbe"),
-        _probe("amd", "AMDProbe"),
-        _probe("intel", "IntelProbe"),
-        _probe("sysman", "SysmanProbe"),
-        _probe("generic", "DRMProbe"),
-        _probe("webgpu", "WGPUProbe"),
-    )
-
-
 @value
 class System:
-    os: OS
-    cpu: CPU
-    memory: Memory
-    volumes: tuple[Volume, ...]
-    python: PythonRuntime
-    limits: Limits
-    adapters: tuple[Adapter, ...] = ()
-    unattributed: tuple[Adapter, ...] = ()
-    probe_failures: tuple[str, ...] = ()
+    """This machine, found when constructed: `System()` probes the host and every device once a process, and builds
+    each device's capabilities, read as `system.devices[i].features`, `.model`, `.limits` and so on."""
+
+    os: OS = field(default_factory=lambda: found().os)
+    cpu: CPU = field(default_factory=lambda: found().cpu)
+    limits: Limits = field(default_factory=lambda: found().limits)
+    memory: Memory = field(default_factory=lambda: found().memory)
+    volumes: tuple[Volume, ...] = field(default_factory=lambda: found().volumes)
+    python: PythonRuntime = field(default_factory=lambda: found().python)
+    adapters: tuple[Adapter, ...] = field(default_factory=lambda: found().adapters)
+    unattributed: tuple[Adapter, ...] = field(default_factory=lambda: found().unattributed)
+    probe_failures: tuple[str, ...] = field(default_factory=lambda: found().failures)
 
     @cached_property
-    def topology(self) -> Topology:
-        return detect_topology(system=self.os.system)
+    def by_vendor(self) -> dict[Vendor, tuple[Adapter, ...]]:
+        return {vendor: tuple(d for d in self.adapters if d.vendor == vendor) for vendor in Vendor}
 
     @cached_property
-    def libraries(self) -> frozenset[str]:
-        """Vendor kernel libraries available to adapters on this host."""
-        return available_libraries(self.os.system)
-
-    @classmethod
-    @cache
-    def detect(cls) -> System:
-        limits = Limits.detect()
-        cpu = CPU.detect()
-        memory = Memory.detect(limits)
-        adapters: list[ReadingAdapter] = []
-        unattributed: list[ReadingAdapter] = []
-        failures = []
-        for probe in discovery_order(system=system_key()):
-            try:
-                status = probe.available()
-                if not status:
-                    failures.append(status.reason or f"{type(probe).__name__}: unavailable")
-                    continue
-                found = tuple(probe.discover())
-            except (RuntimeError, OSError, ValueError, AttributeError) as error:
-                failures.append(f"{type(probe).__name__}: {error}")
-                logger.debug("Hardware source unavailable: %s", error)
-                continue
-            rejected, notes = _absorb(adapters, found)
-            unattributed.extend(rejected)
-            failures.extend(notes)
-        return cls(
-            os=OS.detect(),
-            cpu=cpu,
-            memory=memory,
-            volumes=Volume.detect_all(),
-            python=PythonRuntime.detect(),
-            limits=limits,
-            adapters=tuple(adapters),
-            unattributed=tuple(unattributed),
-            probe_failures=tuple(failures),
+    def cpu_adapter(self) -> ReadingAdapter:
+        """The host CPU as alias 0 of a device session; its architecture stays None when no compiler row fits it."""
+        try:
+            architecture = self.cpu_target.arch
+        except HardwareError:
+            architecture = None
+        return _HostCPU(
+            vendor=self.cpu.vendor,
+            kind=DeviceKind.CPU,
+            index=0,
+            name=self.cpu.name,
+            source="host",
+            backend="cpu",
+            architecture=architecture,
+            memory_facts=DeviceMemory(total=self.memory.total),
+            capabilities=self.cpu.features,
+            telemetry_reader=_host_telemetry,
         )
+
+    @cached_property
+    def default_gpu(self) -> Adapter | None:
+        """The runtime's default device: the visible GPU with the lowest runtime ordinal, then inventory order."""
+        candidates = [d for d in self.visible_adapters if d.kind == DeviceKind.GPU and d.target is not None]
+        ordered = sorted(candidates, key=lambda d: (d.ordinal is None, d.ordinal or 0))
+        return ordered[0] if ordered else None
+
+    @cached_property
+    def devices(self) -> tuple[Capabilities, ...]:
+        """The capabilities of every device this process sees: the host CPU first, then each GPU and NPU."""
+        return tuple(Capabilities(adapter=adapter) for adapter in (self.cpu_adapter, *self.visible_adapters))
 
     @cached_property
     def gpus(self) -> tuple[Adapter, ...]:
         return tuple(d for d in self.adapters if d.kind == DeviceKind.GPU)
 
     @cached_property
-    def by_vendor(self) -> dict[Vendor, tuple[Adapter, ...]]:
-        return {vendor: tuple(d for d in self.adapters if d.vendor == vendor) for vendor in Vendor}
+    def libraries(self) -> frozenset[str]:
+        """Vendor kernel libraries available to adapters on this host."""
+        return available_libraries(self.os.system)
+
+    @cached_property
+    def targets(self) -> tuple[Target, ...]:
+        return tuple(d.target for d in self.gpus if d.target is not None)
+
+    @cached_property
+    def topology(self) -> Topology:
+        return detect_topology(system=self.os.system)
+
+    @cached_property
+    def total_device_memory(self) -> int | None:
+        """Sum device budgets, or None when any budget is unknown; unified devices can overlap host memory."""
+        totals = [d.memory.total for d in self.adapters]
+        known = [total for total in totals if total is not None]
+        return sum(known) if len(known) == len(totals) else None
 
     @cached_property
     def visible_adapters(self) -> tuple[Adapter, ...]:
@@ -234,33 +134,6 @@ class System:
             )
         return result
 
-    @cached_property
-    def default_gpu(self) -> Adapter | None:
-        """The runtime's default device: the visible GPU with the lowest runtime ordinal, then inventory order."""
-        candidates = [d for d in self.visible_adapters if d.kind == DeviceKind.GPU and d.target is not None]
-        ordered = sorted(candidates, key=lambda d: (d.ordinal is None, d.ordinal or 0))
-        return ordered[0] if ordered else None
-
-    @cached_property
-    def targets(self) -> tuple[Target, ...]:
-        return tuple(d.target for d in self.gpus if d.target is not None)
-
-    @cached_property
-    def total_device_memory(self) -> int | None:
-        """Sum device budgets, or None when any budget is unknown; unified devices can overlap host memory."""
-        totals = [d.memory.total for d in self.adapters]
-        known = [total for total in totals if total is not None]
-        return sum(known) if len(known) == len(totals) else None
-
-    @property
-    def target(self) -> Target:
-        """Honor the explicit compiler override without changing the inventory."""
-        if override := current_settings().run.target:
-            return Target.of(override)
-        if self.default_gpu is not None and self.default_gpu.target is not None:
-            return self.default_gpu.target
-        return self.cpu_target
-
     @property
     def cpu_target(self) -> Target:
         """The host CPU's compiler row: the widest x86 row its flags allow, or NEON on arm64."""
@@ -275,39 +148,28 @@ class System:
         features = self.cpu.features
         return Target.of("spr" if "amx_tile" in features else "avx512" if "avx512f" in features else "avx2")
 
-    @cached_property
-    def cpu_adapter(self) -> ReadingAdapter:
-        """The host CPU as alias 0 of a device session; its architecture stays None when no compiler row fits it."""
-        try:
-            architecture = self.cpu_target.arch
-        except HardwareError:
-            architecture = None
-        return _HostCPU(
-            vendor=self.cpu.vendor,
-            kind=DeviceKind.CPU,
-            index=0,
-            name=self.cpu.name,
-            source="host",
-            backend="cpu",
-            architecture=architecture,
-            memory_facts=DeviceMemory(total=self.memory.total),
-            telemetry_reader=_host_telemetry,
-        )
+    @property
+    def target(self) -> Target:
+        """Honor the explicit compiler override without changing the inventory."""
+        if override := current_settings().run.target:
+            return Target.of(override)
+        if self.default_gpu is not None and self.default_gpu.target is not None:
+            return self.default_gpu.target
+        return self.cpu_target
+
+    @staticmethod
+    def forget() -> None:
+        """Drop what the last `System()` found, so the next one probes the machine again."""
+        found.cache_clear()
+
+    def __post_init__(self) -> None:
+        _ = self.devices
 
     def adapter(self, uuid: str) -> Adapter:
         matches = tuple(d for d in self.adapters if d.uuid == uuid)
         if len(matches) != 1:
             raise HardwareError(f"Adapter {uuid!r} has {len(matches)} matches", "Select a unique adapter UUID")
         return matches[0]
-
-    def require(self, vendor: Vendor) -> tuple[Adapter, ...]:
-        adapters = self.by_vendor[vendor]
-        if not adapters:
-            raise HardwareError(f"No {vendor.name} adapter detected", "Check the driver and device visibility masks")
-        return adapters
-
-    def insights(self) -> tuple[Insight, ...]:
-        return tuple(insight for rule in RULES for insight in rule(self))
 
     def describe(self) -> str:
         lines = [
@@ -323,3 +185,16 @@ class System:
         )
         lines.extend(f"Volume {v.path}: {v.free}/{v.total} bytes free" for v in self.volumes)
         return "\n".join(lines)
+
+    def insights(self) -> tuple[Insight, ...]:
+        return tuple(insight for rule in RULES for insight in rule(self))
+
+    def require(self, vendor: Vendor) -> tuple[Adapter, ...]:
+        adapters = self.by_vendor[vendor]
+        if not adapters:
+            raise HardwareError(f"No {vendor.name} adapter detected", "Check the driver and device visibility masks")
+        return adapters
+
+    def table(self) -> str:
+        """Every device's capability table, one after another."""
+        return "\n\n".join(device.table() for device in self.devices)

@@ -21,32 +21,31 @@ import numpy as np
 
 import krn
 from krn import Items, items, kernel
-from krn import types as T
 from krn.errors import CaptureError
 
 log = logging.getLogger("272_numerics_fold_signed_floor_division_at_capture")
 
 
 @kernel
-def python_floor_constants(out: T.vi32) -> None:
+def python_floor_constants(out) -> None:
     out[0] = -7 // 3
     out[1] = -7 % 3
 
 
 @kernel
-def floor_divide_parameters(x: T.vi32, y: T.vi32, out: T.vi32) -> None:
-    for i in items(x.shape[0]):
+def floor_divide_parameters(x, y, out) -> None:
+    for i in items(x):
         out[i] = x[i] // y[i]
 
 
 @kernel
-def divide_by_constant_zero(out: T.vi32) -> None:
+def divide_by_constant_zero(out) -> None:
     out[0] = 1 // 0
 
 
 @kernel
-def add_out_of_range_literal(x: T.vu8, out: T.vu8) -> None:
-    for i in items(x.shape[0]):
+def add_out_of_range_literal(x, out) -> None:
+    for i in items(x):
         out[i] = x[i] + 300
 
 
@@ -68,33 +67,36 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    constants = np.zeros(2, np.int32)
-    python_floor_constants[device](constants, launch=Items(1))
-    assert constants.tolist() == [-7 // 3, -7 % 3] == [-3, 2]
-    log.info("%s -7 // 3 and -7 %% 3 fold to %s, Python's floor results", level, constants.tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        constants = np.zeros(2, np.int32)
+        python_floor_constants(constants, launch=Items(1))
+        assert constants.tolist() == [-7 // 3, -7 % 3] == [-3, 2]
+        log.info("%s -7 // 3 and -7 %% 3 fold to %s, Python's floor results", level, constants.tolist())
 
-    x = np.array([-7, 7, -8, 9], np.int32)
-    y = np.array([3, -3, 3, 4], np.int32)
-    quotient = np.zeros(4, np.int32)
-    floor_divide_parameters[device](x, y, quotient)
-    np.testing.assert_array_equal(quotient, np.array([x_ // y_ for x_, y_ in zip(x.tolist(), y.tolist(), strict=True)]))
-    log.info("%s x // y on two parameters floors like Python: %s", level, quotient.tolist())
+        x = np.array([-7, 7, -8, 9], np.int32)
+        y = np.array([3, -3, 3, 4], np.int32)
+        quotient = np.zeros(4, np.int32)
+        floor_divide_parameters(x, y, quotient)
+        np.testing.assert_array_equal(
+            quotient, np.array([x_ // y_ for x_, y_ in zip(x.tolist(), y.tolist(), strict=True)])
+        )
+        log.info("%s x // y on two parameters floors like Python: %s", level, quotient.tolist())
 
-    refused(
-        level,
-        "a constant division by zero",
-        ZeroDivisionError,
-        "division by a constant zero",
-        lambda: divide_by_constant_zero[device](np.zeros(1, np.int32)),
-    )
-    refused(
-        level,
-        "a u8 plus an out-of-range literal",
-        OverflowError,
-        "literal 300 does not fit u8",
-        lambda: add_out_of_range_literal[device](np.zeros(2, np.uint8), np.zeros(2, np.uint8)),
-    )
+        refused(
+            level,
+            "a constant division by zero",
+            ZeroDivisionError,
+            "division by a constant zero",
+            lambda: divide_by_constant_zero(np.zeros(1, np.int32)),
+        )
+        refused(
+            level,
+            "a u8 plus an out-of-range literal",
+            OverflowError,
+            "literal 300 does not fit u8",
+            lambda: add_out_of_range_literal(np.zeros(2, np.uint8), np.zeros(2, np.uint8)),
+        )
 
 
 if __name__ == "__main__":

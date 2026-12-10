@@ -23,7 +23,7 @@ AXIS = np.unique(
 
 @kernel
 def fresnel_each[F: T.fp](x: Vector[F], s_out: Vector[F], c_out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         s, c = math.fresnel(x[i])
         s_out[i] = s
         c_out[i] = c
@@ -45,10 +45,11 @@ def _assert_within(x: np.ndarray, got: np.ndarray, expected: np.ndarray, bound, 
 
 
 def _run(device, x: np.ndarray, dtype) -> tuple[np.ndarray, np.ndarray]:
-    s = np.zeros(x.size, dtype)
-    c = np.zeros(x.size, dtype)
-    fresnel_each[device](x.astype(dtype), s, c, launch=Items(x.size))
-    return s, c
+    with device:
+        s = np.zeros(x.size, dtype)
+        c = np.zeros(x.size, dtype)
+        fresnel_each(x.astype(dtype), s, c, launch=Items(x.size))
+        return s, c
 
 
 def test_fresnel_integrals_on_every_device() -> None:

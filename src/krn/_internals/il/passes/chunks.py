@@ -153,12 +153,12 @@ def _ceil(number: int, divisor: int) -> int:
     return -(-number // divisor)
 
 
+@node
 class _RowsLoop:
     """A kernel whose declared chain sits in a rows loop (an `items` loop or a loop over the rows), as the kernel it is
     with the loop's rows on the grid: the loop's index is the block's `x`, its body the top level."""
 
-    def __init__(self, kernel: Kernel) -> None:
-        self.kernel = kernel
+    kernel: Kernel
 
     def flatten(self) -> Kernel:
         kernel = self.kernel
@@ -273,11 +273,11 @@ class _RowsLoop:
         return kept[::-1]
 
 
+@node
 class ChunkPass(Pass):
     """Cuts the long declared reductions and scans of a portable kernel into phases over chunks."""
 
-    def __init__(self, scalars: Mapping[str, int | float] | None = None) -> None:
-        self.scalars = scalars
+    scalars: Mapping[str, int | float] | None = None
 
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         """A rows loop whose rows are a size class each gets the level that class needs: a GRID class row is cut into
@@ -293,15 +293,16 @@ class ChunkPass(Pass):
             span = reds[0].span
             row, n, machine = self._shape(flat, context, reds)
             size = machine.size_class(n)
-            if size in (SizeClass.GRID, SizeClass.BLOCK) and self._a_thread_a_row(flat, reds, machine):
+            staged = self._staged(reds, context.target.shared_bytes)
+            if size in (SizeClass.GRID, SizeClass.BLOCK) and staged == 1 and self._a_thread_a_row(flat, reds, machine):
                 raise Unchunked(
                     f"each of its {machine.rows} rows is a line that strides through memory, so a thread a row reads "
                     "beside its neighbours where a block a row would read the same lines of memory from every block; "
                     f"the rows fill the target's {machine.resident} resident blocks"
                 )
-            if size is SizeClass.GRID:
+            if size is SizeClass.GRID or staged > 1:
                 try:
-                    built = _Phases(flat, self._cut(flat, row, n, machine), context).build()
+                    built = _Phases(flat, self._cut(flat, row, n, machine, staged), context).build()
                     self._checked(built)
                     how = "the rows of its loop are the blocks of the grid's x axis, and the chunks of a row its y axis"
                 except Unchunked as declined:
@@ -398,9 +399,20 @@ class ChunkPass(Pass):
                     "block"
                 )
 
-    def _cut(self, kernel: Kernel, row: tuple[int, ...], work: int, machine: Machine) -> Plan:
-        """The plan that cuts a GRID class row into chunks along its first axis."""
-        wanted = machine.chunks(work)
+    @staticmethod
+    def _staged(reds: Sequence[Declared], budget: int) -> int:
+        """The fewest chunks that let each scan along a row stage its chunk in half the block's shared memory: `tiles`
+        stages a scan's operand whole, so a longer row is cut however many rows fill the device. Bytes count at least
+        4 an element, the accumulator a narrow scan widens to."""
+        scans = (red for red in reds if isinstance(red, TileScan) and not _is_row_local(red))
+        return max(
+            (_ceil(prod(_tile_shape(red.x)) * max(4, element(red.x.type).bits // 8), budget // 2) for red in scans),
+            default=1,
+        )
+
+    def _cut(self, kernel: Kernel, row: tuple[int, ...], work: int, machine: Machine, least: int = 1) -> Plan:
+        """The plan that cuts a GRID class row into chunks along its first axis, at least `least` of them."""
+        wanted = max(machine.chunks(work), least)
         if wanted == 1:
             raise Unchunked(
                 f"{machine.rows} rows fill the target's {machine.resident} resident blocks, so each row is one chunk"

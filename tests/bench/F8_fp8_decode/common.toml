@@ -1,6 +1,11 @@
+operation = "Packing and decoding"
+case_label = "FP8 · decode all four encodings"
+native_only = true
+fixed_size = "small"
 # Correctness folder F8: every fp8 code of the four families, decoded to float32. The input is the whole code space of
 # uint8: its 256 bit patterns, in order, from the `codes` distribution of kbench. Each family decodes the same 256 codes,
 # so the output is one row per code and one column per family.
+decade_axes = ["codes"]
 title = "Decode every fp8 code of the four families to float32"
 topics = ["fp8", "conversions", "exhaustive", "NaN and infinity codes"]
 seed = 20261113

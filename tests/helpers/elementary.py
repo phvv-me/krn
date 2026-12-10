@@ -164,9 +164,10 @@ def asked(device: Device, want: np.ndarray) -> np.ndarray:
 
 def ran(device: Device, name: str, x: np.ndarray, grid: Grid) -> np.ndarray:
     """The function `name` of each element of `x` on a device: the dtype `grid`, shape (n,)."""
-    out = np.zeros(x.size, grid)
-    EACH[name][device](x, out)
-    return out
+    with device:
+        out = np.zeros(x.size, grid)
+        EACH[name](x, out)
+        return out
 
 
 def ordinary(values: np.ndarray) -> np.ndarray:

@@ -1,17 +1,17 @@
-from ... import Const, struct
+from ... import struct
 
 
 @struct
 class Window:
     """Where tap `f` of an output position `o` reads along depth, height and width."""
 
-    scale_d: Const[int]
-    scale_h: Const[int]
-    scale_w: Const[int]
-    offset_d: Const[int]
-    offset_h: Const[int]
-    offset_w: Const[int]
-    dilation_d: Const[int]
-    dilation_h: Const[int]
-    dilation_w: Const[int]
-    flip: Const[int]
+    scale_d: int
+    scale_h: int
+    scale_w: int
+    offset_d: int
+    offset_h: int
+    offset_w: int
+    dilation_d: int
+    dilation_h: int
+    dilation_w: int
+    flip: int

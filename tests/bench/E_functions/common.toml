@@ -1,3 +1,5 @@
+operation = "Elementwise math"
+decade_axes = ["n"]
 # The function folders E1 (elementary) and E2 (special): one function of float32 values over a range that covers
 # its domain, one library call per language. Each problem compares a function of krn.math with the same function of
 # NumPy or SciPy, PyTorch, MLX, JAX and CuPy on one device and one input, and names it in `params`. A library that
@@ -38,14 +40,20 @@ bytes = "8 * n"
 # A problem's `names` are the number types it also runs at, beside its inputs' own; these languages' versions are
 # written once for every one of them.
 [types]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["float16", "mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 languages = ["krn", "torch", "torch_compile"]
 
+[provenance.krn]
+source = "krn.math on device. The four block formats decode packed codes and scales and evaluate the function in the same timed kernel, with FP32 output."
+
 [provenance.torch]
-source = "the function's own torch call (torch, torch.special), on CUDA or MPS through best_device(); gamma is exp(lgamma(x)), since torch has no gamma"
+source = "torch and torch.special on CUDA or MPS. Gamma uses exp(lgamma(x)). The Bessel j0 and j1 kernels take float32 inputs. The normal CDF uses 0.5 * erfc(-x / sqrt(2)) in float32 to preserve the negative tail. The timed call rounds back to the requested output dtype."
 
 # Four units of the last place of float32 relative to the result, which every device's own acos stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_acos]
+case_label = "Inverse cosine (acos)"
 title = "acos"
 topics = ["elementwise", "libm", "acos"]
 params = { function = "acos" }
@@ -56,6 +64,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
 # Four units of the last place of float32 relative to the result, which every device's own asin stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_asin]
+case_label = "Inverse sine (asin)"
 title = "asin"
 topics = ["elementwise", "libm", "asin"]
 params = { function = "asin" }
@@ -66,6 +75,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
 # Four units of the last place of float32 relative to the result, which every device's own atan stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_atan]
+case_label = "Inverse tangent (atan)"
 title = "atan"
 topics = ["elementwise", "libm", "atan"]
 params = { function = "atan" }
@@ -76,6 +86,7 @@ types = { names = ["float16", "bfloat16"] }
 # The results pass through zero, where a relative tolerance means nothing, so this folder checks an absolute error of
 # 0.0000005 and no relative one. The accuracy of each implementation is the math table's (tests/integration/math).
 [problems.E1_cos]
+case_label = "Cosine (cos)"
 title = "cos"
 topics = ["elementwise", "libm", "cos"]
 params = { function = "cos" }
@@ -88,6 +99,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 # JAX's cosh on the CPU is about 8.5 units off near the ends of this range, so this folder allows four times the
 # default relative error; JAX's max_ulp is recorded in the bench output.
 [problems.E1_cosh]
+case_label = "Hyperbolic cosine (cosh)"
 title = "cosh"
 topics = ["elementwise", "libm", "cosh"]
 params = { function = "cosh" }
@@ -99,6 +111,7 @@ types = { names = ["bfloat16"] }
 # no relative one. MLX's erf on the GPU is off by 7.9e-7 at the small size, so this folder allows four times the
 # default absolute error (0.000002); MLX's max_ulp is recorded in the bench output.
 [problems.E1_erf]
+case_label = "Error function (erf)"
 title = "erf"
 topics = ["elementwise", "libm", "erf"]
 params = { function = "erf" }
@@ -109,6 +122,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
 # Four units of the last place of float32 relative to the result, which every device's own exp stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_exp]
+case_label = "Exponential (exp)"
 title = "exp"
 topics = ["elementwise", "libm", "exp"]
 params = { function = "exp" }
@@ -121,6 +135,7 @@ types = { names = ["bfloat16"] }
 # JAX's exp2 on the CPU is about 15 units off near the top of this range (small size), so this folder allows four
 # times the default relative error; JAX's max_ulp is recorded in the bench output.
 [problems.E1_exp2]
+case_label = "Base-two exponential (exp2)"
 title = "exp2"
 topics = ["elementwise", "libm", "exp2"]
 params = { function = "exp2" }
@@ -131,6 +146,7 @@ types = { names = ["bfloat16"] }
 # Four units of the last place of float32 relative to the result, which every device's own expm1 stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_expm1]
+case_label = "Exponential minus one (expm1)"
 title = "expm1"
 topics = ["elementwise", "libm", "expm1"]
 params = { function = "expm1" }
@@ -140,6 +156,7 @@ types = { names = ["bfloat16"] }
 
 # floor returns integers, which every implementation must reproduce exactly, so this folder allows no error at all.
 [problems.E1_floor]
+case_label = "Floor (floor)"
 title = "floor"
 topics = ["elementwise", "libm", "floor"]
 params = { function = "floor" }
@@ -150,6 +167,7 @@ types = { names = ["float16", "bfloat16"] }
 # Four units of the last place of float32 relative to the result, which every device's own log stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_log]
+case_label = "Natural logarithm (log)"
 title = "log"
 topics = ["elementwise", "libm", "log"]
 params = { function = "log" }
@@ -160,6 +178,7 @@ types = { names = ["float16", "bfloat16"] }
 # Four units of the last place of float32 relative to the result, which every device's own log1p stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_log1p]
+case_label = "Logarithm of one plus x (log1p)"
 title = "log1p"
 topics = ["elementwise", "libm", "log1p"]
 params = { function = "log1p" }
@@ -170,6 +189,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 # Four units of the last place of float32 relative to the result, which every device's own log2 stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_log2]
+case_label = "Base-two logarithm (log2)"
 title = "log2"
 topics = ["elementwise", "libm", "log2"]
 params = { function = "log2" }
@@ -180,6 +200,7 @@ types = { names = ["float16", "bfloat16"] }
 # The results pass through zero, where a relative tolerance means nothing, so this folder checks an absolute error of
 # 0.0000005 and no relative one. The accuracy of each implementation is the math table's (tests/integration/math).
 [problems.E1_sin]
+case_label = "Sine (sin)"
 title = "sin"
 topics = ["elementwise", "libm", "sin"]
 params = { function = "sin" }
@@ -192,6 +213,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 # JAX's sinh on the CPU is about 8.5 units off near the ends of this range, so this folder allows four times the
 # default relative error; JAX's max_ulp is recorded in the bench output.
 [problems.E1_sinh]
+case_label = "Hyperbolic sine (sinh)"
 title = "sinh"
 topics = ["elementwise", "libm", "sinh"]
 params = { function = "sinh" }
@@ -202,6 +224,7 @@ types = { names = ["bfloat16"] }
 # Four units of the last place of float32 relative to the result, which every device's own sqrt stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
 [problems.E1_sqrt]
+case_label = "Square root (sqrt)"
 title = "sqrt"
 topics = ["elementwise", "libm", "sqrt"]
 params = { function = "sqrt" }
@@ -212,6 +235,7 @@ types = { names = ["bfloat16"] }
 # Tangent is sine over cosine, so its error is larger than that of the other elementary functions here, and this folder
 # allows four times the default relative error. The accuracy of each implementation is the math table's (tests/integration/math).
 [problems.E1_tan]
+case_label = "Tangent (tan)"
 title = "tan"
 topics = ["elementwise", "libm", "tan"]
 params = { function = "tan" }
@@ -222,6 +246,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 # The results pass through zero near 1.46, where a relative tolerance means nothing, so this folder checks an absolute
 # error and no relative one.
 [problems.E2_digamma]
+case_label = "Digamma (digamma)"
 title = "digamma"
 topics = ["elementwise", "special", "digamma"]
 params = { function = "digamma" }
@@ -231,6 +256,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # The results stay positive and shrink to 2e-17 at 6, so this folder checks a relative error and no absolute one.
 [problems.E2_erfc]
+case_label = "Complementary error function (erfc)"
 title = "erfc"
 topics = ["elementwise", "special", "erfc"]
 params = { function = "erfc" }
@@ -241,6 +267,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
 # The results pass through zero at 0, where a relative tolerance means nothing, so this folder checks an absolute error
 # and no relative one.
 [problems.E2_erfinv]
+case_label = "Inverse error function (erfinv)"
 title = "erfinv"
 topics = ["elementwise", "special", "erfinv"]
 params = { function = "erfinv" }
@@ -250,6 +277,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
 
 # The results stay in (0, 1) and shrink to 9e-14 at -30, so this folder checks a relative error and no absolute one.
 [problems.E2_expit]
+case_label = "Logistic sigmoid (expit)"
 title = "expit"
 topics = ["elementwise", "special", "expit"]
 params = { function = "expit" }
@@ -261,6 +289,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 # Twice the reference library's own error, rounded up to one digit: torch has no gamma, and its composition
 # exp(lgamma(x)) is 7.3e-6 off at x = 20 (RTX 3090, 2026-11-24).
 [problems.E2_gamma]
+case_label = "Gamma (gamma)"
 title = "gamma"
 topics = ["elementwise", "special", "gamma"]
 params = { function = "gamma" }
@@ -274,6 +303,7 @@ types = { names = ["bfloat16"] }
 # Twice the reference library's own error, rounded up to one digit: CUDA's lgammaf is 2.09e-5 off near 50 (torch,
 # RTX 3090, 2026-11-24).
 [problems.E2_gammaln]
+case_label = "Log absolute gamma (gammaln)"
 title = "gammaln"
 topics = ["elementwise", "special", "gammaln"]
 params = { function = "gammaln" }
@@ -283,6 +313,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # The results grow from 1 to 4e7 and stay positive, so this folder checks a relative error and no absolute one.
 [problems.E2_i0]
+case_label = "Modified Bessel I₀ (i0)"
 title = "i0"
 topics = ["elementwise", "special", "i0"]
 params = { function = "i0" }
@@ -293,6 +324,7 @@ types = { names = ["bfloat16"] }
 # The results shrink from 1 at 0 to about 0.056 at 50 and stay positive, so this folder checks a relative error and no
 # absolute one.
 [problems.E2_i0e]
+case_label = "Exponentially scaled modified Bessel I₀ (i0e)"
 title = "i0e"
 topics = ["elementwise", "special", "i0e"]
 params = { function = "i0e" }
@@ -302,6 +334,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # The results change sign at 0 and grow to 4e7 at the ends, so this folder checks a relative error and no absolute one.
 [problems.E2_i1]
+case_label = "Modified Bessel I₁ (i1)"
 title = "i1"
 topics = ["elementwise", "special", "i1"]
 params = { function = "i1" }
@@ -312,6 +345,7 @@ types = { names = ["bfloat16"] }
 # The results pass through zero at the roots of j0, where a relative tolerance means nothing, so this folder checks an
 # absolute error and no relative one.
 [problems.E2_j0]
+case_label = "Bessel J₀ (j0)"
 title = "j0"
 topics = ["elementwise", "special", "j0"]
 params = { function = "j0" }
@@ -322,6 +356,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 # The results pass through zero at 0 and at the roots of j1, where a relative tolerance means nothing, so this folder
 # checks an absolute error and no relative one.
 [problems.E2_j1]
+case_label = "Bessel J₁ (j1)"
 title = "j1"
 topics = ["elementwise", "special", "j1"]
 params = { function = "j1" }
@@ -331,6 +366,7 @@ types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # The results stay positive and shrink to 1e-9 at -6, so this folder checks a relative error and no absolute one.
 [problems.E2_ndtr]
+case_label = "Standard normal cumulative distribution (ndtr)"
 title = "ndtr"
 topics = ["elementwise", "special", "ndtr"]
 params = { function = "ndtr" }

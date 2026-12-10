@@ -13,6 +13,8 @@ from helion.autotuner.config_fragment import BooleanFragment
 from kbench import setup
 from kbench.tensors import best_device, hold, to_numpy
 
+from tests.bench.L1_matmul.common import matrix_shapes
+
 
 @helion.kernel(
     static_shapes=True,
@@ -35,14 +37,15 @@ def matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
 
 
 def leading(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    return matmul(a.view(-1, a.shape[-1]), b).view(*a.shape[:-1], b.shape[1])
+    left, right, out = matrix_shapes(a.shape, b.shape)
+    return matmul(a.view(left), b.view(right)).view(out)
 
 
 @setup
 def check(data, bench):
     if best_device() != "cuda":
         pytest.skip("unsupported: helion needs a CUDA device here")
-    if data.params or len(data.inputs) != 2 or data.inputs[1].ndim != 2:
+    if len(data.inputs) != 2 or data.inputs[0].ndim < 2 or data.inputs[1].ndim > 2:
         pytest.skip("unsupported: Helion publishes the product of two matrices, and this problem is another product")
     a, b = (hold(t, "cuda") for t in data.inputs)
     data.check(to_numpy(bench(leading)(a, b)))

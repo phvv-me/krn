@@ -12,7 +12,7 @@ from fractions import Fraction
 from functools import cached_property, partial
 from importlib import import_module
 from types import TracebackType
-from typing import TYPE_CHECKING, ClassVar, NoReturn, Self, cast, overload
+from typing import TYPE_CHECKING, ClassVar, NoReturn, Self, overload
 from typing import Literal as L
 
 import numpy as np
@@ -31,6 +31,7 @@ from ..frontend.geometry import Blocks, Items, Tiles
 from ..frontend.memory import SupportsDLPack, Tensor, Vector
 from ..frontend.tile import Rank
 from ..hw.devices.base import Adapter
+from ..hw.devices.capabilities import Capabilities
 from ..hw.enums import DeviceKind, Vendor
 from ..hw.system import System
 from ..types.numbers.floating import FloatingPoint, Selector
@@ -67,7 +68,7 @@ class Event(ABC):
     @property
     @abstractmethod
     def error(self) -> BaseException | None:
-        """What the device reported for the work before this event, once it is done; None when that work succeeded."""
+        """The device's report on the work before this event, once done. None when that work succeeded."""
 
     @abstractmethod
     def wait(self, timeout: float | None = None) -> None:
@@ -236,9 +237,11 @@ class Device(ABC):
     def ordinal(self) -> int | None:
         return self.adapter.ordinal
 
-    @property
+    @cached_property
     def target(self) -> Target:
-        """The compile target of the adapter; ProbeError when its architecture and PCI product match no row krn has."""
+        """What this device's kernels compile for: its architecture's row, corrected by its driver.
+
+        ProbeError when its architecture and PCI product match no row krn has."""
         if (target := self.adapter.target) is None:
             raise ProbeError(
                 f"{self.adapter.name} has no compile target: its architecture and PCI product match no row krn has",
@@ -250,6 +253,30 @@ class Device(ABC):
     def refusal(self) -> str | None:
         """Why no backend launches on this device, naming what is missing and the remedy; None when one does."""
         return None
+
+    @cached_property
+    def capabilities(self) -> Capabilities:
+        """What this device can do, as one table: kind, memory model, limits, features and element types."""
+        return Capabilities(adapter=self.adapter)
+
+    @property
+    def shares_host(self) -> bool:
+        """Whether this device's kernels read host arrays in place (`Adapter.shares_host`), so a NumPy argument is a
+        view of the caller's memory instead of a copy."""
+        return self.adapter.shares_host
+
+    def share[E: Scalar](self, array: np.ndarray, element: type[E], *, write: bool) -> Tensor[E] | None:
+        """A tensor over `array` itself, of its shape and of dtype `element`, for a device that reads it in place.
+
+        None where the array must be copied instead: this device reads host memory only across a bus, or the array is
+        misaligned, read-only where the kernel writes it (`write`), or not of the type the card holds."""
+        if not (self.shares_host and array.flags.aligned):
+            return None
+        try:
+            return self._import_dlpack(array, element, write=write)
+        except (TargetError, BufferError) as refusal:
+            log.debug("a host array is copied, not shared: %s", refusal)
+            return None
 
     @property
     def launches(self) -> bool:
@@ -483,21 +510,20 @@ class Device(ABC):
         """The backend a launch or a graph on this device runs on: the configured one, else the device's default."""
         return (self._settings_override or current_settings()).backend or self.default_backend
 
-    def launcher[**P, R, S, **Q](
+    def launcher[**P, R](
         self,
-        kernel: Kernel[P, R, S, Q],
+        kernel: Kernel[P, R],
         launch: Launch | None = None,
-        configuration: DataclassInstance | None = None,
         type_arguments: Mapping[str, ElementDtype] | None = None,
     ) -> Launcher[P]:
         """Compile on first use and cache by specialization, on the backend that runs this device's launches. With no
         launch, infer geometry on every call."""
         backend = self._backend()
         types = tuple(sorted((type_arguments or {}).items(), key=lambda item: item[0]))
-        key = (backend, kernel, launch, cast("Hashable", configuration), types, self.settings.key)
+        key = (backend, kernel, launch, types, self.settings.key)
         with self._launchers_lock:
             if key not in self._launchers:
-                self._launchers[key] = backend.launcher(self, kernel, launch, configuration, type_arguments)
+                self._launchers[key] = backend.launcher(self, kernel, launch, type_arguments)
             return self._launchers[key]
 
     @overload
@@ -620,7 +646,7 @@ def rediscover() -> DeviceSession:
     """Detect the machine again. The new session replaces the old, so a device of an older generation is stale."""
     global _SESSION
     with _SESSION_LOCK:
-        System.detect.cache_clear()
+        System.forget()
         _SESSION = _discover()
         return _SESSION
 
@@ -633,7 +659,7 @@ def current_generation() -> int:
 def _discover() -> DeviceSession:
     global _GENERATION
     _GENERATION += 1
-    return DeviceSession.discover(System.detect(), generation=_GENERATION, build=_build_device, host=_build_host)
+    return DeviceSession.discover(System(), generation=_GENERATION, build=_build_device, host=_build_host)
 
 
 def _build_host(adapter: Adapter, alias: int, generation: int) -> Device:

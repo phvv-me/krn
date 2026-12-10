@@ -2,15 +2,15 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Const, block, empty, kernel, pipelined, struct, zeros
+from krn import block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
 
 
 @struct
 class Tiling:
-    bm: Const[int] = 32
-    bn: Const[int] = 32
-    bk: Const[int] = 16
+    bm: int = 32
+    bn: int = 32
+    bk: int = 16
 
 
 @kernel

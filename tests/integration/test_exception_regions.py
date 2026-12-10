@@ -110,9 +110,10 @@ X = np.array([2.0, 0.0], np.float32)
 
 def test_try_else_and_finally_capture_and_finally_runs_last_on_every_device() -> None:
     for device in krn.devices():
-        out = krn.zeros(2, dtype=T.f32, device=device)
-        regions[device](krn.tensor(X, device=device), out, launch=Items(2))
-        np.testing.assert_array_equal(out.numpy(), [4.0, 4.0], err_msg=device.target.arch)
+        with device:
+            out = krn.zeros(2, dtype=T.f32, device=device)
+            regions(krn.tensor(X, device=device), out, launch=Items(2))
+            np.testing.assert_array_equal(out.numpy(), [4.0, 4.0], err_msg=device.target.arch)
 
 
 @pytest.mark.parametrize(
@@ -128,5 +129,5 @@ def test_try_else_and_finally_capture_and_finally_runs_last_on_every_device() ->
 )
 def test_a_region_outside_the_admitted_shape_is_refused_by_name_on_every_device(kernel_fn, reason: str) -> None:
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=re.escape(reason)):
-            kernel_fn[device](krn.tensor(X, device=device), krn.zeros(2, dtype=T.f32, device=device), launch=Items(2))
+        with device, pytest.raises(CaptureError, match=re.escape(reason)):
+            kernel_fn(krn.tensor(X, device=device), krn.zeros(2, dtype=T.f32, device=device), launch=Items(2))

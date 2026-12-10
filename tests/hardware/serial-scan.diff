@@ -1,0 +1,132 @@
+diff -ru a/src/krn/_internals/il/passes/chunks.py b/src/krn/_internals/il/passes/chunks.py
+--- a/src/krn/_internals/il/passes/chunks.py	2026-12-05 19:05:21
++++ b/src/krn/_internals/il/passes/chunks.py	2026-12-05 19:05:21
+@@ -99,6 +99,7 @@
+ 
+ ORDERED = frozenset({CombineOp.ADD, CombineOp.MUL})
+ FIRST_PART = (("parts", "first"),)  # a device barrier whose next phase runs the first chunk of each row only
++STREAMED = 9  # elements a lane of a row scanned in chunks: odd, so the lanes' runs in shared memory start in new banks
+ 
+ 
+ def combining(op: Declared) -> CombineOp:
+@@ -282,8 +283,9 @@
+     def run(self, kernel: Kernel, context: Context) -> Kernel:
+         """A rows loop whose rows are a size class each gets the level that class needs: a GRID class row is cut into
+         chunks, a BLOCK class row is a block of the grid's x axis with no cut (its block reduce is then reached by every
+-        thread of the block, which a per-thread `items` loop would not allow), and a THREAD or GROUP class row stays
+-        in its loop, which `tiles` shares out over threads or groups."""
++        thread of the block, which a per-thread `items` loop would not allow) unless it only scans and is long enough
++        to scan in chunks in turn, and a THREAD or GROUP class row stays in its loop, which `tiles` shares out over
++        threads or groups."""
+         span = None
+         try:
+             flat = _RowsLoop(kernel).flatten()
+@@ -310,7 +312,11 @@
+                         raise
+                     built, how = flat, f"a {size} class row of {n} elements is one block per row, uncut: {declined}"
+             elif flat is not kernel and (size is SizeClass.BLOCK or self._few(size, machine)):
+-                built, how = flat, f"a {size} class row of {n} elements is one block of the grid's x axis, with no cut"
++                whole = f"a {size} class row of {n} elements is one block of the grid's x axis"
++                try:
++                    built, how = _Serial(flat, self._streamed(flat, row, reds, machine), context).build(), whole
++                except Unchunked:
++                    built, how = flat, f"{whole}, with no cut"
+             else:
+                 raise Unchunked(
+                     f"{machine.rows} rows of {n} elements are a {size} class row on {machine.arch}: the target's "
+@@ -432,6 +438,30 @@
+             shape=row,
+         )
+ 
++    def _streamed(self, kernel: Kernel, row: tuple[int, ...], reds: Sequence[Declared], machine: Machine) -> Plan:
++        """The plan that scans a BLOCK class row in chunks of `STREAMED` elements a lane, one after another: every
++        reduction of the row is a scan the same way along it, and the row is longer than two chunks, so staging it
++        whole would take the shared memory that keeps other blocks on the multiprocessor."""
++        chunk = machine.threads * STREAMED
++        if len(row) != 1 or row[0] <= 2 * chunk:
++            raise Unchunked(f"its row of {prod(row)} elements is no longer than two chunks of {chunk}")
++        if any(_is_row_local(red) or not isinstance(red, TileScan) for red in reds):
++            raise Unchunked("it reduces its row, which needs the whole row before any element is stored")
++        if len({red.reverse for red in reds if isinstance(red, TileScan)}) != 1:
++            raise Unchunked("its scans run both ways along the row")
++        self._chunkable(kernel)
++        self._reorderable(kernel, machine.order)
++        self._unaliased(kernel)
++        return Plan(
++            n=row[0],
++            chunk=chunk,
++            chunks=_ceil(row[0], chunk),
++            rows=machine.rows,
++            threads=machine.threads,
++            resident=machine.resident,
++            shape=row,
++        )
++
+     @staticmethod
+     def _chunkable(kernel: Kernel) -> None:
+         """Every operation at the top level of the body has a chunked form."""
+@@ -600,6 +630,35 @@
+         return _Phase(self, -1, []).value(value_)
+ 
+ 
++class _Serial(_Phases):
++    """Builds a block a row that scans its row in chunks in turn: a loop over the chunks loads each, scans it, joins it
++    with the total of the chunks before it, stores it and carries the new total, so the block stages one chunk where the
++    whole row would hold the shared memory that keeps other blocks on the multiprocessor."""
++
++    def build(self) -> Kernel:
++        plan, b = self.plan, self.builder
++        needed = self._needed()
++        reverse = any(isinstance(red.op, TileScan) and red.op.reverse for red in needed)
++        with b.region() as scope:
++            launch = Launch(
++                tuple(self._clone_value(extent) for extent in self.kernel.launch.grid),
++                tuple(self._clone_value(extent) for extent in self.kernel.launch.block),
++            )
++            inits = tuple(identity(b, combining(red.op), red.dtype) for red in needed)
++            stop = b.const(plan.chunks, INDEX)
++            with b.for_(Level.SERIAL, b.const(0, INDEX), stop, inits=inits, name="chunk") as loop:
++                part = b.sub(b.const(plan.chunks - 1, INDEX), loop.index) if reverse else loop.index
++                chunk = _Chunk(self, part, needed, loop.carried)
++                chunk.emit()
++                loop.yield_(*(chunk.total(red) for red in needed))
++        why = (
++            f"{plan.n} elements a row in {plan.chunks} chunks of {plan.chunk} in turn, each joined with the total of "
++            f"the chunks before it ({', '.join(self._names(needed))})"
++        )
++        decisions = (*self.kernel.decisions, Decision("chunks", "scan the row in chunks", why, self.stores[0].span))
++        return replace(self.kernel, body=scope.region, launch=launch, decisions=decisions)
++
++
+ class _Phase:
+     """One phase: every value it needs is rebuilt here from the loads, the parameters and the workspace."""
+ 
+@@ -856,3 +915,28 @@
+             slot = b.add(base, b.add(b.const(edge, INDEX), b.mul(loop.index, b.const(step, INDEX))))
+             loop.yield_(combine(b, combining(red.op), loop.carried[0], b.load(parts, slot)))
+         return b.select(b.binary(Arith.GT, count, b.const(0, INDEX)), loop.results[0], neutral)
++
++
++class _Chunk(_Phase):
++    """One chunk of a row scanned in chunks in turn: `part` is the loop's chunk, and each scan starts from the total
++    the loop carries for it."""
++
++    def __init__(self, owner: _Serial, part: Value, needed: list[_Reduction], carried: Sequence[Value]) -> None:
++        super().__init__(owner, 0, needed)
++        self._part = part
++        self.carried = {id(red.op): carry for red, carry in zip(needed, carried, strict=True)}
++
++    def emit(self) -> None:
++        """Every store and check of the row, over this chunk."""
++        for store in self.owner.stores:
++            with self.b.at(store.span):
++                self._rebuild(store)
++
++    def total(self, red: _Reduction) -> Value:
++        """The total of the chunks up to this one, which the next chunk starts from."""
++        chunk = self._convert(self.value(_operand(red.op)), red.dtype)
++        operator = combining(red.op)
++        return combine(self.b, operator, self._carry(red), self.b.tile_reduce(operator, chunk, 0))
++
++    def _carry(self, red: _Reduction) -> Value:
++        return self.carried[id(red.op)]

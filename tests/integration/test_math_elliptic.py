@@ -11,85 +11,86 @@ from krn.types import fp
 
 @kernel
 def ellipk_each[F: fp](m: Vector[F], out: Vector[F]) -> None:
-    for i in items(m.shape[0]):
+    for i in items(m):
         out[i] = math.ellipk(m[i])
 
 
 @kernel
 def ellipe_each[F: fp](m: Vector[F], out: Vector[F]) -> None:
-    for i in items(m.shape[0]):
+    for i in items(m):
         out[i] = math.ellipe(m[i])
 
 
 @kernel
 def ellipkm1_each[F: fp](p: Vector[F], out: Vector[F]) -> None:
-    for i in items(p.shape[0]):
+    for i in items(p):
         out[i] = math.ellipkm1(p[i])
 
 
 @kernel
 def ellipkinc_each[F: fp](phi: Vector[F], m: Vector[F], out: Vector[F]) -> None:
-    for i in items(phi.shape[0]):
+    for i in items(phi):
         out[i] = math.ellipkinc(phi[i], m[i])
 
 
 @kernel
 def ellipeinc_each[F: fp](phi: Vector[F], m: Vector[F], out: Vector[F]) -> None:
-    for i in items(phi.shape[0]):
+    for i in items(phi):
         out[i] = math.ellipeinc(phi[i], m[i])
 
 
 @kernel
 def elliprf_each[F: fp](x: Vector[F], y: Vector[F], z: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.elliprf(x[i], y[i], z[i])
 
 
 @kernel
 def elliprd_each[F: fp](x: Vector[F], y: Vector[F], z: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.elliprd(x[i], y[i], z[i])
 
 
 @kernel
 def elliprc_each[F: fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.elliprc(x[i], y[i])
 
 
 @kernel
 def elliprg_each[F: fp](x: Vector[F], y: Vector[F], z: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.elliprg(x[i], y[i], z[i])
 
 
 @kernel
 def elliprj_each[F: fp](x: Vector[F], y: Vector[F], z: Vector[F], p: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.elliprj(x[i], y[i], z[i], p[i])
 
 
 @kernel
 def ellipj_sn_each[F: fp](u: Vector[F], m: Vector[F], out: Vector[F]) -> None:
-    for i in items(u.shape[0]):
+    for i in items(u):
         out[i] = math.ellipj(u[i], m[i])[0]
 
 
 @kernel
 def ellipj_cn_each[F: fp](u: Vector[F], m: Vector[F], out: Vector[F]) -> None:
-    for i in items(u.shape[0]):
+    for i in items(u):
         out[i] = math.ellipj(u[i], m[i])[1]
 
 
 def launched(device, kernel_fn, name: str, *arrays: np.ndarray) -> bool:
     """Launch over the first array. True when it ran; False when the target refuses `name` by name, which is checked to
     name the feature and its way out. No numeric result is claimed for a refused name."""
-    try:
-        kernel_fn[device](*arrays, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return False
-    return True
+    with device:
+        try:
+            kernel_fn(*arrays, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return False
+        return True
 
 
 def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float) -> None:
@@ -203,10 +204,11 @@ def test_jacobi_elliptic_functions_match_scipy_on_every_device() -> None:
 )
 def test_float64_is_refused_by_name_where_the_target_lacks_it(kernel_fn, arity: int) -> None:
     for device in krn.devices():
-        if Feature.FLOAT64 in device.target.features:
-            continue
-        with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
-            kernel_fn[device](
-                *(np.full(4, 0.5, np.float64) for _ in range(arity)), np.zeros(4, np.float64), launch=Items(4)
-            )
-        assert "Instead:" in str(refused.value), str(refused.value)
+        with device:
+            if Feature.FLOAT64 in device.target.features:
+                continue
+            with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
+                kernel_fn(
+                    *(np.full(4, 0.5, np.float64) for _ in range(arity)), np.zeros(4, np.float64), launch=Items(4)
+                )
+            assert "Instead:" in str(refused.value), str(refused.value)

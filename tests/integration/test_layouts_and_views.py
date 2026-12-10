@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 import krn
 from krn import Matrix, items, kernel
@@ -7,19 +8,19 @@ from krn import types as T
 
 @kernel
 def copy_items(src: Matrix[T.i32], out: Matrix[T.i32]) -> None:
-    for i, j in items(out.shape[0], out.shape[1]):
+    for i, j in items(out):
         out[i, j] = src[i, j]
 
 
 @kernel
 def offset_read(src: Matrix[T.i32], out: Matrix[T.i32]) -> None:
-    for i, j in items(out.shape[0], out.shape[1]):
+    for i, j in items(out):
         out[i, j] = src[i + 1, j + 2]
 
 
 @kernel
 def strided_read(src: Matrix[T.i32], out: Matrix[T.i32]) -> None:
-    for i, j in items(out.shape[0], out.shape[1]):
+    for i, j in items(out):
         out[i, j] = src[2 * i, 3 * j]
 
 
@@ -59,10 +60,22 @@ def test_host_transposed_and_broadcast_arrays_are_copied_and_read_exactly_on_eve
     a = np.arange(12 * 17, dtype=np.int32).reshape(12, 17)
     row = np.arange(17, dtype=np.int32)
     for device in krn.devices():
-        out = krn.zeros((17, 12), dtype=T.i32, device=device)
-        copy_items[device](a.T, out)
-        np.testing.assert_array_equal(out.numpy(), a.T, err_msg=f"host transpose on {device}")
-        broadcast = np.broadcast_to(row, (12, 17))
-        out = krn.zeros((12, 17), dtype=T.i32, device=device)
-        copy_items[device](broadcast, out)
-        np.testing.assert_array_equal(out.numpy(), broadcast, err_msg=f"host broadcast on {device}")
+        with device:
+            out = krn.zeros((17, 12), dtype=T.i32, device=device)
+            copy_items(a.T, out)
+            np.testing.assert_array_equal(out.numpy(), a.T, err_msg=f"host transpose on {device}")
+            broadcast = np.broadcast_to(row, (12, 17))
+            out = krn.zeros((12, 17), dtype=T.i32, device=device)
+            copy_items(broadcast, out)
+            np.testing.assert_array_equal(out.numpy(), broadcast, err_msg=f"host broadcast on {device}")
+
+
+def test_reshape_infers_one_integral_extent_for_empty_and_nonempty_inputs() -> None:
+    for device in krn.devices():
+        one = krn.empty(1, dtype=T.i32, device=device)
+        zero = krn.empty((0, 3), dtype=T.i32, device=device)
+        assert one.reshape(-1, 1).shape == (1, 1)
+        assert zero.reshape(-1, 3).shape == (0, 3)
+        for value, dims in ((one, (-1, -1)), (one, (-1, 2)), (zero, (-1, 0)), (zero, (-2, 0))):
+            with pytest.raises(ValueError, match="reshape"):
+                value.reshape(*dims)

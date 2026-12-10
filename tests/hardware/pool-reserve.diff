@@ -1,0 +1,41 @@
+--- a/src/krn/_internals/cuda/core_device.py
++++ b/src/krn/_internals/cuda/core_device.py
+@@ -12,7 +12,13 @@
+ from .native_stream import NativeStream
+ from .status import check
+ 
++# The share of a shared-memory device's RAM its default pool keeps reserved past a synchronization. A pool that keeps
++# nothing maps every result after a sync anew: on Thor a 4 MiB result then took 400 to 600 us to map, and a loop of
++# library calls, whose keep window frees up to 256 MiB of results at once, ran 2 to 4 times slower in the processes
++# that synchronized before reusing them (softmax 1024x1024: 31 against 110 us).
++POOL_SHARE = 16
+ 
++
+ class CoreBuffer(NativeBuffer):
+     """Device memory of a `cuda.core` buffer, freed when the buffer is collected."""
+ 
+@@ -101,7 +107,9 @@
+ 
+     def return_freed(self) -> None:
+         if isinstance(resource := self.core.memory_resource, DeviceMemoryResource):
+-            resource.attributes.release_threshold = 0
++            status, total = cu.cuDeviceTotalMem(self.core.device_id)
++            check(status, "cuDeviceTotalMem")
++            resource.attributes.release_threshold = total // POOL_SHARE
+ 
+     def adopt(self, address: int, nbytes: int, owner: Lease | np.ndarray) -> NativeBuffer:
+         return ForeignBuffer(address, nbytes, owner)
+--- a/src/krn/_internals/cuda/native_device.py
++++ b/src/krn/_internals/cuda/native_device.py
+@@ -56,8 +56,9 @@
+ 
+     @abstractmethod
+     def return_freed(self) -> None:
+-        """Make the default pool give the memory of freed buffers back to the system at each synchronization, as a
+-        device whose memory is the host's RAM needs: a byte the pool keeps is a byte the host cannot use."""
++        """Make the default pool give the memory of freed buffers past a bounded reserve back to the system at each
++        synchronization, as a device whose memory is the host's RAM needs: a byte the pool keeps is a byte the host
++        cannot use, and a byte it gives back is mapped anew by the next allocation that needs it."""
+ 
+     @abstractmethod
+     def adopt(self, address: int, nbytes: int, owner: Lease | np.ndarray) -> NativeBuffer:

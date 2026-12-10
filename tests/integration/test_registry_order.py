@@ -47,9 +47,10 @@ for device in krn.devices():
     values = np.arange(BLOCKS * threads, dtype=np.int32)
     try:
         signed = np.zeros_like(values)
-        total_i32[device](values, signed, launch=Blocks(BLOCKS, threads=threads))
         unsigned = np.zeros(values.shape, dtype=np.uint32)
-        total_u32[device](values.astype(np.uint32), unsigned, launch=Blocks(BLOCKS, threads=threads))
+        with device:
+            total_i32(values, signed, launch=Blocks(BLOCKS, threads=threads))
+            total_u32(values.astype(np.uint32), unsigned, launch=Blocks(BLOCKS, threads=threads))
         record = {{"sums": [signed.tolist(), unsigned.tolist()]}}
     except TargetError as error:
         record = {{"refused": str(error).split("error: ", 1)[-1]}}

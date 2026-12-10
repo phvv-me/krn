@@ -5,8 +5,8 @@ import pytest
 import krn
 from krn import lib
 from krn import types as T
-from krn.errors import PerformanceWarning, TargetError
-from krn.facts.targets import NV, Apple, Feature
+from krn.errors import TargetError
+from krn.facts.targets import NV, Feature
 from krn.lang.nv.cublaslt import version
 from krn.lib.candidates import NoCandidate
 from krn.runtime.host import Device
@@ -116,31 +116,40 @@ def test_emulated_float64_names_its_library_routine_and_mode_in_the_receipt() ->
 
 
 @pytest.mark.parametrize("shape", FP8_SHAPES)
-def test_fp8_product_runs_in_the_tn_layout_from_sm_89_widens_on_apple_and_is_refused_by_name_elsewhere(
+def test_fp8_product_into_f32_runs_everywhere_and_into_bf16_only_in_the_tn_layout_from_sm_89(
     shape: tuple[int, int, int],
 ) -> None:
+    """An fp8 product into f32 runs on every device, and into bf16 only through cuBLASLt.
+
+    krn's own kernel takes fp8 into f32 everywhere, unless a vendor library measured faster; cuBLASLt writes bf16 from
+    fp8 in the TN layout from sm_89, and other devices refuse it by name.
+    """
     left, right = (part.astype(ml_dtypes.float8_e4m3fn) for part in _operands(shape, "normal"))
+    want = left.astype(np.float64) @ right.astype(np.float64)
     for device in krn.devices():
         x, y = krn.tensor(left, device=device), krn.tensor(right, device=device)
-        fp8_sm89 = isinstance(device.target, NV) and device.target.sm >= 89
-        for out_type, rtol in ((T.bf16, RTOL_BF16), (T.f32, RTOL_FP8_F32)):
-            out = krn.empty((shape[0], shape[2]), dtype=out_type, device=device)
-            if isinstance(device.target, Apple):
-                # the operands widen to f16, which MPS multiplies into f32 and into f16, and into no bf16
-                if out_type is T.bf16:
-                    with pytest.raises(NoCandidate, match="got f16, f16, bf16"):
-                        lib.matmul(x, y, out=out)
-                    continue
-                with pytest.warns(PerformanceWarning, match="widens"):
-                    lib.matmul(x, y, out=out)
-                _assert_normwise(out.numpy(), left.astype(np.float64) @ right.astype(np.float64), rtol)
-                assert lib.explain_matmul(x, y).algorithm == "mps"
-                continue
-            if not fp8_sm89:
-                with pytest.raises(NoCandidate, match="f8e4m3fn"):
-                    lib.matmul(x, y, out=out)
-                continue
-            with pytest.raises(NoCandidate, match="requires TN"):
-                lib.matmul(x, y, out=out)
-            lib.matmul(x, krn.tensor(np.ascontiguousarray(right.T), device=device).T, out=out)
-            _assert_normwise(out.numpy(), left.astype(np.float64) @ right.astype(np.float64), rtol)
+        out = lib.matmul(x, y, out=krn.empty((shape[0], shape[2]), dtype=T.f32, device=device))
+        _assert_normwise(out.numpy(), want, RTOL_FP8_F32)
+        half = krn.empty((shape[0], shape[2]), dtype=T.bf16, device=device)
+        if not (isinstance(device.target, NV) and device.target.sm >= 89):
+            with pytest.raises(NoCandidate, match="bf16"):
+                lib.matmul(x, y, out=half)
+            continue
+        with pytest.raises(NoCandidate, match="requires TN"):
+            lib.matmul(x, y, out=half)
+        lib.matmul(x, krn.tensor(np.ascontiguousarray(right.T), device=device).T, out=half)
+        _assert_normwise(half.numpy(), want, RTOL_BF16)
+
+
+def test_a_bias_of_the_outputs_type_adds_and_one_of_another_type_is_refused_on_every_device() -> None:
+    rng = np.random.default_rng(23)
+    a, b = rng.standard_normal((16, 8)).astype(np.float32), rng.standard_normal((8, 16)).astype(np.float32)
+    bias = rng.standard_normal(16).astype(np.float32)
+    for device in krn.devices():
+        with device:
+            out = lib.matmul(krn.tensor(a), krn.tensor(b), epilogue=lib.Epilogue.BIAS, bias=krn.tensor(bias)).numpy()
+            np.testing.assert_allclose(out, a @ b + bias, rtol=RTOL_F32, atol=1e-5, err_msg=str(device))
+            with pytest.raises(TypeError, match="a bias takes the output's type"):
+                lib.matmul(
+                    krn.tensor(a), krn.tensor(b), epilogue=lib.Epilogue.BIAS, bias=krn.tensor(bias.astype(np.float16))
+                )

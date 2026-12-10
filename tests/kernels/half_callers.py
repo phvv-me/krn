@@ -6,7 +6,7 @@ from krn import types as T
 def tabled[F: T.fp](x: Vector[F], out: Matrix[F]) -> None:
     """The functions of one half that no device has an instruction for: the activations, and the modes of the root
     and of the reciprocal."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = math.gelu(x[i])
         out[1, i] = math.sigmoid(x[i])
         out[2, i] = math.silu(x[i])
@@ -22,7 +22,7 @@ def tabled[F: T.fp](x: Vector[F], out: Matrix[F]) -> None:
 @kernel
 def elementary[F: T.fp](x: Vector[F], out: Matrix[F]) -> None:
     """8 elementary functions of one half, which a device with no half form of them reads from tables."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = math.exp(x[i])
         out[1, i] = math.log(x[i])
         out[2, i] = math.sin(x[i])
@@ -37,7 +37,7 @@ def elementary[F: T.fp](x: Vector[F], out: Matrix[F]) -> None:
 def directed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
     """The sum, the difference, the product and the quotient of 2 halves, each toward minus infinity, plus infinity
     and zero."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[0, i] = math.add(a[i], b[i], T.rd)
         out[1, i] = math.add(a[i], b[i], T.ru)
         out[2, i] = math.add(a[i], b[i], T.rz)
@@ -55,7 +55,7 @@ def directed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
 @kernel
 def fused[F: T.fp](a: Vector[F], b: Vector[F], c: Vector[F], out: Matrix[F]) -> None:
     """a * b + c of 3 halves with one rounding: to nearest, then toward minus infinity, plus infinity and zero."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[0, i] = math.fma(a[i], b[i], c[i])
         out[1, i] = math.fma(a[i], b[i], c[i], T.rd)
         out[2, i] = math.fma(a[i], b[i], c[i], T.ru)
@@ -65,14 +65,14 @@ def fused[F: T.fp](a: Vector[F], b: Vector[F], c: Vector[F], out: Matrix[F]) -> 
 @kernel
 def lengths[F: T.fp](a: Vector[F], b: Vector[F], out: Vector[F]) -> None:
     """The length sqrt(a * a + b * b) of each pair of halves."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.hypot(a[i], b[i])
 
 
 @kernel
 def composed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
     """8 functions of halves with no row of their own on most devices, which compute through float32."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[0, i] = math.sinpi(a[i])
         out[1, i] = math.cospi(a[i])
         out[2, i] = math.tanpi(a[i])
@@ -86,5 +86,5 @@ def composed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
 @kernel
 def unheld[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     """A special function of 2 values, which no device has in a half type."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.betaln(x[i], x[i])

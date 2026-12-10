@@ -67,7 +67,7 @@ def run_loop_union(
     k1: Vector[T.u32],
     out: Vector[T.u32],
 ) -> None:
-    for i in items(c0.shape[0]):
+    for i in items(c0):
         out[i] = loop_union(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i])
 
 
@@ -81,7 +81,7 @@ def run_loop_plain(
     k1: Vector[T.u32],
     out: Vector[T.u32],
 ) -> None:
-    for i in items(c0.shape[0]):
+    for i in items(c0):
         out[i] = loop_plain(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i])
 
 
@@ -95,7 +95,7 @@ def run_one_round_union(
     k1: Vector[T.u32],
     out: Vector[T.u32],
 ) -> None:
-    for i in items(c0.shape[0]):
+    for i in items(c0):
         out[i] = one_round_union(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i])
 
 
@@ -124,10 +124,11 @@ def _check(kernel_fn: Kernel, reference: Callable[[list[int], list[int]], int]) 
     arrays, counters, keys = _draw()
     want = np.array([reference(c, k) for c, k in zip(counters, keys, strict=True)], np.uint32)
     for device in krn.devices():
-        out = np.zeros(N, np.uint32)
-        kernel_fn[device](*arrays, out, launch=Items(N))
-        mismatched = int(np.count_nonzero(out != want))
-        assert mismatched == 0, f"{device.target.arch}: {mismatched} of {N} words differ from the reference"
+        with device:
+            out = np.zeros(N, np.uint32)
+            kernel_fn(*arrays, out, launch=Items(N))
+            mismatched = int(np.count_nonzero(out != want))
+            assert mismatched == 0, f"{device.target.arch}: {mismatched} of {N} words differ from the reference"
 
 
 def test_a_loop_reassigning_union_annotated_parameters_matches_the_reference_on_every_device() -> None:

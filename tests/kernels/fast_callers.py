@@ -4,31 +4,31 @@ from krn import types as T
 
 @kernel
 def exp_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.math.exp(x[i])
 
 
 @kernel
 def log_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.math.log(x[i])
 
 
 @kernel
 def sqrt_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.math.sqrt(x[i])
 
 
 @kernel
 def sin_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.math.sin(x[i])
 
 
 @kernel
 def cos_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.math.cos(x[i])
 
 

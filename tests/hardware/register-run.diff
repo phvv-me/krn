@@ -1,0 +1,243 @@
+--- a/src/krn/_internals/il/passes/tiles.py
++++ b/src/krn/_internals/il/passes/tiles.py
+@@ -32,6 +32,8 @@
+ UNROLLED = 8
+ VECTOR_OPS = 4096
+ STAGE_RUN = 8
++# The consecutive elements a lane holds of a one-row tile that the block's lanes divide evenly: 16 bytes of float32.
++REGISTER_RUN = 4
+ STAGED_BYTES = 1 << 14
+ RECOMPUTE_OPS = 64
+ ELEMENTWISE = (ops.Unary, ops.Binary, ops.Math, ops.Select, ops.Cast, ops.Intrinsic, ops.Call)
+@@ -138,13 +140,16 @@
+ class Distribution:
+     """The elements one lane holds of a tile of `shape`: `registers` of them, the lane's `r`th at the row-major position
+     `r * lanes + lane` (cyclic) or `lane * registers + r` (blocked), the axes taken slowest first in `order` where one
+-    is given (the lanes then run along its last axis)."""
++    is given (the lanes then run along its last axis). A cyclic tile with a `run` above 1 gives each lane `run`
++    consecutive elements before the next lane's, `(r // run) * lanes * run + lane * run + r % run`, the order of a
++    vector store's and a fold's runs, so a lane's registers fill and drain as vectors."""
+ 
+     shape: tuple[int, ...]
+     lanes: int
+     layout: TileLayout
+     local: bool = False
+     order: tuple[int, ...] = ()
++    run: int = 1
+ 
+     @property
+     def elements(self) -> int:
+@@ -485,7 +490,13 @@
+         if value.id in self.local or (root is not None and id(root) in self.local_ops):
+             return Distribution(tile.shape, 1, tile.layout, True)
+         lanes = min(self.machine.lanes(self.machine.size_class(prod(tile.shape))), self.threads)
+-        return Distribution(tile.shape, lanes, tile.layout)
++        is_run = (
++            tile.layout is TileLayout.CYCLIC
++            and lanes == self.threads
++            and prod(tile.shape[:-1]) == 1
++            and prod(tile.shape) % (lanes * REGISTER_RUN) == 0
++        )
++        return Distribution(tile.shape, lanes, tile.layout, run=REGISTER_RUN if is_run else 1)
+ 
+     def fold_lanes(self, op: ops.TileReduce | ops.TileOnline | ops.TileFold) -> int:
+         """The lanes a fold along the axes of `op` takes: one where a replay pins its tree, which one thread folds."""
+@@ -561,6 +572,32 @@
+         self.staged_bytes += size
+         return (*(axis for axis in range(last + 1) if axis != unit), unit)
+ 
++    def run_loads(self, value: Value) -> tuple[ops.TileLoad, ...]:
++        """The loads of global tensors that computing `value` reads at each element's own coordinates, through the
++        elementwise operations and pads of its shape that are computed where they are read: what a run of registers
++        can move as vectors before it computes its elements."""
++        shape = _tile(value).shape
++        loads: list[ops.TileLoad] = []
++        seen: set[int] = set()
++
++        def walk(v: Value, *, root: bool = False) -> None:
++            verdict = self.verdicts.get(v.id)
++            if not _is_tile(v) or v.id in seen or _tile(v).shape != shape or not (root or (verdict and verdict.fused)):
++                return
++            seen.add(v.id)
++            site = self.producer.get(v.id)
++            match None if site is None else site.op:
++                case ops.TileLoad() as load if self.space(load.view) is Space.GLOBAL:
++                    d = element(self.made(load.view).ptr.type)
++                    if not (d.sub_byte or d.part is not None or (d.is_int and d.bits < 8)):
++                        loads.append(load)
++                case op if isinstance(op, (*ELEMENTWISE, ops.Pad)):
++                    for operand in op.operands():
++                        walk(operand)
++
++        walk(value, root=True)
++        return tuple(loads)
++
+     def vector_loads(self, value: Value) -> tuple[ops.TileLoad, ...] | None:
+         """The loads a stored `value` is computed from, or None where a vector run cannot hold it: every node of it
+         must compute an element of the stored shape from its own element (an elementwise operation, a constant fill, a
+@@ -932,6 +969,11 @@
+                     self.async_store(op, dist, width, loads[0])
+                 else:
+                     self.vector_store(op, dist, width, loads)
++            elif dist.run > 1 and not checks:
++                # a carried tile has no verdict: it is read from its home, as a kept tile is
++                verdict = self.plan.verdicts.get(op.value.id)
++                loads = self.plan.run_loads(op.value) if verdict and verdict.fused else ()
++                self.vector_store(op, dist, dist.run, loads)
+             else:
+                 self.elements(dist, write)
+ 
+@@ -966,7 +1008,10 @@
+         """The store as runs of `width` consecutive elements of a row, one vector access each.
+ 
+         A tile that lies whole inside the tensors, which is checked once for the tile, moves every run as a vector with
+-        no check of its own; any other tile checks each run."""
++        no check of its own; any other tile checks each run. Where `dist` holds runs of `width`, a run's elements are
++        the registers of one run, so a tile kept in registers is read in place; such a tile can hold invalid lanes
++        inside whole tensors (a fold's rows that no lane of its operand reached), so a run moves as a vector only where
++        its elements are valid."""
+         b, tile = self.builder, _tile(op.value)
+         runs = Distribution((*tile.shape[:-1], tile.shape[-1] // width), dist.lanes, tile.layout)
+ 
+@@ -979,26 +1024,33 @@
+             whole = self.conjoin(*(self.whole_run(view, each) for view in (op, *loads))) if checked else None
+             for load in dict.fromkeys(loads):
+                 self.preload(load, each, whole)
+-            held = [self.element(op.value, coords) for coords in each]
++            held: list[Element] = []
++            for k, coords in enumerate(each):
++                saved = self.frame
++                if dist.run == width:
++                    first = self.arith(Arith.MUL, frame.register, self.const(width, INDEX))
++                    self.frame = Frame(dist, self.arith(Arith.ADD, first, self.const(k, INDEX)), coords)
++                held.append(self.element(op.value, coords))
++                self.frame = saved
++            stores = [self.stored(op, one) for one in held]
+             made = self.plan.made(op.view)
+ 
+             def vector() -> tuple[Value, ...]:
+                 where, _ = self.cells(made, op, each[0])
+-                packed = b.pack([h.value for h in held])
++                packed = b.pack([value for value, _ in stores])
+                 align = self.plan.aligned(made.ptr, width)
+                 b.emit(ops.Store(made.ptr, where, packed, attrs=(("align", align),) if align else ()))
+                 return ()
+ 
+             def single() -> tuple[Value, ...]:
+-                for coords, one in zip(each, held, strict=True):
++                for coords, (stored, valid) in zip(each, stores, strict=True):
+                     where, inside = self.cells(made, op, coords)
+-                    stored, valid = self.stored(op, one)
+                     with self.when(self.conjoin(valid, *inside)):
+                         b.store(made.ptr, where, stored)
+                 return ()
+ 
+             with self.when(self.first_copy(dist)):
+-                self.choose(whole, vector, single, ())
++                self.choose(self.conjoin(whole, *(valid for _, valid in stores)), vector, single, ())
+ 
+         def sweep(*, checked: bool) -> Callable[[], tuple[Value, ...]]:
+             def go() -> tuple[Value, ...]:
+@@ -1262,7 +1314,10 @@
+             if home.valids is not None:
+                 self.builder.store(home.valids, frame.register, held.valid or self.true())
+ 
+-        self.elements(dist, write)
++        if dist.run > 1 and (loads := self.plan.run_loads(value)):
++            self.runs(dist, loads, write)
++        else:
++            self.elements(dist, write)
+         self.homes[value.id] = home
+ 
+     def in_shared(self, op: Op, value: Value, verdict: Verdict) -> None:
+@@ -1872,7 +1927,8 @@
+         in_place = isinstance(op, ops.TileReduce) and self.plan.reads_in_place(op)
+         held_here = in_place and self.holds_registers(fold.x)
+         loads = () if counting or pin is not None or held_here else self.plan.vector_loads(fold.x) or ()
+-        run = self.fold_run(fold, loads)
++        is_held_run = held_here and not counting and frame_dist.run > 1
++        run = frame_dist.run if is_held_run else self.fold_run(fold, loads)
+         units = extent // run
+         rounds = -(-units // lanes) if tree else units
+         pairwise = not counting and dtype.is_float and 1 < rounds <= TREE_ROUNDS
+@@ -1930,7 +1986,8 @@
+             guard = None if not tree or rounds * lanes == units else self.arith(Arith.LT, k, self.const(units, INDEX))
+             position = k if guard is None else b.select(guard, k, self.const(0, INDEX))
+             if run > 1:
+-                folded = self.fold_of_run(fold, loads, position, run, slots, dtype, combining)
++                held_at = (frame_dist, index) if is_held_run else None
++                folded = self.fold_of_run(fold, loads, position, run, slots, dtype, combining, held_at)
+                 return folded, self.conjoin(inside, guard)
+             where = iter(self.unravel(position, reduced))
+             coords = tuple(next(where) if slot is None else slot for slot in slots)
+@@ -2068,9 +2125,12 @@
+         slots: list[Value | None],
+         dtype: Dtype,
+         combining: CombineOp,
++        held_at: tuple[Distribution, Value] | None = None,
+     ) -> Value:
+         """The fold of the `run` consecutive elements of run `position`, read in one vector access where the run is
+-        whole and joined in a balanced tree; an element that is not valid joins as the identity."""
++        whole and joined in a balanced tree; an element that is not valid joins as the identity. `held_at` names the
++        distribution of the registers that hold the operand and this lane's round, whose run of registers is read in
++        place."""
+         b, tile = self.builder, _tile(fold.x)
+         reduced = tuple(tile.shape[axis] for axis in fold.axes)
+         first = self.arith(Arith.MUL, position, self.const(run, INDEX))
+@@ -2084,8 +2144,14 @@
+             self.preload(load, each, whole)
+         neutral = identity(b, combining, dtype)
+         leaves = []
+-        for coords in each:
++        for step, coords in enumerate(each):
++            saved = self.frame
++            if held_at is not None:
++                dist, round_ = held_at
++                first_register = self.arith(Arith.MUL, round_, self.const(run, INDEX))
++                self.frame = Frame(dist, self.arith(Arith.ADD, first_register, self.const(step, INDEX)), coords)
+             held = self.element(fold.x, coords)
++            self.frame = saved
+             widened = self.typed_cast(held.value, dtype)
+             leaves.append(widened if held.valid is None else b.select(held.valid, widened, neutral))
+         return halving(leaves, lambda left, right: combine(b, combining, left, right))
+@@ -2160,6 +2226,27 @@
+             with self.when(self.arith(Arith.LT, position, self.const(dist.elements, INDEX)) if dist.padded else None):
+                 body(frame)
+             self.frame = saved
++
++    def runs(self, dist: Distribution, loads: Sequence[ops.TileLoad], body: Callable[[Frame], None]) -> None:
++        """A loop over the runs of one thread's registers: each run's `loads` move as one vector where the run lies
++        whole inside their tensors, then `body` gets each register of the run and the coordinates of its element."""
++        with (
++            self.builder.for_(
++                Level.ELEMENTS, self.const(0, INDEX), self.const(dist.registers // dist.run, INDEX), name="u"
++            ) as loop,
++            self.scope(),
++        ):
++            first = self.arith(Arith.MUL, loop.index, self.const(dist.run, INDEX))
++            registers = [self.arith(Arith.ADD, first, self.const(k, INDEX)) if k else first for k in range(dist.run)]
++            frames = [Frame(dist, r, self.unravel(self.position(dist, r), dist.shape, dist.order)) for r in registers]
++            each = [frame.coords for frame in frames]
++            whole = self.conjoin(*(self.whole_run(load, each) for load in loads))
++            for load in loads:
++                self.preload(load, each, whole)
++            for frame in frames:
++                saved, self.frame = self.frame, frame
++                body(frame)
++                self.frame = saved
+ 
+     def serial(self, count: int, body: Callable[[Value], None]) -> None:
+         """A loop every thread runs over `count` positions, in order: a place for a collective."""
+@@ -2187,6 +2274,12 @@
+         lane = self.lane(dist.lanes)
+         if dist.layout is TileLayout.BLOCKED:
+             return self.arith(Arith.ADD, self.arith(Arith.MUL, lane, self.const(dist.registers, INDEX)), register)
++        if dist.run > 1:
++            run = self.const(dist.run, INDEX)
++            span = self.const(dist.lanes * dist.run, INDEX)
++            start = self.arith(Arith.MUL, self.arith(Arith.DIV, register, run), span)
++            within = self.arith(Arith.ADD, self.arith(Arith.MUL, lane, run), self.arith(Arith.MOD, register, run))
++            return self.arith(Arith.ADD, start, within)
+         return self.arith(Arith.ADD, self.arith(Arith.MUL, register, self.const(dist.lanes, INDEX)), lane)
+ 
+     def unravel(self, position: Value, shape: Sequence[int], order: Sequence[int] = ()) -> tuple[Value, ...]:

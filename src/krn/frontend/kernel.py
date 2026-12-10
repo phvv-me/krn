@@ -6,6 +6,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import fields, is_dataclass, replace
 from enum import Enum, auto
 from functools import partial
+from inspect import Parameter
 from types import FunctionType, GenericAlias, MethodType, UnionType
 from typing import TYPE_CHECKING, Literal, TypeGuard, cast, get_args, get_origin, overload
 
@@ -14,7 +15,7 @@ import numpy as np
 from .. import receipts
 from .._devices import DeviceLookupError, PlacementError
 from .._internals import operation
-from .._internals.annotations import annotated, evaluated, parts, signature
+from .._internals.annotations import annotated, parts, signature
 from ..compiler.dtypes import Dtype, as_dtype, is_sketch_type
 from ..debug import Explanation
 from ..facts.targets import Condition, Feature, Level, Target, Vendor
@@ -36,7 +37,7 @@ from ..types.method import Method
 from ..types.numbers.scalar import Scalar
 from .geometry import Blocks, Geometry, Items, Tiles
 from .memory import Matrix, Tensor, Tensor3, Vector
-from .records import STRUCT_FILE, Const, holds_numbers_only
+from .records import STRUCT_FILE, holds_numbers_only
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -55,36 +56,22 @@ type Held = (
     | tuple[Binding, None]
     | tuple[type, Comparable]
 )
-type Rest = tuple[
-    tuple[str, ...], Launch | None, Launch | None, Device | None, DataclassInstance | None, Device | None, Settings
-]
+type Rest = tuple[tuple[str, ...], Launch | None, Launch | None, Device | None, Device | None, Settings]
+type Sizes = int | np.integer | tuple[int | np.integer | Items | Blocks, ...]
 
 
-class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
+class Kernel[**P, R = None]:
     """A function that runs on the device. Capture decides its role from how it is used."""
 
-    __slots__ = ("_extents", "_placed", "_routes", "_shape", "base", "binds", "fn", "key", "name", "ranks", "recents")
+    __slots__ = ("_extents", "_placed", "_routes", "_sized", "base", "binds", "fn", "key", "name", "ranks", "recents")
 
-    @overload
-    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R: ...
-    @overload
-    def __call__(self, *args: Q.args, **kwargs: Q.kwargs) -> R: ...
-    @overload
-    def __call__(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> R: ...
-    def __call__[Return](
-        self: Kernel[P, Return, S, Q],
-        *args: HostArgument,
-        launch: Geometry | None = None,
-        **kwargs: Keyword,
-    ) -> Return | None:
-        """Launch on the device these arguments place it on, evaluating the body's iteration space on them."""
-        if (placed := self._placed.get(None)) is None:
-            placed = self._placed[None] = Placed(self, None)
-        if receipts.session() is None:
-            for hot in placed.hots:
-                if hot.take(args, launch, kwargs):
-                    return None
-        return self._launch(placed, args, launch, kwargs)
+    @retained
+    def _bracketed(self, selector: Bracketed) -> Placed[P, R]:
+        if isinstance(selector, Kernel):
+            raise TypeError(
+                f"{self.name}: a kernel is not a bracket item; pass `{selector.name}` by its parameter name in the call"
+            )
+        return Placed(self, None)[selector]
 
     @retained
     def _launch[Return](
@@ -98,32 +85,20 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         return placed(*args, launch=launch, **kwargs)
 
     @overload
-    def __getitem__(self, selector: Device | Items | Blocks) -> Placed[P, R]: ...
+    def bind(self, *args: P.args, **kwargs: P.kwargs) -> Bound[P]: ...
     @overload
-    def __getitem__(self, selector: DataclassInstance | TileShape) -> Placed[Q, R]: ...
-    def __getitem__[Return](
-        self: Kernel[P, Return, S, Q], selector: Bracketed | TileShape
-    ) -> Placed[P, Return] | Placed[Q, Return]:
-        """One device, one launch geometry or one declared configuration per bracket, in either order."""
-        if isinstance(selector, Device):
-            if (placed := self._placed.get(selector)) is None:
-                placed = self._placed[selector] = Placed(self, None, device=selector)
-            return placed
-        return self._bracketed(selector)
-
+    def bind(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Bound[P]: ...
     @retained
-    def _bracketed[Return](
-        self: Kernel[P, Return, S, Q], selector: Bracketed | TileShape
-    ) -> Placed[P, Return] | Placed[Q, Return]:
-        if isinstance(selector, Kernel):
-            raise TypeError(
-                f"{self.name}: a kernel is not a bracket item; pass `{selector.name}` by its parameter name in the call"
-            )
-        return Placed(self, None)[selector]
+    def bind(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Bound[P]:
+        return self._placed.bind(*args, launch=launch, **kwargs)
 
+    @overload
+    def explain(self, *args: P.args, **kwargs: P.kwargs) -> Explanation: ...
+    @overload
+    def explain(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Explanation: ...
     @retained
-    def explain(self, *args: HostArgument, launch: Geometry | None = None) -> Explanation:
-        return Placed(self, None).explain(*args, launch=launch)
+    def explain(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Explanation:
+        return self._placed.explain(*args, launch=launch, **kwargs)
 
     @retained
     def run_on_all_devices(
@@ -134,7 +109,7 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
         if not found:
             raise DeviceLookupError(
                 f"{self.name}: no device krn can launch on is present",
-                "Launch on one device with kernel[device](...) once a usable device is present",
+                "Launch on one device, scoped with `with device:`, once a usable device is present",
             )
         self._refuse_before_launch(found[0], launch, args, kwargs)
         with ThreadPoolExecutor(max_workers=len(found)) as pool:
@@ -162,18 +137,93 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
                 failures.append(error)
         return results, failures
 
+    @overload
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R: ...
+    @overload
+    def __call__(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> R: ...
+    @overload
+    def __call__[**A](self, *args: A.args, **kwargs: A.kwargs) -> R: ...  # a kernel argument, or tiles in a body
+    def __call__[Return](
+        self: Kernel[P, Return],
+        *args: HostArgument,
+        launch: Geometry | None = None,
+        **kwargs: Keyword,
+    ) -> Return | None:
+        """Launch on the device these arguments place it on, evaluating the body's iteration space on them."""
+        if receipts.session() is None:
+            for hot in self._placed.hots:
+                if hot.take(args, launch, kwargs):
+                    return None
+        return self._launch(self._placed, args, launch, kwargs)
+
+    def __get__(self, instance: DataclassInstance | None, owner: type | None = None) -> Kernel[..., R]:
+        """A kernel defined in a struct binds the receiver as its first argument, as a method does.
+
+        `Gain(factor=2).apply(x)` passes the struct as `self`; read on the class, it is the kernel itself."""
+        if instance is None:
+            return self
+        # the bound method calls as the kernel does; a checker that reads a slotted dataclass field through
+        # `__get__` (pyrefly) needs the kernel type, so a sharper return type breaks every struct that holds a kernel
+        return cast("Kernel[..., R]", MethodType(self, instance))
+
+    def __getitem__(self, selector: Items | Blocks | Sizes) -> Placed[P, R]:
+        """The kernel with a launch geometry, its tile sizes as ints, or both named.
+
+        `k[64, 32](a, b)` fills the int parameters that have defaults, in their order. A call runs where its tensors
+        live, so a device is no bracket item."""
+        return self._bracketed(selector)
+
     def __init__(self, fn: Callable[P, R]) -> None:
         self.fn = fn
         self.name: str = getattr(fn, "__name__", type(fn).__name__)
-        self._shape: tuple[int, type[DataclassInstance] | None] | None = None
+        self._sized: tuple[str, ...] | None = None
         self.recents: tuple[Recent, ...] = ()
         self._extents: dict[str, tuple[int | None, ...]] | None = None
-        self._placed: dict[Device | None, Placed[P, R]] = {}
-        self._routes: dict[Location, Kernel] = {}
+        self._placed: Placed[P, R] = Placed(self, None)  # nothing bracketed; its recent launches carry across calls
+        self._routes: dict[Location, Kernel[..., R]] = {}
         self.base: FunctionType | None = None
         self.key: Condition | None = None
         self.binds: dict[str, frozenset[Dtype]] | None = None
         self.ranks: dict[str, int] | None = None
+
+    def _refuse_before_launch(
+        self, device: Device, launch: Launch | None, args: tuple[HostArgument, ...], kwargs: Mapping[str, HostArgument]
+    ) -> None:
+        """Refuse, once and in the caller's thread, what every device would refuse."""
+        for argument in (*args, *kwargs.values()):
+            _refuse_device_tensors(argument)
+        Placed(self, None, device=device).bind(*args, launch=launch, **kwargs).refuse_aliases()
+
+    def _run_copies(
+        self, device: Device, launch: Launch | None, args: Iterable[HostArgument], kwargs: Mapping[str, HostArgument]
+    ) -> dict[str, np.ndarray]:
+        """One device's launch on its own copies of the NumPy arguments, returning the host copies it wrote."""
+        current_stream.set(None)
+        bound = Placed(self, None, device=device).bind(
+            *(_copied(argument) for argument in args),
+            launch=launch,
+            **{name: _copied(argument) for name, argument in kwargs.items()},
+        )
+        bound.submit()
+        return {
+            ".".join(path): array
+            for name, argument in bound.arguments.items()
+            for path, array in _host_arrays((name,), argument)
+            if path in bound.ir.written
+        }
+
+    def extents(self) -> dict[str, tuple[int | None, ...]]:
+        """The dimensions each array annotation declares, by parameter: a literal dimension is its extent, and `int` or
+        a missing dimension is None, which takes any extent. Read on the first use, as `sized` is."""
+        if self._extents is None:
+            module = sys.modules[self.fn.__module__]
+            found: dict[str, tuple[int | None, ...]] = {}
+            for name, parameter in signature(self.fn).parameters.items():
+                annotation, _ = parts(annotated(parameter.annotation, module))
+                if get_origin(annotation) in (Vector, Matrix, Tensor3, Tensor):
+                    found[name] = tuple(_literal_extent(dim) for dim in get_args(annotation)[1:])
+            self._extents = found
+        return self._extents
 
     @overload
     def on[T](self, body: Callable[..., T], /) -> Kernel[..., T]: ...
@@ -223,94 +273,29 @@ class Kernel[**P, R = None, S = HostArgument, **Q = ...]:
 
         return register
 
-    def routed(self, body: operation.Body) -> Kernel[P, R, S, Q]:
+    def routed(self, body: operation.Body) -> Kernel[..., R]:
         """The kernel that runs a registered body of this kernel, under its name."""
         if body.site not in self._routes:
             kernel = Kernel(operation.specialization_function(body))
             kernel.name = self.name
             self._routes[body.site] = kernel
-        return cast("Kernel[P, R, S, Q]", self._routes[body.site])
+        return self._routes[body.site]
 
-    def __get__(self, instance: DataclassInstance | None, owner: type | None = None) -> Kernel[..., R, S, Q]:
-        """A kernel defined in a struct binds the receiver as its first argument, as a method does, so
-        `Gain(factor=2).apply(x)` passes the struct as `self`. Read on the class, the kernel itself."""
-        if instance is None:
-            return self
-        return cast("Kernel[..., R, S, Q]", MethodType(self, instance))
-
-    def _refuse_before_launch(
-        self, device: Device, launch: Launch | None, args: tuple[HostArgument, ...], kwargs: Mapping[str, HostArgument]
-    ) -> None:
-        """Refuse, once and in the caller's thread, what every device would refuse."""
-        for argument in (*args, *kwargs.values()):
-            _refuse_device_tensors(argument)
-        Placed(self, None, device=device).bind(*args, launch=launch, **kwargs).refuse_aliases()
-
-    def _run_copies(
-        self, device: Device, launch: Launch | None, args: Iterable[HostArgument], kwargs: Mapping[str, HostArgument]
-    ) -> dict[str, np.ndarray]:
-        """One device's launch on its own copies of the NumPy arguments, returning the host copies it wrote."""
-        current_stream.set(None)
-        bound = Placed(self, None, device=device).bind(
-            *(_copied(argument) for argument in args),
-            launch=launch,
-            **{name: _copied(argument) for name, argument in kwargs.items()},
-        )
-        bound.submit()
-        return {
-            ".".join(path): array
-            for name, argument in bound.arguments.items()
-            for path, array in _host_arrays((name,), argument)
-            if path in bound.ir.written
-        }
-
-    def shape(self) -> tuple[int, type[DataclassInstance] | None]:
-        """The parameter count, and the configuration struct of the first parameter when it has one."""
-        if self._shape is None:
-            parameters = tuple(signature(self.fn).parameters.values())
-            first = evaluated(parameters[0].annotation, sys.modules[self.fn.__module__]) if parameters else None
-            match get_origin(first) or first:
-                case type() as struct if is_dataclass(struct) and any(
-                    get_origin(evaluated(f.type, sys.modules[struct.__module__])) is Const for f in fields(struct)
-                ):
-                    self._shape = len(parameters), struct
-                case _:
-                    self._shape = len(parameters), None
-        return self._shape
-
-    def extents(self) -> dict[str, tuple[int | None, ...]]:
-        """The dimensions each array annotation declares, by parameter: a literal dimension is its extent, and `int` or
-        a missing dimension is None, which takes any extent. Read on the first use, as `shape` is."""
-        if self._extents is None:
-            module = sys.modules[self.fn.__module__]
-            found: dict[str, tuple[int | None, ...]] = {}
-            for name, parameter in signature(self.fn).parameters.items():
-                annotation, _ = parts(annotated(parameter.annotation, module))
-                if get_origin(annotation) in (Vector, Matrix, Tensor3, Tensor):
-                    found[name] = tuple(_literal_extent(dim) for dim in get_args(annotation)[1:])
-            self._extents = found
-        return self._extents
+    def sized(self) -> tuple[str, ...]:
+        """The parameters ints in brackets fill, in order: each with an int default that a keyword can name."""
+        if self._sized is None:
+            self._sized = tuple(
+                name
+                for name, parameter in signature(self.fn).parameters.items()
+                if type(parameter.default) is int and parameter.kind is not Parameter.POSITIONAL_ONLY
+            )
+        return self._sized
 
 
 def _literal_extent(dim: int | type | GenericAlias) -> int | None:
     """The extent of a dimension written `Literal[n]` or as a bare `n`; `int` and any other dimension is free."""
     value = get_args(dim)[0] if get_origin(dim) is Literal else dim
     return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-class TileShape:
-    """The tile sizes of a configured kernel, named by position: `k[TileShape(16, 16, 8)](a, b)` sets the kernel's
-    configuration fields in their declared order, and a call without the bracket takes the struct's defaults."""
-
-    __slots__ = ("sizes",)
-
-    def __init__(self, *sizes: int) -> None:
-        if not sizes or any(isinstance(size, bool) or not isinstance(size, int) or size <= 0 for size in sizes):
-            raise TypeError(f"TileShape takes one or more positive integer sizes, got {sizes!r}")
-        self.sizes = sizes
-
-    def __repr__(self) -> str:
-        return f"TileShape{self.sizes!r}"
 
 
 def _comparable(value: Keyword) -> Comparable:
@@ -407,7 +392,7 @@ class Recent:
     """The launcher of a kernel's last call whose arguments all live on a device or are numbers or number types, with
     what chose it: each tensor held weakly by identity, since a tensor never moves, with its view and device, a struct
     of device tensors weakly by identity alone, each other argument by type and value, and `rest`, the keyword names,
-    the geometry, the bracket's device and configuration, the device scope and the settings."""
+    the geometry, the bracket's geometry and device, the device scope and the settings."""
 
     __slots__ = ("generation", "held", "launcher", "replay", "rest", "sharing")
 
@@ -492,8 +477,8 @@ def _sharing(values: Iterable[Keyword]) -> tuple[int, ...]:
 
 
 class Placed[**P, R]:
-    """A kernel whose device, launch geometry or configuration a bracket names, and the call supplies the rest: `k(x)`
-    runs where `x` lives, `k[d](x)` on `d`, `k[cfg](x)` with `cfg`."""
+    """A kernel whose launch geometry or tile sizes a bracket names, and the call supplies the rest: `k(x)` runs where
+    `x` lives, `k[64, 32](x)` with the sizes 64 and 32."""
 
     @retained
     def _launcher(
@@ -507,8 +492,7 @@ class Placed[**P, R]:
         named = self.launch if launch is None else launch
         blocks = named.blocks if isinstance(named, Tiles) else named
         arguments = (*args, *self._values(kwargs).values())
-        configuration = self.configuration if self.configuration is not None else self._default(len(arguments))
-        launcher = place(arguments, self.device).launcher(self.kernel, blocks, configuration, self._types(kwargs))
+        launcher = place(arguments, self.device).launcher(self.kernel, blocks, self._types(kwargs))
         if (held := Recent.held_of(values)) is not None:
             self.kernel.recents = (Recent(held, rest, launcher, values), *self.kernel.recents[: RECENTS - 1])
         return launcher
@@ -541,7 +525,6 @@ class Placed[**P, R]:
             launch,
             self.launch,
             self.device,
-            self.configuration,
             current_device.get(),
             current_settings(),
         )
@@ -587,8 +570,9 @@ class Placed[**P, R]:
     def __call__[Return](
         self: Placed[P, Return], *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword
     ) -> Return:
-        if (active := receipts.session()) is not None:
+        if (active := receipts.session()) is not None:  # it calls this placement again, which adds the sizes once
             return cast("Return", active.launched(self, args, launch, kwargs))
+        kwargs = self._sized(kwargs)
         for hot in self.hots:
             if hot.take(args, launch, kwargs):
                 return cast("Return", None)
@@ -610,72 +594,52 @@ class Placed[**P, R]:
                 break
         return returned
 
-    def __getitem__(self, selector: Bracketed | TileShape) -> Placed[P, R]:
-        """The same kernel with one more thing named: a device, a launch geometry or the declared record."""
-        match selector:
-            case Device():
-                self._once("device", self.device, selector)
-                return Placed[P, R](self.kernel, self.launch, device=selector, configuration=self.configuration)
-            case Items() | Blocks():
-                self._once("launch geometry", self.launch, selector)
-                return Placed[P, R](self.kernel, selector, device=self.device, configuration=self.configuration)
-        configuration = self._configured(selector)
-        return Placed[P, R](self.kernel, self.launch, device=self.device, configuration=configuration)
+    def __getitem__(self, selector: Bracketed) -> Placed[P, R]:
+        """The same kernel with one more thing named: a launch geometry, tile sizes as ints, or both."""
+        items = selector if isinstance(selector, tuple) else (selector,)
+        if other := [item for item in items if not isinstance(item, Items | Blocks) and not _is_size(item)]:
+            raise bracket_refusal(other[0])
+        launch = self.launch
+        for item in (item for item in items if isinstance(item, Items | Blocks)):
+            self._once("launch geometry", launch, item)
+            launch = item
+        sizes = self._named_sizes(tuple(int(item) for item in items if _is_size(item)), selector)
+        return Placed[P, R](self.kernel, launch, device=self.device, sizes=sizes)
 
-    def _configured(self, selector: Bracketed | TileShape) -> DataclassInstance:
-        """The record a bracket names: the declared struct itself, or the one a `TileShape` fills by position."""
-        declared = self.kernel.shape()[1]
-        if isinstance(selector, TileShape):
-            self._once("configuration", self.configuration, selector)
-            return self._shaped(selector, declared)
-        if declared is not None and isinstance(selector, declared):
-            self._once("configuration", self.configuration, selector)
-            return selector
-        raise bracket_refusal(selector)
+    def _named_sizes(self, sizes: tuple[int, ...], selector: Bracketed) -> tuple[int, ...]:
+        """The tile sizes after a bracket: those it names, checked, else those named before."""
+        if not sizes:
+            return self.sizes
+        self._once("tile sizes", self.sizes or None, selector)
+        if bad := [size for size in sizes if size < 1]:
+            raise ValueError(f"{self.kernel.name}: a tile size is a positive int, not {bad[0]}")
+        if len(sizes) > len(sized := self.kernel.sized()):
+            raise TypeError(
+                f"{self.kernel.name}: brackets name {len(sizes)} tile sizes, and the kernel has {len(sized)} int "
+                f"parameters with defaults to take them ({', '.join(sized) or 'none'})"
+            )
+        return sizes
 
-    def __init__[S, **Q](
-        self,
-        kernel: Kernel[P, R, S, Q],
-        launch: Launch | None,
-        *,
-        device: Device | None = None,
-        configuration: DataclassInstance | None = None,
+    def _sized(self, kwargs: dict[str, Keyword]) -> dict[str, Keyword]:
+        """The call's keywords with the bracket's tile sizes added, each under its parameter's name."""
+        if not self.sizes:
+            return kwargs
+        named = dict(zip(self.kernel.sized(), self.sizes, strict=False))
+        if twice := named.keys() & kwargs.keys():
+            raise TypeError(
+                f"{self.kernel.name}: {', '.join(sorted(twice))} is named in the brackets and in the call; name it once"
+            )
+        return {**kwargs, **named}
+
+    def __init__(
+        self, kernel: Kernel[P, R], launch: Launch | None, *, device: Device | None = None, sizes: tuple[int, ...] = ()
     ) -> None:
-        self.kernel, self.launch = cast("Kernel[P, R]", kernel), launch
-        self.device, self.configuration = device, configuration
+        self.kernel, self.launch, self.device, self.sizes = kernel, launch, device, sizes
         self.hots: tuple[Hot, ...] = ()
         self._cold: tuple[Replay, ...] = ()
         self._seen: tuple[tuple[int, ...], ...] = ()
 
-    def _default(self, count: int) -> DataclassInstance | None:
-        """The struct's defaults, when a call of `count` arguments leaves the configuration out."""
-        arity, declared = self.kernel.shape()
-        if declared is None or count != arity - 1:
-            return None
-        try:
-            return current_settings().configuration(self.kernel.name, declared)
-        except TypeError:
-            raise TypeError(
-                f"{self.kernel.name}: configuration needs arguments; write {self.kernel.name}[Config(...)](...)"
-            ) from None
-
-    def _shaped(self, shape: TileShape, declared: type | None) -> DataclassInstance:
-        """The configuration a tile shape names: its sizes take the configuration fields in their declared order."""
-        if declared is None or not is_dataclass(declared):
-            raise TypeError(
-                f"{self.kernel.name}: a TileShape needs a kernel whose first parameter is a @struct of Const fields; "
-                f"{self.kernel.name} has none"
-            )
-        names = [field.name for field in fields(declared)]
-        if len(names) != len(shape.sizes):
-            raise TypeError(
-                f"{self.kernel.name}: TileShape takes {len(names)} sizes ({', '.join(names)}), got {len(shape.sizes)}"
-            )
-        return declared(**dict(zip(names, shape.sizes, strict=True)))
-
-    def _once(
-        self, kind: str, named: Device | Launch | DataclassInstance | None, selector: Bracketed | TileShape
-    ) -> None:
+    def _once(self, kind: str, named: Launch | tuple[int, ...] | None, selector: Bracketed) -> None:
         """Refuse a second bracket of one kind, naming both the one already held and the one given."""
         if named is not None:
             raise TypeError(
@@ -688,7 +652,10 @@ class Placed[**P, R]:
     @overload
     def bind(self, *args: HostArgument, launch: Launch | None, **kwargs: Keyword) -> Bound[P]: ...
     def bind(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Bound[P]:
-        return self._launcher(args, launch, kwargs).bind(*args, **self._values(kwargs))
+        kwargs = self._sized(kwargs)
+        bound = self._launcher(args, launch, kwargs).bind(*args, **self._values(kwargs))
+        bound.kept = dict(zip(self.kernel.sized(), self.sizes, strict=False))
+        return bound
 
     @overload
     def explain(self, *args: P.args, **kwargs: P.kwargs) -> Explanation: ...
@@ -696,6 +663,7 @@ class Placed[**P, R]:
     def explain(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Explanation: ...
     def explain(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Explanation:
         """The explanation on the device the call would place it on."""
+        kwargs = self._sized(kwargs)
         values = self._values(kwargs)
         placement = explain_placement((*args, *values.values()), self.device)
         if placement.refusal:
@@ -708,7 +676,13 @@ class Placed[**P, R]:
     @overload
     def submit(self, *args: HostArgument, launch: Launch | None, **kwargs: Keyword) -> Event: ...
     def submit(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Event:
+        kwargs = self._sized(kwargs)
         return self._launcher(args, launch, kwargs).submit(*args, **self._values(kwargs))
+
+
+def _is_size(item: Bracketed) -> TypeGuard[int | np.integer]:
+    """Whether a bracket item is a tile size: a Python or NumPy integer, never a bool."""
+    return isinstance(item, int | np.integer) and not isinstance(item, bool | np.bool_)
 
 
 def _copied(argument: HostArgument) -> HostArgument:
@@ -728,12 +702,12 @@ def _refuse_device_tensors(argument: HostArgument) -> None:
         case Tensor():
             raise PlacementError(
                 "a device tensor lives on one device, so run_on_all_devices takes host arrays",
-                "Pass the NumPy array, or launch on one device with kernel[device](...)",
+                "Pass the NumPy array, or scope the call to one device with `with device:`",
             )
         case partial():
             raise PlacementError(
                 "a partial binds arrays that every device would share, so run_on_all_devices takes no partial",
-                "Pass the arrays as the kernel's own arguments, or launch on one device with kernel[device](...)",
+                "Pass the arrays as the kernel's own arguments, or scope the call to one device with `with device:`",
             )
         case _ if is_dataclass(argument) and not isinstance(argument, type):
             for field in fields(argument):

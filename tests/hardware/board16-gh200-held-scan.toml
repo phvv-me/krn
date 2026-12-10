@@ -1,0 +1,20 @@
+name = "krn-board16-gh200-krn-scan"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board16-gh200-krn-scang-scan"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board16/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board16/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board16 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree scan-plan > $o/logs/scang.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_scan tests/bench/L1_089_cumsum tests/bench/GM_02_prefix_sum tests/bench/R1_scan_cumsum_inclusive_exclusive tests/bench/C2_block_handoff --bench-places sm_90a --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board16:krn:1:2; c=$?; done; exit $c' '''
+
+[[jobs]]
+name = "krn-board16-gh200-krn-scann-scan"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board16/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board16/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board16 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree scan-plan > $o/logs/scann.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_scan tests/bench/L1_089_cumsum tests/bench/GM_02_prefix_sum tests/bench/R1_scan_cumsum_inclusive_exclusive tests/bench/C2_block_handoff --bench-places neon --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board16:krn:1:3; c=$?; done; exit $c' '''
+

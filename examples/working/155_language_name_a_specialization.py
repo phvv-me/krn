@@ -1,13 +1,13 @@
 """Named specialization: a kernel argument picks the code, and a partial binds its constants
 
-`transform` takes a device function as `fn`, and `passes` is a `Const`, so each function and each `passes` is its own
-specialization of the one kernel. The caller names the function as a value, `fn=square`, and binds a number with
-`functools.partial`: a Python number is a constant of the body, so `scale` with `factor=2.0` and with `factor=5.0` are
-two specializations. The array contents change between calls and reuse the compiled code. Every result matches NumPy
-in float32, since each operation rounds once, as NumPy does.
+`transform` takes a device function as `fn`, and `passes` is an int the compiler keys as a constant, so each function
+and each `passes` is its own specialization of the one kernel. The caller names the function as a value, `fn=square`,
+and binds a number with `functools.partial`: a Python number is a constant of the body, so `scale` with `factor=2.0` and
+with `factor=5.0` are two specializations. The array contents change between calls and reuse the compiled code. Every
+result matches NumPy in float32, since each operation rounds once, as NumPy does.
 
 Milestone: 1
-Topics: kernel arguments, partial, Const, specialization
+Topics: kernel arguments, partial, constants, specialization
 Needs: 100_language_write_saxpy_in_the_simt_style
 """
 
@@ -17,7 +17,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, Kernel, empty_like, items, kernel, static_assert
+from krn import Kernel, empty_like, items, kernel, static_assert
 from krn import types as T
 
 log = logging.getLogger("155_language_name_a_specialization")
@@ -35,11 +35,11 @@ def scale(v: T.f32, factor):
 
 
 @kernel
-def transform(x: T.vf32, fn: Kernel[[T.f32], T.f32], passes: Const[int] = 1) -> T.vf32:
+def transform(x, fn: Kernel[[T.f32], T.f32], passes: int = 1) -> T.vf32:
     """Apply `fn` to each element `passes` times, so `passes=0` returns a copy of x."""
     static_assert(passes >= 0, "passes must be nonnegative")
     y = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         value = x[i]
         for _ in range(passes):
             value = fn(value)

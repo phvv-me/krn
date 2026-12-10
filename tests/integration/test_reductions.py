@@ -24,6 +24,16 @@ BLOCKS = {
 }
 
 
+def test_logsumexp_of_a_row_returns_a_scalar_on_every_device() -> None:
+    x = np.random.default_rng(11).uniform(90, 110, (7, 70)).astype(np.float32)
+    want = np.logaddexp.reduce(x.astype(np.float64), axis=1)
+    for device in krn.devices():
+        with device:
+            out = np.zeros(len(x), np.float32)
+            callers.scalar_logsumexp(x, out)
+            np.testing.assert_allclose(out, want, rtol=1e-6, err_msg=str(device))
+
+
 def _matrix(low: float, high: float, dtype: type = np.float32) -> np.ndarray:
     return np.random.default_rng(7).uniform(low, high, (5, 250)).astype(dtype)
 
@@ -34,10 +44,11 @@ def test_each_row_reduction_matches_numpy_on_every_device(request: pytest.Fixtur
         x = _matrix(*domain)
         want = reference(x.astype(np.float64))
         for device in krn.devices():
-            request.node.user_properties.append(("krn.device", device.target.arch))
-            out = np.zeros((5, 1), np.float32)
-            kernel[device](x, out)
-            np.testing.assert_allclose(out, want, rtol=1e-4, atol=1e-5, err_msg=f"{name} on {device}")
+            with device:
+                request.node.user_properties.append(("krn.device", device.target.arch))
+                out = np.zeros((5, 1), np.float32)
+                kernel(x, out)
+                np.testing.assert_allclose(out, want, rtol=1e-4, atol=1e-5, err_msg=f"{name} on {device}")
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -45,11 +56,14 @@ def test_a_half_sum_accumulates_in_f32_and_returns_half_on_every_device(request:
     x = _matrix(-1.0, 1.0, np.float16)
     want = x.astype(np.float64).sum(axis=1, keepdims=True)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 1), np.float16)
-        callers.row_sum_half[device](x, out)
-        assert out.dtype == np.float16
-        np.testing.assert_allclose(out.astype(np.float64), want, rtol=1e-3, atol=1e-4, err_msg=f"f16 sum on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 1), np.float16)
+            callers.row_sum_half(x, out)
+            assert out.dtype == np.float16
+            np.testing.assert_allclose(
+                out.astype(np.float64), want, rtol=1e-3, atol=1e-4, err_msg=f"f16 sum on {device}"
+            )
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -59,13 +73,14 @@ def test_a_named_f32_accumulator_of_a_half_sum_still_returns_half_on_every_devic
     x = _matrix(-1.0, 1.0, np.float16)
     want = x.astype(np.float64).sum(axis=1, keepdims=True)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 1), np.float16)
-        callers.row_sum_half_accumulated[device](x, out)
-        assert out.dtype == np.float16
-        np.testing.assert_allclose(
-            out.astype(np.float64), want, rtol=1e-3, atol=1e-4, err_msg=f"Acc=f32 sum on {device}"
-        )
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 1), np.float16)
+            callers.row_sum_half_accumulated(x, out)
+            assert out.dtype == np.float16
+            np.testing.assert_allclose(
+                out.astype(np.float64), want, rtol=1e-3, atol=1e-4, err_msg=f"Acc=f32 sum on {device}"
+            )
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -73,11 +88,12 @@ def test_a_half_sum_with_a_float_result_returns_f32_on_every_device(request: pyt
     x = _matrix(-1.0, 1.0, np.float16)
     want = x.astype(np.float64).sum(axis=1, keepdims=True)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 1), np.float32)
-        callers.row_sum_half_wide[device](x, out)
-        assert out.dtype == np.float32
-        np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-5, err_msg=f"D=f32 sum on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 1), np.float32)
+            callers.row_sum_half_wide(x, out)
+            assert out.dtype == np.float32
+            np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-5, err_msg=f"D=f32 sum on {device}")
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -85,11 +101,12 @@ def test_a_half_sum_with_a_half_accumulator_returns_half_on_every_device(request
     x = _matrix(-1.0, 1.0, np.float16)
     want = x.astype(np.float64).sum(axis=1, keepdims=True)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 1), np.float16)
-        callers.row_sum_half_named[device](x, out)
-        assert out.dtype == np.float16
-        np.testing.assert_allclose(out.astype(np.float64), want, atol=0.5, err_msg=f"Acc=f16 sum on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 1), np.float16)
+            callers.row_sum_half_named(x, out)
+            assert out.dtype == np.float16
+            np.testing.assert_allclose(out.astype(np.float64), want, atol=0.5, err_msg=f"Acc=f16 sum on {device}")
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -98,13 +115,14 @@ def test_unsigned_sum_and_maximum_keep_the_operand_type_and_are_exact_on_every_d
 ) -> None:
     x = np.random.default_rng(3).integers(0, 1000, (5, 250), dtype=np.uint32)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        total = np.zeros((5, 1), np.uint32)
-        callers.row_sum_unsigned[device](x, total)
-        np.testing.assert_array_equal(total, x.sum(axis=1, keepdims=True, dtype=np.uint32))
-        largest = np.zeros((5, 1), np.uint32)
-        callers.row_max_unsigned[device](x, largest)
-        np.testing.assert_array_equal(largest, x.max(axis=1, keepdims=True))
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            total = np.zeros((5, 1), np.uint32)
+            callers.row_sum_unsigned(x, total)
+            np.testing.assert_array_equal(total, x.sum(axis=1, keepdims=True, dtype=np.uint32))
+            largest = np.zeros((5, 1), np.uint32)
+            callers.row_max_unsigned(x, largest)
+            np.testing.assert_array_equal(largest, x.max(axis=1, keepdims=True))
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -113,25 +131,27 @@ def test_a_narrowing_accumulator_wraps_each_operand_as_to_does_on_every_device(r
     small = rng.integers(0, 2, (5, 250), dtype=np.uint32)
     large = rng.integers(0, 1000, (5, 250), dtype=np.uint32)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 1), np.uint32)
-        callers.row_sum_narrow[device](small, out)
-        np.testing.assert_array_equal(out, small.sum(axis=1, keepdims=True, dtype=np.uint32))
-        callers.row_sum_narrow[device](large, out)
-        wrapped = large.astype(np.uint8).sum(axis=1, keepdims=True, dtype=np.uint8)
-        np.testing.assert_array_equal(out, wrapped)
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 1), np.uint32)
+            callers.row_sum_narrow(small, out)
+            np.testing.assert_array_equal(out, small.sum(axis=1, keepdims=True, dtype=np.uint32))
+            callers.row_sum_narrow(large, out)
+            wrapped = large.astype(np.uint8).sum(axis=1, keepdims=True, dtype=np.uint8)
+            np.testing.assert_array_equal(out, wrapped)
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
 def test_a_float_sum_refuses_an_integer_accumulator_by_name_on_every_device(request: pytest.FixtureRequest) -> None:
     x = _matrix(-1.0, 1.0)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 1), np.int32)
-        with pytest.raises(
-            CaptureError, match=r"cannot accumulate f32 in i32: convert the operand with \.to\(\.\.\.\) first"
-        ):
-            callers.row_sum_float_integer[device](x, out)
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 1), np.int32)
+            with pytest.raises(
+                CaptureError, match=r"cannot accumulate f32 in i32: convert the operand with \.to\(\.\.\.\) first"
+            ):
+                callers.row_sum_float_integer(x, out)
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -139,15 +159,16 @@ def test_a_float64_sum_stays_float64_or_is_refused_by_name_on_every_device(reque
     x = _matrix(-1.0, 1.0)
     want = x.astype(np.float64).sum(axis=1, keepdims=True)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 1), np.float64)
-        if device.target.has(Feature.FLOAT64):
-            callers.row_sum_wide[device](x, out)
-            assert out.dtype == np.float64
-            np.testing.assert_allclose(out, want, rtol=1e-12, atol=1e-12, err_msg=f"f64 sum on {device}")
-        else:
-            with pytest.raises(TargetError, match="f64 is not available"):
-                callers.row_sum_wide[device](x, out)
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 1), np.float64)
+            if device.target.has(Feature.FLOAT64):
+                callers.row_sum_wide(x, out)
+                assert out.dtype == np.float64
+                np.testing.assert_allclose(out, want, rtol=1e-12, atol=1e-12, err_msg=f"f64 sum on {device}")
+            else:
+                with pytest.raises(TargetError, match="f64 is not available"):
+                    callers.row_sum_wide(x, out)
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -156,10 +177,11 @@ def test_each_block_template_matches_numpy_on_every_device(request: pytest.Fixtu
     blocks = source.astype(np.float64).reshape(8, 2, 256, 2)
     for name, (kernel, reference) in BLOCKS.items():
         for device in krn.devices():
-            request.node.user_properties.append(("krn.device", device.target.arch))
-            out = np.zeros((8, 256), np.float32)
-            kernel[device](source, out, launch=krn.Tiles(source.shape, (8, 256)))
-            np.testing.assert_allclose(out, reference(blocks), rtol=1e-5, atol=1e-5, err_msg=f"{name} on {device}")
+            with device:
+                request.node.user_properties.append(("krn.device", device.target.arch))
+                out = np.zeros((8, 256), np.float32)
+                kernel(source, out, launch=krn.Tiles(source.shape, (8, 256)))
+                np.testing.assert_allclose(out, reference(blocks), rtol=1e-5, atol=1e-5, err_msg=f"{name} on {device}")
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -176,14 +198,16 @@ def test_argmax_and_argmin_take_the_first_extremum_and_rank_nan_above_numbers_on
     for kernel, reference in ((callers.row_argmax, np.argmax), (callers.row_argmin, np.argmin)):
         want = reference(x, axis=1)
         for device in krn.devices():
-            request.node.user_properties.append(("krn.device", device.target.arch))
-            out = np.zeros((5, 1), np.int32)
-            kernel[device](x, out)
-            np.testing.assert_array_equal(out.ravel(), want, err_msg=f"{reference.__name__} on {device}")
+            with device:
+                request.node.user_properties.append(("krn.device", device.target.arch))
+                out = np.zeros((5, 1), np.int32)
+                kernel(x, out)
+                np.testing.assert_array_equal(out.ravel(), want, err_msg=f"{reference.__name__} on {device}")
     ints = np.random.default_rng(7).integers(-5, 5, (5, 250), dtype=np.int32)
     ints[4, [3, 240]] = 99
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 1), np.int32)
-        callers.row_argmax_i32[device](ints, out)
-        np.testing.assert_array_equal(out.ravel(), np.argmax(ints, axis=1), err_msg=f"integer argmax on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 1), np.int32)
+            callers.row_argmax_i32(ints, out)
+            np.testing.assert_array_equal(out.ravel(), np.argmax(ints, axis=1), err_msg=f"integer argmax on {device}")

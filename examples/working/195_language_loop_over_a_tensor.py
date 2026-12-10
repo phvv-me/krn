@@ -15,19 +15,18 @@ import numpy as np
 
 import krn
 from krn import items, kernel
-from krn import types as T
 
 log = logging.getLogger("195_language_loop_over_a_tensor")
 
 
 @kernel
-def double(x: T.vf32, out: T.vf32) -> None:
+def double(x, out) -> None:
     for i in items(x):
         out[i] = x[i] * 2.0
 
 
 @kernel
-def double_matrix(x: T.mf32, out: T.mf32) -> None:
+def double_matrix(x, out) -> None:
     for i, j in items(x):
         out[i, j] = x[i, j] * 2.0
 

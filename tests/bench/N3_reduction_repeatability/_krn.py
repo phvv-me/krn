@@ -10,30 +10,30 @@ from kbench import setup
 import krn
 from krn import Matrix, Reproducibility, Tiles, block, configure, kernel, zeros
 from krn import types as T
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 TILE = (1, 64)  # one block per row, wide enough for every row of up to 64 columns
 LAUNCHES = 3
 
 
 @kernel
-def row_sums(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+def row_sums[E: T.fp](x: Matrix[E], out: Matrix[T.f32]) -> None:
     rows, cols = block.tile(1, 64)
     total = zeros(1, 1)
-    total += x[rows, cols].sum(axis=1, keepdims=True)
+    total += x[rows, cols].to(T.f32).sum(axis=1, keepdims=True)
     out[rows, slice(0, 1)] = total
 
 
 def _row_sums(x, out, device):
-    with configure(reproducibility=Reproducibility.REPEATABLE):
-        row_sums[device](x, out, launch=Tiles(x.shape, TILE))
+    with device, configure(reproducibility=Reproducibility.REPEATABLE):
+        row_sums(x, out, launch=Tiles(x.shape, TILE))
 
 
 @setup
 def check(data, bench, device):
-    (x,) = data.inputs
-    source = krn.tensor(x, device=device)
-    outs = [krn.empty((x.shape[0], 1), dtype=T.f32, device=device) for _ in range(LAUNCHES)]
-    bench(_row_sums)(source, outs[0], device)  # the first launch is the timed call, as it is in every competitor
+    (source,), unpack = place_inputs(data, device)
+    outs = [krn.empty((source.shape[0], 1), dtype=T.f32, device=device) for _ in range(LAUNCHES)]
+    measure(bench, unpack, _row_sums, source, outs[0], device)
     for out in outs[1:]:
         _row_sums(source, out, device)
     runs = [out.numpy() for out in outs]

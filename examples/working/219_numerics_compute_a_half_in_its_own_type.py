@@ -35,7 +35,7 @@ def halves[F: T.fp](
     x: Vector[F], y: Vector[F], smooth: Vector[F], low: Vector[F], high: Vector[F], rest: Vector[F]
 ) -> None:
     """The sigmoid of x, x / y toward each infinity, and the error of the square of x, each in the type of x."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         smooth[i] = math.sigmoid(x[i])
         low[i] = math.div(x[i], y[i], T.rd)
         high[i] = math.div(x[i], y[i], T.ru)
@@ -44,7 +44,7 @@ def halves[F: T.fp](
 
 @kernel
 def unlisted[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.digamma(x[i])
 
 
@@ -56,37 +56,41 @@ def main() -> None:
 
 
 def _check(device: krn.host.Device, dtype: type[np.generic]) -> None:
-    level, name = f"[device {device.target.arch}]", np.dtype(dtype).name
-    step = float(ml_dtypes.finfo(dtype).eps)
-    x, y = np.array([1.0, 1.0 + step, 2.0], dtype), np.full(3, 3.0, dtype)
-    smooth, low, high, rest = (np.zeros(3, dtype) for _ in range(4))
-    halves[device](x, y, smooth, low, high, rest)
-    wide = x.astype(np.float64)
-    assert np.array_equal(smooth, (1.0 / (1.0 + np.exp(-wide))).astype(dtype)), (name, smooth)
-    for index in range(3):
-        third = Fraction(float(x[index])) / 3
-        # the exact quotient lies between the 2 results, which are neighbors on the grid of the type, or it is both
-        assert Fraction(float(low[index])) <= third <= Fraction(float(high[index])), (name, low, high)
-        apart = int(high.view(np.uint16)[index]) - int(low.view(np.uint16)[index])
-        assert apart == (0 if Fraction(float(low[index])) == third else 1), (name, low, high)
-        square = Fraction(float(x[index])) ** 2
-        assert Fraction(float(rest[index])) == square - Fraction(float(dtype(float(square)))), (name, rest)
-    log.info(
-        "%s in %s: sigmoid(1) is %s, 1 / 3 lies in [%s, %s], and (1 + %s) squared loses %s",
-        level, name, float(smooth[0]), float(low[0]), float(high[0]), step, float(rest[1]),
-    )  # fmt: skip
+    with device:
+        level, name = f"[device {device.target.arch}]", np.dtype(dtype).name
+        step = float(ml_dtypes.finfo(dtype).eps)
+        x, y = np.array([1.0, 1.0 + step, 2.0], dtype), np.full(3, 3.0, dtype)
+        smooth, low, high, rest = (np.zeros(3, dtype) for _ in range(4))
+        halves(x, y, smooth, low, high, rest)
+        wide = x.astype(np.float64)
+        assert np.array_equal(smooth, (1.0 / (1.0 + np.exp(-wide))).astype(dtype)), (name, smooth)
+        for index in range(3):
+            third = Fraction(float(x[index])) / 3
+            # the exact quotient lies between the 2 results, which are neighbors on the grid of the type, or it is both
+            assert Fraction(float(low[index])) <= third <= Fraction(float(high[index])), (name, low, high)
+            apart = int(high.view(np.uint16)[index]) - int(low.view(np.uint16)[index])
+            assert apart == (0 if Fraction(float(low[index])) == third else 1), (name, low, high)
+            square = Fraction(float(x[index])) ** 2
+            assert Fraction(float(rest[index])) == square - Fraction(float(dtype(float(square)))), (name, rest)
+        log.info(
+            "%s in %s: sigmoid(1) is %s, 1 / 3 lies in [%s, %s], and (1 + %s) squared loses %s",
+            level, name, float(smooth[0]), float(low[0]), float(high[0]), step, float(rest[1]),
+        )  # fmt: skip
 
 
 def _check_emulated(device: krn.host.Device) -> None:
-    x, out = np.ones(2, np.float16), np.zeros(2, np.float16)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        unlisted[device](x, out)
-    # digamma(1) is minus the Euler constant, 0.5772156649, rounded once to f16
-    assert out.tolist() == [float(np.float16(-0.5772156649015329))] * 2, out
-    told = [str(warning.message) for warning in caught if "form on" in str(warning.message)]
-    assert told, [str(warning.message) for warning in caught]
-    log.info("[device %s] digamma(1) in f16 is %s, with the warning: %s", device.target.arch, float(out[0]), told[0])
+    with device:
+        x, out = np.ones(2, np.float16), np.zeros(2, np.float16)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            unlisted(x, out)
+        # digamma(1) is minus the Euler constant, 0.5772156649, rounded once to f16
+        assert out.tolist() == [float(np.float16(-0.5772156649015329))] * 2, out
+        told = [str(warning.message) for warning in caught if "form on" in str(warning.message)]
+        assert told, [str(warning.message) for warning in caught]
+        log.info(
+            "[device %s] digamma(1) in f16 is %s, with the warning: %s", device.target.arch, float(out[0]), told[0]
+        )
 
 
 if __name__ == "__main__":

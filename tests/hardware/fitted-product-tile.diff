@@ -1,0 +1,94 @@
+# krn's own product (`matmul_epilogue`, the only product body on a CPU without a vendor library) computes a tile of
+# 16 by 16 by 8, and on a CPU `Ours._schedule` returned no tile whatever the output's shape. A CPU block computes its
+# whole tile, so a product of one row by one column over 524,288 (L1_006 at m=1, n=1) computed 256 dot products for
+# the one asked, in one block on one core: 7,664 us on board 19's Grace against numpy's 12.8, and
+# tests/hardware/launch_cuts.py and profile_cell.py read a grid of (1, 1, 1), no fan-out and 99.7% of a call inside
+# the kernel. tests/hardware/products/epilogue_tiles.py on 18 Grace cores (PBS 4432668, float32, the kernel's own
+# tile against one no larger than the output): 1 by 524,288 by 1 7,741 us against 331; 1,000 by 1,000 by 1 79.5
+# against 31.1; 10,000 by 10,000 by 1 6,187 against 1,865; 1 by 8,192 by 4,096 2,292 against 1,025; 1 by 2,949 by
+# 5,921 1,220 against 462; 100 by 100 by 1 10.8 against 9.8. On the M4 Pro 10 by 524,288 by 10 took 7,608 us against
+# 3,627 at 10 by 10 and 10 by 8,192 by 4,096 7,769 against 4,678 at 10 by 16.
+# Now a CPU product whose output has fewer than 16 rows or columns takes a tile of the output's own extent in that
+# dimension, at the kernel's K step of 8 (a step of 32 read 37.8 us against 31.1 at 1,000 by 1,000 by 1). An output
+# of 16 by 16 or more keeps the kernel's own tile, so no other launch changes, and neither does a GPU's. An empty
+# output keeps the kernel's tile too: the fix's first form gave it a tile of extent 0 and failed
+# test_zero_extent_product_matches_its_leaderboard_oracle for L1_002 at m=0 and at n=0 (PBS 4432817).
+# Through the leaderboard's sessions on a quarter GH200, base and diff in turn (PBS 4432804 twice, PBS 4432913 three
+# times): L1_006 at m=1, n=1 7,680 us to 330 (11,150 to 330 in the half types); L1_004 at 10,000 squared 6,208 to
+# 1,868, at 1,000 squared 80.3 to 32.3, at 100 squared 11.7 to 10.6, at 10 level, and at one element 5.85 to 6.03 us
+# before against 6.19 to 6.54 with it, the one cell read slower, not explained (the launch is made once either way).
+# On the M4 Pro L1_006 at m=1, n=1 5,993 us to 532 and L1_004 at 10,000 squared 10.3 ms to 3.8. `Ours._apple` holds
+# the Apple branches, which keeps `_schedule` at 4.
+# Not done here: a tile narrower than the output to make more blocks for more cores (10 by 524,288 by 10 at 4 by 4
+# took 1,244 us on Grace against 8,920), and a dot product whose K is cut over the cores (numpy's threaded BLAS
+# still leads the 1 by 1 cell).
+# The whole integration folder with the diff exits 0 on a quarter GH200 and its Grace cores but for the one replay
+# failure the stack had before (PBS 4433117, 4433120 to 4433122, 4433129, 4433130), and the same on the M4 Pro. The
+# stack's 123rd line, December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-19.
+diff -ruN a/src/krn/lib/lib_ours.py b/src/krn/lib/lib_ours.py
+--- a/src/krn/lib/lib_ours.py	2026-12-08 15:27:29
++++ b/src/krn/lib/lib_ours.py	2026-12-08 19:58:07
+@@ -66,6 +66,9 @@
+ BIAS_ELEMENTS = 4096
+ # A float of 8 bits takes the leaderboard's written schedule (L1_001_square_matmul/_krn.py): its instruction is 32 deep.
+ BYTES = (64, 64, 32, 128)
++# The K step of the kernel's own tile, kept by a tile narrowed to its output: 1,000 squared by a vector took 31.1 us
++# on 18 Grace cores at a step of 8 against 37.8 at 32 (2026-12-08).
++STEP = 8
+ 
+ 
+ class _KernelVersion:
+@@ -78,6 +81,13 @@
+     guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
+ 
+     @staticmethod
++    def _apple(m: int, n: int) -> tuple[int, int, int, int]:
++        """The block of a product of `m` rows by `n` columns on an Apple GPU."""
++        if m <= APPLE_SKINNY[0]:
++            return APPLE_SKINNY
++        return APPLE_SMALL if m * n <= APPLE_SMALL_ELEMENTS else APPLE_LARGE
++
++    @staticmethod
+     def _no_bias(device: Device, dtype: type[FloatingPoint]) -> Tensor:
+         """The bias tensor of a product with none, which the kernel never reads, made once a device and type.
+ 
+@@ -89,7 +99,13 @@
+ 
+     @staticmethod
+     def _schedule(target: Target, problem: Problem) -> tuple[int, int, int, int] | None:
+-        """The block of the product, or None where the kernel's own 16 by 16 by 8 tile stands."""
++        """The block of the product, or None where the kernel's own 16 by 16 by 8 tile stands.
++
++        A CPU block computes its whole tile, so there the tile is no larger than the output: one row by one column
++        over 524,288 computed 256 dot products in 7,741 us on 18 Grace cores against 331 for a tile of its own, and
++        10,000 squared by a vector took 6,187 us against 1,865 (2026-12-08). An empty output keeps the kernel's
++        tile, since no tile has an extent of 0. Its threads are 0, which leaves the launch of such a tile to the
++        kernel. A product of one element reads 6.2 us with its fitted tile against 5.9 with the kernel's own."""
+         if problem.dtypes[0] in EIGHT:
+             return BYTES
+         if (
+@@ -98,12 +114,10 @@
+             and (depth := target.matrix_depth(Dtype.BF16, Dtype.BF16))
+         ):
+             return PRODUCT_TILE, PRODUCT_TILE, depth, target.warp_size
+-        if not isinstance(target, Apple):
+-            return None
+         m, n, _ = problem.shape
+-        if m <= APPLE_SKINNY[0]:
+-            return APPLE_SKINNY
+-        return APPLE_SMALL if m * n <= APPLE_SMALL_ELEMENTS else APPLE_LARGE
++        if isinstance(target, CPU) and 0 < min(m, n) < PRODUCT_TILE:
++            return min(m, PRODUCT_TILE), min(n, PRODUCT_TILE), STEP, 0
++        return Ours._apple(m, n) if isinstance(target, Apple) else None
+ 
+     def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
+         """The launch of this product, with its empty bias, tile sizes and geometry made once.
+@@ -116,7 +130,7 @@
+         if (schedule := self._schedule(stream.device.target, problem)) is not None:
+             rows, cols, step, threads = schedule
+             flags |= {"bm": rows, "bn": cols, "bk": step}
+-            launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads)
++            launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads) if threads else None
+ 
+         def enqueue() -> None:
+             matmul_epilogue(a, b, bias, out, launch=launch, **flags)

@@ -27,7 +27,7 @@ log = logging.getLogger("841_launch_read_the_width_and_depth_of_a_launch")
 
 @kernel
 def double(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = 2 * x[i]
 
 
@@ -49,23 +49,23 @@ def main() -> None:
     level = f"[device {device.target.arch}]"
     rng = np.random.default_rng(0)  # seed 0
     source = rng.standard_normal(ELEMENTS).astype(np.float32)
-    x, out = krn.tensor(source, device=device), krn.empty(ELEMENTS, dtype=T.f32, device=device)
-    wide = double[device].explain(x, out)
+    x, out = krn.tensor(source), krn.empty(ELEMENTS, dtype=T.f32)
+    wide = double.explain(x, out)
     assert wide.threads * wide.passes >= ELEMENTS  # the threads cover every item between them
     assert wide.passes == -(-ELEMENTS // wide.threads)
     log.info("%s the map starts %d threads, and each runs %d passes", level, wide.threads, wide.passes)
 
     row = rng.standard_normal((1, COLUMNS)).astype(np.float32)
-    matrix = krn.tensor(row, device=device)
-    sums, peaks = (krn.empty(1, dtype=T.f32, device=device) for _ in range(2))
-    deep = row_sums_and_peaks[device].explain(matrix, sums, peaks)
+    matrix = krn.tensor(row)
+    sums, peaks = (krn.empty(1, dtype=T.f32) for _ in range(2))
+    deep = row_sums_and_peaks.explain(matrix, sums, peaks)
     assert deep.passes == 2 * COLUMNS  # two loops in a row over the columns, in the one thread that owns the row
     log.info("%s the row fold starts %d threads, and one runs %d passes", level, deep.threads, deep.passes)
     for name, value, why in deep.parallelism:
         log.info("%s %s: %s (%s)", level, name, value, why)
 
-    double[device](x, out)
-    row_sums_and_peaks[device](matrix, sums, peaks)
+    double(x, out)
+    row_sums_and_peaks(matrix, sums, peaks)
     np.testing.assert_array_equal(out.numpy(), 2 * source)
     np.testing.assert_allclose(sums.numpy(), row.sum(axis=1, dtype=np.float64), rtol=1e-4)
     np.testing.assert_array_equal(peaks.numpy(), row.max(axis=1))

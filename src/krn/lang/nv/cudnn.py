@@ -1,6 +1,7 @@
 import ctypes
 import threading
 import weakref
+from contextlib import ExitStack
 from functools import cache
 from importlib.util import find_spec
 from math import prod
@@ -12,6 +13,7 @@ from ..._internals.cuda import libraries
 from ...facts.targets import NV
 from ...frontend.memory import Vector
 from ...frontend.tensor import Tensor
+from ...lib.candidates import Declined
 from ...runtime.api import Stream
 from ...types.numbers.floating import FloatingPoint, bf16, f16, f32
 from ...types.numbers.integer import u8
@@ -25,7 +27,11 @@ NCHW = 0
 CROSS_CORRELATION = 1
 TENSOR_OP_MATH = 1
 FMA_MATH = 3
+BWD_DATA_FFT = (2, 3)  # CUDNN_CONVOLUTION_BWD_DATA_ALGO_FFT and FFT_TILING
+BWD_DATA_WINOGRAD_NONFUSED = 5
 LISTED = 8
+# cuDNN 9 geometry refusals: generic, graph pattern, shape, dtype, layout, shared memory and padding.
+UNSUPPORTED_PLAN = frozenset((3000, 3001, 3002, 3003, 3004, 3010, 3011))
 
 
 class Perf(ctypes.Structure):
@@ -60,12 +66,15 @@ def takes(x: Tensor) -> bool:
     return isinstance(x.device.target, NV) and x.dtype in DATA_TYPES and library() is not None
 
 
-def _check(status: int, what: str) -> None:
+def _check(status: int, what: str, *, planning: bool = False) -> None:
     if status:
         api = library()
         assert api is not None
         api.cudnnGetErrorString.restype = ctypes.c_char_p
-        raise RuntimeError(f"cuDNN: {what} failed with {api.cudnnGetErrorString(status).decode()}")
+        message = f"cuDNN: {what} failed with {api.cudnnGetErrorString(status).decode()}"
+        if planning and status in UNSUPPORTED_PLAN:
+            raise Declined(message)
+        raise RuntimeError(message)
 
 
 def _ints(values: tuple[int, ...]) -> ctypes.Array[ctypes.c_int]:
@@ -76,23 +85,38 @@ class Plan:
     """The descriptors, the algorithm and the workspace size of one `Problem`, made once."""
 
     def __init__(self, handle: ctypes.c_void_p, problem: Problem) -> None:
+        self.problem = problem
+        with ExitStack() as resources:
+            self._build(handle, problem, resources)
+            self._finalizer = weakref.finalize(self, resources.pop_all().close)
+
+    def _build(self, handle: ctypes.c_void_p, problem: Problem, resources: ExitStack) -> None:
         api = library()
         assert api is not None
-        self.problem = problem
         code = DATA_TYPES[problem.dtype]
-        self.x, self.out = self._tensor(code, problem.x), self._tensor(code, problem.out)
+        self.x = self._tensor(code, problem.x, resources)
+        self.out = self._tensor(code, problem.out, resources)
         self.w, self.conv = ctypes.c_void_p(), ctypes.c_void_p()
         _check(api.cudnnCreateFilterDescriptor(ctypes.byref(self.w)), "the filter descriptor")
-        _check(api.cudnnSetFilterNdDescriptor(self.w, code, NCHW, len(problem.w), _ints(problem.w)), "the filter shape")
+        resources.callback(api.cudnnDestroyFilterDescriptor, self.w)
+        _check(
+            api.cudnnSetFilterNdDescriptor(self.w, code, NCHW, len(problem.w), _ints(problem.w)),
+            "the filter shape",
+            planning=True,
+        )
         _check(api.cudnnCreateConvolutionDescriptor(ctypes.byref(self.conv)), "the convolution descriptor")
+        resources.callback(api.cudnnDestroyConvolutionDescriptor, self.conv)
         window = (_ints(problem.padding), _ints(problem.stride), _ints(problem.dilation))
         _check(
-            api.cudnnSetConvolutionNdDescriptor(self.conv, len(problem.stride), *window, CROSS_CORRELATION, code),
+            api.cudnnSetConvolutionNdDescriptor(
+                self.conv, len(problem.stride), *window, CROSS_CORRELATION, DATA_TYPES[f32]
+            ),
             "the convolution window",
+            planning=True,
         )
-        _check(api.cudnnSetConvolutionGroupCount(self.conv, problem.groups), "the group count")
+        _check(api.cudnnSetConvolutionGroupCount(self.conv, problem.groups), "the group count", planning=True)
         math = FMA_MATH if problem.dtype is f32 else TENSOR_OP_MATH
-        _check(api.cudnnSetConvolutionMathType(self.conv, math), "the math type")
+        _check(api.cudnnSetConvolutionMathType(self.conv, math), "the math type", planning=True)
         found, listed = ctypes.c_int(), (Perf * LISTED)()
         if problem.transposed:
             order = (handle, self.w, self.x, self.conv, self.out)
@@ -103,24 +127,45 @@ class Plan:
         else:
             order = (handle, self.x, self.w, self.conv, self.out)
             choose, measure = api.cudnnFindConvolutionForwardAlgorithm, api.cudnnGetConvolutionForwardWorkspaceSize
-        _check(choose(*order, LISTED, ctypes.byref(found), listed), "the algorithm choice")
+        _check(choose(*order, LISTED, ctypes.byref(found), listed), "the algorithm choice", planning=True)
         usable = [entry for entry in listed[: found.value] if entry.status == 0]
+        if problem.transposed and problem.dtype is f32:
+            # The nonfused Winograd transform exceeded the FP32 error bound on Hopper.
+            usable = [entry for entry in usable if entry.algo != BWD_DATA_WINOGRAD_NONFUSED]
         if not usable:
-            raise RuntimeError(f"cuDNN: no algorithm takes {problem}")
-        self.algorithm = usable[0].algo
+            for entry in listed[: found.value]:
+                if entry.status not in UNSUPPORTED_PLAN:
+                    _check(entry.status, "the algorithm search")
+            raise Declined(f"cuDNN: no algorithm takes {problem}")
+        chosen = usable[0]
+        if problem.dtype is not f32:
+            if problem.transposed:
+                chosen = next((entry for entry in usable if entry.determinism), chosen)
+                if problem.dtype is f16:
+                    # The zero-workspace backward-data variants can round partial sums to FP16.
+                    chosen = next((entry for entry in usable if entry.algo in BWD_DATA_FFT), chosen)
+            _check(
+                api.cudnnSetConvolutionMathType(self.conv, chosen.math_type),
+                "the selected algorithm's math type",
+                planning=True,
+            )
+        self.algorithm = chosen.algo
         nbytes = ctypes.c_size_t()
-        _check(measure(*order, self.algorithm, ctypes.byref(nbytes)), "the workspace size")
+        _check(measure(*order, self.algorithm, ctypes.byref(nbytes)), "the workspace size", planning=True)
         self.workspace = nbytes.value
 
     @staticmethod
-    def _tensor(code: int, shape: tuple[int, ...]) -> ctypes.c_void_p:
+    def _tensor(code: int, shape: tuple[int, ...], resources: ExitStack) -> ctypes.c_void_p:
         api = library()
         assert api is not None
         descriptor = ctypes.c_void_p()
         _check(api.cudnnCreateTensorDescriptor(ctypes.byref(descriptor)), "a tensor descriptor")
+        resources.callback(api.cudnnDestroyTensorDescriptor, descriptor)
         strides = tuple(prod(shape[axis + 1 :]) for axis in range(len(shape)))
         _check(
-            api.cudnnSetTensorNdDescriptor(descriptor, code, len(shape), _ints(shape), _ints(strides)), "a tensor shape"
+            api.cudnnSetTensorNdDescriptor(descriptor, code, len(shape), _ints(shape), _ints(strides)),
+            "a tensor shape",
+            planning=True,
         )
         return descriptor
 
@@ -155,8 +200,10 @@ class Session:
             if self._handle is None:
                 api = library()
                 assert api is not None
-                self._handle = ctypes.c_void_p()
-                _check(api.cudnnCreate(ctypes.byref(self._handle)), "the handle")
+                handle = ctypes.c_void_p()
+                _check(api.cudnnCreate(ctypes.byref(handle)), "the handle")
+                self._finalizer = weakref.finalize(self, api.cudnnDestroy, handle)
+                self._handle = handle
             return self._handle
 
     def plan(self, problem: Problem) -> Plan:

@@ -5,7 +5,7 @@ Gate: Packed storage and accumulation contracts.
 
 ### [ ] Encode and decode {#quant-codec}
 
-Cover integer and narrow/block-scaled formats; capture QMatrix before advertising block-scaled products.
+Cover integer and narrow/block-scaled formats; capture `Matrix[NVFP4]` (the format as the element type, rule 46; `QTile` and `QMatrix` were deleted 2026-12-01) before advertising block-scaled products.
 
 #### [ ] Integer codecs {#quant-integer-work}
 

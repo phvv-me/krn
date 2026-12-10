@@ -1,0 +1,22 @@
+# The value of `bounded-unroll`'s bound, swept in one job on one slice. At 4,096 operations the alternating A/Bs
+# read the MSE loss 0.29 to 0.77 of its time and instance norm's half types 0.86 (PBS 4425770), and L1_047 at 1,000
+# cubed 1.46 times slower in float32 and 1.33 in the half types (PBS 4425769): its kernel walks 16 blocks of 8 by 8
+# loads, about 26,700 operations written out, and with only the inner loop unrolled every element pays the index
+# clamp and the stride multiply a whole unroll folds to constants (PTX of 18,324 lines against 1,915, PBS 4425845).
+# Instance norm's nest at batch=100 writes about 39,700. So five trees, the stack without the diff and the diff
+# with `UNROLLED_OPERATIONS` at 32,768, 16,384, 8,192 and 4,096 (the job rewrites the constant in its own copy),
+# each timing L1_047 at 1,000 cubed, L1_094_mse_loss at batch=10000, and L1_034_instance_norm and L1_035_group_norm
+# at batch=10. Written on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-check-1208-unroll-bound-sweep-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-unroll-bound-sweep-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/unroll-bound-sweep-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/unroll-bound-sweep-gh200-mig && s=${LOCALDIR:-/tmp}/krn-sweep && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/unbounded all > $o/stack-unbounded.log 2>&1 && sh tests/hardware/stack.sh $s/b4096 all bounded-unroll > $o/stack-bounded.log 2>&1 && for n in 32768 16384 8192; do cp -r $s/b4096 $s/b$n && sed -i "s/^UNROLLED_OPERATIONS = 4096/UNROLLED_OPERATIONS = $n/" $s/b$n/src/krn/_internals/il/print/printer.py; grep -c "^UNROLLED_OPERATIONS = $n" $s/b$n/src/krn/_internals/il/print/printer.py; done; for side in unbounded b32768 b16384 b8192 b4096; do cd $s/$side && mkdir -p $o/sums-$side $o/loss-$side $o/instance-$side $o/group-$side && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 120 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_047_sum_over_a_dimension --bench-set batch=1000,dim1=1000,dim2=1000 --bench-places sm_90a --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/sums-$side/ --bench-session sweep:$side:1:0 > $o/sums-$side.log 2>&1; echo "sums $side exit $?"; PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 90 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_loss --bench-problem L1_094_mse_loss --bench-set batch=10000 --bench-places sm_90a --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/loss-$side/ --bench-session sweep:$side:1:1 > $o/loss-$side.log 2>&1; echo "loss $side exit $?"; PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 80 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization --bench-problem L1_034_instance_norm --bench-set batch=10 --bench-places sm_90a --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/instance-$side/ --bench-session sweep:$side:1:2 > $o/instance-$side.log 2>&1; echo "instance $side exit $?"; PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 80 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization --bench-problem L1_035_group_norm --bench-set batch=10 --bench-places sm_90a --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/group-$side/ --bench-session sweep:$side:1:3 > $o/group-$side.log 2>&1; echo "group $side exit $?"; done' '''

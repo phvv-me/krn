@@ -208,7 +208,8 @@ class _Matcher:
         for second in kernel_reductions(self.defs):
             if second.op is CombineOp.ADD and second.acc is None:
                 pair = self._softmax(second) or self._moments(second)
-                if pair is not None:
+                # Both results of the online fold use the same output coordinates.
+                if pair is not None and pair.first.keepdims == second.keepdims:
                     found.append(pair)
         return found
 

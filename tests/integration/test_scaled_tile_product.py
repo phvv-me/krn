@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Const, block, kernel, struct, zeros
+from krn import block, kernel, struct, zeros
 from krn import types as T
 from krn.errors import CaptureError, TargetError
 from krn.facts.targets import Dtype
@@ -21,9 +21,9 @@ PAIRS = (("e4m3", "e4m3"), ("e5m2", "e5m2"), ("e3m2", "e2m3"), ("e2m1", "e2m1"),
 
 @struct
 class Tiling:
-    bm: Const[int] = 64
-    bn: Const[int] = 64
-    bk: Const[int] = 64
+    bm: int = 64
+    bn: int = 64
+    bk: int = 64
 
 
 @kernel
@@ -75,23 +75,25 @@ def test_a_block_scaled_product_is_the_product_of_the_scaled_values_or_refused_b
     w, w_exponents, w_scales = operands(32, n, k, w_host)
     want = (decoded(a, a_exponents) @ decoded(w, w_exponents).T).astype(np.float32)
     for device in krn.devices():
-        arguments = [krn.tensor(x, device=device) for x in (a, a_scales, w, w_scales)]
-        instruction = device.target.matrix_scaled_instruction(CODES[left][1], CODES[right][1])
-        if instruction is None:
-            with pytest.raises(TargetError, match="block-scaled product"):
-                scaled_product[device](Tiling(), *arguments)
-            continue
-        out = scaled_product[device](Tiling(), *arguments).numpy()
-        np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device.target.arch}")
-        said = scaled_product.explain(Tiling(), *arguments).decisions
-        named = [why for _, what, why in said if what.startswith("instruction of the dot")]
-        assert len(named) == 1 and named[0].startswith(instruction), (device.target.arch, named)
+        with device:
+            arguments = [krn.tensor(x, device=device) for x in (a, a_scales, w, w_scales)]
+            instruction = device.target.matrix_scaled_instruction(CODES[left][1], CODES[right][1])
+            if instruction is None:
+                with pytest.raises(TargetError, match="block-scaled product"):
+                    scaled_product(Tiling(), *arguments)
+                continue
+            out = scaled_product(Tiling(), *arguments).numpy()
+            np.testing.assert_array_equal(out, want, err_msg=f"{left} by {right} on {device.target.arch}")
+            said = scaled_product.explain(Tiling(), *arguments).decisions
+            named = [why for _, what, why in said if what.startswith("instruction of the dot")]
+            assert len(named) == 1 and named[0].startswith(instruction), (device.target.arch, named)
 
 
 def test_a_block_scaled_operand_beside_a_plain_one_is_refused_by_name_on_every_device() -> None:
     a, _, a_scales = operands(41, 64, 64, ml_dtypes.float8_e4m3fn)
     w, _, w_scales = operands(42, 64, 64, ml_dtypes.float8_e4m3fn)
     for device in krn.devices():
-        arguments = [krn.tensor(x, device=device) for x in (a, a_scales, w, w_scales)]
-        with pytest.raises(CaptureError, match="a block-scaled product is"):
-            half_scaled_product[device](Tiling(), *arguments)
+        with device:
+            arguments = [krn.tensor(x, device=device) for x in (a, a_scales, w, w_scales)]
+            with pytest.raises(CaptureError, match="a block-scaled product is"):
+                half_scaled_product(Tiling(), *arguments)

@@ -1,0 +1,22 @@
+# Where a warm held launch's host time goes on GH200's Grace, layer by layer and step by step, with every diff that
+# waits for replicate 1 through hot-match, raises.diff and filled.diff applied. On gold the warm `each` call takes
+# about 5.5 us and its steps sum to it; on GH200 the same call took 11 to 15 us with held-form, twice gold's, and the
+# product plans' 12 to 22, so the steps that cost more on Grace name the next cut of the launch floor
+# (board-campaigns.md, the launch floor). The probes are floor-steps/hot_layers_probe.py (the whole call, `take`, the
+# pinned launch, the bare driver call through cuda-python and ctypes, a Python call of nothing) and
+# floor-steps/take_steps_probe.py (each step of `take` alone), each at 1 and 1,000 values, twice.
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-floor-steps"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:20:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-floor-steps"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/floor-steps"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/floor-steps && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && stack="held-form rows-grid line-tiles hot-views serial-scan between-replicates default-replay planned-contest rules-cleanup tile-cells max-extremum tensor-rank softmax-exact fold-in-place wide-lines line-offset gb10-clusters c2-scan c3-columns m3-host-words c4-flip staged-valid broadcast-view register-run affine-markstein fallback-warning lib-call product-plans trip-runs waves line-totals line-grid row-opening fresh-output held-failures tile-reads nvdisasm-silent factory-refusal replay-keys gold-regressions narrow-index index-affine stage-pad elements-unroll banks hot-match raises filled" && k=$s/krn-floor && rm -rf $k && mkdir -p $k/home && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && cd $k && for d in $stack; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done && for round in 1 2; do for n in 1 1000; do for probe in hot_layers take_steps; do HOME=$k/home PYTHONPATH=src timeout -k 10 240 python -W ignore tests/hardware/floor-steps/${probe}_probe.py $n > $o/$probe-$n-$round.log 2>&1; echo "$probe $n $round exit=$?"; done; done; done' '''

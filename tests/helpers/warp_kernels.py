@@ -81,17 +81,19 @@ def refused_by_name(device: Device, name: str, fn: Kernel, *arguments: np.ndarra
     """Asserts that launching `fn` on `device` is refused before any launch, by a refusal that names the collective,
     the target, the missing WARP_SHUFFLE and a way out. It is the expectation on a device without warp shuffles, never
     a skip."""
-    with pytest.raises(TargetError) as caught:
-        fn[device](*arguments, launch=launch)
-    message = str(caught.value)
-    assert name in message and device.target.arch in message and "WARP_SHUFFLE" in message, (device, message)
-    assert caught.value.instead, (device, message)
+    with device:
+        with pytest.raises(TargetError) as caught:
+            fn(*arguments, launch=launch)
+        message = str(caught.value)
+        assert name in message and device.target.arch in message and "WARP_SHUFFLE" in message, (device, message)
+        assert caught.value.instead, (device, message)
 
 
 def refused_on_one_lane(device: Device, name: str, fn: Kernel, *arguments: np.ndarray, launch: Blocks) -> None:
     """A warp collective on a device whose warp has one lane is refused by name before launch: the refusal names the
     collective and the target, and gives a way out. The CPU runs the same kernels over its own value, so it refuses
     them."""
-    with pytest.raises(TargetError, match=re.escape(name)) as caught:
-        fn[device](*arguments, launch=launch)
-    assert device.target.arch in str(caught.value) and caught.value.instead, str(caught.value)
+    with device:
+        with pytest.raises(TargetError, match=re.escape(name)) as caught:
+            fn(*arguments, launch=launch)
+        assert device.target.arch in str(caught.value) and caught.value.instead, str(caught.value)

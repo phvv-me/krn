@@ -14,10 +14,24 @@ from ..facts.opacity import OpaqueBehavior
 from ..facts.targets import Target
 from ..frontend.memory import Matrix, Tensor, Vector
 from ..runtime.api import Device, Stream
-from ..types.numbers.floating import FloatingPoint, fp
+from ..types.numbers.floating import (
+    FloatingPoint,
+    f4e2m1,
+    f6e2m3,
+    f6e3m2,
+    f8e3m4,
+    f8e4m3fn,
+    f8e4m3fnuz,
+    f8e5m2,
+    f8e5m2fnuz,
+    fp,
+)
 
 if TYPE_CHECKING:
     from ..la.sparse import N2M4, NM, Coo, Rows
+
+NARROW = frozenset({f4e2m1, f6e2m3, f6e3m2})  # floats of fewer than 8 bits, each value exact in f16
+EIGHT = frozenset({f8e5m2, f8e4m3fn, f8e4m3fnuz, f8e5m2fnuz, f8e3m4})  # floats of 8 bits, each value exact in f16
 
 
 class Op(StrEnum):

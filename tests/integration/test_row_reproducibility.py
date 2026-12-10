@@ -30,14 +30,15 @@ def bump_all(x: Vector[T.i32], out: Vector[T.i32]) -> None:
 def test_a_native_row_applies_only_under_native_on_every_device() -> None:
     x = np.arange(64, dtype=np.int32)
     for device in krn.devices():
-        portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
-        for mode, want in (
-            (Reproducibility.NATIVE, x + 2),
-            (Reproducibility.REPEATABLE, x + 1),
-            (Reproducibility.PORTABLE, x + 1),
-            (Reproducibility.NATIVE, x + 2),
-        ):
-            out = np.zeros_like(x)
-            with configure(reproducibility=mode, portable=portable):
-                bump_all[device](x, out, launch=Items(x.size))
-            np.testing.assert_array_equal(out, want, err_msg=f"{device.target.arch} under {mode}")
+        with device:
+            portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
+            for mode, want in (
+                (Reproducibility.NATIVE, x + 2),
+                (Reproducibility.REPEATABLE, x + 1),
+                (Reproducibility.PORTABLE, x + 1),
+                (Reproducibility.NATIVE, x + 2),
+            ):
+                out = np.zeros_like(x)
+                with configure(reproducibility=mode, portable=portable):
+                    bump_all(x, out, launch=Items(x.size))
+                np.testing.assert_array_equal(out, want, err_msg=f"{device.target.arch} under {mode}")

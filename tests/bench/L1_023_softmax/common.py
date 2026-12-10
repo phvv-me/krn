@@ -12,3 +12,9 @@ def reference(x: np.ndarray) -> np.ndarray:
         e = np.exp(v - v.max(axis=1, keepdims=True))
         out[lo : lo + 256] = e / e.sum(axis=1, keepdims=True)
     return out
+
+
+def prepare(dtype: str, inputs: tuple[np.ndarray, ...]):
+    from tests.bench.axis_operations.common import prepare as prepare_axis
+
+    return prepare_axis(dtype, inputs, function="softmax")

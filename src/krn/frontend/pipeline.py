@@ -3,7 +3,6 @@ from collections.abc import Callable, Sequence
 from enum import StrEnum, auto
 
 from .._internals.dataclass import node
-from ..facts.targets import Target
 from ..runtime.api import Device, Event, Stream
 from ..types.numbers.scalar import Scalar
 from .memory import Vector
@@ -85,7 +84,7 @@ class Latest[T](ABC):
     def put(self, item: T) -> None: ...
 
     @abstractmethod
-    async def get(self) -> T: ...
+    async def aget(self) -> T: ...
 
 
 class Place(StrEnum):
@@ -109,9 +108,9 @@ class Memory:
     can_map: bool = False
 
     @classmethod
-    def of(cls, target: Target) -> Memory:
-        """The default for a target: shared on Apple silicon and CPUs, discrete elsewhere unless facts say otherwise."""
-        return cls(shared=target.unified_memory, can_map=True)
+    def of(cls, device: Device) -> Memory:
+        """The memory of `device`, shared where its kernels read host memory in place (`Device.shares_host`)."""
+        return cls(shared=device.shares_host, can_map=True)
 
 
 def route(source: Place, destination: Place, memory: Memory, *, small: bool = False) -> Move:

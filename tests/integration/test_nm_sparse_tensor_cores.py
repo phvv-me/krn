@@ -74,11 +74,37 @@ def test_nm_product_refuses_targets_without_sparse_tensor_cores_by_name() -> Non
         assert device.target.arch in str(refusal.value), f"the refusal names {device.target.arch}"
 
 
+def test_nm_prune_preserves_zero_fills_in_nan_groups() -> None:
+    dense = np.ones((16, 32), dtype=np.float16)
+    dense[0, :8] = [3, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan]
+    sparse = NM.prune(krn.tensor(dense, device=krn.device()), N2M4)
+    np.testing.assert_array_equal(sparse.to_dense()[0, :8], [3, 0, 0, 0, 0, 0, 0, 0])
+
+
 def test_nm_from_dense_names_the_group_that_breaks_the_pattern() -> None:
     dense = reference_prune(integers(41, (M, K))).astype(np.float16)
     dense[5, 8:12] = [1, 2, 3, 0]
     with pytest.raises(ValueError, match="row 5 has 3 nonzero entries in columns 8 to 11"):
         NM.from_dense(krn.tensor(dense, device=krn.device()), N2M4)
+
+
+def test_pattern_compression_keeps_input_precision_and_breaks_ties_by_column() -> None:
+    a = np.array([[1.0, 1.0001, 1.0002, -1.0, -2.0, 2.0, 2.0, 1.0]], np.float32)
+    values, positions = N2M4.compress(a)
+    np.testing.assert_array_equal(positions, [[[1, 2], [0, 1]]])
+    np.testing.assert_array_equal(values, a[:, [1, 2, 4, 5]].reshape(1, 2, 2))
+    _, half_positions = N2M4.compress(a.astype(np.float16))
+    np.testing.assert_array_equal(half_positions[0, 0], [0, 1])
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+def test_pattern_compression_orders_adjacent_64_bit_magnitudes(dtype) -> None:
+    limit = np.iinfo(dtype).max
+    highest = -(limit + 1) if dtype is np.int64 else limit
+    dense = np.array([[limit - 2, limit - 1, highest, 1]], dtype=dtype)
+    values, positions = N2M4.compress(dense)
+    np.testing.assert_array_equal(positions, [[[1, 2]]])
+    np.testing.assert_array_equal(values[0, 0], dense[0, 1:3])
 
 
 def test_nm_prune_keeps_the_reference_and_decompresses_to_it() -> None:
@@ -225,3 +251,25 @@ def test_nm_product_repeats_on_one_loaded_kernel_and_reports_it_loaded() -> None
     first = nm_matmul(a, b_device).numpy()
     assert loaded(a, 128), "a launched product reports its kernel loaded, so a graph capture may record it"
     np.testing.assert_array_equal(nm_matmul(a, b_device).numpy(), first, err_msg="a second launch of the same kernel")
+
+
+def test_sparse_kernel_exports_a_shared_symbol_the_ptx_assembler_can_read() -> None:
+    import re
+
+    from llvmlite import binding as llvm
+
+    from krn._internals.nvvm import sparse_mma
+    from krn.compiler.dtypes import F16
+
+    ins = sparse_mma.instruction(F16, 2, 4, "sm_90a")
+    module = llvm.parse_assembly(sparse_mma.module(ins, sparse_mma.tiling(ins, 16, 8, 4096)))
+    module.verify()
+    llvm.initialize_all_targets()
+    llvm.initialize_all_asmprinters()
+    try:
+        target = llvm.Target.from_triple("nvptx64-nvidia-cuda")
+    except RuntimeError:
+        pytest.skip("this LLVM build has no NVPTX target")
+    ptx = target.create_target_machine(cpu="sm_90a", features="+ptx86").emit_assembly(module)
+    external = next(line for line in ptx.splitlines() if ".extern .shared" in line)
+    assert re.fullmatch(r"\s*\.extern \.shared \.align 16 \.b8 [a-zA-Z_][\w$]*\[\];", external)

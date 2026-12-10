@@ -1,0 +1,17 @@
+# Board 12's regular-g parts that ran out of their 26 minutes, passed over again with the plan's own sessions
+# (tests/hardware/board_batch.py with `again` and the labels: 109). Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-12.
+name = "krn-board12-gh200-krn-again"
+
+[defaults]
+target = "miyabi-g"
+queue = "regular-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board12-gh200-krn-109-again"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board12/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board12/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board12 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree unwaited-settle > $o/logs/109.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_068_conv_transpose3d_square_input_asymmetric_kernel) or (L1_069_conv_transpose2d_asymmetric_input_asymmetric_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board12:krn:1:21' '''
+

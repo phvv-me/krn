@@ -17,7 +17,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Blocks, Vector, atomic, block, kernel, shared_array, targets, thread
+from krn import Blocks, atomic, block, kernel, shared_array, targets, thread
 from krn import types as T
 from krn.debug import capture
 from krn.errors import CaptureError
@@ -29,7 +29,7 @@ BINS = 8
 
 
 @kernel
-def block_histogram(values: Vector[T.u32], counts: Vector[T.u32]) -> None:
+def block_histogram(values, counts) -> None:
     bins = shared_array(T.u32, 8)
     t = thread.index().x
     if t < 8:
@@ -45,7 +45,7 @@ def block_histogram(values: Vector[T.u32], counts: Vector[T.u32]) -> None:
 
 
 @kernel
-def system_on_shared(x: Vector[T.u32], out: Vector[T.u32]) -> None:
+def system_on_shared(x, out) -> None:
     tile = shared_array(T.u32, 8)
     t = thread.index().x
     tile[t] = x[t]
@@ -71,7 +71,7 @@ def main() -> None:
     rng = np.random.default_rng(0)
     values = rng.integers(0, BINS, 1000, dtype=np.uint32)
     counts = np.zeros(BINS, np.uint32)
-    block_histogram[device](values, counts, launch=Blocks(1, threads=THREADS))
+    block_histogram(values, counts, launch=Blocks(1, threads=THREADS))
     want = np.bincount(values, minlength=BINS).astype(np.uint32)
     np.testing.assert_array_equal(counts, want)
     log.info("%s block scope on shared memory: 1000 values in %d bins equal numpy's bincount", level, BINS)

@@ -26,6 +26,8 @@ def conv1d_kernel(out_ptr, x_ptr, w_ptr, n_out, TAPS: tl.constexpr, BLOCK: tl.co
 
 
 def conv1d(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    if x.shape[0] < w.shape[0]:
+        return x[:0]
     n_out = x.numel() - w.numel() + 1
     out = x.new_empty(n_out)
     conv1d_kernel[(triton.cdiv(n_out, BLOCK),)](out, x, w, n_out, TAPS=w.numel(), BLOCK=BLOCK)

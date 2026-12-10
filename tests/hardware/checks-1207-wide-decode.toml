@@ -1,0 +1,14 @@
+# The block-scaled decode on Grace past 2**31 and at board 10's L1_094 size, in board 10's tree and in d.
+name = "krn-check-1207-wide-decode"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:30:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-1207-wide-decode"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/wide-decode"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/wide-decode && s=${LOCALDIR:-/tmp}/krn-wd2 && mkdir -p $p && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-wd2-$PBS_JOBID && mkdir -p $s/home; }; } && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/b10 carry-homes > $p/stack-b10.log 2>&1 && sh tests/hardware/stack.sh $s/d all item-digits products-chunks > $p/stack-d.log 2>&1 && for t in b10 d; do for n in 2147487744 3276800000; do (cd $s/$t && PYTHONPATH=src:. timeout -k 10 400 python -X faulthandler $r/tests/hardware/wide_decode.py cpu $n > $p/decode-$t-$n.log 2>&1; echo "exit $?" >> $p/decode-$t-$n.log); done; done; case $s in /work/*) rm -rf $s;; esac; echo done' '''

@@ -1,14 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-import pytest
 
 import krn
 from krn import Items, Vector, items, kernel
 from krn import types as T
 from krn._devices.allocation import Provider
-from krn.errors import TargetError
-from krn.facts.targets import CPU
 from krn.runtime.host import Device, Graph
 
 N = 1 << 20
@@ -16,13 +13,13 @@ N = 1 << 20
 
 @kernel
 def affine(x: Vector[T.f32], y: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = 2.0 * x[i] + 1.0
 
 
 @kernel
 def square(y: Vector[T.f32], z: Vector[T.f32]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         z[i] = y[i] * y[i]
 
 
@@ -51,10 +48,6 @@ def test_graph_capture_on_one_thread_and_a_launch_on_another_each_match_numpy_on
     host_x, host_other = (rng.standard_normal(N).astype(np.float32) for _ in range(2))
     for device in krn.devices():
         x, z = krn.tensor(host_x, device=device), krn.empty(N, dtype=T.f32, device=device)
-        if isinstance(device.target, CPU):
-            with pytest.raises(TargetError, match="records no graph yet"):
-                _capture(device, x, z)
-            continue
         other_in, other_out = krn.tensor(host_other, device=device), krn.empty(N, dtype=T.f32, device=device)
         launch = device.launcher(affine, Items(N))
         with ThreadPoolExecutor(max_workers=2) as pool:

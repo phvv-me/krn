@@ -19,12 +19,13 @@ def test_a_library_struct_imported_by_its_absolute_name_is_an_argument_on_every_
     valid = np.array([0b11111], np.uint32)
     want = np.array([len(row) for row in rows], np.uint32)
     for device in krn.devices():
-        s = Strings(
-            chars=krn.tensor(chars, device=device),
-            offsets=krn.tensor(offsets, device=device),
-            valid=krn.tensor(valid, device=device),
-            rows=u32(len(rows)),
-        )
-        out = np.zeros(len(rows), np.uint32)
-        row_bytes[device](s, out)
-        np.testing.assert_array_equal(out, want, err_msg=f"row lengths on {device}")
+        with device:
+            s = Strings(
+                chars=krn.tensor(chars, device=device),
+                offsets=krn.tensor(offsets, device=device),
+                valid=krn.tensor(valid, device=device),
+                rows=u32(len(rows)),
+            )
+            out = np.zeros(len(rows), np.uint32)
+            row_bytes(s, out)
+            np.testing.assert_array_equal(out, want, err_msg=f"row lengths on {device}")

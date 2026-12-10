@@ -26,91 +26,91 @@ ROWS = (
 
 @kernel
 def erf_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.erf(x[i])
 
 
 @kernel
 def erfc_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.erfc(x[i])
 
 
 @kernel
 def expm1_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.expm1(x[i])
 
 
 @kernel
 def log1p_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log1p(x[i])
 
 
 @kernel
 def rsqrt_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.rsqrt(x[i])
 
 
 @kernel
 def asin_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.asin(x[i])
 
 
 @kernel
 def acos_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.acos(x[i])
 
 
 @kernel
 def atan_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.atan(x[i])
 
 
 @kernel
 def erfinv_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.erfinv(x[i])
 
 
 @kernel
 def erfcinv_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.erfcinv(x[i])
 
 
 @kernel
 def erfcx_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.erfcx(x[i])
 
 
 @kernel
 def atan2_each(y: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         out[i] = math.atan2(y[i], x[i])
 
 
 @kernel
 def hypot_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.hypot(x[i], y[i])
 
 
 @kernel
 def fmod_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.fmod(x[i], y[i])
 
 
 @kernel
 def nextafter_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.nextafter(x[i], y[i])
 
 
@@ -142,30 +142,32 @@ def test_every_row_the_catalog_lists_has_a_kernel_here() -> None:
 
 def test_unary_functions_match_the_reference_on_every_device() -> None:
     for device in krn.devices():
-        for name, (kernel_fn, reference, sample) in UNARY.items():
-            x = sample.astype(np.float32)
-            out = np.zeros_like(x)
-            kernel_fn[device](x, out, launch=Items(x.shape[0]))
-            np.testing.assert_allclose(
-                out,
-                reference(x.astype(np.float64)).astype(np.float32),
-                rtol=2e-5,
-                atol=2e-6,
-                err_msg=f"{name} on {device.target.arch}",
-            )
+        with device:
+            for name, (kernel_fn, reference, sample) in UNARY.items():
+                x = sample.astype(np.float32)
+                out = np.zeros_like(x)
+                kernel_fn(x, out, launch=Items(x.shape[0]))
+                np.testing.assert_allclose(
+                    out,
+                    reference(x.astype(np.float64)).astype(np.float32),
+                    rtol=2e-5,
+                    atol=2e-6,
+                    err_msg=f"{name} on {device.target.arch}",
+                )
 
 
 def test_binary_functions_match_the_reference_on_every_device() -> None:
     for device in krn.devices():
-        for name, (kernel_fn, reference, first, second) in BINARY.items():
-            a = first.astype(np.float32)
-            b = second.astype(np.float32)
-            out = np.zeros_like(a)
-            kernel_fn[device](a, b, out, launch=Items(a.shape[0]))
-            np.testing.assert_allclose(
-                out,
-                reference(a.astype(np.float64), b.astype(np.float64)).astype(np.float32),
-                rtol=2e-5,
-                atol=2e-6,
-                err_msg=f"{name} on {device.target.arch}",
-            )
+        with device:
+            for name, (kernel_fn, reference, first, second) in BINARY.items():
+                a = first.astype(np.float32)
+                b = second.astype(np.float32)
+                out = np.zeros_like(a)
+                kernel_fn(a, b, out, launch=Items(a.shape[0]))
+                np.testing.assert_allclose(
+                    out,
+                    reference(a.astype(np.float64), b.astype(np.float64)).astype(np.float32),
+                    rtol=2e-5,
+                    atol=2e-6,
+                    err_msg=f"{name} on {device.target.arch}",
+                )

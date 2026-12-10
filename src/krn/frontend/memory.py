@@ -1,25 +1,43 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum, auto
+from operator import index
 from types import CapsuleType
-from typing import TYPE_CHECKING, NoReturn, Protocol, overload, runtime_checkable
+from typing import TYPE_CHECKING, NoReturn, Protocol, SupportsIndex, overload, runtime_checkable
 from typing import Literal as L
 
-from ..quantization import BlockFormat
-from ..types.numbers.floating import FloatingPoint, Selector, f32
-from ..types.numbers.integer import Integer, i32, u8
+from ..types.numbers.floating import FloatingPoint, Selector
+from ..types.numbers.integer import Integer, i32
 from ..types.numbers.scalar import Scalar
 from .declarations import intercepted_by_capture
-from .records import AUTO, Auto, Const, struct
+from .records import AUTO, Auto
 from .tensor import Tensor
 from .tile import Rank, Tile
 
 if TYPE_CHECKING:
     from ..runtime.api import Device
 
+type Shape = SupportsIndex | Iterable[SupportsIndex]
 type DeviceArg = Device | int | str | None
 
 HOST_FACTORIES: dict[str, Callable[..., Tensor]] = {}
+
+
+def shape_dims(shape: Shape) -> tuple[int, ...]:
+    """Read concrete host extents from an integer or an iterable of integers."""
+    if isinstance(shape, str | bytes | bytearray):
+        raise TypeError("a tensor shape takes integer extents")
+    if not isinstance(shape, tuple) and isinstance(shape, SupportsIndex):
+        try:
+            shape = (index(shape),)
+        except TypeError:
+            # NumPy arrays implement both protocols. Only an integer scalar has an index.
+            if not isinstance(shape, Iterable):
+                raise
+    dims = tuple(map(index, shape))
+    if any(extent < 0 for extent in dims):
+        raise ValueError("a tensor shape requires nonnegative extents")
+    return dims
 
 
 def kernel_form_on_host(name: str, form: str, host: str) -> TypeError:
@@ -29,13 +47,6 @@ def kernel_form_on_host(name: str, form: str, host: str) -> TypeError:
         f"`{name}({form})` makes a register tile or a returned array inside a @kernel function; "
         f"on the host, call `{host}`"
     )
-
-
-class QTile[F: BlockFormat, R: Rank = Rank]:
-    """A tile of block-scaled codes: the type sketch of the block-scaled operations, which are not built. They wait for
-    #quant-products, and the class folds into `Tile` with the element formats (CONTRIBUTING rule 46)."""
-
-    fmt: F
 
 
 @runtime_checkable
@@ -56,17 +67,6 @@ class SupportsDLPack(Protocol):
 type Vector[E: Scalar, N = int] = Tensor[E, L[1]]
 type Matrix[E: Scalar, R = int, C = int] = Tensor[E, L[2]]
 type Tensor3[E: Scalar, A = int, B = int, C = int] = Tensor[E, L[3]]
-
-
-@struct
-class QMatrix[F: BlockFormat]:
-    """Packed codes and scales of a matrix whose blocks run along its contraction axis."""
-
-    fmt: Const[F]
-    shape: tuple[int, int]
-    codes: Matrix[u8]
-    scales: Matrix[u8]
-    tensor_scale: Vector[f32]
 
 
 class Space(StrEnum):
@@ -98,16 +98,18 @@ type SpaceName = L["global", "registers", "shared", "tensor_memory", "local", "c
 
 
 @overload
-def empty[E: Scalar](shape: int, dtype: type[E] | None = None, *, device: DeviceArg = None) -> Tensor[E, L[1]]: ...
+def empty[E: Scalar](
+    shape: SupportsIndex, dtype: type[E] | None = None, *, device: DeviceArg = None
+) -> Tensor[E, L[1]]: ...
 @overload
 def empty[E: Scalar, R: Rank](
-    shape: tuple[int, ...], dtype: type[E] | None = None, *, device: DeviceArg = None
+    shape: Iterable[SupportsIndex], dtype: type[E] | None = None, *, device: DeviceArg = None
 ) -> Tensor[E, R]: ...
-def empty(shape: int | tuple[int, ...], dtype: type[Scalar] | None = None, *, device: DeviceArg = None) -> Tensor:
+def empty(shape: Shape, dtype: type[Scalar] | None = None, *, device: DeviceArg = None) -> Tensor:
     """A returned array of a kernel body: `out = empty(x.shape, dtype=T.f32)` is planned by the host for each launch and
     filled by the body, which writes each element once. `dtype` is optional: the first typed store gives it otherwise.
     """
-    if not isinstance(shape, int | tuple):
+    if isinstance(shape, type | Selector):
         raise kernel_form_on_host("empty", "dtype, shape", "krn.empty(shape, dtype=..., device=...)")
     return HOST_FACTORIES["empty"](shape, dtype=dtype, device=device)
 
@@ -142,10 +144,10 @@ def zeros[R: Rank](
 ) -> Tile[FloatingPoint, R]: ...
 @overload
 def zeros[E: Scalar, R: Rank](
-    shape: int | tuple[int, ...], /, *, dtype: type[E] | None = None, device: DeviceArg = None
+    shape: Shape, /, *, dtype: type[E] | None = None, device: DeviceArg = None
 ) -> Tensor[E, R]: ...
 def zeros(
-    shape_or_dtype: type[Scalar] | Selector | int | tuple[int, ...],
+    shape_or_dtype: type[Scalar] | Selector | Shape,
     /,
     *extent: int,
     space: Space | SpaceName = Space.REGISTERS,
@@ -154,14 +156,14 @@ def zeros(
 ) -> Tile | Tensor:
     """A tile of zeros in a kernel body; the dtype may be a type or a selector such as `acc(f16)` or `fp.mmax(16)`, or
     left out (`zeros(64, 64)`) for an accumulator that its first accumulation types."""
-    if not isinstance(shape_or_dtype, int | tuple) or extent or space != Space.REGISTERS:
+    if isinstance(shape_or_dtype, type | Selector) or extent or space != Space.REGISTERS:
         raise kernel_form_on_host("zeros", "dtype, *extent", "krn.zeros(shape, dtype=..., device=...)")
     return HOST_FACTORIES["zeros"](shape_or_dtype, dtype=dtype, device=device)
 
 
 @overload
 def full[E: Scalar, R: Rank](
-    shape_or_dtype: int | tuple[int, ...],
+    shape_or_dtype: Shape,
     value: bool | int | float,
     *,
     dtype: type[E] | None = None,
@@ -176,7 +178,7 @@ def full[R: Rank](
     shape_or_dtype: Selector, value: float, *extent: int, space: Space | SpaceName = Space.REGISTERS
 ) -> Tile[FloatingPoint, R]: ...
 def full(
-    shape_or_dtype: type[Scalar] | Selector | int | tuple[int, ...],
+    shape_or_dtype: type[Scalar] | Selector | Shape,
     value: bool | int | float,
     *extent: int,
     space: Space | SpaceName = Space.REGISTERS,
@@ -184,7 +186,7 @@ def full(
     device: DeviceArg = None,
 ) -> Tile | Tensor:
     """A tile of `value`, a Python number converted to the dtype with its range check, in registers or shared memory."""
-    if not isinstance(shape_or_dtype, int | tuple) or extent or space != Space.REGISTERS:
+    if isinstance(shape_or_dtype, type | Selector) or extent or space != Space.REGISTERS:
         raise kernel_form_on_host("full", "dtype, value, *extent", "krn.full(shape, value, dtype=..., device=...)")
     return HOST_FACTORIES["full"](shape_or_dtype, value, dtype=dtype, device=device)
 
@@ -214,9 +216,9 @@ def eye(
     return HOST_FACTORIES["eye"](dtype_or_rows, rows_or_cols, dtype=dtype, device=device)
 
 
-def copy[T: Scalar, R: Rank](source: Tile[T, R]) -> NoReturn:
-    """Issue the load of a slice without waiting for it: `a_next = copy(a[rows, ks])`, then `await a_next`."""
-    raise TypeError("copy issues an asynchronous load inside a @kernel function; async kernels are not lowered yet")
+def acopy[T: Scalar, R: Rank](source: Tile[T, R]) -> NoReturn:
+    """Issue the load of a slice without waiting for it: `a_next = acopy(a[rows, ks])`, then `await a_next`."""
+    raise TypeError("acopy issues an asynchronous load inside a @kernel function; async kernels are not lowered yet")
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,7 @@ from cuda.pathfinder import find_nvidia_header_directory
 
 from ...errors import CompileFailure, first_message
 from ..nvvm import header_calls
+from ..nvvm.flags import LATEST_IR
 from ..nvvm.header_calls import SYMBOL
 
 type Functions = tuple[tuple[str, str], ...]
@@ -97,7 +98,7 @@ def wrapper_ir(arch: str, functions: Functions) -> bytes:
 
 def linked(arch: str, kernel: bytes, functions: Functions) -> str:
     """The PTX of a kernel's link-time IR with the header functions it calls optimized into it."""
-    options = [f"-arch={arch}", "-lto", "-nvvm-latest", "-ptx"]
+    options = [f"-arch={arch}", "-lto", LATEST_IR, "-ptx"]
     handle = nvjitlink.create(len(options), options)
     try:
         by_header = {header_calls.named(symbol)[0]: [] for _, symbol in functions}

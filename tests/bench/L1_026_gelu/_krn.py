@@ -1,4 +1,4 @@
-"""KernelBench level 1, problem 26 in krn, the written-kernel route: the exact GELU on tiles of `TILE` a block. The
+"""KernelBench level 1, problem 26 in krn: the exact GELU on tiles of `TILE` a block. The
 helper computes 0.5 x (1 + erf(x / sqrt 2)), the formula of torch and CuPy, in the accumulator type `acc` (f32 here),
 and rounds once to the element type. The 8-bit floats take the specialization, which reads `math.gelu` from its table.
 Either body is one expression of the tile's loads, so each lane moves 16 bytes of a row with one vector load and one
@@ -9,6 +9,7 @@ from kbench import setup
 
 import krn
 from krn import Matrix, T, Tile, Tiles, block, kernel, math
+from tests.bench.common.py.elementwise import check_packed
 
 ROWS = 4
 COLUMNS = 1024
@@ -36,6 +37,9 @@ def gelu[E: T.fp, A: T.fp](x: Matrix[E], y: Matrix[E], acc: type[A]) -> None:
 
 @setup
 def check(data, bench, device):
+    if data.encoded:
+        check_packed(data, bench, device, math.gelu)
+        return
     (x,) = data.inputs
     held = krn.tensor(x, device=device)
     y = krn.empty(x.shape, dtype=held.dtype, device=device)

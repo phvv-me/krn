@@ -12,11 +12,11 @@ def doubled_here(x: float) -> float:
 
 @kernel
 def entry_same_module(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = doubled_here(x[i])
 
 
 @kernel
 def entry_imported(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = imported_doubled(x[i])

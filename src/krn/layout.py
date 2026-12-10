@@ -12,6 +12,7 @@ from ._internals.budget import SPECIALIZATIONS
 from ._internals.dataclass import Record, value
 from .errors import LayoutError
 from .frontend.memory import Tensor
+from .runtime.permission import check_write
 
 if TYPE_CHECKING:
     from .runtime.api import HostArgument
@@ -114,6 +115,19 @@ def _classify(shape: tuple[int, ...], byte_strides: tuple[int, ...], itemsize: i
             for extent, stride in zip(shape, byte_strides, strict=True)
         ),
     )
+
+
+def product_shape(left: Tensor, right: Tensor, out: Tensor | None = None) -> tuple[int, ...]:
+    """The product shape, checking any supplied destination before a library can write to it."""
+    a, b = left.shape, right.shape
+    if min(len(a), len(b)) < 2 or a[:-2] != b[:-2] or a[-1] != b[-2]:
+        raise ValueError(f"matmul needs the same leading axes and matching inner extents, got {a} and {b}")
+    shape = (*a[:-1], b[-1])
+    if out is not None:
+        if out.shape != shape:
+            raise ValueError(f"matmul requires an output of shape {shape}, got {out.shape}")
+        check_write("out", out.permission, out.device.target.arch)
+    return shape
 
 
 def layout_of(argument: np.ndarray | Tensor) -> Layout:

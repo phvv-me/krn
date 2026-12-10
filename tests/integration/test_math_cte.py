@@ -31,7 +31,7 @@ EXACT: dict[str, Callable[[], mpmath.mpf]] = {
 
 @kernel
 def scaled[F: T.fp](x: Vector[F], out: Vector[F], bare: Vector[F], places: Vector[T.u64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * cte.log2e[x.dtype]
         bare[i] = x[i] * cte.log2e
         places[i] = cte.ln2.scaled(62)
@@ -57,8 +57,9 @@ def test_a_scaled_constant_is_the_exact_value_times_a_power_of_two_as_an_integer
 def test_a_kernel_reads_a_constant_in_the_type_of_its_operand_on_every_device(dtype: type[T.fp], grid: Grid) -> None:
     x = np.ones(3, grid)
     for device in krn.devices():
-        out, bare, places = np.zeros(3, grid), np.zeros(3, grid), np.zeros(3, np.uint64)
-        scaled[device](x, out, bare, places)
-        assert (out == grid(cte.log2e[dtype].value)).all(), (device.target.arch, grid.__name__, out)
-        assert (bare == out).all(), (device.target.arch, grid.__name__, bare)
-        assert (places == cte.ln2.scaled(62)).all(), (device.target.arch, places)
+        with device:
+            out, bare, places = np.zeros(3, grid), np.zeros(3, grid), np.zeros(3, np.uint64)
+            scaled(x, out, bare, places)
+            assert (out == grid(cte.log2e[dtype].value)).all(), (device.target.arch, grid.__name__, out)
+            assert (bare == out).all(), (device.target.arch, grid.__name__, bare)
+            assert (places == cte.ln2.scaled(62)).all(), (device.target.arch, places)

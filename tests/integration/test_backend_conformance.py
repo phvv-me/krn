@@ -45,31 +45,30 @@ def named_refusal(error: TargetError) -> None:
 def launches(device: krn.host.Device) -> dict[str, Callable[[], None]]:
     """One launch per kernel on `device`, each checking its own result against NumPy. Integer-valued operands keep the
     reduction and the GEMM exact in float32, so their checks are equalities."""
-    rng = np.random.default_rng(23)
-    x = rng.uniform(-4.0, 4.0, 64).astype(np.float32)
-    ints = rng.integers(-3, 4, 64).astype(np.float32)
-    a = rng.integers(-3, 4, (16, 16)).astype(np.float32)
-    b = rng.integers(-3, 4, (16, 16)).astype(np.float32)
+    with device:
+        rng = np.random.default_rng(23)
+        x = rng.uniform(-4.0, 4.0, 64).astype(np.float32)
+        ints = rng.integers(-3, 4, 64).astype(np.float32)
+        a = rng.integers(-3, 4, (16, 16)).astype(np.float32)
+        b = rng.integers(-3, 4, (16, 16)).astype(np.float32)
 
-    def run_affine() -> None:
-        out = krn.empty(64, dtype=T.f32, device=device)
-        affine[device](krn.tensor(x, device=device), out)
-        np.testing.assert_allclose(out.numpy(), x * 2.0 + 1.0, rtol=1e-6, err_msg=f"affine on {device}")
+        def run_affine() -> None:
+            out = krn.empty(64, dtype=T.f32, device=device)
+            affine(krn.tensor(x, device=device), out)
+            np.testing.assert_allclose(out.numpy(), x * 2.0 + 1.0, rtol=1e-6, err_msg=f"affine on {device}")
 
-    def run_reduction() -> None:
-        total = krn.empty(1, dtype=T.f32, device=device)
-        reduction[device](krn.tensor(ints, device=device), total, launch=Blocks(1, threads=REDUCTION_THREADS))
-        assert total.numpy()[0] == ints.sum(), f"reduction on {device}"
+        def run_reduction() -> None:
+            total = krn.empty(1, dtype=T.f32, device=device)
+            reduction(krn.tensor(ints, device=device), total, launch=Blocks(1, threads=REDUCTION_THREADS))
+            assert total.numpy()[0] == ints.sum(), f"reduction on {device}"
 
-    def run_gemm() -> None:
-        product = krn.empty((16, 16), dtype=T.f32, device=device)
-        gemm[device](
-            krn.tensor(a, device=device), krn.tensor(b, device=device), product, launch=Tiles((16, 16), (16, 16))
-        )
-        exact = (a.astype(np.float64) @ b.astype(np.float64)).astype(np.float32)
-        np.testing.assert_array_equal(product.numpy(), exact, err_msg=f"gemm on {device}")
+        def run_gemm() -> None:
+            product = krn.empty((16, 16), dtype=T.f32, device=device)
+            gemm(krn.tensor(a, device=device), krn.tensor(b, device=device), product, launch=Tiles((16, 16), (16, 16)))
+            exact = (a.astype(np.float64) @ b.astype(np.float64)).astype(np.float32)
+            np.testing.assert_array_equal(product.numpy(), exact, err_msg=f"gemm on {device}")
 
-    return {"affine": run_affine, "reduction": run_reduction, "gemm": run_gemm}
+        return {"affine": run_affine, "reduction": run_reduction, "gemm": run_gemm}
 
 
 def captures(device: krn.host.Device) -> dict[str, IrKernel]:

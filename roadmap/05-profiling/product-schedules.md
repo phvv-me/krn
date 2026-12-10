@@ -158,6 +158,12 @@ cell by name (MPS has no bfloat16 or 8-bit product, the engine multiplies in flo
 last three columns are krn's fastest route, the fastest competitor and the second over the first (below 1 krn is
 behind).
 
+A later M4 Pro FP16 sweep checked 18 square and rectangular shapes with the same resident inputs.
+In sustained runs the shared 4,096-square product gave 2.11× and 2.22× against MLX. At 1,024 square
+the selected split won one sustained run and lost the other. The attention-block experiment
+measures which projection gains survive synchronization and the downstream GPU operations.
+[Shape sweep and end-to-end comparison](../../evidence/bench/leaderboard/m4-attention-width/results.md)
+
 float16:
 
 | shape (m, k, n) | krn | krn_autotune | krn_library | krn_mps | krn_npu | mlx | mps | mpsgraph | torch | best krn | best other | krn over other |

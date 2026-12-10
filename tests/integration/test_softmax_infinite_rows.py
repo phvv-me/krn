@@ -24,14 +24,15 @@ def test_a_row_with_one_or_several_positive_infinities_raises_value_error_on_eve
         x = base.copy()
         x[1, list(columns)] = np.inf
         for device in krn.devices():
-            with pytest.raises(ValueError, match=r"row with a \+inf score"):
-                softmax_f32[device](x, np.zeros_like(x))
+            with device, pytest.raises(ValueError, match=r"row with a \+inf score"):
+                softmax_f32(x, np.zeros_like(x))
                 device.sync()
 
 
 def test_an_empty_query_batch_returns_an_empty_array_on_every_device() -> None:
     x = np.zeros((0, 8), np.float32)
     for device in krn.devices():
-        out = np.zeros((0, 8), np.float32)
-        softmax_eight[device](x, out, launch=Tiles(x.shape, (4, 8)))
-        assert out.shape == (0, 8), str(device.target.arch)
+        with device:
+            out = np.zeros((0, 8), np.float32)
+            softmax_eight(x, out, launch=Tiles(x.shape, (4, 8)))
+            assert out.shape == (0, 8), str(device.target.arch)

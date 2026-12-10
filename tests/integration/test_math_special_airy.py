@@ -31,7 +31,7 @@ AXIS = GRID.astype(np.float32)
 
 @kernel
 def airy_each[F: T.fp](x: Vector[F], ai: Vector[F], aip: Vector[F], bi: Vector[F], bip: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         a, ap, b, bp = math.airy(x[i])
         ai[i] = a
         aip[i] = ap
@@ -41,7 +41,7 @@ def airy_each[F: T.fp](x: Vector[F], ai: Vector[F], aip: Vector[F], bi: Vector[F
 
 @kernel
 def airye_each[F: T.fp](x: Vector[F], ai: Vector[F], aip: Vector[F], bi: Vector[F], bip: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         a, ap, b, bp = math.airye(x[i])
         ai[i] = a
         aip[i] = ap
@@ -51,7 +51,7 @@ def airye_each[F: T.fp](x: Vector[F], ai: Vector[F], aip: Vector[F], bi: Vector[
 
 @kernel
 def airy_ai_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.airy_ai(x[i])
 
 
@@ -105,9 +105,10 @@ def _assert_within(x: np.ndarray, got: np.ndarray, want: np.ndarray, bounds, lab
 
 
 def _run(kern, device, x: np.ndarray, dtype) -> tuple[np.ndarray, ...]:
-    outs = tuple(np.zeros(x.size, dtype) for _ in range(4))
-    kern[device](x.astype(dtype), *outs, launch=Items(x.size))
-    return outs
+    with device:
+        outs = tuple(np.zeros(x.size, dtype) for _ in range(4))
+        kern(x.astype(dtype), *outs, launch=Items(x.size))
+        return outs
 
 
 def _checked_grid(scaled: bool, dtype) -> tuple[np.ndarray, tuple[np.ndarray, ...]]:
@@ -148,12 +149,13 @@ def test_airy_functions_on_every_device(scaled: bool) -> None:
 
 def test_airy_ai_matches_airy_on_every_device() -> None:
     for device in krn.devices():
-        dtype = np.float32 if device.target.no_float64 else np.float64
-        x64, want = _checked_grid(False, dtype)
-        out = np.zeros(x64.size, dtype)
-        airy_ai_each[device](x64.astype(dtype), out, launch=Items(x64.size))
-        bounds = _float32_bound(x64, derivative=False) if dtype == np.float32 else _float64_bound(x64)
-        _assert_within(x64, out, want[0], bounds, f"airy_ai on {device.target.arch}")
+        with device:
+            dtype = np.float32 if device.target.no_float64 else np.float64
+            x64, want = _checked_grid(False, dtype)
+            out = np.zeros(x64.size, dtype)
+            airy_ai_each(x64.astype(dtype), out, launch=Items(x64.size))
+            bounds = _float32_bound(x64, derivative=False) if dtype == np.float32 else _float64_bound(x64)
+            _assert_within(x64, out, want[0], bounds, f"airy_ai on {device.target.arch}")
 
 
 def test_airy_edges_on_every_device() -> None:

@@ -19,7 +19,7 @@ def unpack_u8x4(
     d: Vector[T.f32],
     repacked: Vector[T.u8x4],
 ) -> None:
-    for i in items(words.shape[0]):
+    for i in items(words):
         p, q, r, s = math.unpack(words[i])
         a[i] = p.to(T.f32)
         b[i] = q.to(T.f32)
@@ -37,7 +37,7 @@ def unpack_i8x4(
     d: Vector[T.f32],
     repacked: Vector[T.i8x4],
 ) -> None:
-    for i in items(words.shape[0]):
+    for i in items(words):
         p, q, r, s = math.unpack(words[i])
         a[i] = p.to(T.f32)
         b[i] = q.to(T.f32)
@@ -50,8 +50,9 @@ UNPACKS = ((unpack_u8x4, T.u8x4), (unpack_i8x4, T.i8x4))
 
 
 def _unpack(source, outs, device):
-    for (kernel_fn, _), columns in zip(UNPACKS, outs, strict=True):
-        kernel_fn[device](source, *columns)
+    with device:
+        for (kernel_fn, _), columns in zip(UNPACKS, outs, strict=True):
+            kernel_fn(source, *columns)
 
 
 @setup

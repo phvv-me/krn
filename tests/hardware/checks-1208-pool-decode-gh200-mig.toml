@@ -1,0 +1,18 @@
+# What an items loop over three axes pays to find its indices on the GH200's card: the kept PTX of L1_042's pooling
+# (PBS 4433257) divides each output's index twice and takes one remainder, all in 64 bits, by extents read at run time.
+# tests/hardware/pool_forms.py on a quarter node, twice, with the forms that divide the index out in the kernel by
+# 64-bit arguments, by 32-bit arguments and by literals, the kernels kept in the first pass. Written on December 8,
+# 2026; roadmap/05-profiling/board-campaigns.md#board-19.
+name = "krn-check-1208-pool-decode-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:15:00"
+
+[[jobs]]
+name = "krn-check-1208-pool-decode-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/pool-decode-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/pool-decode-gh200-mig && s=${LOCALDIR:-/tmp}/krn-pool-decode && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in 1 2; do K=; [ $pass = 1 ] && K=$o/kept; KEEP=$K PYTHONPATH=src:. timeout -k 10 300 python $r/tests/hardware/pool_forms.py gpu 64 100 > $o/forms-64-$pass.log 2>&1; echo "pass $pass exit $?"; grep "us a call" $o/forms-64-$pass.log | cut -c1-200; done' '''

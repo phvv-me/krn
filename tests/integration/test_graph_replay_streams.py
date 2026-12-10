@@ -1,11 +1,8 @@
 import numpy as np
-import pytest
 
 import krn
 from krn import Vector, host, items, kernel
 from krn import types as T
-from krn.errors import TargetError
-from krn.facts.targets import CPU
 
 N = 1 << 16
 REPLAYS = 5
@@ -13,19 +10,19 @@ REPLAYS = 5
 
 @kernel
 def assign(src: Vector[T.f32], dst: Vector[T.f32]) -> None:
-    for i in items(src.shape[0]):
+    for i in items(src):
         dst[i] = src[i]
 
 
 @kernel
 def affine(x: Vector[T.f32], y: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = 2.0 * x[i] + 1.0
 
 
 @kernel
 def square(y: Vector[T.f32], z: Vector[T.f32]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         z[i] = y[i] * y[i]
 
 
@@ -62,10 +59,6 @@ def test_each_replay_is_bitwise_the_first_launch_and_the_reference_on_every_devi
             krn.empty(N, dtype=T.f32, device=device),
             krn.empty(N, dtype=T.f32, device=device),
         )
-        if isinstance(device.target, CPU):
-            with pytest.raises(TargetError, match="records no graph yet"):
-                device.graph(chain, x, y, z)
-            continue
         chain(x, y, z)
         launched = z.numpy().copy()
         np.testing.assert_allclose(launched, _reference(first), rtol=1e-6)
@@ -105,10 +98,6 @@ def test_a_graph_replayed_on_a_stream_after_an_event_of_another_stream_reads_the
             krn.empty(N, dtype=T.f32, device=device),
             krn.empty(N, dtype=T.f32, device=device),
         )
-        if isinstance(device.target, CPU):
-            with pytest.raises(TargetError, match="records no graph yet"):
-                device.graph(chain, x, y, z)
-            continue
         graph = device.graph(chain, x, y, z)
         writer, replayer = device.stream(), device.stream()
         with writer:

@@ -1,0 +1,44 @@
+nvmath-python 1.0.1, cuBLASLt 131001
+k=10000 float16, any: algorithm 66 tile (64, 8) stages (64, 'AUTO') split_k 2 cluster (2, 1, 1): max |error| 9.25e-04, mean error toward zero +1.29e-04
+k=10000 float16, any: algorithm 66 tile (128, 8) stages (64, 'AUTO') split_k 4 cluster (2, 1, 1): max |error| 3.75e-04, mean error toward zero +6.61e-05
+k=10000 float16, any: algorithm 66 tile (256, 8) stages (64, 'AUTO') split_k 5 cluster (4, 1, 1): max |error| 3.29e-04, mean error toward zero +5.44e-05
+k=10000 float16, any: algorithm 66 tile (192, 8) stages (64, 'AUTO') split_k 4 cluster (4, 1, 1): max |error| 3.75e-04, mean error toward zero +6.61e-05
+k=10000 float16, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 8 cluster AUTO: max |error| 1.85e-05, mean error toward zero +9.09e-08
+k=10000 float16, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 5 cluster AUTO: max |error| 1.66e-05, mean error toward zero +4.93e-08
+k=10000 float16, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 10 cluster AUTO: max |error| 1.80e-05, mean error toward zero -1.47e-07
+k=10000 float16, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 4 cluster AUTO: max |error| 1.82e-05, mean error toward zero -5.99e-08
+k=10000 float16, tensor cores only: algorithm 66 tile (64, 8) stages (64, 'AUTO') split_k 2 cluster (2, 1, 1): max |error| 9.25e-04, mean error toward zero +1.29e-04
+k=10000 float16, tensor cores only: algorithm 66 tile (128, 8) stages (64, 'AUTO') split_k 4 cluster (2, 1, 1): max |error| 3.75e-04, mean error toward zero +6.61e-05
+k=10000 float16, tensor cores only: algorithm 66 tile (256, 8) stages (64, 'AUTO') split_k 5 cluster (4, 1, 1): max |error| 3.29e-04, mean error toward zero +5.44e-05
+k=10000 float16, tensor cores only: algorithm 66 tile (192, 8) stages (64, 'AUTO') split_k 4 cluster (4, 1, 1): max |error| 3.75e-04, mean error toward zero +6.61e-05
+k=10000 float32, any: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 6.66e-05, mean error toward zero -5.52e-08
+k=10000 float32, any: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 3.78e-05, mean error toward zero +3.07e-08
+k=10000 float32, any: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 3.78e-05, mean error toward zero +3.07e-08
+k=10000 float32, any: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 2.31e-05, mean error toward zero +1.24e-07
+k=10000 float32, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 6.66e-05, mean error toward zero -5.52e-08
+k=10000 float32, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 3.78e-05, mean error toward zero +3.07e-08
+k=10000 float32, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 3.78e-05, mean error toward zero +3.07e-08
+k=10000 float32, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 2.31e-05, mean error toward zero +1.24e-07
+k=10000 float32, tensor cores only: no algorithm (the requested functionality is not supported (CUBLAS_STATUS_NOT_SUPPORTED). You can set CUBLASLT_LOG_LEVEL=5 environment variable to enable cuBLAS logging to learn more.)
+k=100000 float16, any: algorithm 66 tile (128, 8) stages (64, 'AUTO') split_k 4 cluster (2, 1, 1): max |error| 1.11e-02, mean error toward zero +2.08e-03
+k=100000 float16, any: algorithm 66 tile (256, 8) stages (64, 'AUTO') split_k 8 cluster (2, 1, 1): max |error| 5.37e-03, mean error toward zero +1.05e-03
+k=100000 float16, any: algorithm 66 tile (192, 8) stages (64, 'AUTO') split_k 6 cluster (2, 1, 1): max |error| 7.12e-03, mean error toward zero +1.43e-03
+k=100000 float16, any: algorithm 66 tile (64, 8) stages (64, 'AUTO') split_k 2 cluster (2, 1, 1): max |error| 2.09e-02, mean error toward zero +4.19e-03
+k=100000 float16, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 16 cluster AUTO: max |error| 7.20e-05, mean error toward zero +8.15e-08
+k=100000 float16, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 33 cluster AUTO: max |error| 9.17e-05, mean error toward zero +6.98e-08
+k=100000 float16, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 32 cluster AUTO: max |error| 1.02e-04, mean error toward zero +1.65e-07
+k=100000 float16, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 7 cluster AUTO: max |error| 6.71e-05, mean error toward zero +2.70e-07
+k=100000 float16, tensor cores only: algorithm 66 tile (128, 8) stages (64, 'AUTO') split_k 4 cluster (2, 1, 1): max |error| 1.11e-02, mean error toward zero +2.08e-03
+k=100000 float16, tensor cores only: algorithm 66 tile (256, 8) stages (64, 'AUTO') split_k 8 cluster (2, 1, 1): max |error| 5.37e-03, mean error toward zero +1.05e-03
+k=100000 float16, tensor cores only: algorithm 66 tile (192, 8) stages (64, 'AUTO') split_k 6 cluster (2, 1, 1): max |error| 7.12e-03, mean error toward zero +1.43e-03
+k=100000 float16, tensor cores only: algorithm 66 tile (64, 8) stages (64, 'AUTO') split_k 2 cluster (2, 1, 1): max |error| 2.09e-02, mean error toward zero +4.19e-03
+k=100000 float32, any: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 33 cluster AUTO: max |error| 9.17e-05, mean error toward zero +6.98e-08
+k=100000 float32, any: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 9 cluster AUTO: max |error| 6.06e-05, mean error toward zero +5.71e-08
+k=100000 float32, any: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 3.74e-04, mean error toward zero +1.42e-06
+k=100000 float32, any: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 3 cluster AUTO: max |error| 2.95e-04, mean error toward zero +6.22e-07
+k=100000 float32, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 33 cluster AUTO: max |error| 9.17e-05, mean error toward zero +6.98e-08
+k=100000 float32, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 9 cluster AUTO: max |error| 6.06e-05, mean error toward zero +5.71e-08
+k=100000 float32, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 1 cluster AUTO: max |error| 3.74e-04, mean error toward zero +1.42e-06
+k=100000 float32, no tensor cores: algorithm 13 tile UNDEFINED stages UNDEFINED split_k 3 cluster AUTO: max |error| 2.95e-04, mean error toward zero +6.22e-07
+k=100000 float32, tensor cores only: no algorithm (the requested functionality is not supported (CUBLAS_STATUS_NOT_SUPPORTED). You can set CUBLASLT_LOG_LEVEL=5 environment variable to enable cuBLAS logging to learn more.)
+NVIDIA GH200 120GB, 615.71.09

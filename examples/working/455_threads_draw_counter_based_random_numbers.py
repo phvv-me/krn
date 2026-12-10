@@ -1,7 +1,7 @@
 """Philox-4x32-10 random numbers on the card: the published Random123 vectors, then 2000 seeded blocks, bit for bit
 
-`rng.philox4x32(c0, c1, c2, c3, k0, k1, word)` returns one 32-bit word of the block that a counter and a key name, so
-the four words of a block are four calls. A block depends only on its arguments, so every thread draws its own number
+`rng.philox4x32_block(c0, c1, c2, c3, k0, k1)` returns the four 32-bit words of a block in one call.
+A block depends only on its arguments, so every thread draws its own number
 from its index with no shared state. The three known-answer blocks are the vectors Random123 publishes for
 Philox4x32-10 (an all-zero block, an all-ones block and the digits of pi and e). The 2000 random blocks are checked
 against an independent oracle written with Python integers, so every word matches bit for bit.
@@ -16,8 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel, rng
-from krn import types as T
+from krn import Items, items, kernel, rng
 
 log = logging.getLogger("455_threads_draw_counter_based_random_numbers")
 MASK = 0xFFFFFFFF
@@ -37,22 +36,23 @@ KNOWN_ANSWERS = (
 
 @kernel
 def draw(
-    c0: Vector[T.u32],
-    c1: Vector[T.u32],
-    c2: Vector[T.u32],
-    c3: Vector[T.u32],
-    k0: Vector[T.u32],
-    k1: Vector[T.u32],
-    w0: Vector[T.u32],
-    w1: Vector[T.u32],
-    w2: Vector[T.u32],
-    w3: Vector[T.u32],
+    c0,
+    c1,
+    c2,
+    c3,
+    k0,
+    k1,
+    w0,
+    w1,
+    w2,
+    w3,
 ) -> None:
-    for i in items(c0.shape[0]):
-        w0[i] = rng.philox4x32(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i], 0)
-        w1[i] = rng.philox4x32(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i], 1)
-        w2[i] = rng.philox4x32(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i], 2)
-        w3[i] = rng.philox4x32(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i], 3)
+    for i in items(c0):
+        a0, a1, a2, a3 = rng.philox4x32_block(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i])
+        w0[i] = a0
+        w1[i] = a1
+        w2[i] = a2
+        w3[i] = a3
 
 
 def oracle(counter: tuple[int, ...], key: tuple[int, ...]) -> tuple[int, ...]:
@@ -67,11 +67,12 @@ def oracle(counter: tuple[int, ...], key: tuple[int, ...]) -> tuple[int, ...]:
 
 
 def run(device, counters: np.ndarray, keys: np.ndarray) -> np.ndarray:
-    columns = [np.ascontiguousarray(counters[:, j]) for j in range(4)]
-    key_columns = [np.ascontiguousarray(keys[:, j]) for j in range(2)]
-    words = [np.zeros(counters.shape[0], np.uint32) for _ in range(4)]
-    draw[device](*columns, *key_columns, *words, launch=Items(counters.shape[0]))
-    return np.stack(words, axis=1)
+    with device:
+        columns = [np.ascontiguousarray(counters[:, j]) for j in range(4)]
+        key_columns = [np.ascontiguousarray(keys[:, j]) for j in range(2)]
+        words = [np.zeros(counters.shape[0], np.uint32) for _ in range(4)]
+        draw(*columns, *key_columns, *words, launch=Items(counters.shape[0]))
+        return np.stack(words, axis=1)
 
 
 def main() -> None:

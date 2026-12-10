@@ -91,32 +91,38 @@ def test_an_unordered_shared_access_is_refused_at_capture_naming_the_barrier_on_
 ) -> None:
     x = _values()
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=rf"buffer 'scratch' {breaks}; barrier first.*add block\.sync\(\)"):
-            kernel_fn[device](x, np.zeros_like(x), launch=LAUNCH)
+        with (
+            device,
+            pytest.raises(CaptureError, match=rf"buffer 'scratch' {breaks}; barrier first.*add block\.sync\(\)"),
+        ):
+            kernel_fn(x, np.zeros_like(x), launch=LAUNCH)
 
 
 def test_write_neighbour_ordered_by_a_barrier_is_admitted_and_exact_on_every_device() -> None:
     x = _values()
     want = np.roll(x.reshape(BLOCKS, THREADS), 1, axis=1).reshape(-1)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        if ran(device, partial(write_neighbour_ordered[device], x, out, launch=LAUNCH)):
-            np.testing.assert_array_equal(out, want)
+        with device:
+            out = np.zeros_like(x)
+            if ran(device, partial(write_neighbour_ordered, x, out, launch=LAUNCH)):
+                np.testing.assert_array_equal(out, want)
 
 
 def test_read_neighbour_ordered_by_a_barrier_is_admitted_and_exact_on_every_device() -> None:
     x = _values()
     want = np.roll(x.reshape(BLOCKS, THREADS), -1, axis=1).reshape(-1)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        if ran(device, partial(read_neighbour_ordered[device], x, out, launch=LAUNCH)):
-            np.testing.assert_array_equal(out, want)
+        with device:
+            out = np.zeros_like(x)
+            if ran(device, partial(read_neighbour_ordered, x, out, launch=LAUNCH)):
+                np.testing.assert_array_equal(out, want)
 
 
 def test_refill_after_neighbour_reads_is_admitted_and_exact_on_every_device() -> None:
     x = _values()
     want = np.roll(x.reshape(BLOCKS, THREADS), -1, axis=1).reshape(-1)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        if ran(device, partial(refill_after_neighbour_reads[device], x, out, launch=LAUNCH)):
-            np.testing.assert_array_equal(out, want)
+        with device:
+            out = np.zeros_like(x)
+            if ran(device, partial(refill_after_neighbour_reads, x, out, launch=LAUNCH)):
+                np.testing.assert_array_equal(out, want)

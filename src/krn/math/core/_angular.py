@@ -1,3 +1,4 @@
+from ...runtime.api import Device
 from ._angular_at import _angular_at
 from ._base import Vector, empty_like, fp, items, kernel, math
 from ._scalars import _scalars
@@ -10,7 +11,7 @@ from ._spheroidal_constants import ANG_LIMITS
 def _angular_nodes[F: fp](x: Vector[F], c: Vector[F], k0: F, index: F, m: F, s: F, a_even: F, a_odd: F, invalid: F):
     value_out = empty_like(x)
     slope_out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         c2 = c[i] * c[i]
         lam = _characteristic_value(c2, k0, index, m, s)
         value, slope = _angular_at(x[i], c2, s, m, lam, a_even, a_odd)
@@ -22,9 +23,8 @@ def _angular_nodes[F: fp](x: Vector[F], c: Vector[F], k0: F, index: F, m: F, s: 
 
 
 def _angular(m, n, c, x, s, dtype, device):
-    c_v, x_v = _broadcast(c, x, dtype=dtype)
-    n_max, m_max = ANG_LIMITS[dtype]
-    k0, index, m_f, s_f, a_even, a_odd, invalid = _scalars(m, n, s, dtype, n_max, m_max)
-    if device is None:
+    with device or Device.current():
+        c_v, x_v = _broadcast(c, x, dtype=dtype)
+        n_max, m_max = ANG_LIMITS[dtype]
+        k0, index, m_f, s_f, a_even, a_odd, invalid = _scalars(m, n, s, dtype, n_max, m_max)
         return _angular_nodes(x_v, c_v, k0, index, m_f, s_f, a_even, a_odd, invalid)
-    return _angular_nodes[device](x_v, c_v, k0, index, m_f, s_f, a_even, a_odd, invalid)

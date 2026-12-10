@@ -1,6 +1,10 @@
+operation = "Packing and decoding"
+native_only = true
+fixed_size = "small"
 # Correctness folder F7 (packed quads): every 16-bit pattern of kbench's `codes` distribution on uint16 gives one word. Its
 # low byte and high byte are lanes 0 and 1 of a u8x4 or i8x4 word, so the 65536 rows are every pair of two 8-bit elements.
 # Lanes 2 and 3 are the complements of lanes 0 and 1. Each row checks the unpacked lanes and the repacked word.
+decade_axes = ["codes"]
 title = "Unpack, convert and repack every pair of 8-bit lanes of u8x4 and i8x4 words"
 topics = ["packed words", "lane order", "unsigned and signed lanes", "exhaustive"]
 seed = 20261113

@@ -30,13 +30,13 @@ COLS = 11
 
 
 @kernel
-def scale_rows(x: T.mf32, out: T.mf32) -> None:
+def scale_rows(x, out) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * 2.0 + 1.0
 
 
 @kernel
-def row_max_16(x: T.mf32, out: T.mf32) -> None:
+def row_max_16(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].max(axis=1, keepdims=True)
@@ -44,7 +44,7 @@ def row_max_16(x: T.mf32, out: T.mf32) -> None:
 
 
 @kernel
-def row_max_32(x: T.mf32, out: T.mf32) -> None:
+def row_max_32(x, out) -> None:
     rows, cols = block.tile(1, 32)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].max(axis=1, keepdims=True)
@@ -52,19 +52,19 @@ def row_max_32(x: T.mf32, out: T.mf32) -> None:
 
 
 @kernel
-def scale_tiles_8_by_16(x: T.mf32, out: T.mf32) -> None:
+def scale_tiles_8_by_16(x, out) -> None:
     rows, cols = block.tile(8, 16)
     out[rows, cols] = x[rows, cols] * 2.0 + 1.0
 
 
 @kernel
-def scale_tiles_4_by_32(x: T.mf32, out: T.mf32) -> None:
+def scale_tiles_4_by_32(x, out) -> None:
     rows, cols = block.tile(4, 32)
     out[rows, cols] = x[rows, cols] * 2.0 + 1.0
 
 
 @kernel
-def row_sum(x: T.mf32, out: T.mf32) -> None:
+def row_sum(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -95,52 +95,53 @@ def main() -> None:
 
 
 def check(device: krn.host.Device, batch: np.ndarray, alone: np.ndarray) -> None:
-    level = f"[device {device.target.arch}]"
-    alone_scaled = np.zeros_like(alone)
-    batch_scaled = np.zeros_like(batch)
-    scale_rows[device](alone, alone_scaled)
-    scale_rows[device](batch, batch_scaled)
-    np.testing.assert_array_equal(bits(alone_scaled[0]), bits(batch_scaled[3]))
-    log.info("%s the elementwise row alone and in an 8-row batch agree bit for bit", level)
+    with device:
+        level = f"[device {device.target.arch}]"
+        alone_scaled = np.zeros_like(alone)
+        batch_scaled = np.zeros_like(batch)
+        scale_rows(alone, alone_scaled)
+        scale_rows(batch, batch_scaled)
+        np.testing.assert_array_equal(bits(alone_scaled[0]), bits(batch_scaled[3]))
+        log.info("%s the elementwise row alone and in an 8-row batch agree bit for bit", level)
 
-    alone_max = np.zeros((1, 1), np.float32)
-    batch_max = np.zeros((8, 1), np.float32)
-    row_max_16[device](alone, alone_max)
-    row_max_16[device](batch, batch_max)
-    np.testing.assert_array_equal(bits(alone_max), bits(batch_max[3:4]))
-    log.info("%s the row maximum alone and in the batch agree: %s", level, alone_max.ravel().tolist())
+        alone_max = np.zeros((1, 1), np.float32)
+        batch_max = np.zeros((8, 1), np.float32)
+        row_max_16(alone, alone_max)
+        row_max_16(batch, batch_max)
+        np.testing.assert_array_equal(bits(alone_max), bits(batch_max[3:4]))
+        log.info("%s the row maximum alone and in the batch agree: %s", level, alone_max.ravel().tolist())
 
-    wide_max = np.zeros((8, 1), np.float32)
-    row_max_32[device](batch, wide_max)
-    np.testing.assert_array_equal(bits(batch_max), bits(wide_max))
-    log.info("%s the maximum tiled 16 wide and 32 wide agree bit for bit", level)
+        wide_max = np.zeros((8, 1), np.float32)
+        row_max_32(batch, wide_max)
+        np.testing.assert_array_equal(bits(batch_max), bits(wide_max))
+        log.info("%s the maximum tiled 16 wide and 32 wide agree bit for bit", level)
 
-    x = np.arange(16 * 32, dtype=np.float32).reshape(16, 32) / 7.0
-    by_16 = np.zeros_like(x)
-    by_32 = np.zeros_like(x)
-    scale_tiles_8_by_16[device](x, by_16, launch=Tiles(x.shape, (8, 16)))
-    scale_tiles_4_by_32[device](x, by_32, launch=Tiles(x.shape, (4, 32)))
-    np.testing.assert_array_equal(bits(by_16), bits(by_32))
-    log.info("%s the elementwise scale tiled 8 by 16 and 4 by 32 agree bit for bit", level)
+        x = np.arange(16 * 32, dtype=np.float32).reshape(16, 32) / 7.0
+        by_16 = np.zeros_like(x)
+        by_32 = np.zeros_like(x)
+        scale_tiles_8_by_16(x, by_16, launch=Tiles(x.shape, (8, 16)))
+        scale_tiles_4_by_32(x, by_32, launch=Tiles(x.shape, (4, 32)))
+        np.testing.assert_array_equal(bits(by_16), bits(by_32))
+        log.info("%s the elementwise scale tiled 8 by 16 and 4 by 32 agree bit for bit", level)
 
-    last_largest = np.array([[1.0, 2.0, 3.0, 9.0]], np.float32)
-    full, cut = np.zeros((1, 1), np.float32), np.zeros((1, 1), np.float32)
-    row_max_16[device](last_largest, full)
-    row_max_16[device](np.ascontiguousarray(last_largest[:, :3]), cut)
-    assert full[0, 0] == 9.0 and cut[0, 0] == 3.0, (full, cut)
-    log.info(
-        "%s the row cut to 3 lanes has maximum %s, not %s: a different length is a different problem",
-        level,
-        cut[0, 0],
-        full[0, 0],
-    )
+        last_largest = np.array([[1.0, 2.0, 3.0, 9.0]], np.float32)
+        full, cut = np.zeros((1, 1), np.float32), np.zeros((1, 1), np.float32)
+        row_max_16(last_largest, full)
+        row_max_16(np.ascontiguousarray(last_largest[:, :3]), cut)
+        assert full[0, 0] == 9.0 and cut[0, 0] == 3.0, (full, cut)
+        log.info(
+            "%s the row cut to 3 lanes has maximum %s, not %s: a different length is a different problem",
+            level,
+            cut[0, 0],
+            full[0, 0],
+        )
 
-    out = np.zeros((8, 1), np.float32)
-    with configure(invariance=Invariance.BATCH):
-        refused(level, "a batch-invariant row sum", "keeps no invariance", lambda: row_sum[device](batch, out))
-    with configure(invariance=Invariance.TILING):
-        refused(level, "a tiling-invariant row sum", "keeps no invariance", lambda: row_sum[device](batch, out))
-    assert not out.any(), "a refused sum wrote its output"
+        out = np.zeros((8, 1), np.float32)
+        with configure(invariance=Invariance.BATCH):
+            refused(level, "a batch-invariant row sum", "keeps no invariance", lambda: row_sum(batch, out))
+        with configure(invariance=Invariance.TILING):
+            refused(level, "a tiling-invariant row sum", "keeps no invariance", lambda: row_sum(batch, out))
+        assert not out.any(), "a refused sum wrote its output"
 
 
 if __name__ == "__main__":

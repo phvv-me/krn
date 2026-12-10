@@ -44,8 +44,6 @@ jobs:
     environment: gpu-campaign
     runs-on: ${{ fromJSON(needs.admission.outputs.labels) }}
     timeout-minutes: 20
-    env:
-      KRN_HARDWARE: "1"
     steps:
       # The revision was validated by admission. Credentials stay out of .git/config, so test code cannot reuse them.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

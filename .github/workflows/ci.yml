@@ -57,9 +57,15 @@ jobs:
           uv build --wheel --out-dir "$RUNNER_TEMP/krn-dist"
           uv venv --python '${{ matrix.python }}' "$RUNNER_TEMP/krn-installed"
           uv pip install --python "$RUNNER_TEMP/krn-installed/bin/python" "$RUNNER_TEMP"/krn-dist/*.whl
-          cp examples/working/baseline/installation/01_installed_kernel.py "$RUNNER_TEMP/krn-smoke.py"
+          cp examples/working/000_baseline_hash_integers_on_a_device.py "$RUNNER_TEMP/krn-smoke.py"
           cd "$RUNNER_TEMP"
-          KRN_TARGET=avx512 "$RUNNER_TEMP/krn-installed/bin/python" krn-smoke.py
+          "$RUNNER_TEMP/krn-installed/bin/python" -I - <<'PY'
+          import runpy
+          import krn
+
+          krn.configure(device=0)
+          runpy.run_path("krn-smoke.py", run_name="__main__")
+          PY
       - name: Retain campaign receipts for lake collection
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

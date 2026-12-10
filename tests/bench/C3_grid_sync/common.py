@@ -11,6 +11,21 @@ THREADS = 256
 
 def reference(values: np.ndarray) -> np.ndarray:
     """The sum over the blocks at each position within a block, repeated for every block, as float64."""
-    stored = np.floor(values).astype(np.int64) + 1
-    per_position = stored.reshape(-1, THREADS).sum(axis=0)
-    return np.tile(per_position, stored.size // THREADS).astype(np.float64)
+    stored = np.floor(values).astype(np.int64).reshape(-1) + 1
+    padded = np.pad(stored, (0, -stored.size % THREADS))
+    rows = padded.reshape(-1, THREADS)
+    return np.tile(rows.sum(axis=0), rows.shape[0])[: stored.size]
+
+
+def padded_words(values):
+    """The other implementations take full integer rows. Padding contributes zero after their increment."""
+    words = np.floor(values).astype(np.int32).reshape(-1)
+    return np.pad(words, (0, -words.size % THREADS), constant_values=-1)
+
+
+def prepare(dtype, inputs):
+    from tests.bench.common.py.block_operands import prepare_decoded
+
+    (x,) = inputs
+    decoded, operands, moved = prepare_decoded(dtype, inputs, x.size)
+    return decoded, operands, moved + 8 * x.size

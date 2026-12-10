@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Items, Vector, grid, host, kernel
+from krn import Items, grid, host, kernel
 from krn import types as T
 from krn.debug import ComputeSanitizer, Sanitizer, SanitizerTool, ShaderValidation
 from krn.errors import KernelErrorGroup
@@ -34,16 +34,15 @@ CLEAN, OVERRUN = 0, 3
 
 
 @kernel
-def read_shifted(x: Vector[T.f32], out: Vector[T.f32], shift: T.u64) -> None:
+def read_shifted(x, out, shift: T.u64) -> None:
     i = grid.thread_rank()
     if i < out.shape[0]:
         out[i] = x[i + shift]
 
 
 def launch(shift: int) -> np.ndarray:
-    device = krn.device()
     out = np.zeros(3, np.float32)
-    read_shifted[device](np.arange(1, 4, dtype=np.float32), out, shift, launch=Items(3))
+    read_shifted(np.arange(1, 4, dtype=np.float32), out, shift, launch=Items(3))
     return out
 
 

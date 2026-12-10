@@ -1,0 +1,17 @@
+# M1_async_copy_pipeline's timed kernel (`row_sums_staged`, three stages) on a quarter GH200's GPU at 1, 1,000 and
+# 100,000 rows by tests/hardware/profile_cell.py, with the compiler's steps and the PTX kept: board 10 timed it at 52
+# us a call at one row where Triton takes 16, and at 817 us at 100,000 rows against 110. Written on December 7, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-12.
+name = "krn-check-1207-async-profile-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1207-async-profile-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/async-profile-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/async-profile-gh200-mig && s=${LOCALDIR:-/tmp}/krn-async-profile && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && for rows in 1 1000 100000; do KEEP=$s/keep-$rows timeout -k 10 240 python $r/tests/hardware/profile_cell.py tests/bench/M1_async_copy_pipeline/_krn.py set:rows=$rows - gpu 200 > $p/profile-$rows.log 2>&1; echo "rows $rows exit $?" >> $p/exits.txt; mkdir -p $p/keep-$rows && cp -r $s/keep-$rows/. $p/keep-$rows/; done; nvidia-smi > $p/gpu.txt; cat $p/exits.txt' '''

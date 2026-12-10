@@ -1,0 +1,19 @@
+# krn's attention with both of December 7's diffs (h: item-digits with its tile gate, products-chunks) on a quarter
+# GH200 slice (debug-mig): flash_attention, attention_block and L1_097 timed below 100,000 in the base type and float16,
+# then projected_prefill profiled at 1,000 and 10,000 tokens in stack.txt's tree (e) and in h
+# (tests/hardware/profile_cell.py). PBS 4415001 lost this session to the node's kbench lock at projected_prefill's
+# 1,000 tokens and PBS 4415195 to a full local scratch; the scratch's free space is logged. Submit it after
+# checks-1207-folders-cap.toml has ended. Written on December 7, 2026; docs/leaderboard-bugs.md.
+name = "krn-check-1207-attention-h"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:30:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-1207-attention-h"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/attention-h"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/attention-h && s=${LOCALDIR:-/tmp}/krn-ah && mkdir -p $p/h && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-ah-$PBS_JOBID && mkdir -p $s/home && echo "local scratch refused, using $s" > $p/scratch.log; }; } && export TMPDIR=$s HOME=$s/home && df -h $s > $p/disk.log && cd $r && sh tests/hardware/stack.sh $s/e all > $p/stack-e.log 2>&1 && sh tests/hardware/stack.sh $s/h all item-digits products-chunks > $p/stack-h.log 2>&1 && export PYTHONPATH=tests/bench/harness/src:src:. && df -h $s >> $p/disk.log && (cd $s/h && timeout -k 10 1080 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/flash_attention tests/bench/attention_block tests/bench/L1_097_scaled_dot_product_attention -k "sm_90 and not mxfp and not nvfp and not bfloat16 and not 100000" --bench-languages krn,krn_library --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $p/h/ --bench-session check1207ah:krn:1:0 > $p/bench-h.log 2>&1; echo "exit $?" >> $p/bench-h.log); df -h $s >> $p/disk.log; for t in e h; do for c in "1000 float16 20" "1000 float32 20" "10000 float16 5" "10000 float32 5"; do set -- $c; (cd $s/$t && timeout -k 10 120 python $r/tests/hardware/profile_cell.py tests/bench/attention_block/_krn.py set:tokens=$1 $2 gpu $3 projected_prefill > $p/projected-$t-$1-$2.log 2>&1); done; done; case $s in /work/*) rm -rf $s;; esac; echo done' '''

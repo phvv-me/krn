@@ -1,4 +1,4 @@
-"""Row softmax in numba-cuda: one block of 256 threads per row. Each thread streams its columns with an online maximum
+"""Row softmax in Numba-CUDA-MLIR: a block of 256 threads a row. A thread streams its columns with an online maximum
 and scaled sum, a shared-memory tree merges the (maximum, sum) pairs, and the write pass normalizes, so one kernel
 serves any row length. The online softmax of the study's 520 version, with the row split across the block. The output
 is kept between calls of one shape, as a pooled allocator would, and nothing in the call synchronizes: the harness's
@@ -9,13 +9,8 @@ from functools import lru_cache
 
 import numpy as np
 import pytest
-
-try:
-    from numba_cuda_mlir import cuda
-except ImportError:
-    from numba import cuda
-
 from kbench import setup
+from numba_cuda_mlir import cuda
 
 THREADS = 256
 
@@ -63,6 +58,6 @@ def softmax_rows(x):
 @setup
 def check(data, bench):
     if not cuda.is_available():
-        pytest.skip("unsupported: numba-cuda needs a CUDA device here")
+        pytest.skip("unsupported: Numba-CUDA-MLIR needs a CUDA device here")
     (x,) = data.inputs
     data.check(bench(softmax_rows)(cuda.to_device(x)).copy_to_host())

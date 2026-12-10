@@ -1,10 +1,11 @@
-import os
+import argparse
 import runpy
 import sys
 from collections import Counter
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import wraps
+from pathlib import Path
 from types import CodeType
 from unittest.mock import patch
 
@@ -47,14 +48,26 @@ def observing() -> Generator[Counter[str]]:
         sys.monitoring.free_tool_id(TOOL)
 
 
-def configured() -> None:
-    """Configure krn for an example run: krn's own library, the backend the environment names, and no OpenVINO unless a
+def arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("path", type=Path)
+    parser.add_argument("--hardware", action="store_true")
+    parser.add_argument("--mirror", action="store_true")
+    parser.add_argument("--target")
+    parser.add_argument("--backend")
+    return parser.parse_args()
+
+
+def configured(*, hardware: bool, backend: str | None, target: str | None) -> None:
+    """Configure krn for an example run: krn's own library, the selected backend, and no OpenVINO unless a
     hardware run asks for it."""
     options = {"lib.mode": "ours", "lib.tune": "off"}
-    if backend := os.environ.get("KRN_BACKEND"):
+    if backend is not None:
         options["backend"] = backend
+    if target is not None:
+        options["target"] = target
     configure(**options)
-    if os.environ.get("KRN_HARDWARE") != "1":
+    if not hardware:
         intel.openvino = None
 
 
@@ -64,13 +77,15 @@ def observed_line(counts: Counter[str]) -> str:
 
 
 def main() -> None:
-    configured()
+    args = arguments()
+    configured(hardware=args.hardware, backend=args.backend, target=args.target)
+    sys.argv = [str(args.path)]
     with observing() as counts:
         try:
-            if os.environ.get("KRN_MIRROR"):
-                mirror.main(counts)
+            if args.mirror:
+                mirror.main(counts, args.path)
             else:
-                runpy.run_path(sys.argv[1], run_name="__main__")
+                runpy.run_path(str(args.path), run_name="__main__")
         finally:
             sys.stdout.write(observed_line(counts))
 

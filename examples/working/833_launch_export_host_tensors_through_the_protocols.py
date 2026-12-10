@@ -21,8 +21,7 @@ from types import CapsuleType
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel
-from krn import types as T
+from krn import Items, items, kernel
 from krn.errors import TargetError
 from krn.facts.targets import CPU
 from krn.runtime.host import Device
@@ -33,11 +32,12 @@ except ImportError:
     torch = None  # the torch rows are skipped where torch is not installed, as on the card environments
 
 log = logging.getLogger("833_launch_export_host_tensors_through_the_protocols")
+DLPACK_CPU = 1  # kDLCPU: the tensor's memory is host memory
 
 
 @kernel
-def double(x: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def double(x) -> None:
+    for i in items(x):
         x[i] = x[i] * 2.0
 
 
@@ -51,56 +51,59 @@ def refused(call: Callable[[], object], error: type[Exception] | tuple[type[Exce
 
 
 def main(device: Device) -> None:
-    if device.target.unified_memory:
+    if krn.tensor(np.zeros(1, np.float32), device=device).__dlpack_device__()[0] == DLPACK_CPU:
         host(device)
     else:
         card(device)
 
 
 def host(device: Device) -> None:
-    level = f"[device {device.target.arch}]"
-    a = np.arange(6, dtype=np.float32)
-    x = krn.asarray(a, device=device)  # a view on the CPU, so the writes below reach `a`; the Apple GPU copies it
+    with device:
+        level = f"[device {device.target.arch}]"
+        a = np.arange(6, dtype=np.float32)
+        x = krn.asarray(a)  # a view on the CPU, so the writes below reach `a`; the Apple GPU copies it
 
-    np.testing.assert_array_equal(np.from_dlpack(x), a)
-    assert np.from_dlpack(x).flags.writeable, "the export of a writable tensor is writable"
-    np.testing.assert_array_equal(np.asarray(x), a)
-    np.testing.assert_array_equal(np.frombuffer(memoryview(x), np.float32), a)
-    log.info("%s NumPy and memoryview read the tensor's memory", level)
+        np.testing.assert_array_equal(np.from_dlpack(x), a)
+        assert np.from_dlpack(x).flags.writeable, "the export of a writable tensor is writable"
+        np.testing.assert_array_equal(np.asarray(x), a)
+        np.testing.assert_array_equal(np.frombuffer(memoryview(x), np.float32), a)
+        log.info("%s NumPy and memoryview read the tensor's memory", level)
 
-    if torch is not None:
-        view = torch.from_dlpack(x)
-        np.testing.assert_array_equal(view.numpy(), a)
-        log.info("%s torch.from_dlpack reads it as %s", level, view.dtype)
-    else:
-        log.info("%s torch rows skipped: torch does not import here", level)
+        if torch is not None:
+            view = torch.from_dlpack(x)
+            np.testing.assert_array_equal(view.numpy(), a)
+            log.info("%s torch.from_dlpack reads it as %s", level, view.dtype)
+        else:
+            log.info("%s torch rows skipped: torch does not import here", level)
 
-    doubled = 2.0 * a  # the CPU tensor views `a`, so the kernel's write reaches `a` too: keep the expected values first
-    double[device](x, launch=Items(x.shape[0]))
-    np.testing.assert_array_equal(np.from_dlpack(x), doubled)
-    log.info("%s a kernel write shows through the DLPack export after its launch settles", level)
+        doubled = (
+            2.0 * a
+        )  # the CPU tensor views `a`, so the kernel's write reaches `a` too: keep the expected values first
+        double(x, launch=Items(x.shape[0]))
+        np.testing.assert_array_equal(np.from_dlpack(x), doubled)
+        log.info("%s a kernel write shows through the DLPack export after its launch settles", level)
 
-    if torch is not None:
-        torch.from_dlpack(x)[0] = 99.0
-        assert x.numpy()[0] == 99.0, "a torch write lands in the krn tensor's memory"
-        log.info("%s a torch write shows through the krn tensor", level)
+        if torch is not None:
+            torch.from_dlpack(x)[0] = 99.0
+            assert x.numpy()[0] == 99.0, "a torch write lands in the krn tensor's memory"
+            log.info("%s a torch write shows through the krn tensor", level)
 
-    stored = krn.tensor(np.zeros(4, np.float32), device=device)
-    cannot_device = refused(lambda: stored.__dlpack__(dl_device=(2, 0)), BufferError)
-    assert "host memory" in cannot_device, cannot_device
-    cannot_stream = refused(lambda: stored.__dlpack__(stream=1), BufferError)
-    assert "stream" in cannot_stream, cannot_stream
-    log.info("%s a DLPack request for a device or a stream is refused: %s", level, cannot_device)
+        stored = krn.tensor(np.zeros(4, np.float32))
+        cannot_device = refused(lambda: stored.__dlpack__(dl_device=(2, 0)), BufferError)
+        assert "host memory" in cannot_device, cannot_device
+        cannot_stream = refused(lambda: stored.__dlpack__(stream=1), BufferError)
+        assert "stream" in cannot_stream, cannot_stream
+        log.info("%s a DLPack request for a device or a stream is refused: %s", level, cannot_device)
 
-    if isinstance(device.target, CPU):
-        readonly = a.copy()
-        readonly.flags.writeable = False
-        imported = krn.asarray(readonly, device=device)
-        assert imported.allocation.route == "view" and not np.from_dlpack(imported).flags.writeable
-        log.info("%s a read-only import is exported read-only", level)
-    no_copy = refused(lambda: np.asarray(x, dtype=np.float64, copy=False), ValueError)
-    assert "copy" in no_copy, no_copy
-    log.info("%s a copy NumPy asks to refuse is refused: %s", level, no_copy)
+        if isinstance(device.target, CPU):
+            readonly = a.copy()
+            readonly.flags.writeable = False
+            imported = krn.asarray(readonly)
+            assert imported.allocation.route == "view" and not np.from_dlpack(imported).flags.writeable
+            log.info("%s a read-only import is exported read-only", level)
+        no_copy = refused(lambda: np.asarray(x, dtype=np.float64, copy=False), ValueError)
+        assert "copy" in no_copy, no_copy
+        log.info("%s a copy NumPy asks to refuse is refused: %s", level, no_copy)
 
 
 def card(device: Device) -> None:

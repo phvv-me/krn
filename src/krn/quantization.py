@@ -14,8 +14,6 @@ if TYPE_CHECKING:
     from .frontend.block_scaling import quantize as quantize
     from .frontend.block_scaling import quantize_nvfp4 as quantize_nvfp4
     from .frontend.kernel import Kernel
-    from .frontend.memory import QMatrix as QMatrix
-    from .frontend.memory import QTile as QTile
 
 
 class Special(StrEnum):
@@ -29,6 +27,7 @@ class Special(StrEnum):
 class Storage(StrEnum):
     BYTE = auto()
     X2 = auto()
+    PACKED = auto()
 
 
 class ScalePlacement(StrEnum):
@@ -184,6 +183,16 @@ class MXFP4(BlockFormat):
     storage: Storage = Storage.X2
 
 
+class MXFP6(BlockFormat):
+    """OCP E2M3 FP6 with one E8M0 scale per 32 values."""
+
+    name: ClassVar[str] = "mxfp6"
+    elem: FloatFormat = E2M3
+    scale: FloatFormat = E8M0
+    block: tuple[int, int] = (1, 32)
+    storage: Storage = Storage.PACKED
+
+
 class MXFP8(BlockFormat):
     name: ClassVar[str] = "mxfp8"
     elem: FloatFormat = E4M3FN
@@ -201,6 +210,7 @@ class NVFP4(BlockFormat):
 
 
 mx4 = MXFP4
+mx6 = MXFP6
 mx8 = MXFP8
 nv4 = NVFP4
 
@@ -224,8 +234,6 @@ class FP8FNUZ(BlockFormat):
 
 
 _FRONTEND = {
-    "QMatrix": "krn.frontend.memory",
-    "QTile": "krn.frontend.memory",
     "quantize": "krn.frontend.block_scaling",
     "quantize_integers": "krn.frontend.block_scaling",
     "quantize_affine": "krn.frontend.block_scaling",

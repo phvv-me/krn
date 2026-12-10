@@ -1,42 +1,32 @@
-"""KernelBench level 1, the products of a matrix in nvmath-python: `Matmul` (cuBLASLt) on float32 CUDA tensors, the
-reference a matrix product is matched against on an NVIDIA card. The compute type is COMPUTE_32F, so the product is
-exact float32 with no TF32, and C is the inplace output with beta 0. A with leading axes multiplies as the one matrix
-its rows make, a vector B as a column, a batch of both as cuBLASLt's own batch; a triangle is kept from the product
-afterwards. The plan is made before the timed call, which times `execute` alone. A matrix times a scalar or a
-diagonal is no matrix product, and is left to the other languages."""
-
 import pytest
 import torch
 from kbench import setup
-from nvmath.linalg.advanced import Matmul, MatmulComputeType, MatmulOptions
+from kbench.tensors import hold
+from nvmath.linalg.advanced import Matmul
 
-OPTIONS = MatmulOptions(compute_type=MatmulComputeType.COMPUTE_32F, inplace=True)
-TRIANGLES = {"upper": torch.triu, "lower": torch.tril}
+from tests.bench.common.py.nvmath_product import planned
+from tests.bench.L1_matmul.common import matrix_shapes
+
+TRIANGLES = {"upper": torch.Tensor.triu_, "lower": torch.Tensor.tril_}
 
 
-def planned(left: torch.Tensor, right: torch.Tensor) -> Matmul:
-    """The planned float32 product of `left` (..., m, k) and `right` (..., k, n), written into a (..., m, n) tensor.
-
-    The object holds that tensor. It is not a context manager: the plugin times the call after the body, so the object
-    must outlive it."""
-    out = torch.empty((*left.shape[:-1], right.shape[-1]), device="cuda", dtype=torch.float32)
-    product = Matmul(left, right, out, beta=0.0, options=OPTIONS)
-    product.plan()
-    return product
+def triangular(plan: Matmul, side: str) -> torch.Tensor:
+    return TRIANGLES[side](plan.execute())
 
 
 @setup
 def check(data, bench):
     if not torch.cuda.is_available():
         pytest.skip("unsupported: nvmath needs a CUDA device here")
-    if data.params.get("scalar") or data.params.get("diagonal"):
+    if len(data.inputs) != 2 or data.params.get("diagonal"):
         pytest.skip("unsupported: a matrix times a scalar or a diagonal is no matrix product")
-    left, right = (torch.as_tensor(t, device="cuda") for t in data.inputs)
-    shape = (*left.shape[:-1], right.shape[-1]) if right.ndim > 1 else (left.shape[0], 1)
-    if right.ndim == 1:
-        right = right.unsqueeze(1)
-    if left.ndim > 2 and right.ndim == 2:
-        left = left.reshape(-1, left.shape[-1])
-    result = bench(planned(left, right).execute)().reshape(shape)
-    triangle = data.params.get("triangle")
-    data.check((TRIANGLES[triangle](result) if triangle else result).cpu().numpy())
+    left, right = (hold(t, "cuda") for t in data.inputs)
+    if right.ndim == 3:
+        shape = (*left.shape[:-1], right.shape[-1])
+    else:
+        left_shape, right_shape, shape = matrix_shapes(left.shape, right.shape)
+        left, right = left.reshape(left_shape), right.reshape(right_shape)
+    plan = planned(left, right, torch.float32)
+    side = data.params.get("triangle")
+    result = bench(triangular)(plan, side) if side else bench(plan.execute)()
+    data.check(result.reshape(shape).cpu().numpy())

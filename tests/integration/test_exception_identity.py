@@ -31,27 +31,32 @@ def rewrap(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 def test_lanes_failing_with_the_same_message_arrive_as_one_group_counting_every_lane_on_every_device() -> None:
     x = np.array([-1.0, -1.0, -1.0, 2.0], np.float32)
     for device in krn.devices():
-        out = krn.zeros(4, dtype=T.f32, device=device)
-        with pytest.raises(KernelErrorGroup) as caught:
-            same_message[device](krn.tensor(x, device=device), out, launch=Items(4))
-            device.sync()
-        group = caught.value
-        assert group.total_observed == 3 and group.multiplicities == (3,), (device.target.arch, group.multiplicities)
-        [member] = group.exceptions
-        assert str(member) == "negative"
-        assert any(note == "2 other lanes failed identically" for note in member.__notes__), device.target.arch
-        np.testing.assert_array_equal(out.numpy(), [0.0, 0.0, 0.0, 2.0], err_msg=device.target.arch)
+        with device:
+            out = krn.zeros(4, dtype=T.f32, device=device)
+            with pytest.raises(KernelErrorGroup) as caught:
+                same_message(krn.tensor(x, device=device), out, launch=Items(4))
+                device.sync()
+            group = caught.value
+            assert group.total_observed == 3 and group.multiplicities == (3,), (
+                device.target.arch,
+                group.multiplicities,
+            )
+            [member] = group.exceptions
+            assert str(member) == "negative"
+            assert any(note == "2 other lanes failed identically" for note in member.__notes__), device.target.arch
+            np.testing.assert_array_equal(out.numpy(), [0.0, 0.0, 0.0, 2.0], err_msg=device.target.arch)
 
 
 @pytest.mark.xfail(strict=True, reason="waits for the IL: exception regions (Try) are not built yet")
 def test_an_exception_raised_in_a_handler_carries_the_handled_one_as_its_context_on_every_device() -> None:
     x = np.array([2.0, 0.0], np.float32)
     for device in krn.devices():
-        out = krn.zeros(2, dtype=T.f32, device=device)
-        with pytest.raises(RuntimeError) as caught:
-            rewrap[device](krn.tensor(x, device=device), out, launch=Items(2))
-            device.sync()
-        assert str(caught.value) == "wrapped"
-        assert type(caught.value.__context__) is ValueError and str(caught.value.__context__) == "zero"
-        assert caught.value.__cause__ is None
-        np.testing.assert_array_equal(out.numpy(), [1.0, 0.0], err_msg=device.target.arch)
+        with device:
+            out = krn.zeros(2, dtype=T.f32, device=device)
+            with pytest.raises(RuntimeError) as caught:
+                rewrap(krn.tensor(x, device=device), out, launch=Items(2))
+                device.sync()
+            assert str(caught.value) == "wrapped"
+            assert type(caught.value.__context__) is ValueError and str(caught.value.__context__) == "zero"
+            assert caught.value.__cause__ is None
+            np.testing.assert_array_equal(out.numpy(), [1.0, 0.0], err_msg=device.target.arch)

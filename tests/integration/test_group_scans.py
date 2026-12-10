@@ -120,45 +120,50 @@ def _values(n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
 
 def test_tile_cumprod_and_exclusive_cumprod_match_the_serial_scan_on_every_device() -> None:
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = 2 * width
-        x, _ = _values(threads, seed=41)
-        values = x.tolist()
-        out = np.zeros(threads, np.int32)
-        tile_cumprod[device](x, out, launch=Blocks(1, threads=threads))
-        np.testing.assert_array_equal(out, _per_tile(_cumprod, width, values), err_msg=f"cumprod on {device}")
-        tile_exclusive_cumprod[device](x, out, launch=Blocks(1, threads=threads))
-        want = _per_tile(_exclusive_cumprod, width, values)
-        np.testing.assert_array_equal(out, want, err_msg=f"exclusive cumprod on {device}")
+        with device:
+            width = device.target.warp_size
+            threads = 2 * width
+            x, _ = _values(threads, seed=41)
+            values = x.tolist()
+            out = np.zeros(threads, np.int32)
+            tile_cumprod(x, out, launch=Blocks(1, threads=threads))
+            np.testing.assert_array_equal(out, _per_tile(_cumprod, width, values), err_msg=f"cumprod on {device}")
+            tile_exclusive_cumprod(x, out, launch=Blocks(1, threads=threads))
+            want = _per_tile(_exclusive_cumprod, width, values)
+            np.testing.assert_array_equal(out, want, err_msg=f"exclusive cumprod on {device}")
 
 
 def test_tile_masked_and_reverse_scans_match_the_serial_scan_on_every_device() -> None:
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = 2 * width
-        x, keep = _values(threads, seed=43)
-        values, flags = x.tolist(), keep.tolist()
-        out = np.zeros(threads, np.int32)
-        tile_masked_cumsum[device](x, keep, out, launch=Blocks(1, threads=threads))
-        want = _per_tile(_masked_cumsum, width, values, flags)
-        np.testing.assert_array_equal(out, want, err_msg=f"masked on {device}")
-        tile_reverse_cumsum[device](x, out, launch=Blocks(1, threads=threads))
-        np.testing.assert_array_equal(out, _per_tile(_reverse_cumsum, width, values), err_msg=f"reverse on {device}")
+        with device:
+            width = device.target.warp_size
+            threads = 2 * width
+            x, keep = _values(threads, seed=43)
+            values, flags = x.tolist(), keep.tolist()
+            out = np.zeros(threads, np.int32)
+            tile_masked_cumsum(x, keep, out, launch=Blocks(1, threads=threads))
+            want = _per_tile(_masked_cumsum, width, values, flags)
+            np.testing.assert_array_equal(out, want, err_msg=f"masked on {device}")
+            tile_reverse_cumsum(x, out, launch=Blocks(1, threads=threads))
+            np.testing.assert_array_equal(
+                out, _per_tile(_reverse_cumsum, width, values), err_msg=f"reverse on {device}"
+            )
 
 
 def test_block_scans_at_ragged_lengths_match_the_serial_scan_on_every_device() -> None:
     for device in krn.devices():
-        for n in _lengths(device.target.warp_size):
-            x, keep = _values(n, seed=n)
-            values, flags = x.tolist(), keep.tolist()
-            out = np.zeros(n, np.int32)
-            launch = Blocks(1, threads=n)
-            block_cumprod[device](x, out, launch=launch)
-            np.testing.assert_array_equal(out, _cumprod(values), err_msg=f"cumprod {n} on {device}")
-            block_exclusive_cumprod[device](x, out, launch=launch)
-            np.testing.assert_array_equal(out, _exclusive_cumprod(values), err_msg=f"exclusive {n} on {device}")
-            block_masked_cumsum[device](x, keep, out, launch=launch)
-            want = _masked_cumsum(values, flags)
-            np.testing.assert_array_equal(out, want, err_msg=f"masked {n} on {device}")
-            block_reverse_cumsum[device](x, out, launch=launch)
-            np.testing.assert_array_equal(out, _reverse_cumsum(values), err_msg=f"reverse {n} on {device}")
+        with device:
+            for n in _lengths(device.target.warp_size):
+                x, keep = _values(n, seed=n)
+                values, flags = x.tolist(), keep.tolist()
+                out = np.zeros(n, np.int32)
+                launch = Blocks(1, threads=n)
+                block_cumprod(x, out, launch=launch)
+                np.testing.assert_array_equal(out, _cumprod(values), err_msg=f"cumprod {n} on {device}")
+                block_exclusive_cumprod(x, out, launch=launch)
+                np.testing.assert_array_equal(out, _exclusive_cumprod(values), err_msg=f"exclusive {n} on {device}")
+                block_masked_cumsum(x, keep, out, launch=launch)
+                want = _masked_cumsum(values, flags)
+                np.testing.assert_array_equal(out, want, err_msg=f"masked {n} on {device}")
+                block_reverse_cumsum(x, out, launch=launch)
+                np.testing.assert_array_equal(out, _reverse_cumsum(values), err_msg=f"reverse {n} on {device}")

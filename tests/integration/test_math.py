@@ -18,12 +18,13 @@ from ..kernels import math_callers as callers
 def test_the_package_attribute_and_the_from_import_compute_exp_on_every_device() -> None:
     x = np.array([1.5], np.float32)
     for device in krn.devices():
-        if not isinstance(device.target, Apple | NV):
-            continue
-        for entry in (callers.entry_attribute, callers.entry_import):
-            out = np.zeros(1, np.float32)
-            entry[device](x, out, launch=Items(1))
-            assert np.isclose(out[0], np.exp(x[0]), rtol=1e-6), (device, out)
+        with device:
+            if not isinstance(device.target, Apple | NV):
+                continue
+            for entry in (callers.entry_attribute, callers.entry_import):
+                out = np.zeros(1, np.float32)
+                entry(x, out, launch=Items(1))
+                assert np.isclose(out[0], np.exp(x[0]), rtol=1e-6), (device, out)
 
 
 def test_a_float_literal_is_refused_by_name_in_an_integer_position_on_every_device() -> None:
@@ -39,46 +40,50 @@ def test_a_half_precision_exp_takes_the_device_form_or_the_table_of_the_type_on_
     x = np.array([1.5], np.float16)
     want = np.exp(x.astype(np.float64)).astype(np.float16)
     for device in krn.devices():
-        out = np.zeros(1, np.float16)
-        if not isinstance(device.target, Apple):
-            callers.entry_exp_half[device](x, out, launch=Items(1))
-            assert out.view(np.uint16)[0] == want.view(np.uint16)[0], (device, out, want)
-            continue
-        routes = capture(callers.entry_exp_half, target=device).routes
-        native = [route.text for route in routes if route.kind == "native" and route.name == "exp"]
-        assert len(native) == 1 and "air.exp.f16" in native[0], (device, native)
-        callers.entry_exp_half[device](x, out, launch=Items(1))
-        assert abs(int(out.view(np.int16)[0]) - int(want.view(np.int16)[0])) <= 1, (device, out, want)
+        with device:
+            out = np.zeros(1, np.float16)
+            if not isinstance(device.target, Apple):
+                callers.entry_exp_half(x, out, launch=Items(1))
+                assert out.view(np.uint16)[0] == want.view(np.uint16)[0], (device, out, want)
+                continue
+            routes = capture(callers.entry_exp_half, target=device).routes
+            native = [route.text for route in routes if route.kind == "native" and route.name == "exp"]
+            assert len(native) == 1 and "air.exp.f16" in native[0], (device, native)
+            callers.entry_exp_half(x, out, launch=Items(1))
+            assert abs(int(out.view(np.int16)[0]) - int(want.view(np.int16)[0])) <= 1, (device, out, want)
 
 
 def test_a_half_precision_copysign_takes_the_sign_bit_of_a_nan_operand_on_every_device() -> None:
     x = np.array([0x03FE], np.uint16).view(np.float16)
     y = np.array([0xFE00], np.uint16).view(np.float16)
     for device in krn.devices():
-        out = np.zeros(1, np.float16)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            callers.entry_copysign_half[device](x, y, out, launch=Items(1))
-        assert out.view(np.uint16)[0] == 0x83FE, (device, out)
+        with device:
+            out = np.zeros(1, np.float16)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                callers.entry_copysign_half(x, y, out, launch=Items(1))
+            assert out.view(np.uint16)[0] == 0x83FE, (device, out)
 
 
 def test_a_half_precision_zero_keeps_its_sign_through_sin_tan_and_asin_on_every_device() -> None:
     x = np.array([-0.0], np.float16)
     for device in krn.devices():
-        out = np.zeros(3, np.float16)
-        callers.entry_signed_zero_half[device](x, out, launch=Items(1))
-        assert np.signbit(out).all(), (device, out)
+        with device:
+            out = np.zeros(3, np.float16)
+            callers.entry_signed_zero_half(x, out, launch=Items(1))
+            assert np.signbit(out).all(), (device, out)
 
 
 def test_a_float_literal_takes_the_float_of_an_integer_base_on_every_device() -> None:
     """The i32 base converts to f32, the float of its width, and the literal takes f32, never the integer type."""
     n = np.array([3], np.int32)
     for device in krn.devices():
-        widened = [route.text for route in capture(callers.entry_pow_integer_base, target=device).routes]
-        assert any("converted i32 to f32" in text for text in widened), (device, widened)
-        out = np.zeros(1, np.float32)
-        callers.entry_pow_integer_base[device](n, out, launch=Items(1))
-        assert out[0] == 9.0, (device, out)
+        with device:
+            widened = [route.text for route in capture(callers.entry_pow_integer_base, target=device).routes]
+            assert any("converted i32 to f32" in text for text in widened), (device, widened)
+            out = np.zeros(1, np.float32)
+            callers.entry_pow_integer_base(n, out, launch=Items(1))
+            assert out[0] == 9.0, (device, out)
 
 
 FLT_MIN = float(np.finfo(np.float32).tiny)
@@ -91,229 +96,229 @@ BOUNDED = EDGES[:-1]
 
 @kernel
 def sqrt_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i])
 
 
 @kernel
 def floor_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.floor(x[i])
 
 
 @kernel
 def ceil_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.ceil(x[i])
 
 
 @kernel
 def trunc_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.trunc(x[i])
 
 
 @kernel
 def recip_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.recip(x[i])
 
 
 @kernel
 def rsqrt_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.rsqrt(x[i])
 
 
 @kernel
 def div_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.div(x[i], y[i])
 
 
 @kernel
 def sub_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] - y[i]
 
 
 @kernel
 def isnan_each(x: Vector[T.f32], out: Vector[T.u1]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.isnan(x[i])
 
 
 @kernel
 def isfinite_each(x: Vector[T.f32], out: Vector[T.u1]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.isfinite(x[i])
 
 
 @kernel
 def copysign_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.copysign(x[i], y[i])
 
 
 @kernel
 def ldexp_each(x: Vector[T.f32], exponent: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.ldexp(x[i], exponent[i])
 
 
 @kernel
 def fma_each(a: Vector[T.f32], b: Vector[T.f32], c: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fma(a[i], b[i], c[i])
 
 
 @kernel
 def exp_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp(x[i])
 
 
 @kernel
 def exp2_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp2(x[i])
 
 
 @kernel
 def exp10_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp10(x[i])
 
 
 @kernel
 def log_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log(x[i], method="precise")
 
 
 @kernel
 def log2_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log2(x[i])
 
 
 @kernel
 def log10_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log10(x[i])
 
 
 @kernel
 def sin_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sin(x[i])
 
 
 @kernel
 def cos_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cos(x[i])
 
 
 @kernel
 def tan_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.tan(x[i])
 
 
 @kernel
 def tanh_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.tanh(x[i], method="precise")
 
 
 @kernel
 def asin_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.asin(x[i])
 
 
 @kernel
 def acos_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.acos(x[i])
 
 
 @kernel
 def atan_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.atan(x[i])
 
 
 @kernel
 def atan2_each(y: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         out[i] = math.atan2(y[i], x[i])
 
 
 @kernel
 def sinh_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sinh(x[i])
 
 
 @kernel
 def cosh_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cosh(x[i])
 
 
 @kernel
 def asinh_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.asinh(x[i])
 
 
 @kernel
 def acosh_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.acosh(x[i])
 
 
 @kernel
 def atanh_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.atanh(x[i])
 
 
 @kernel
 def sinpi_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sinpi(x[i])
 
 
 @kernel
 def cospi_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cospi(x[i])
 
 
 @kernel
 def tanpi_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.tanpi(x[i])
 
 
 @kernel
 def fmod_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.fmod(x[i], y[i])
 
 
 @kernel
 def nextafter_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.nextafter(x[i], y[i])
 
 
 @kernel
 def pow_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.pow(x[i], y[i])
 
 
@@ -355,18 +360,20 @@ def _check_float(kernel: Kernel[..., None], name: str, reference: Callable[..., 
     """Run a float kernel on every device over the values, and compare each result with the reference within ulps."""
     arrays = list(values)
     for device in krn.devices():
-        out = np.zeros(arrays[0].size, np.float32)
-        kernel[device](*arrays, out, launch=Items(out.size))
-        expected = _expected(reference, tuple(arrays), _flags(device, name))
-        _assert_within_ulps(out, expected, ulps, f"{name} on {device.target.arch}")
+        with device:
+            out = np.zeros(arrays[0].size, np.float32)
+            kernel(*arrays, out, launch=Items(out.size))
+            expected = _expected(reference, tuple(arrays), _flags(device, name))
+            _assert_within_ulps(out, expected, ulps, f"{name} on {device.target.arch}")
 
 
 def _check_predicate(kernel: Kernel[..., None], reference: Callable[[np.ndarray], np.ndarray]) -> None:
     x = EDGES
     for device in krn.devices():
-        out = np.zeros(x.size, np.bool_)
-        kernel[device](x, out, launch=Items(x.size))
-        np.testing.assert_array_equal(out, reference(x), err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros(x.size, np.bool_)
+            kernel(x, out, launch=Items(x.size))
+            np.testing.assert_array_equal(out, reference(x), err_msg=str(device.target.arch))
 
 
 def _rolled(values: np.ndarray, shift: int) -> np.ndarray:
@@ -554,12 +561,13 @@ def test_sinpi_has_period_two_on_every_device() -> None:
     2) still rounds at a spacing below 1e-6."""
     x = FINITE_ARGUMENTS[np.abs(FINITE_ARGUMENTS) < 8.0].astype(np.float32)
     for device in krn.devices():
-        first = np.zeros(x.size, np.float32)
-        second = np.zeros(x.size, np.float32)
-        sinpi_each[device](x, first, launch=Items(x.size))
-        sinpi_each[device](x + np.float32(2.0), second, launch=Items(x.size))
-        worst = float(np.max(np.abs(second.astype(np.float64) - first.astype(np.float64))))
-        assert worst <= 1e-6, f"sinpi period two on {device.target.arch}: worst absolute difference {worst}"
+        with device:
+            first = np.zeros(x.size, np.float32)
+            second = np.zeros(x.size, np.float32)
+            sinpi_each(x, first, launch=Items(x.size))
+            sinpi_each(x + np.float32(2.0), second, launch=Items(x.size))
+            worst = float(np.max(np.abs(second.astype(np.float64) - first.astype(np.float64))))
+            assert worst <= 1e-6, f"sinpi period two on {device.target.arch}: worst absolute difference {worst}"
 
 
 def test_tanpi_matches_the_reduced_reference_on_every_device() -> None:
@@ -567,11 +575,12 @@ def test_tanpi_matches_the_reduced_reference_on_every_device() -> None:
     The half integers are poles, which the docstring leaves unmeasured, so they are not compared."""
     keep = np.fmod(FINITE_ARGUMENTS.astype(np.float64), 1.0) != 0.5
     for device in krn.devices():
-        ulps = 6 if isinstance(device.target, Apple) else 4
-        out = np.zeros(FINITE_ARGUMENTS.size, np.float32)
-        tanpi_each[device](FINITE_ARGUMENTS, out, launch=Items(out.size))
-        expected = _expected(lambda x: _reduced_pi(x, "tan"), (FINITE_ARGUMENTS,), _flags(device, "tanpi"))
-        _assert_within_ulps(out[keep], expected[keep], ulps, f"tanpi on {device.target.arch}")
+        with device:
+            ulps = 6 if isinstance(device.target, Apple) else 4
+            out = np.zeros(FINITE_ARGUMENTS.size, np.float32)
+            tanpi_each(FINITE_ARGUMENTS, out, launch=Items(out.size))
+            expected = _expected(lambda x: _reduced_pi(x, "tan"), (FINITE_ARGUMENTS,), _flags(device, "tanpi"))
+            _assert_within_ulps(out[keep], expected[keep], ulps, f"tanpi on {device.target.arch}")
 
 
 def test_fmod_matches_numpy_on_every_device() -> None:
@@ -618,7 +627,7 @@ def unchecked(value):
 
 @kernel
 def ldexp_float_exponent(x: Vector[T.f32], e: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.ldexp(x[i], e[i])
 
 
@@ -634,13 +643,13 @@ def test_a_float_exponent_of_ldexp_is_refused_by_name_on_every_device() -> None:
 
 @kernel
 def exp_flush_probe(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp(x[i])
 
 
 @kernel
 def isfinite_flush_probe(x: Vector[T.f32], out: Vector[T.u1]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.isfinite(x[i])
 
 
@@ -649,20 +658,22 @@ def test_a_libm_function_a_target_flushes_warns_by_name_on_every_device() -> Non
     where the kernel compiles for a device, so the probe is launched on each one."""
     x = np.array([1e-40, 1.0], np.float32)
     for device in krn.devices():
-        if "exp" not in (device.target.denormal_flushes or {}):
-            continue
-        with pytest.warns(PrecisionWarning, match="exp flushes float32 subnormal"):
-            exp_flush_probe[device](x, np.zeros(x.size, np.float32), launch=Items(x.size))
+        with device:
+            if "exp" not in (device.target.denormal_flushes or {}):
+                continue
+            with pytest.warns(PrecisionWarning, match="exp flushes float32 subnormal"):
+                exp_flush_probe(x, np.zeros(x.size, np.float32), launch=Items(x.size))
 
 
 def test_an_exact_predicate_does_not_inherit_a_flush_warning_on_every_device() -> None:
     """isfinite(x) is `x - x == 0`, which a flush cannot change, so no compare or subtraction warning is raised."""
     x = np.array([1e-40, -1e-40, 1.0], np.float32)
     for device in krn.devices():
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            out = np.zeros(x.size, np.bool_)
-            isfinite_flush_probe[device](x, out, launch=Items(x.size))
-        np.testing.assert_array_equal(out, np.isfinite(x))
-        flushes = [str(w.message) for w in caught if issubclass(w.category, PrecisionWarning)]
-        assert not any(name in message for message in flushes for name in ("compare", "sub ")), flushes
+        with device:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                out = np.zeros(x.size, np.bool_)
+                isfinite_flush_probe(x, out, launch=Items(x.size))
+            np.testing.assert_array_equal(out, np.isfinite(x))
+            flushes = [str(w.message) for w in caught if issubclass(w.category, PrecisionWarning)]
+            assert not any(name in message for message in flushes for name in ("compare", "sub ")), flushes

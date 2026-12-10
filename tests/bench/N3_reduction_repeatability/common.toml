@@ -1,6 +1,8 @@
+operation = "Array reductions"
 # Correctness folder N3: float32 row sums under reproducibility="repeatable". 4096 rows of uniform values in [-1, 1], one
 # sum per row. Each row is checked against its float64 sum within the bound of a float32 accumulation of its terms, and
 # every launch must repeat the same bits three times over (the mode pins the reduction order for one target and launch).
+decade_axes = ["rows"]
 title = "float32 row sums under repeatable reductions: every row within bound, bits repeated across launches"
 topics = ["reductions", "reproducibility", "accumulation", "float32"]
 seed = 20261113
@@ -65,3 +67,8 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the row reduction of sum.py, one hl.tile over the rows and sum(-1, keepdim=True) over whole rows; a fixed Config of 32-row tiles and 4 warps; the timed launch and two more must repeat the same bits; no autotuning"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 accumulation"
+
+[types]
+names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn"]

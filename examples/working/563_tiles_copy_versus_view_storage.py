@@ -16,14 +16,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, block, kernel
+from krn import block, kernel
 from krn import types as T
 
 log = logging.getLogger("563_tiles_copy_versus_view_storage")
 
 
 @kernel
-def double(x: Matrix[T.f32]) -> None:
+def double(x) -> None:
     rows, cols = block.tile(1), slice(0, 2)
     x[rows, cols] = x[rows, cols] * 2
 
@@ -31,24 +31,27 @@ def double(x: Matrix[T.f32]) -> None:
 def main() -> None:
     host = np.arange(6, dtype=np.float32).reshape(2, 3)
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        base = krn.tensor(host, device=device, copy=True)
-        view = base.T
-        assert view.strides == (4, 12), view.strides
-        double[device](view)
-        np.testing.assert_array_equal(base.numpy(), 2 * host)
+        with device:
+            level = f"[device {device.target.arch}]"
+            base = krn.tensor(host, copy=True)
+            view = base.T
+            assert view.strides == (4, 12), view.strides
+            double(view)
+            np.testing.assert_array_equal(base.numpy(), 2 * host)
 
-        dense = base.T.copy()
-        assert dense.strides == (8, 4), dense.strides
-        double[device](dense)
-        np.testing.assert_array_equal(dense.numpy(), 4 * host.T)
-        np.testing.assert_array_equal(base.numpy(), 2 * host)
+            dense = base.T.copy()
+            assert dense.strides == (8, 4), dense.strides
+            double(dense)
+            np.testing.assert_array_equal(dense.numpy(), 4 * host.T)
+            np.testing.assert_array_equal(base.numpy(), 2 * host)
 
-        filled = krn.full((2, 3), 1.5, dtype=T.f32, device=device)
-        np.testing.assert_array_equal(filled.numpy(), np.full((2, 3), 1.5, np.float32))
-        stored = krn.empty((3,), dtype=T.f32, device=device)
-        assert stored.shape == (3,), stored.shape
-        log.info("%s a view doubles its base; a copy owns its storage; krn.full fills and krn.empty allocates", level)
+            filled = krn.full((2, 3), 1.5, dtype=T.f32)
+            np.testing.assert_array_equal(filled.numpy(), np.full((2, 3), 1.5, np.float32))
+            stored = krn.empty((3,), dtype=T.f32)
+            assert stored.shape == (3,), stored.shape
+            log.info(
+                "%s a view doubles its base; a copy owns its storage; krn.full fills and krn.empty allocates", level
+            )
 
 
 if __name__ == "__main__":

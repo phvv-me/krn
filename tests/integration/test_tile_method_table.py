@@ -84,14 +84,15 @@ def test_log_softmax_axis_form_matches_numpy_on_every_device() -> None:
     want = _log_softmax(x.astype(np.float64), axis=1)
     ran = 0
     for device in krn.devices():
-        out = np.zeros_like(x)
-        try:
-            tile_log_softmax_row[device](x, out)
-        except TargetError as refusal:
-            _named_refusal(refusal)
-            continue
-        ran += 1
-        np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-5, err_msg=f"log_softmax axis on {device}")
+        with device:
+            out = np.zeros_like(x)
+            try:
+                tile_log_softmax_row(x, out)
+            except TargetError as refusal:
+                _named_refusal(refusal)
+                continue
+            ran += 1
+            np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-5, err_msg=f"log_softmax axis on {device}")
     assert ran, "no listed device ran the axis form"
 
 
@@ -100,14 +101,15 @@ def test_log_softmax_block_form_matches_numpy_on_every_device() -> None:
     want = _log_softmax(x.astype(np.float64).reshape(ROWS, COLS // 8, 8), axis=2).reshape(ROWS, COLS)
     ran = 0
     for device in krn.devices():
-        out = np.zeros_like(x)
-        try:
-            tile_log_softmax_blocks[device](x, out)
-        except TargetError as refusal:
-            _named_refusal(refusal)
-            continue
-        ran += 1
-        np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-5, err_msg=f"log_softmax blocks on {device}")
+        with device:
+            out = np.zeros_like(x)
+            try:
+                tile_log_softmax_blocks(x, out)
+            except TargetError as refusal:
+                _named_refusal(refusal)
+                continue
+            ran += 1
+            np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-5, err_msg=f"log_softmax blocks on {device}")
     assert ran, "no listed device ran the block form"
 
 
@@ -117,48 +119,51 @@ def test_the_in_place_block_forms_write_the_tensor_on_every_device() -> None:
     logs = _log_softmax(x.astype(np.float64).reshape(ROWS, COLS // 8, 8), axis=2).reshape(ROWS, COLS)
     ran = 0
     for device in krn.devices():
-        dx = krn.tensor(x.copy(), device=device)
-        try:
-            tensor_softmax_in_place[device](dx)
-        except TargetError as refusal:
-            _named_refusal(refusal)
-            continue
-        ran += 1
-        np.testing.assert_allclose(dx.numpy(), soft, rtol=1e-5, atol=1e-7, err_msg=f"softmax_ on {device}")
-        dy = krn.tensor(x.copy(), device=device)
-        tensor_log_softmax_in_place[device](dy)
-        np.testing.assert_allclose(dy.numpy(), logs, rtol=1e-5, atol=1e-5, err_msg=f"log_softmax_ on {device}")
+        with device:
+            dx = krn.tensor(x.copy(), device=device)
+            try:
+                tensor_softmax_in_place(dx)
+            except TargetError as refusal:
+                _named_refusal(refusal)
+                continue
+            ran += 1
+            np.testing.assert_allclose(dx.numpy(), soft, rtol=1e-5, atol=1e-7, err_msg=f"softmax_ on {device}")
+            dy = krn.tensor(x.copy(), device=device)
+            tensor_log_softmax_in_place(dy)
+            np.testing.assert_allclose(dy.numpy(), logs, rtol=1e-5, atol=1e-5, err_msg=f"log_softmax_ on {device}")
     assert ran, "no listed device ran the in-place forms"
 
 
 def test_to_keeps_the_own_dtype_and_is_exact_on_every_device() -> None:
     x = _input(14)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        tile_to_own_dtype[device](x, out)
-        np.testing.assert_array_equal(out, x, err_msg=f"to_ on {device}")
+        with device:
+            out = np.zeros_like(x)
+            tile_to_own_dtype(x, out)
+            np.testing.assert_array_equal(out, x, err_msg=f"to_ on {device}")
 
 
 def test_to_refuses_another_dtype_by_name_at_capture() -> None:
     with pytest.raises(CaptureError, match="keeps the dtype"):
-        tile_to_other_dtype[krn.device()](_input(15), np.zeros((ROWS, COLS), np.float16))
+        tile_to_other_dtype(_input(15), np.zeros((ROWS, COLS), np.float16))
 
 
 def test_an_in_place_tile_step_changes_the_host_array_only_through_an_explicit_store() -> None:
     """`sqrt_` on a tile is a step on that tile; the host array changes only when the tile is stored back."""
     x = np.abs(_input(16)) + np.float32(0.5)
     for device in krn.devices():
-        kept = krn.tensor(x.copy(), device=device)
-        tile_sqrt_without_store[device](kept)
-        np.testing.assert_array_equal(kept.numpy(), x, err_msg=f"unstored sqrt_ changed the array on {device}")
-        stored = krn.tensor(x.copy(), device=device)
-        tile_sqrt_with_store[device](stored)
-        np.testing.assert_allclose(stored.numpy(), np.sqrt(x), rtol=1e-6, err_msg=f"stored sqrt_ on {device}")
+        with device:
+            kept = krn.tensor(x.copy(), device=device)
+            tile_sqrt_without_store(kept)
+            np.testing.assert_array_equal(kept.numpy(), x, err_msg=f"unstored sqrt_ changed the array on {device}")
+            stored = krn.tensor(x.copy(), device=device)
+            tile_sqrt_with_store(stored)
+            np.testing.assert_allclose(stored.numpy(), np.sqrt(x), rtol=1e-6, err_msg=f"stored sqrt_ on {device}")
 
 
 @kernel
 def vector_tile_transpose(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
     tile = x[0:8].transpose()
     out[0] = tile[0]
@@ -168,4 +173,4 @@ def test_transpose_refuses_a_rank_one_tile_by_name_at_capture() -> None:
     """The rank limit of `transpose`: only a rank-2 tile has a transpose, and a rank-1 tile is refused with its rank."""
     x = np.arange(8, dtype=np.float32)
     with pytest.raises(CaptureError, match="needs a rank-2 tile"):
-        vector_tile_transpose[krn.device()](x, np.zeros(8, np.float32))
+        vector_tile_transpose(x, np.zeros(8, np.float32))

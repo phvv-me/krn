@@ -1,12 +1,12 @@
 """KernelBench level 1, the products of a matrix in eager PyTorch: `torch.matmul`, a broadcast for a diagonal or a
 scalar, and `torch.triu` or `torch.tril` over the product, on CUDA or MPS."""
 
-from functools import partial
-
 import pytest
 import torch
 from kbench import setup
 from kbench.tensors import best_device
+
+from tests.bench.L1_matmul.common import product_call
 
 
 def product(
@@ -27,4 +27,4 @@ def check(data, bench):
     if (name := best_device()) is None:
         pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
     held = (torch.as_tensor(x, device=name) for x in data.inputs)
-    data.check(bench(partial(product, **data.params))(*held).cpu().numpy())
+    data.check(bench(product_call(product, data.params))(*held).cpu().numpy())

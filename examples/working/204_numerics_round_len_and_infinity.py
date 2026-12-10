@@ -22,34 +22,34 @@ log = logging.getLogger("204_numerics_round_len_and_infinity")
 
 
 @kernel
-def round_each(x: T.vf32) -> T.vf32:
+def round_each(x) -> T.vf32:
     """Each lane rounds to the nearest integer, ties to even, and keeps its float32 type."""
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = round(x[i])
     return out
 
 
 @kernel
-def reversed_lanes(x: T.vf32) -> T.vf32:
+def reversed_lanes(x) -> T.vf32:
     """`len(x)` is the extent, so `x[len(x) - 1 - i]` reads each lane from the far end."""
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[len(x) - 1 - i]
     return out
 
 
 @kernel
-def sign_of_infinity(x: T.vf32) -> T.vf32:
+def sign_of_infinity(x) -> T.vf32:
     """Positive lanes map to +inf, the others to -inf: the two infinities are kernel constants."""
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.inf if x[i] > 0.0 else -math.inf
     return out
 
 
 @kernel
-def running_maximum(x: T.vf32, out: T.vf32) -> None:
+def running_maximum(x, out) -> None:
     """The maximum of each prefix, in one thread: the running value starts at -math.inf, so the first element wins."""
     for _ in items(1):
         peak = -math.inf

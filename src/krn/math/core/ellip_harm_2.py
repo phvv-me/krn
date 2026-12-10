@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Tensor, Vector, empty_like, fp, items, kernel, math, operation
 from ._broadcast import _broadcast
 from ._lame_eigenvalue import _lame_eigenvalue
@@ -60,7 +61,7 @@ def _harm2_nodes[F: fp](
     invalid: F,
 ):
     value_out = empty_like(s)
-    for i in items(s.shape[0]):
+    for i in items(s):
         h = h2[i]
         kk = k2[i]
         x = s[i]
@@ -83,10 +84,9 @@ def _harm2_nodes[F: fp](
 def ellip_harm_2(h2, k2, n: int, p: int, s, dtype: type = np.float64, device=None) -> Tensor:
     """The Lamé function of the second kind F^p_n(s) at each element of the broadcast of h2, k2 and s, as
     scipy.special.ellip_harm_2(h2, k2, n, p, s), returned flat. NaN outside the validated region (module docstring)."""
-    h2_v, k2_v, s_v = _broadcast(h2, k2, s, dtype=dtype)
-    n_max = 8 if dtype is np.float64 else 6
-    nu, e1, e2, qq, m, index, m_sign, _, invalid = _lame_scalars(n, p, (1, 1), n_max, dtype)
-    two_n = dtype(2 * n + 1)
-    if device is None:
+    with device or Device.current():
+        h2_v, k2_v, s_v = _broadcast(h2, k2, s, dtype=dtype)
+        n_max = 8 if dtype is np.float64 else 6
+        nu, e1, e2, qq, m, index, m_sign, _, invalid = _lame_scalars(n, p, (1, 1), n_max, dtype)
+        two_n = dtype(2 * n + 1)
         return _harm2_nodes(s_v, h2_v, k2_v, nu, e1, e2, qq, m, index, m_sign, two_n, invalid)
-    return _harm2_nodes[device](s_v, h2_v, k2_v, nu, e1, e2, qq, m, index, m_sign, two_n, invalid)

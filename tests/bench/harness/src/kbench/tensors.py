@@ -15,11 +15,14 @@ _MIDS = (FP4_VALUES[1:8] + FP4_VALUES[:7]) / 2
 FP4_BOUNDS = np.where(np.arange(7) % 2, np.nextafter(_MIDS, np.float32(-np.inf)), _MIDS).astype(np.float32)
 FP8_OVERFLOW = 464.0  # float8_e4m3fn's largest value is 448; from the midpoint to the next step up, 480, it overflows
 _HELD = {"bfloat16": (np.int16, torch.bfloat16), "float8_e4m3fn": (np.uint8, torch.float8_e4m3fn)}
-_NUMPY = {torch.bfloat16: ml_dtypes.bfloat16, torch.float8_e4m3fn: ml_dtypes.float8_e4m3fn, torch.uint8: None}
+_NUMPY = {torch.bfloat16: ml_dtypes.bfloat16, torch.float8_e4m3fn: ml_dtypes.float8_e4m3fn}
 
 # float32 convolutions are IEEE for every language: torch 2.15's cuDNN default is TF32 (RTX 5080, 2026-11-24); matmuls
 # already default to IEEE, and setting their flag too would break reads of the legacy `allow_tf32` flags
-torch.backends.cudnn.conv.fp32_precision = "ieee"
+if hasattr(torch.backends.cudnn, "conv"):
+    torch.backends.cudnn.conv.fp32_precision = "ieee"
+else:
+    torch.backends.cudnn.allow_tf32 = False
 
 
 def best_device() -> str | None:
@@ -47,10 +50,10 @@ def to_numpy(t: torch.Tensor) -> np.ndarray:
     """The tensor `t`, of any shape, on the host as an array of its shape and number type.
 
     uint8 is read as float4_e2m1fn codes."""
-    if t.dtype not in _NUMPY:
-        return t.cpu().numpy()
     if t.dtype == torch.uint8:
         return t.cpu().numpy().view(ml_dtypes.float4_e2m1fn)
+    if t.dtype not in _NUMPY:
+        return t.cpu().numpy()
     return t.view(torch.int16 if t.dtype == torch.bfloat16 else torch.uint8).cpu().numpy().view(_NUMPY[t.dtype])
 
 

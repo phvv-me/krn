@@ -1,0 +1,168 @@
+diff -ru a/src/krn/backends/_cuda_python.py b/src/krn/backends/_cuda_python.py
+--- a/src/krn/backends/_cuda_python.py	2026-12-06 02:38:00
++++ b/src/krn/backends/_cuda_python.py	2026-12-06 02:38:00
+@@ -816,11 +816,14 @@
+ 
+ 
+ def _function_facts(native: NativeKernel, stream: Stream, block: int, shared: int) -> FunctionFacts:
+-    """The launched function's spill bytes and theoretical occupancy on the stream's card, at this launch's geometry."""
++    """The launched function's spill bytes, theoretical occupancy and resident blocks on the stream's card, at this
++    launch's geometry."""
+     if (ordinal := stream.device.ordinal) is None:
+         raise TypeError(f"{stream.device.adapter.name} has no CUDA ordinal, so its kernel has no occupancy")
+     return FunctionFacts(
+-        local_bytes=native.local_bytes(ordinal), occupancy_pct=native.occupancy(ordinal, block, shared)
++        local_bytes=native.local_bytes(ordinal),
++        occupancy_pct=native.occupancy(ordinal, block, shared),
++        resident_blocks=native.resident_blocks(block, shared),
+     )
+ 
+ 
+diff -ru a/src/krn/profile/profiler.py b/src/krn/profile/profiler.py
+--- a/src/krn/profile/profiler.py	2026-12-06 02:38:00
++++ b/src/krn/profile/profiler.py	2026-12-06 02:38:00
+@@ -469,6 +469,7 @@
+                         failed=failed,
+                         local_bytes=None if function is None else function.local_bytes,
+                         occupancy_pct=None if function is None else function.occupancy_pct,
++                        resident_blocks=None if function is None else function.resident_blocks,
+                     ),
+                     self.collection.max_spans,
+                 )
+diff -ru a/src/krn/profile/result/core.py b/src/krn/profile/result/core.py
+--- a/src/krn/profile/result/core.py	2026-12-06 02:38:00
++++ b/src/krn/profile/result/core.py	2026-12-06 02:38:00
+@@ -183,7 +183,6 @@
+         sm_count: int | None = None,
+         peak_bandwidth_gbs: float | None = None,
+         bytes_moved: int | None = None,
+-        blocks_per_sm: int = 1,
+         top: int = 12,
+     ) -> EfficiencyReport:
+         """Per-kernel launch shape, wave quantisation and achieved bandwidth."""
+@@ -194,7 +193,6 @@
+             if peak_bandwidth_gbs is not None
+             else (self.peak.memory_bandwidth_gbs if self.peak is not None else None),
+             bytes_moved=bytes_moved,
+-            blocks_per_sm=blocks_per_sm,
+             top=top,
+         )
+ 
+diff -ru a/src/krn/profile/result/efficiency.py b/src/krn/profile/result/efficiency.py
+--- a/src/krn/profile/result/efficiency.py	2026-12-06 02:38:00
++++ b/src/krn/profile/result/efficiency.py	2026-12-06 02:38:00
+@@ -37,19 +37,16 @@
+     blocks: int
+     block_threads: int
+     registers: int
++    resident_blocks: int | None
+     waves: float | None
+     tail_waste_pct: float | None
+ 
+     @classmethod
+-    def aggregate(
+-        cls, kernels: Sequence[KernelTrace], sm_count: int | None, *, blocks_per_sm: int = 1
+-    ) -> list[KernelEfficiency]:
+-        """Rank kernels that ran by total device time, each with its launch shape.
+-
+-        blocks_per_sm: resident blocks per multiprocessor. One gives the coarsest wave count,
+-            the one that matters for a grid far smaller than the machine.
+-        """
+-        slots = None if sm_count is None else sm_count * blocks_per_sm
++    def aggregate(cls, kernels: Sequence[KernelTrace], sm_count: int | None) -> list[KernelEfficiency]:
++        """Rank kernels that ran by total device time, each with its launch shape. A kernel's waves count its blocks
++        over the blocks the machine holds at once, its multiprocessors times the resident blocks the driver gave for
++        its launch; a kernel krn did not launch (a vendor library's) has no resident count, so its waves are
++        unknown."""
+         groups: defaultdict[str, list[KernelTrace]] = defaultdict(list)
+         for kernel in kernels:
+             if kernel.end_ns > kernel.start_ns:
+@@ -58,6 +55,8 @@
+         rows: list[KernelEfficiency] = []
+         for name, traces in groups.items():
+             blocks = max(_grid_blocks(t.grid) for t in traces)
++            resident = traces[0].resident_blocks
++            slots = None if sm_count is None or not resident else sm_count * resident
+             waves = blocks / slots if slots else None
+             whole = 0 if waves is None else int(waves)
+             partial = 0 if waves is None else waves - whole
+@@ -73,6 +72,7 @@
+                     blocks=blocks,
+                     block_threads=_grid_blocks(traces[0].block),
+                     registers=traces[0].registers,
++                    resident_blocks=resident,
+                     waves=waves,
+                     tail_waste_pct=None
+                     if waves is None
+@@ -101,10 +101,9 @@
+         peak_bandwidth_gbs: float | None = None,
+         bytes_moved: int | None = None,
+         measured_ns: int | None = None,
+-        blocks_per_sm: int = 1,
+         top: int = 12,
+     ) -> EfficiencyReport:
+-        rows = KernelEfficiency.aggregate(kernels, sm_count, blocks_per_sm=blocks_per_sm)
++        rows = KernelEfficiency.aggregate(kernels, sm_count)
+         return cls(
+             rows=tuple(rows[:top]),
+             sm_count=sm_count,
+@@ -166,6 +165,7 @@
+             ("blocks", "right"),
+             ("thr/blk", "right"),
+             ("shared B", "right"),
++            ("blk/SM", "right"),
+             ("waves", "right"),
+             ("tail %", "right"),
+         )
+@@ -181,6 +181,7 @@
+                 f"{row.blocks}",
+                 f"{row.block_threads}",
+                 f"{row.shared_bytes}",
++                "?" if row.resident_blocks is None else f"{row.resident_blocks}",
+                 "?" if row.waves is None else f"{row.waves:.2f}",
+                 "?" if row.tail_waste_pct is None else f"{row.tail_waste_pct:.1f}",
+             )
+diff -ru a/src/krn/profile/trace.py b/src/krn/profile/trace.py
+--- a/src/krn/profile/trace.py	2026-12-06 02:38:00
++++ b/src/krn/profile/trace.py	2026-12-06 02:38:00
+@@ -127,6 +127,7 @@
+     registers: int = 0
+     local_bytes: int | None = None
+     occupancy_pct: float | None = None
++    resident_blocks: int | None = None
+     submitted_ns: int = 0
+ 
+     @classmethod
+@@ -260,14 +261,17 @@
+     failed: bool = False
+     local_bytes: int | None = None
+     occupancy_pct: float | None = None
++    resident_blocks: int | None = None
+ 
+ 
+ @value
+ class FunctionFacts:
+-    """What the driver reports for a launched function at one launch geometry; see `LaunchSpan`."""
++    """What the driver reports for a launched function at one launch geometry, the blocks of it one multiprocessor
++    holds at once among them; see `LaunchSpan`."""
+ 
+     local_bytes: int
+     occupancy_pct: float
++    resident_blocks: int
+ 
+ 
+ @value
+@@ -323,7 +327,12 @@
+             launch=span.launch,
+         )
+         if isinstance(placed, KernelTrace):
+-            placed = replace(placed, local_bytes=span.local_bytes, occupancy_pct=span.occupancy_pct)
++            placed = replace(
++                placed,
++                local_bytes=span.local_bytes,
++                occupancy_pct=span.occupancy_pct,
++                resident_blocks=span.resident_blocks,
++            )
+         joined.append(placed)
+     spanless = tuple(span for external_id, span in by_id.items() if external_id not in named)
+     return Joined(records=tuple(joined), unjoined=unjoined, spanless=spanless, foreign=foreign)

@@ -68,24 +68,26 @@ def _exclusive_within_simdgroups(values: np.ndarray, dtype: type[np.generic]) ->
 def test_warp_exclusive_sum_is_exact_at_each_integer_width_over_full_simdgroups_on_every_apple_device() -> None:
     rng = np.random.default_rng(73)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        for fn, dtype in CASES:
-            info = np.iinfo(dtype)
-            values = rng.integers(info.min, info.max, size=FULL, dtype=dtype, endpoint=True)
-            out = np.zeros(FULL, dtype)
-            fn[device](values, out, launch=Blocks(1, threads=FULL))
-            assert np.array_equal(out, _exclusive_within_simdgroups(values, dtype)), (device, dtype, out[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            for fn, dtype in CASES:
+                info = np.iinfo(dtype)
+                values = rng.integers(info.min, info.max, size=FULL, dtype=dtype, endpoint=True)
+                out = np.zeros(FULL, dtype)
+                fn(values, out, launch=Blocks(1, threads=FULL))
+                assert np.array_equal(out, _exclusive_within_simdgroups(values, dtype)), (device, dtype, out[:4])
 
 
 def test_warp_exclusive_sum_counts_only_the_lanes_a_partial_simdgroup_has_on_every_apple_device() -> None:
     rng = np.random.default_rng(79)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        for fn, dtype in CASES:
-            info = np.iinfo(dtype)
-            values = rng.integers(info.min, info.max, size=PARTIAL, dtype=dtype, endpoint=True)
-            out = np.zeros(PARTIAL, dtype)
-            fn[device](values, out, launch=Blocks(1, threads=PARTIAL))
-            assert np.array_equal(out, _exclusive_within_simdgroups(values, dtype)), (device, dtype, out[32:])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            for fn, dtype in CASES:
+                info = np.iinfo(dtype)
+                values = rng.integers(info.min, info.max, size=PARTIAL, dtype=dtype, endpoint=True)
+                out = np.zeros(PARTIAL, dtype)
+                fn(values, out, launch=Blocks(1, threads=PARTIAL))
+                assert np.array_equal(out, _exclusive_within_simdgroups(values, dtype)), (device, dtype, out[32:])

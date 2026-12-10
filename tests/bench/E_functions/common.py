@@ -3,6 +3,8 @@
 import numpy as np
 import scipy.special
 
+from tests.bench.common.py.elementwise import prepare as prepare
+
 FUNCTIONS = {
     "acos": np.arccos,
     "asin": np.arcsin,

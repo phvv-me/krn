@@ -1,12 +1,13 @@
-from ... import Const, struct
+from ... import struct
 
 
 @struct
 class TileShape:
-    """The values a block's tile holds, the values each thread takes, the fewest threads a block has, and the most a
-    tile of several lines has."""
+    """The values a block's tile holds, the values each thread takes, the fewest threads a block has, the most a tile
+    of several lines has, and the longest line a tile holds, past which a line goes to the chunked path."""
 
-    values: Const[int]
-    per_thread: Const[int]
-    fewest: Const[int]
-    most_shared: Const[int]
+    values: int
+    per_thread: int
+    fewest: int
+    most_shared: int
+    longest: int

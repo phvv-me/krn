@@ -17,15 +17,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, Vector, block, kernel, thread
-from krn import types as T
+from krn import Items, block, kernel, thread
 from krn.errors import CaptureError
 
 log = logging.getLogger("925_debugging_detect_a_barrier_deadlock")
 
 
 @kernel
-def broken(out: Vector[T.u32]) -> None:
+def broken(out) -> None:
     if thread.index().x % 2 == 0:
         block.sync()
     else:
@@ -33,7 +32,7 @@ def broken(out: Vector[T.u32]) -> None:
 
 
 @kernel
-def fixed(out: Vector[T.u32]) -> None:
+def fixed(out) -> None:
     odd = block.count(thread.index().x % 2 == 1)
     if thread.index().x % 2 == 0:
         out[thread.index().x] = odd
@@ -50,13 +49,13 @@ def main() -> None:
     device = krn.device()
     out = np.zeros(256, np.uint32)
     try:
-        broken[device].explain(out, launch=Items(256))
+        broken.explain(out, launch=Items(256))
     except CaptureError as stuck:
         assert "block.sync" in str(stuck) and "runtime `if`" in str(stuck), str(stuck)
         log.info("[device %s] broken: %s", device.target.arch, str(stuck).replace("; ", "\n        "))
     else:
         raise AssertionError("expected a refusal of the divergent barrier before launch")
-    fixed[device](out, launch=Items(256))
+    fixed(out, launch=Items(256))
     assert (out[0::2] == 256 // 2).all() and (out[1::2] == 0).all(), out.tolist()
     log.info("[device %s] fixed: every even thread read the count %d", device.target.arch, int(out[0]))
 

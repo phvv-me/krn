@@ -16,14 +16,13 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, Tiles, block, kernel
-from krn import types as T
+from krn import Tiles, block, kernel
 
 log = logging.getLogger("446_threads_argmax_ties_and_nan")
 
 
 @kernel
-def row_extrema(x: Matrix[T.f32], high: Matrix[T.i32], low: Matrix[T.i32]) -> None:
+def row_extrema(x, high, low) -> None:
     rows, cols = block.tile(8, 64)
     high[rows, 0:1] = x[rows, cols].argmax(axis=1, keepdims=True)
     low[rows, 0:1] = x[rows, cols].argmin(axis=1, keepdims=True)
@@ -39,7 +38,7 @@ def main() -> None:
     x[2] = 1.5  # every lane ties: position 0
     x[3, [7, 40]] = -9.0  # a tie at the minimum: position 7
     high, low = np.zeros((16, 1), np.int32), np.zeros((16, 1), np.int32)
-    row_extrema[device](x, high, low, launch=Tiles(x.shape, (8, 64)))
+    row_extrema(x, high, low, launch=Tiles(x.shape, (8, 64)))
 
     np.testing.assert_array_equal(high.ravel(), np.argmax(x, axis=1))
     np.testing.assert_array_equal(low.ravel(), np.argmin(x, axis=1))

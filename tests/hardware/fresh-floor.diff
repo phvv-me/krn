@@ -1,0 +1,458 @@
+# A launch held for other tensors of the same views (`Hot`'s similar path) writes their addresses alone on the CPU, as
+# it does on CUDA: the CPU's pinned call re-flattened every argument through `_natives` and rebuilt its frame, and
+# read each address through numpy's ctypes. Its storage now keeps the address, a staged call keeps the blocks a chunk
+# runs, and the place of each tensor's pointer among a launch's fields (`pointers`) is one function both backends use.
+# The dense view of each type and shape a device allocates is built and checked once a pair on every device
+# (`DenseViews`): CUDA kept one, while the CPU and Metal printed the numpy type and built the view at each
+# allocation. CUDA's `takes` checks the tensors at its slots, not every argument through the abstract class.
+# On gold's CPU, 2,000 calls closed by one synchronize: a fresh-output launch of tile_softmax at 4 x 8 from 18.9 to
+# 10.2 us (the same-output one 2.8), an allocation from 3.9 to 1.9, la.softmax from 19.6 to 10.9, layer norm from 24.9
+# to 15.7, matmul 4 x 4 @ 4 x 1 from 37.0 to 22.4, sum from 25.3 to 17.4, cumsum from 44.6 to 27.7. Gold's GPU is
+# unchanged within noise (12.5 a fresh launch), its time spread over the hot path and the allocation.
+--- a/src/krn/backends/_cpu.py
++++ b/src/krn/backends/_cpu.py
+@@ -26,7 +26,7 @@
+ from ..runtime import cpu_graph
+ from ..runtime.compile_options import Opt
+ from ..runtime.completion import Joined
+-from ..runtime.cuda_launch import FORMATS, flatten
++from ..runtime.cuda_launch import FORMATS, LaunchTensor, flatten
+ from ..runtime.fan_out import ENTRY, fan_out
+ from ..runtime.launcher import current_origin
+ from ..runtime.settings import current_settings
+@@ -34,7 +34,7 @@
+ from .compiling import Compiling
+ from .lanes import admit_lanes, value_of
+ from .lowered import Lowered, launch_digest
+-from .pinned import Pinned
++from .pinned import Pinned, pointers
+ from .prepared import Prepared
+ from .staged import Staged
+ 
+@@ -152,13 +152,13 @@
+ 
+ @value
+ class Called(Staged):
+-    """One launch as the CPU runs it: the program, its grid and block, the items a thread walks, the native words of the
+-    arguments it was encoded for, and the names of the arguments it writes."""
++    """One launch as the CPU runs it: the program, its grid and block, the blocks one chunk runs (`_step`), the native
++    words of the arguments it was encoded for, and the names of the arguments it writes."""
+ 
+     program: Program
+     arch: str
+     geometry: tuple[int, int, int, int]
+-    items: int
++    step: int
+     natives: tuple[int | float, ...]
+     written: frozenset[str]
+ 
+@@ -177,21 +177,6 @@
+         errors = () if self.program.kernel.errors is None else (0,)
+         return self.program.words.pack(*self.natives, *errors, x, y, z, threads, 1, 1, self.step, x * y * z)
+ 
+-    @cached_property
+-    def step(self) -> int:
+-        """The blocks one chunk runs.
+-
+-        A worker takes `CHUNKS_PER_WORKER` chunks of the grid, and a chunk of an `items` loop walks at least
+-        `CHUNK_ITEMS` items, since a fan-out costs more than a smaller chunk's work. Only an `items` loop counts a
+-        block's work: a tile kernel's block of one thread walks its whole tile, and a block without the loop runs
+-        whatever its body does, so such a grid is spread over the workers alone (a 512 square matmul ran on one core of
+-        20, 2026-12-06)."""
+-        x, y, z, threads = self.geometry
+-        spread = -(-x * y * z // (CPU_WORKERS * CHUNKS_PER_WORKER))
+-        if not any(axis.strided for axis in self.program.kernel.space):
+-            return spread
+-        return max(-(-CHUNK_ITEMS // (threads * self.items)), spread)
+-
+     def _execute(self, stream: Stream) -> None:
+         """Run every chunk of blocks in a frame, kept for the next launch unless a block failed."""
+         program, frame = self.program, self.program.frame()
+@@ -238,6 +223,22 @@
+         self._execute(stream)
+         return True
+ 
++    def addressed(self, places: tuple[tuple[int, int], ...], arguments: Sequence[HostArgument]) -> Called:
++        """The launch for `arguments`, tensors of the views it was encoded for beside the same other arguments: only the
++        address of each tensor at `places` (`pointers`) is written anew."""
++        natives = [*self.natives]
++        for place, at in places:
++            if isinstance(tensor := arguments[place], LaunchTensor):
++                natives[at] = tensor.pointer
++        return Called(
++            program=self.program,
++            arch=self.arch,
++            geometry=self.geometry,
++            step=self.step,
++            natives=tuple(natives),
++            written=self.written,
++        )
++
+     def prepare(self) -> Prepared:
+         return PreparedCall(self)
+ 
+@@ -270,18 +271,19 @@
+ 
+ 
+ class PinnedCall(Pinned):
+-    """A CPU launch held to one call's tensors on one stream (`PreparedCall.pin`), whose words it read once."""
++    """A CPU launch held to one call's tensors on one stream (`PreparedCall.pin`), whose words it read once: held to
++    other tensors of the same views, it writes their addresses alone."""
+ 
+-    __slots__ = ("_called", "_stream")
++    __slots__ = ("_called", "_places", "_stream")
+ 
+     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+         self._called.start(self._stream, arguments)
+ 
+     def __init__(self, called: Called, stream: Stream) -> None:
+-        self._called, self._stream = called, stream
++        self._called, self._stream, self._places = called, stream, pointers(called.program.kernel.abi)
+ 
+     def hold(self, arguments: Sequence[HostArgument]) -> None:
+-        self._called = self._called.rebound(arguments)
++        self._called = self._called.addressed(self._places, arguments)
+ 
+     def takes(self, arguments: Sequence[HostArgument]) -> bool:
+         """Always: a host call takes any address."""
+@@ -369,11 +371,12 @@
+         program = self._program(lowered)
+         kernel = program.kernel
+         planned = plan(kernel, geometry, lowered.target)
++        launched = (*planned.grid, planned.threads)
+         return Called(
+             program=program,
+             arch=lowered.target.arch,
+-            geometry=(*planned.grid, planned.threads),
+-            items=planned.items,
++            geometry=launched,
++            step=_step(kernel, launched, planned.items),
+             natives=tuple(_natives(kernel.abi, arguments)),
+             written=frozenset({path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}),
+         )
+@@ -472,6 +475,20 @@
+     each number as it is."""
+     values = [value_of(argument) for argument in arguments]
+     return [number for (name, kind), part in zip(abi, values, strict=True) for number in flatten(name, kind, part)]
++
++
++def _step(kernel: IrKernel, geometry: tuple[int, int, int, int], items: int) -> int:
++    """The blocks one chunk of a launch runs.
++
++    A worker takes `CHUNKS_PER_WORKER` chunks of the grid, and a chunk of an `items` loop walks at least `CHUNK_ITEMS`
++    items, since a fan-out costs more than a smaller chunk's work. Only an `items` loop counts a block's work: a tile
++    kernel's block of one thread walks its whole tile, and a block without the loop runs whatever its body does, so such
++    a grid is spread over the workers alone (a 512 square matmul ran on one core of 20, 2026-12-06)."""
++    x, y, z, threads = geometry
++    spread = -(-x * y * z // (CPU_WORKERS * CHUNKS_PER_WORKER))
++    if not any(axis.strided for axis in kernel.space):
++        return spread
++    return max(-(-CHUNK_ITEMS // (threads * items)), spread)
+ 
+ 
+ def _refuse_breakpoints(kernel: IrKernel, target: Target) -> None:
+--- a/src/krn/backends/_cuda_python.py
++++ b/src/krn/backends/_cuda_python.py
+@@ -52,7 +52,7 @@
+ from .compiling import Compiling
+ from .lanes import admit_lanes
+ from .lowered import Lowered, launch_digest
+-from .pinned import Pinned
++from .pinned import Pinned, pointers
+ from .prepared import Prepared
+ from .staged import Staged
+ 
+@@ -188,10 +188,8 @@
+         struct it was encoded for. None for a launch of storage that is not `_placed`, whose offsets are its own."""
+         if not self.placed:
+             return None
+-        pointers = _pointers(self.abi)
+-        places = (place for place, (_, kind) in enumerate(self.abi) if isinstance(kind, TensorType))
+         parameters, slots = list(self.parameters), []
+-        for place, at in zip(places, pointers, strict=True):
++        for place, at in pointers(self.abi):
+             parameters[at] = slot = ctypes.c_uint64(0)
+             slots.append((place, slot))
+         if (failure := None if self.errors is None else ctypes.c_uint64(0)) is not None:
+@@ -205,14 +203,10 @@
+         if _holds_tensor(self.abi) or not (self.placed and _placed(arguments)):
+             whole = _c_arguments(self.abi, arguments)
+             return replace(self, parameters=whole, failure=None, placed=_placed(arguments))
+-        pointers, parameters = _pointers(self.abi), list(self.parameters)
+-        tensors = (
+-            argument
+-            for (_, kind), argument in zip(self.abi, arguments, strict=True)
+-            if isinstance(kind, TensorType) and isinstance(argument, LaunchTensor)
+-        )
+-        for at, tensor in zip(pointers, tensors, strict=True):
+-            parameters[at] = ctypes.c_uint64(tensor.pointer)
++        parameters = list(self.parameters)
++        for place, at in pointers(self.abi):
++            if isinstance(tensor := arguments[place], LaunchTensor):
++                parameters[at] = ctypes.c_uint64(tensor.pointer)
+         return replace(self, parameters=tuple(parameters))
+ 
+ 
+@@ -303,19 +297,9 @@
+                 slot.value = tensor.pointer
+ 
+     def takes(self, arguments: Sequence[HostArgument]) -> bool:
+-        """Whether every tensor starts on ALIGNMENT bytes, as the pinned ones did (`_placed`)."""
+-        return _placed(arguments)
+-
+-
+-@lru_cache(maxsize=SPECIALIZATIONS)
+-def _pointers(abi: tuple[tuple[str, ParamType], ...]) -> tuple[int, ...]:
+-    """The place of each tensor parameter's pointer among a launch's C values."""
+-    positions, at = [], 0
+-    for name, kind in abi:
+-        if isinstance(kind, TensorType):
+-            positions.append(at)
+-        at += len(_slots(name, kind))
+-    return tuple(positions)
++        """Whether every tensor starts on ALIGNMENT bytes, as the pinned ones did (`_placed`): those at its slots, since
++        a launch takes a tensor at a tensor parameter alone."""
++        return _placed([arguments[place] for place, _ in self._slots])
+ 
+ 
+ @lru_cache(maxsize=SPECIALIZATIONS)
+--- a/src/krn/backends/pinned.py
++++ b/src/krn/backends/pinned.py
+@@ -1,7 +1,11 @@
+ from abc import ABC, abstractmethod
+ from collections.abc import Sequence
++from functools import lru_cache
+ from typing import TYPE_CHECKING
+ 
++from .._internals.budget import SPECIALIZATIONS
++from ..compiler.ir import ParamType, TensorType, slots
++
+ if TYPE_CHECKING:
+     from ..runtime.api import HostArgument
+ 
+@@ -22,3 +26,15 @@
+     @abstractmethod
+     def takes(self, arguments: Sequence[HostArgument]) -> bool:
+         """Whether the launch can be held to `arguments`, tensors of the views it was pinned for."""
++
++
++@lru_cache(maxsize=SPECIALIZATIONS)
++def pointers(abi: tuple[tuple[str, ParamType], ...]) -> tuple[tuple[int, int], ...]:
++    """Each tensor parameter's place among the parameters, and its pointer's among the launch's flat fields (`slots`),
++    which `Pinned.hold` rewrites for other tensors of the same views."""
++    found, at = [], 0
++    for place, (name, kind) in enumerate(abi):
++        if isinstance(kind, TensorType):
++            found.append((place, at))
++        at += len(slots(name, kind))
++    return tuple(found)
+--- a/src/krn/runtime/cpu_backend.py
++++ b/src/krn/runtime/cpu_backend.py
+@@ -3,7 +3,7 @@
+ import weakref
+ from collections.abc import Callable, Iterable
+ from dataclasses import replace
+-from functools import partial
++from functools import cached_property, partial
+ from typing import TYPE_CHECKING, Self, cast, overload
+ from typing import Literal as L
+ 
+@@ -27,6 +27,7 @@
+ from .arguments import CARD_NUMPY, host_element, host_view, numpy_dtype, packed_image, refuse_sub_byte, require_dims
+ from .completion import Completion, Joined
+ from .cpu_graph import active, refuse_capture
++from .dense_views import DenseViews
+ from .interop import ArrayExport, HostMemory, host_export
+ from .permission import Permission, instead_of_sharing, share_reason
+ from .storage import TensorStorage
+@@ -148,7 +149,12 @@
+         self.producer: CPUStream | None = None
+         self.held: tuple[SupportsDLPack, np.ndarray] | None = None
+ 
++    @cached_property
++    def address(self) -> int:
++        """The address of the bytes, read once: the buffer never moves."""
++        return self.data.ctypes.data
+ 
++
+ class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage]):
+     """Host memory on the CPU device: a byte buffer holding the span of the array it was copied from, and the view that
+     addresses its elements. A transpose or a reshape is a view over the same bytes."""
+@@ -159,7 +165,7 @@
+ 
+     @property
+     def pointer(self) -> int:
+-        return self._storage.data.ctypes.data
++        return self._storage.address
+ 
+     @property
+     def producer(self) -> CPUStream | None:
+@@ -232,6 +238,7 @@
+         super().__init__(adapter, alias, generation)
+         self.name = adapter.name
+         self._default_stream = CPUStream(self)
++        self._layouts = DenseViews(self.target.arch, "cpu")
+         self._streams: weakref.WeakSet[CPUStream] = weakref.WeakSet()
+ 
+     @property
+@@ -277,13 +284,8 @@
+         dims = require_dims(shape)
+         self.require_current()
+         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
+-        refuse_sub_byte(from_sketch(resolved), self.target.arch, "allocate")
+-        host_dtype = numpy_dtype(resolved, CARD_NUMPY)
+-        view = ViewDescriptor.contiguous(
+-            dims, itemsize=host_dtype.itemsize, dtype=str(host_dtype), owner="cpu memory", device="cpu"
+-        )
+-        allocation = Allocation(provider=Provider.HOST, pool=self.token)
+-        owned = _Storage(allocation, np.empty(max(view.span_bytes, 1), np.uint8))
++        view, nbytes = self._layouts(resolved, dims)
++        owned = _Storage(Allocation(provider=Provider.HOST, pool=self.token), np.empty(nbytes, np.uint8))
+         return CPUTensor(self, owned, resolved, view)
+ 
+     def _numpy_dtype(self, dtype: type[Scalar]) -> np.dtype:
+--- a/src/krn/runtime/cuda_backend.py
++++ b/src/krn/runtime/cuda_backend.py
+@@ -46,7 +46,6 @@
+ from .arguments import (
+     CARD_NUMPY,
+     Argument,
+-    dtype_name,
+     host_element,
+     numpy_dtype,
+     packed_image,
+@@ -55,9 +54,10 @@
+     struct_fields,
+ )
+ from .completion import KEEP_LIMIT, Completion, Held, Joined, Keeper, Passed, Waiter, outcome
+-from .constants import LAYOUTS_KEPT, SPARE_BYTES, SPARES
++from .constants import SPARE_BYTES, SPARES
+ from .cuda_context import ThreadContext
+ from .cuda_launch import Value, device_view
++from .dense_views import DenseViews
+ from .host import Device, Event, Graph, Stream, current_stream
+ from .permission import Permission
+ from .recorded_graph import RecordedGraph
+@@ -443,7 +443,7 @@
+         self._stack = core_stack()
+         self._stack.initialize()
+         self._native = self._stack.device(ordinal)
+-        self._layouts: dict[tuple[int, tuple[int, ...]], tuple[ViewDescriptor, int]] = {}
++        self._layouts = DenseViews(self.target.arch, "cuda")
+         self._spares: dict[int, list[NativeBuffer]] = {}
+         self._context = ThreadContext(self._native.set_current, self._stack.current_context)
+         self._programs: dict[str, NativeKernel] = {}
+@@ -625,7 +625,7 @@
+         self, dtype: type[T] | Selector, shape: tuple[int, ...], stream: CUDAStream
+     ) -> CUDATensor[T, L[2]]:
+         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
+-        view, nbytes = self._layout(resolved, shape)
++        view, nbytes = self._layouts(resolved, shape)
+         if stream.capturing:
+             storage = _Storage(Allocation(provider=Provider.GRAPH, pool=self.token))
+             return CUDATensor(self, self.native.allocate_graph(nbytes, stream.core), resolved, view, storage)
+@@ -726,22 +726,6 @@
+                 "copy the array with krn.tensor(x)",
+             )
+         return TargetError("from_dlpack", self.target.arch, reason, "copy it with krn.tensor(x)")
+-
+-    def _layout(self, resolved: type[Scalar], shape: tuple[int, ...]) -> tuple[ViewDescriptor, int]:
+-        """The contiguous view of `shape` in `resolved` and its bytes, built and checked once for each pair."""
+-        key = (id(resolved), shape)
+-        try:
+-            return self._layouts[key]
+-        except KeyError:
+-            refuse_sub_byte(from_sketch(resolved), self.target.arch, "allocate")
+-            element = numpy_dtype(resolved, CARD_NUMPY)
+-            view = ViewDescriptor.contiguous(
+-                shape, itemsize=element.itemsize, dtype=dtype_name(element), owner="cuda memory", device="cuda"
+-            )
+-            if len(self._layouts) >= LAYOUTS_KEPT:
+-                self._layouts.clear()
+-            found = self._layouts[key] = (view, max(view.span_bytes, 1))
+-            return found
+ 
+     def allocated_bytes(self) -> int:
+         """The bytes of every tensor this device has allocated so far, freed or not: what its streams bound their
+--- a/src/krn/runtime/dense_views.py
++++ b/src/krn/runtime/dense_views.py
+@@ -0,0 +1,38 @@
++from .._internals.layout import ViewDescriptor
++from ..compiler.dtypes import from_sketch
++from ..types.numbers.scalar import Scalar
++from .arguments import CARD_NUMPY, dtype_name, numpy_dtype, refuse_sub_byte
++from .constants import LAYOUTS_KEPT
++
++
++class DenseViews:
++    """The contiguous view of each shape and element type a device allocates, and its bytes, built and checked once a
++    pair, since every allocation asks. An entry is found by its type's id, which names the type while the entry lives:
++    the views keep each type they hold."""
++
++    def __call__(self, resolved: type[Scalar], shape: tuple[int, ...]) -> tuple[ViewDescriptor, int]:
++        key = (id(resolved), shape)
++        try:
++            return self._found[key]
++        except KeyError:
++            refuse_sub_byte(from_sketch(resolved), self._arch, "allocate")
++            element = numpy_dtype(resolved, CARD_NUMPY)
++            view = ViewDescriptor.contiguous(
++                shape,
++                itemsize=element.itemsize,
++                dtype=dtype_name(element),
++                owner=f"{self._memory} memory",
++                device=self._memory,
++            )
++            if len(self._found) >= LAYOUTS_KEPT:
++                self._found.clear()
++                self._types.clear()
++            self._types.add(resolved)
++            found = self._found[key] = (view, max(view.span_bytes, 1))
++            return found
++
++    def __init__(self, arch: str, memory: str) -> None:
++        """arch: the target that refuses a type held below a byte. memory: the device's name in a view, such as cuda."""
++        self._arch, self._memory = arch, memory
++        self._found: dict[tuple[int, tuple[int, ...]], tuple[ViewDescriptor, int]] = {}
++        self._types: set[type[Scalar]] = set()
+--- a/src/krn/runtime/metal_backend.py
++++ b/src/krn/runtime/metal_backend.py
+@@ -48,7 +48,6 @@
+ from .api import HostArgument, require_byte_range
+ from .arguments import (
+     CARD_NUMPY,
+-    dtype_name,
+     host_element,
+     host_view,
+     numpy_dtype,
+@@ -58,6 +57,7 @@
+ )
+ from .completion import Completion, Held, Joined, Keeper, Waiter
+ from .constants import TENSORS_BUDGET, TENSORS_IDLE
++from .dense_views import DenseViews
+ from .host import Device, Event, Graph, Stream, current_stream
+ from .interop import ArrayExport, HostMemory, host_export
+ from .metal_graph import USAGE, MetalGraph, MetalReplay
+@@ -592,6 +592,7 @@
+         super().__init__(adapter, alias, generation)
+         self.name = adapter.name
+         self._allocated = 0
++        self._layouts = DenseViews(target.arch, "metal")
+         self._mtl = _device_of(adapter.registry_id)
+         self.queue: MTLCommandQueue = self._mtl.newCommandQueue()
+         self.commands = CommandBatch(self.queue)
+@@ -812,13 +813,8 @@
+ 
+     def _allocate[T: Scalar](self, dtype: type[T] | Selector, shape: tuple[int, ...]) -> AppleTensor[T, L[2]]:
+         resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
+-        refuse_sub_byte(from_sketch(resolved), self.target.arch, "allocate")
+-        element = numpy_dtype(resolved, CARD_NUMPY)
+-        view = ViewDescriptor.contiguous(
+-            shape, itemsize=element.itemsize, dtype=dtype_name(element), owner="metal memory", device="metal"
+-        )
++        view, nbytes = self._layouts(resolved, shape)
+         storage = MetalStorage(Allocation(provider=Provider.POOL, pool=self.token))
+-        nbytes = max(view.span_bytes, 1)
+         buffer = self.tensor_buffers.lease(nbytes)
+         weakref.finalize(storage, self.tensor_buffers.give, nbytes, buffer)
+         return AppleTensor(self, buffer, resolved, view, storage)

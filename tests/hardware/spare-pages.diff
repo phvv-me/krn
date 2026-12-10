@@ -1,0 +1,54 @@
+# A device keeps idle buffers of a size from dead tensors for the next tensors of that size, at most `KEEP_LIMIT` (256)
+# of a small size: as many as a keep window of 256 launches frees for a call that allocates one buffer of the size. A
+# row scan of one value allocates two buffers of 4 bytes a call (its chunk parts and its output), so a window freed
+# 512, and a warm cumsum on gold's GB10 went to the driver's pool 1.06 times a call (`floor/spares.py`, 3,000 calls
+# after 3,000; `floor/recordings.py` names the two buffers). A spare buffer now counts as at least `SPARE_PAGE` (4 KiB) of `SPARE_BYTES` (16 MiB) a size, so a size
+# of at most 4 KiB keeps up to 4,096 and a size of 64 KiB or more keeps what it kept; Apple's pool also stays inside its
+# budget of held bytes. In one process on gold, the cap at 2,048 against 256 in turn: cumsum of one value 17.3 to 15.0
+# us, softmax at 4 x 8 level. M4 Pro, the stack through contest-held against the same with this one, three rounds in
+# turn (`floor/now.py`): the GPU's cumsum 22.0 to 23.1 to 15.6 to 16.0 us, softmax 11.4 to 11.9 to 10.9 to 11.0, layer
+# norm 13.0 to 13.4 to 12.3 to 12.6, matvec 12.4 to 12.9 to 11.4 to 11.7, sum 12.9 to 14.0 to 12.1 to 12.3; the CPU,
+# which keeps no spares, level. Quarter GH200 and Grace, the same two trees, two rounds in turn (PBS 4414628): the
+# GPU's cumsum 29.8 and 30.0 to 23.1 and 23.7 us, softmax 14.9 and 15.1 to 13.7 and 14.1, matvec 16.9 and 17.6 to 16.0
+# and 16.4, sum 17.3 and 17.5 to 16.3 and 16.4, layer norm 17.1 and 17.2 to 16.3 and 17.6, Grace level. The M4 Pro's
+# held library and memory tests pass, and the rules gate shows no new finding.
+diff -ruN -x __pycache__ a/src/krn/runtime/constants.py b/src/krn/runtime/constants.py
+--- a/src/krn/runtime/constants.py	2026-12-07 04:38:30
++++ b/src/krn/runtime/constants.py	2026-12-07 04:40:12
+@@ -2,6 +2,7 @@
+ LAYOUTS_KEPT = 4096
+ # The fewest buffers of one size a device keeps from dead tensors of its default stream for the next tensor of that
+ # size, and the largest size it keeps and the bytes a smaller size's buffers may hold: a library call's output then
+-# costs no trip to the driver's pool.
++# costs no trip to the driver's pool. A buffer counts as at least `SPARE_PAGE` of those bytes.
+ SPARES = 4
+ SPARE_BYTES = 1 << 24
++SPARE_PAGE = 1 << 12
+diff -ruN -x __pycache__ a/src/krn/runtime/shared_pool.py b/src/krn/runtime/shared_pool.py
+--- a/src/krn/runtime/shared_pool.py	2026-12-07 04:38:30
++++ b/src/krn/runtime/shared_pool.py	2026-12-07 04:38:42
+@@ -2,18 +2,18 @@
+ from collections import defaultdict
+ from collections.abc import Callable
+ 
+-from .completion import KEEP_LIMIT
+-from .constants import SPARE_BYTES, SPARES
++from .constants import SPARE_BYTES, SPARE_PAGE, SPARES
+ 
+ 
+ def spares(nbytes: int) -> int:
+     """The idle buffers of `nbytes` a device keeps for its next tensors of that size.
+ 
+-    At least `SPARES`, and as many as a keep window releases at once (`KEEP_LIMIT`) while they hold no more than
+-    `SPARE_BYTES`: a loop of library calls frees its outputs a window at a time, and the eight an M4 GPU kept of each
+-    window sent 98 calls in 100 to Metal for a new buffer, 5 us each.
++    At least `SPARES`, and as many as `SPARE_BYTES` holds with each counted as at least `SPARE_PAGE`: a loop of library
++    calls frees its tensors a keep window at a time, and the eight an M4 GPU kept of each window sent 98 calls in 100
++    to Metal for a new buffer, 5 us each. A window releases two buffers a launch for a call that allocates two of a
++    size, as a row scan's parts and output, so a cap of its `KEEP_LIMIT` launches sent one a call to the driver's pool.
+     """
+-    return max(SPARES, min(KEEP_LIMIT, SPARE_BYTES // max(nbytes, 1)))
++    return max(SPARES, SPARE_BYTES // max(nbytes, SPARE_PAGE))
+ 
+ 
+ class SharedBufferPool[B]:

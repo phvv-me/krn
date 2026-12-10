@@ -21,7 +21,7 @@ def print_module(kernel: Kernel, target: Target, lanes: int, *, lineinfo: bool =
         raise Refusal("kernel", f"the printer takes the legal stage, and {kernel.name} is {kernel.stage}")
     if origin is None:
         raise Refusal("kernel", f"{kernel.name} carries no captured kernel to read the launch ABI from")
-    module = IlModule(target.arch)
+    module = IlModule(target)
     module.block(lanes)
     if lineinfo or debug:
         module.line_tables(origin.span.file, debug=debug)

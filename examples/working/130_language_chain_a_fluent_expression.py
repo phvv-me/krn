@@ -96,23 +96,23 @@ def main() -> None:
     log.info("%s x[0, :4]=%s", level, source[0, :4].tolist())
     out = np.zeros((5, 250), np.float32)
 
-    ten_steps[device](source, out)
+    ten_steps(source, out)
     np.testing.assert_allclose(out, ten_steps_reference(source.astype(np.float64)), rtol=1e-5)
     log.info("%s ten_steps matches the float64 reference within rtol 1e-5", level)
 
-    report = ten_steps[device].explain(source, out)
+    report = ten_steps.explain(source, out)
     for name, value, why in report.steps:
         log.info("[inspect] %s: %s; %s", name, value, why)
     assert len(report.steps) == 10
     assert not any(name.startswith("region ") for name, _, _ in report.regions)
     log.info("[inspect] regions: none, one expression per element")
 
-    named_then_reduced[device](source, out)
+    named_then_reduced(source, out)
     t = np.exp(leaky_reference(source.astype(np.float64)))
     np.testing.assert_allclose(out, t * t.sum(axis=1, keepdims=True), rtol=1e-4)
     log.info("%s named_then_reduced matches the float64 reference within rtol 1e-4", level)
 
-    report = named_then_reduced[device].explain(source, out)
+    report = named_then_reduced.explain(source, out)
     for name, value, why in report.regions:
         log.info("[inspect] %s: %s; %s", name, value, why)
     assert [name for name, _, _ in report.regions] == ["region 1", "region 2"]
@@ -127,12 +127,12 @@ def main() -> None:
     else:
         raise AssertionError("expected CaptureError: a temporary receiver has no storage to update")
 
-    plain_form[device](source, out)
+    plain_form(source, out)
     np.testing.assert_allclose(out, np.exp(source.astype(np.float64) + 1.0), rtol=1e-5)
     log.info("%s the plain form, exp of (x + 1), agrees with numpy on %d x %d", level, *source.shape)
 
     stored = source.copy()
-    squash_in_place[device](stored)
+    squash_in_place(stored)
     np.testing.assert_allclose(stored, np.clip(np.exp(source.astype(np.float64) * 0.5), -6.0, 6.0), rtol=1e-5)
     log.info("%s squash_in_place stored back into x", level)
 

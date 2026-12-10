@@ -67,29 +67,31 @@ def sum_u32_under_thread_branch(x: Vector[T.u32], out: Vector[T.u32]) -> None:
 def test_warp_sum_is_exact_at_each_integer_width_over_full_simdgroups_on_every_apple_device() -> None:
     rng = np.random.default_rng(53)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        for fn, dtype in CASES:
-            info = np.iinfo(dtype)
-            values = rng.integers(info.min, info.max, size=LANES, dtype=dtype, endpoint=True)
-            out = np.zeros(LANES, dtype)
-            fn[device](values, out, launch=Blocks(1, threads=LANES))
-            expected = _warp_totals(values, dtype, device.target.warp_size)
-            assert np.array_equal(out, expected), (device, dtype, out[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            for fn, dtype in CASES:
+                info = np.iinfo(dtype)
+                values = rng.integers(info.min, info.max, size=LANES, dtype=dtype, endpoint=True)
+                out = np.zeros(LANES, dtype)
+                fn(values, out, launch=Blocks(1, threads=LANES))
+                expected = _warp_totals(values, dtype, device.target.warp_size)
+                assert np.array_equal(out, expected), (device, dtype, out[:4])
 
 
 def test_warp_sum_of_u64_keeps_the_butterfly_and_is_exact_on_every_apple_device() -> None:
     rng = np.random.default_rng(59)
     info = np.iinfo(np.uint64)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "simd_sum" not in repr(capture(sum_u64, target=device.target).body), device
-        values = rng.integers(info.min, info.max, size=LANES, dtype=np.uint64, endpoint=True)
-        out = np.zeros(LANES, np.uint64)
-        sum_u64[device](values, out, launch=Blocks(1, threads=LANES))
-        expected = _warp_totals(values, np.uint64, device.target.warp_size)
-        assert np.array_equal(out, expected), (device, out[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "simd_sum" not in repr(capture(sum_u64, target=device.target).body), device
+            values = rng.integers(info.min, info.max, size=LANES, dtype=np.uint64, endpoint=True)
+            out = np.zeros(LANES, np.uint64)
+            sum_u64(values, out, launch=Blocks(1, threads=LANES))
+            expected = _warp_totals(values, np.uint64, device.target.warp_size)
+            assert np.array_equal(out, expected), (device, out[:4])
 
 
 def _simdgroups(seed: int) -> np.ndarray:
@@ -110,74 +112,83 @@ def _xor_tree(values: np.ndarray, offsets: tuple[int, ...]) -> np.ndarray:
 def test_warp_sum_of_f32_prints_the_native_simd_sum_and_matches_the_float64_sum_on_every_apple_device() -> None:
     rng = np.random.default_rng(61)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "air.simd_sum.f32" in repr(capture(sum_f32, target=device.target).body), device
-        values = rng.uniform(-1.0, 1.0, size=LANES).astype(np.float32)
-        out = np.zeros(LANES, np.float32)
-        sum_f32[device](values, out, launch=Blocks(1, threads=LANES))
-        expected = _warp_totals(values.astype(np.float64), np.float64, device.target.warp_size)
-        assert np.allclose(out, expected, rtol=1e-5, atol=1e-5), (device, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "air.simd_sum.f32" in repr(capture(sum_f32, target=device.target).body), device
+            values = rng.uniform(-1.0, 1.0, size=LANES).astype(np.float32)
+            out = np.zeros(LANES, np.float32)
+            sum_f32(values, out, launch=Blocks(1, threads=LANES))
+            expected = _warp_totals(values.astype(np.float64), np.float64, device.target.warp_size)
+            assert np.allclose(out, expected, rtol=1e-5, atol=1e-5), (device, out[:4], expected[:4])
 
 
 def test_warp_sum_of_f16_prints_the_native_simd_sum_and_matches_the_float64_sum_on_every_apple_device() -> None:
     rng = np.random.default_rng(67)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "air.simd_sum.f16" in repr(capture(sum_f16, target=device.target).body), device
-        values = rng.uniform(-1.0, 1.0, size=LANES).astype(np.float16)
-        out = np.zeros(LANES, np.float16)
-        sum_f16[device](values, out, launch=Blocks(1, threads=LANES))
-        expected = _warp_totals(values.astype(np.float64), np.float64, device.target.warp_size)
-        assert np.allclose(out, expected, rtol=1e-2, atol=5e-2), (device, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "air.simd_sum.f16" in repr(capture(sum_f16, target=device.target).body), device
+            values = rng.uniform(-1.0, 1.0, size=LANES).astype(np.float16)
+            out = np.zeros(LANES, np.float16)
+            sum_f16(values, out, launch=Blocks(1, threads=LANES))
+            expected = _warp_totals(values.astype(np.float64), np.float64, device.target.warp_size)
+            assert np.allclose(out, expected, rtol=1e-2, atol=5e-2), (device, out[:4], expected[:4])
 
 
 def test_native_warp_sum_of_f32_is_the_pairwise_xor_tree_bit_for_bit_on_every_apple_device() -> None:
     values = _simdgroups(20261111)
     pairwise = _xor_tree(values, (1, 2, 4, 8, 16))
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        out = np.zeros(values.size, np.float32)
-        with configure(reproducibility=Reproducibility.NATIVE):
-            assert "air.simd_sum.f32" in repr(capture(sum_f32, target=device.target).body), device
-            sum_f32[device](values.reshape(-1), out, launch=Blocks(GROUPS * SIMDGROUP // LANES, threads=LANES))
-        bits = out.reshape(values.shape).view(np.uint32)
-        mismatched = np.any(bits != pairwise[:, :1].view(np.uint32), axis=1)
-        assert not mismatched.any(), (device, int(mismatched.sum()), "the float sum is not the pairwise XOR tree here")
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            out = np.zeros(values.size, np.float32)
+            with configure(reproducibility=Reproducibility.NATIVE):
+                assert "air.simd_sum.f32" in repr(capture(sum_f32, target=device.target).body), device
+                sum_f32(values.reshape(-1), out, launch=Blocks(GROUPS * SIMDGROUP // LANES, threads=LANES))
+            bits = out.reshape(values.shape).view(np.uint32)
+            mismatched = np.any(bits != pairwise[:, :1].view(np.uint32), axis=1)
+            assert not mismatched.any(), (
+                device,
+                int(mismatched.sum()),
+                "the float sum is not the pairwise XOR tree here",
+            )
 
 
 def test_repeatable_warp_sum_of_f32_keeps_the_butterfly_bit_for_bit_on_every_apple_device() -> None:
     values = _simdgroups(20261112)
     butterfly = _xor_tree(values, (16, 8, 4, 2, 1))
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        out = np.zeros(values.size, np.float32)
-        with configure(reproducibility=Reproducibility.REPEATABLE):
-            assert "simd_sum" not in repr(capture(sum_f32, target=device.target).body), device
-            sum_f32[device](values.reshape(-1), out, launch=Blocks(GROUPS * SIMDGROUP // LANES, threads=LANES))
-        got = out.reshape(values.shape)
-        assert np.array_equal(got.view(np.uint32), butterfly.view(np.uint32)), device
-        totals = values.astype(np.float64).sum(axis=1, keepdims=True)
-        assert np.allclose(got, totals, rtol=1e-5, atol=1e-5), device
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            out = np.zeros(values.size, np.float32)
+            with configure(reproducibility=Reproducibility.REPEATABLE):
+                assert "simd_sum" not in repr(capture(sum_f32, target=device.target).body), device
+                sum_f32(values.reshape(-1), out, launch=Blocks(GROUPS * SIMDGROUP // LANES, threads=LANES))
+            got = out.reshape(values.shape)
+            assert np.array_equal(got.view(np.uint32), butterfly.view(np.uint32)), device
+            totals = values.astype(np.float64).sum(axis=1, keepdims=True)
+            assert np.allclose(got, totals, rtol=1e-5, atol=1e-5), device
 
 
 def test_portable_warp_sum_of_f32_takes_the_butterfly_and_is_refused_by_name_on_every_apple_device() -> None:
     values = _simdgroups(20261113)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
-        with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
-            assert "simd_sum" not in repr(capture(sum_f32, target=device.target).body), device
-            with pytest.raises(TargetError, match="float32 subnormals"):
-                sum_f32[device](
-                    values.reshape(-1),
-                    np.zeros(values.size, np.float32),
-                    launch=Blocks(GROUPS * SIMDGROUP // LANES, threads=LANES),
-                )
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
+            with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
+                assert "simd_sum" not in repr(capture(sum_f32, target=device.target).body), device
+                with pytest.raises(TargetError, match="float32 subnormals"):
+                    sum_f32(
+                        values.reshape(-1),
+                        np.zeros(values.size, np.float32),
+                        launch=Blocks(GROUPS * SIMDGROUP // LANES, threads=LANES),
+                    )
 
 
 def test_warp_sum_of_bool_is_refused_by_name_on_every_gpu_target() -> None:

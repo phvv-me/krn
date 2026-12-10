@@ -23,17 +23,17 @@ log = logging.getLogger("175_language_return_a_comprehension")
 
 
 @kernel
-def doubled(x: T.vf32) -> T.vf32:
+def doubled(x) -> T.vf32:
     return [v * 2.0 for v in x]
 
 
 @kernel
-def roots_plus_one(x: T.vf32) -> T.vf32:
+def roots_plus_one(x) -> T.vf32:
     return [math.sqrt(v) + 1.0 for v in x]
 
 
 @kernel
-def positives(x: T.vf32) -> T.vf32:
+def positives(x) -> T.vf32:
     return [v for v in x if v > 0.0]
 
 

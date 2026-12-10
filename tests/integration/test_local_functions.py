@@ -21,7 +21,7 @@ def closure_over_scope(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     def mix(v: T.f32) -> T.f32:
         return v * scale + k
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         k = x[i] * 0.5
         out[i] = mix(x[i])
 
@@ -29,7 +29,7 @@ def closure_over_scope(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 @kernel
 def lambda_argument(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     bias = 1.5
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = apply(lambda v: v * 2.0 + bias, x[i])
 
 
@@ -38,7 +38,7 @@ def twice_per_element(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     def add(v: T.f32) -> T.f32:
         return v + base
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         base = x[i]
         out[i] = add(T.f32(1.0)) + add(T.f32(2.0))
 
@@ -48,7 +48,7 @@ def recursive_local(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     def down(v: T.f32) -> T.f32:
         return down(v - 1.0)
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = down(x[i])
 
 
@@ -58,7 +58,7 @@ def stored_local(x: Vector[T.f32], out: Vector[T.f32]) -> None:
         return v
 
     _pair = (helper, 1)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
 
 
@@ -68,13 +68,13 @@ def decorated_local(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     def helper(v: T.f32) -> T.f32:
         return v
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = helper(x[i])
 
 
 @kernel
 def runtime_default(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
 
         def helper(v: T.f32, w: T.f32 = x[0]) -> T.f32:
             return v + w
@@ -91,7 +91,7 @@ def nonlocal_bump(x: Vector[T.f32], out: Vector[T.f32]) -> None:
         count = count + v
         return count
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = bump(x[i])
 
 
@@ -106,21 +106,24 @@ REFUSALS = (
 
 def test_a_local_function_reads_the_enclosing_scope_on_every_device() -> None:
     for device in krn.devices():
-        out = np.zeros_like(X)
-        closure_over_scope[device](X, out)
-        np.testing.assert_array_equal(out, X * np.float32(3.0) + X * np.float32(0.5), err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros_like(X)
+            closure_over_scope(X, out)
+            np.testing.assert_array_equal(
+                out, X * np.float32(3.0) + X * np.float32(0.5), err_msg=str(device.target.arch)
+            )
 
-        out = np.zeros_like(X)
-        lambda_argument[device](X, out)
-        np.testing.assert_array_equal(out, X * np.float32(2.0) + np.float32(1.5), err_msg=str(device.target.arch))
+            out = np.zeros_like(X)
+            lambda_argument(X, out)
+            np.testing.assert_array_equal(out, X * np.float32(2.0) + np.float32(1.5), err_msg=str(device.target.arch))
 
-        out = np.zeros_like(X)
-        twice_per_element[device](X, out)
-        np.testing.assert_array_equal(out, np.float32(3.0) + X * np.float32(2.0), err_msg=str(device.target.arch))
+            out = np.zeros_like(X)
+            twice_per_element(X, out)
+            np.testing.assert_array_equal(out, np.float32(3.0) + X * np.float32(2.0), err_msg=str(device.target.arch))
 
 
 def test_a_local_function_form_krn_does_not_admit_is_refused_by_name_on_every_device() -> None:
     for kernel_fn, reason in REFUSALS:
         for device in krn.devices():
-            with pytest.raises(CaptureError, match=reason):
-                kernel_fn[device](X, np.zeros_like(X))
+            with device, pytest.raises(CaptureError, match=reason):
+                kernel_fn(X, np.zeros_like(X))

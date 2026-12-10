@@ -1,8 +1,12 @@
+operation = "Prefix scans"
+native_only = true
+fixed_size = "small"
 # Correctness folder R1: the inclusive and exclusive cumulative sums of a 65536-element int32 vector, which wraps. The input is the
 # 65536 uint32 patterns of kbench's `codes` distribution, 0 to 65535. Each pattern k becomes the int32 word of k times the odd
 # constant 2654435761 modulo 2^32, a bijection, so the values are distinct and look random, and every partial sum wraps in
 # int32 the way NumPy's int32 scan does. The scan has no public sort, argsort, top-k or compaction in krn; this folder checks
 # only Tensor.cumsum, which is public, on the one length the shared sizes name for this family.
+decade_axes = ["length"]
 title = "Inclusive and exclusive int32 cumulative sums of 65536 values, which wrap"
 topics = ["scans", "prefix sums", "integer wrap", "exact"]
 seed = 20261113

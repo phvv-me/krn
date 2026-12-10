@@ -118,7 +118,8 @@ def test_layout_of_reads_the_class_of_each_view_on_the_host_and_on_every_device(
 
 def specialization(device: host.Device, array: np.ndarray) -> str:
     """The digest of the specialization that a call of `copy_rows` with `array` is cached under on `device`."""
-    return copy_rows[device].explain(array, np.zeros(array.shape, np.float32)).cache
+    with device:
+        return copy_rows.explain(array, np.zeros(array.shape, np.float32)).cache
 
 
 def test_each_structural_layout_class_has_its_own_specialization_on_every_device() -> None:
@@ -132,10 +133,11 @@ def test_each_structural_layout_class_has_its_own_specialization_on_every_device
 
 def test_every_layout_class_computes_what_numpy_computes_on_every_device() -> None:
     for device in krn.devices():
-        for name, array in classes().items():
-            out = krn.tensor(np.zeros(array.shape, np.float32), device=device)
-            copy_rows[device](array, out)
-            np.testing.assert_array_equal(out.numpy(), array, err_msg=name)
+        with device:
+            for name, array in classes().items():
+                out = krn.tensor(np.zeros(array.shape, np.float32), device=device)
+                copy_rows(array, out)
+                np.testing.assert_array_equal(out.numpy(), array, err_msg=name)
 
 
 def test_arrays_of_one_structural_class_and_one_size_class_share_one_specialization_on_every_device() -> None:
@@ -161,47 +163,48 @@ def test_row_major_refuses_a_transposed_view_by_name_and_accepts_the_copy_the_me
     row = row_major()
     refusal = r"`x` is declared RowMajor, but its layout is axis order \(1, 0\)"
     for device in krn.devices():
-        out = krn.tensor(np.zeros((4, 3), np.float32), device=device)
-        with pytest.raises(LayoutError, match=refusal) as error:
-            copy_row_major[device](krn.tensor(row, device=device).T, out)
-        assert "`x.copy()`" in str(error.value)
-        assert layout_of(krn.tensor(row, device=device).T.copy()).row_major, "the device copy is dense row-major"
-        copy_row_major[device](krn.tensor(np.ascontiguousarray(row.T), device=device), out)
-        np.testing.assert_array_equal(out.numpy(), row.T)
+        with device:
+            out = krn.tensor(np.zeros((4, 3), np.float32), device=device)
+            with pytest.raises(LayoutError, match=refusal) as error:
+                copy_row_major(krn.tensor(row, device=device).T, out)
+            assert "`x.copy()`" in str(error.value)
+            assert layout_of(krn.tensor(row, device=device).T.copy()).row_major, "the device copy is dense row-major"
+            copy_row_major(krn.tensor(np.ascontiguousarray(row.T), device=device), out)
+            np.testing.assert_array_equal(out.numpy(), row.T)
 
 
 def test_col_major_accepts_a_transposed_view_and_refuses_a_row_major_array() -> None:
     row = row_major()
     refusal = r"`x` is declared ColMajor, but its layout is axis order \(0, 1\)"
     for device in krn.devices():
-        out = krn.tensor(np.zeros((4, 3), np.float32), device=device)
-        copy_col_major[device](krn.tensor(row, device=device).T, out)
-        np.testing.assert_array_equal(out.numpy(), row.T)
-        with pytest.raises(LayoutError, match=refusal) as error:
-            copy_col_major[device](
-                krn.tensor(row, device=device), krn.tensor(np.zeros((3, 4), np.float32), device=device)
-            )
-        assert "`x.T.copy().T`" in str(error.value)
+        with device:
+            out = krn.tensor(np.zeros((4, 3), np.float32), device=device)
+            copy_col_major(krn.tensor(row, device=device).T, out)
+            np.testing.assert_array_equal(out.numpy(), row.T)
+            with pytest.raises(LayoutError, match=refusal) as error:
+                copy_col_major(krn.tensor(row, device=device), krn.tensor(np.zeros((3, 4), np.float32), device=device))
+            assert "`x.T.copy().T`" in str(error.value)
 
 
 def test_aligned_refuses_a_misaligned_host_array_and_accepts_its_copy_on_every_device() -> None:
     view = misaligned()
     refusal = r"`x` is declared Aligned\[16\], but its layout is .*4-byte aligned"
     for device in krn.devices():
-        out = krn.tensor(np.zeros((4, 4), np.float32), device=device)
-        with pytest.raises(LayoutError, match=refusal) as error:
-            copy_aligned[device](view, out)
-        assert "`x.copy()`" in str(error.value)
-        copy_aligned[device](view.copy(), out)
-        np.testing.assert_array_equal(out.numpy(), view)
-        copy_aligned[device](krn.tensor(view, device=device), out)
-        np.testing.assert_array_equal(out.numpy(), view)
+        with device:
+            out = krn.tensor(np.zeros((4, 4), np.float32), device=device)
+            with pytest.raises(LayoutError, match=refusal) as error:
+                copy_aligned(view, out)
+            assert "`x.copy()`" in str(error.value)
+            copy_aligned(view.copy(), out)
+            np.testing.assert_array_equal(out.numpy(), view)
+            copy_aligned(krn.tensor(view, device=device), out)
+            np.testing.assert_array_equal(out.numpy(), view)
 
 
 def test_aligned_beyond_the_layout_classes_is_refused_when_the_kernel_is_placed() -> None:
     for device in krn.devices():
-        with pytest.raises(ValueError, match=r"Aligned\[32\]: layout classes read alignment up to 16 bytes"):
-            copy_aligned_32[device](np.zeros((4, 4), np.float32), np.zeros((4, 4), np.float32))
+        with device, pytest.raises(ValueError, match=r"Aligned\[32\]: layout classes read alignment up to 16 bytes"):
+            copy_aligned_32(np.zeros((4, 4), np.float32), np.zeros((4, 4), np.float32))
 
 
 def test_a_tensor_reports_its_layout_class_and_explain_shows_it_on_every_device() -> None:

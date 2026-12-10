@@ -20,7 +20,7 @@ import math
 import numpy as np
 
 import krn
-from krn import Const, Tensor, Tiles, arange, block, kernel, struct, zeros
+from krn import Tensor, Tiles, arange, block, kernel, struct, zeros
 from krn import math as kmath
 from krn import types as T
 from krn.math import where
@@ -30,10 +30,10 @@ log = logging.getLogger("650_dense_compute_flash_attention")
 
 @struct
 class Tiling:
-    bq: Const[int] = 16
-    bk: Const[int] = 16
-    d: Const[int] = 64
-    causal: Const[bool] = False
+    bq: int = 16
+    bk: int = 16
+    d: int = 64
+    causal: bool = False
 
 
 @kernel
@@ -83,7 +83,7 @@ def main() -> None:
         o = np.zeros((heads, seq, d), np.float16)
         scale = math.log2(math.e) / math.sqrt(d)
         t = Tiling(d=d, causal=causal)
-        flash_attention[device](t, q_host, k_host, v_host, o, scale, launch=Tiles((heads, seq), (1, t.bq)))
+        flash_attention(t, q_host, k_host, v_host, o, scale, launch=Tiles((heads, seq), (1, t.bq)))
         want = reference(q_host, k_host, v_host, causal)
         np.testing.assert_allclose(o.astype(np.float64), want, atol=2e-3)
         log.info(

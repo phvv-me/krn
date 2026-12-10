@@ -41,7 +41,7 @@ try:
     device = host.Device.current()
 except Exception as error:  # a refused device is a recorded result, not a failed probe
     refusal = str(error)
-groups = host.System.detect().by_vendor.values()  # 0.0.1 calls the device tuple `devices`, the tree `adapters`
+groups = host.System().by_vendor.values()  # 0.0.1 calls the device tuple `devices`, the tree `adapters`
 record = {
     "krn_file": krn.__file__,
     "version": version("krn"),
@@ -178,7 +178,7 @@ class Verification:
 
     def environment(self, tmp: Path) -> dict[str, str]:
         path = os.environ["PATH"] if self.hide is None else filter_path(os.environ["PATH"], self.hide)
-        return {"PATH": path, "TMPDIR": str(tmp)} | ({"KRN_TARGET": self.target} if self.target else {})
+        return {"PATH": path, "TMPDIR": str(tmp)}
 
     def row(self, *, name: str, installer: str, requirement: str, home: Path) -> Row:
         venv, empty, tmp = home / "venv", home / "empty", home / "tmp"
@@ -198,11 +198,18 @@ class Verification:
         venv_step, _ = _timed("venv", create)
         install_step, _ = _timed("install", install)
         freeze_step, frozen = _timed("freeze", freeze)
-        run_1, _ = _timed("run-1", [str(python), "-I", str(self.script)], cwd=empty, env=environment)
+        command = [str(python), "-I", str(self.script)]
+        probe_code = PROBE
+        if self.target is not None:
+            configure = f"import krn\nkrn.configure(**{{'run.target': {self.target!r}}})\n"
+            run = "import runpy, sys\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+            command = [str(python), "-I", "-c", configure + run, str(self.script)]
+            probe_code = configure + probe_code
+        run_1, _ = _timed("run-1", command, cwd=empty, env=environment)
         after_1 = _files(tmp)
-        run_2, _ = _timed("run-2", [str(python), "-I", str(self.script)], cwd=empty, env=environment)
+        run_2, _ = _timed("run-2", command, cwd=empty, env=environment)
         after_2 = _files(tmp)
-        probe_step, probed = _timed("probe", [str(python), "-I", "-c", PROBE], cwd=empty, env=environment)
+        probe_step, probed = _timed("probe", [str(python), "-I", "-c", probe_code], cwd=empty, env=environment)
         processes = (venv_step, install_step, freeze_step, run_1, run_2, probe_step)
         probe = _probe(probed.stdout) if probe_step.exit_code == 0 else None
         return Row(

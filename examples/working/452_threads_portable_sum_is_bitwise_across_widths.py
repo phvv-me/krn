@@ -60,26 +60,27 @@ def main() -> None:
     x = (rng.standard_normal(1000) * 10).astype(np.float32)
     want = canonical_tree(x)
     for device in krn.devices():
-        arch = device.target.arch
-        portable = Portable(targets=(arch,), dtypes=(T.f32,))
-        admission = canonical_refusal(device.target, F32, "cg.plus")
-        try:
-            with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
-                values = []
-                for threads in WIDTHS:
-                    out = np.zeros(1, np.float32)
-                    portable_sum[device](x, out, launch=Blocks(1, threads=threads))
-                    values.append(out[0])
-        except (CaptureError, TargetError) as refusal:
-            assert admission is not None, f"{arch}: refused although the canonical sum is admitted: {refusal}"
-            assert "reproducibility=portable" in str(refusal), f"{arch}: refused without naming the portable mode"
-            log.info("[device %s] portable sum refused by name: %s", arch, str(refusal).splitlines()[0])
-            continue
-        assert admission is None, f"{arch}: admitted although canonical_refusal gives: {admission}"
-        bits = {int(np.float32(value).view(np.uint32)) for value in values}
-        assert len(bits) == 1, f"{arch}: widths {WIDTHS} give different bits: {values}"
-        assert values[0] == want, f"{arch}: widths {WIDTHS} gave {values[0]!r}, the canonical tree gives {want!r}"
-        log.info("[device %s] bitwise equal at threads %s: %r equals the canonical tree", arch, WIDTHS, values[0])
+        with device:
+            arch = device.target.arch
+            portable = Portable(targets=(arch,), dtypes=(T.f32,))
+            admission = canonical_refusal(device.target, F32, "cg.plus")
+            try:
+                with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
+                    values = []
+                    for threads in WIDTHS:
+                        out = np.zeros(1, np.float32)
+                        portable_sum(x, out, launch=Blocks(1, threads=threads))
+                        values.append(out[0])
+            except (CaptureError, TargetError) as refusal:
+                assert admission is not None, f"{arch}: refused although the canonical sum is admitted: {refusal}"
+                assert "reproducibility=portable" in str(refusal), f"{arch}: refused without naming the portable mode"
+                log.info("[device %s] portable sum refused by name: %s", arch, str(refusal).splitlines()[0])
+                continue
+            assert admission is None, f"{arch}: admitted although canonical_refusal gives: {admission}"
+            bits = {int(np.float32(value).view(np.uint32)) for value in values}
+            assert len(bits) == 1, f"{arch}: widths {WIDTHS} give different bits: {values}"
+            assert values[0] == want, f"{arch}: widths {WIDTHS} gave {values[0]!r}, the canonical tree gives {want!r}"
+            log.info("[device %s] bitwise equal at threads %s: %r equals the canonical tree", arch, WIDTHS, values[0])
 
 
 if __name__ == "__main__":

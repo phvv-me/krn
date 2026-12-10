@@ -10,7 +10,7 @@ from krn import types as T
 def keep_positive(x: Vector[T.i32]) -> tuple[Vector[T.i32], Vector[T.i32]]:
     packed = full(x.shape, 0, dtype=T.i32)
     count = full(1, 0, dtype=T.i32)
-    for i in items(x.shape[0]):
+    for i in items(x):
         if x[i] > 0:
             packed[atomic.add(count, 0, 1)] = x[i]
     return packed, count

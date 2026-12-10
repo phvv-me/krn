@@ -100,55 +100,60 @@ def test_each_method_on_a_tile_matches_numpy_on_every_device() -> None:
     for name, (reference, domain) in REFERENCE.items():
         x = _matrix(domain)
         for device in krn.devices():
-            out = np.zeros_like(x)
-            TILE[name][device](x, out)
-            _check(out, reference(x.astype(np.float64)), f"tile {name} on {device}")
+            with device:
+                out = np.zeros_like(x)
+                TILE[name](x, out)
+                _check(out, reference(x.astype(np.float64)), f"tile {name} on {device}")
 
 
 def test_each_method_in_place_on_a_whole_tensor_matches_numpy_on_every_device() -> None:
     for name, (reference, domain) in REFERENCE.items():
         x = _matrix(domain)
         for device in krn.devices():
-            stored = x.copy()
-            TENSOR[name][device](stored)
-            _check(stored, reference(x.astype(np.float64)), f"tensor {name}_ on {device}")
+            with device:
+                stored = x.copy()
+                TENSOR[name](stored)
+                _check(stored, reference(x.astype(np.float64)), f"tensor {name}_ on {device}")
 
 
 def test_pow_and_the_power_operator_match_numpy_on_every_device() -> None:
     x = _matrix(POSITIVE)
     want = x.astype(np.float64) ** 2.5
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.tile_pow[device](x, out)
-        _check(out, want, f"tile pow on {device}")
-        callers.tile_power_operator[device](x, out)
-        _check(out, want, f"tile ** on {device}")
-        callers.scalar_power_operator[device](x, out)
-        _check(out, want, f"scalar ** on {device}")
-        stored = x.copy()
-        callers.tensor_pow[device](stored)
-        _check(stored, want, f"tensor pow_ on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.tile_pow(x, out)
+            _check(out, want, f"tile pow on {device}")
+            callers.tile_power_operator(x, out)
+            _check(out, want, f"tile ** on {device}")
+            callers.scalar_power_operator(x, out)
+            _check(out, want, f"scalar ** on {device}")
+            stored = x.copy()
+            callers.tensor_pow(stored)
+            _check(stored, want, f"tensor pow_ on {device}")
 
 
 def test_fma_on_a_tile_and_in_place_matches_numpy_on_every_device() -> None:
     x = _matrix(GENERAL)
     want = x.astype(np.float64) * 2.0 + 0.5
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.tile_fma[device](x, out)
-        _check(out, want, f"tile fma on {device}")
-        stored = x.copy()
-        callers.tensor_fma[device](stored)
-        _check(stored, want, f"tensor fma_ on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.tile_fma(x, out)
+            _check(out, want, f"tile fma on {device}")
+            stored = x.copy()
+            callers.tensor_fma(stored)
+            _check(stored, want, f"tensor fma_ on {device}")
 
 
 def test_a_chain_of_methods_matches_numpy_on_every_device() -> None:
     x = _matrix(GENERAL)
     want = np.log(np.sqrt(np.exp(x.astype(np.float64))))
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.tile_chain[device](x, out)
-        _check(out, want, f"chain on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.tile_chain(x, out)
+            _check(out, want, f"chain on {device}")
 
 
 def test_tile_and_or_with_a_softmax_operand_match_numpy_on_every_device() -> None:
@@ -158,18 +163,19 @@ def test_tile_and_or_with_a_softmax_operand_match_numpy_on_every_device() -> Non
     soft = (weights / weights.sum(axis=-1, keepdims=True)).reshape(x.shape)
     want = {"and": (x > -1.0) & (soft > 0.05), "or": (x < -1.0) | (soft > 0.05)}
     for device in krn.devices():
-        for name, caller in (("and", callers.tile_and_softmax), ("or", callers.tile_or_softmax)):
-            out = np.zeros(x.shape, np.bool_)
-            caller[device](x, out)
-            np.testing.assert_array_equal(out, want[name], err_msg=f"tile {name} on {device}")
+        with device:
+            for name, caller in (("and", callers.tile_and_softmax), ("or", callers.tile_or_softmax)):
+                out = np.zeros(x.shape, np.bool_)
+                caller(x, out)
+                np.testing.assert_array_equal(out, want[name], err_msg=f"tile {name} on {device}")
 
 
 def test_a_scalar_method_is_refused_by_name_with_its_function_form_on_every_device() -> None:
     x = _matrix(GENERAL)
     refusal = r"`exp` is not a method of f32: call the function form, `math\.exp\(x\)`"
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=refusal):
-            callers.scalar_exp_method[device](x, np.zeros_like(x))
+        with device, pytest.raises(CaptureError, match=refusal):
+            callers.scalar_exp_method(x, np.zeros_like(x))
 
 
 @kernel
@@ -351,9 +357,10 @@ def test_each_in_place_tile_method_matches_numpy_on_every_device() -> None:
     for name, (reference, domain) in REFERENCE.items():
         x = _matrix(domain)
         for device in krn.devices():
-            stored = x.copy()
-            TILE_INPLACE[name][device](stored)
-            _check(stored, reference(x.astype(np.float64)), f"tile {name}_ on {device}")
+            with device:
+                stored = x.copy()
+                TILE_INPLACE[name](stored)
+                _check(stored, reference(x.astype(np.float64)), f"tile {name}_ on {device}")
 
 
 _ERF = np.vectorize(math.erf, otypes=[np.float64])
@@ -523,18 +530,20 @@ def test_each_later_group_tile_method_matches_numpy_on_every_device() -> None:
     for name, (reference, domain) in REFERENCE_MORE.items():
         x = _matrix(domain)
         for device in krn.devices():
-            out = np.zeros_like(x)
-            TILE_MORE[name][device](x, out)
-            _check(out, reference(x.astype(np.float64)), f"tile {name} on {device}")
+            with device:
+                out = np.zeros_like(x)
+                TILE_MORE[name](x, out)
+                _check(out, reference(x.astype(np.float64)), f"tile {name} on {device}")
 
 
 def test_each_later_group_in_place_tile_method_matches_numpy_on_every_device() -> None:
     for name, (reference, domain) in REFERENCE_MORE.items():
         x = _matrix(domain)
         for device in krn.devices():
-            stored = x.copy()
-            TILE_INPLACE[name][device](stored)
-            _check(stored, reference(x.astype(np.float64)), f"tile {name}_ on {device}")
+            with device:
+                stored = x.copy()
+                TILE_INPLACE[name](stored)
+                _check(stored, reference(x.astype(np.float64)), f"tile {name}_ on {device}")
 
 
 @kernel
@@ -803,18 +812,20 @@ def test_each_group4_row_reduction_matches_numpy_on_every_device() -> None:
         x = _matrix(domain)
         want = reference(x.astype(np.float64))
         for device in krn.devices():
-            out = np.zeros((5, 1), np.float32)
-            kernel_of[device](x, out)
-            np.testing.assert_allclose(out, want, rtol=1e-4, atol=1e-5, err_msg=f"{name} on {device}")
+            with device:
+                out = np.zeros((5, 1), np.float32)
+                kernel_of(x, out)
+                np.testing.assert_allclose(out, want, rtol=1e-4, atol=1e-5, err_msg=f"{name} on {device}")
 
 
 def test_argmax_and_argmin_of_each_row_match_numpy_on_every_device() -> None:
     x = _matrix(GENERAL)
     for name, (kernel_of, reference) in GROUP4_ARG.items():
         for device in krn.devices():
-            out = np.zeros((5, 1), np.int32)
-            kernel_of[device](x, out)
-            np.testing.assert_array_equal(out.ravel(), reference(x, axis=1), err_msg=f"{name} on {device}")
+            with device:
+                out = np.zeros((5, 1), np.int32)
+                kernel_of(x, out)
+                np.testing.assert_array_equal(out.ravel(), reference(x, axis=1), err_msg=f"{name} on {device}")
 
 
 @kernel
@@ -867,18 +878,19 @@ def test_group5_softmax_family_matches_numpy_on_every_device() -> None:
     x = _wide(GENERAL)
     launch = Blocks(1, 5, threads=32)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        tile_softmax[device](x, out, launch=launch)
-        _check(out, _softmax_rows(x.astype(np.float64)), f"softmax on {device}")
-        out = np.zeros_like(x)
-        tile_log_softmax[device](x, out, launch=launch)
-        _check(out, _log_softmax_rows(x.astype(np.float64)), f"log_softmax on {device}")
-        stored = x.copy()
-        tile_inplace_softmax_blocks[device](stored, launch=launch)
-        _check(stored, _softmax_blocks(x.astype(np.float64)), f"softmax_ blocks on {device}")
-        stored = x.copy()
-        tile_inplace_log_softmax_blocks[device](stored, launch=launch)
-        _check(stored, _log_softmax_blocks(x.astype(np.float64)), f"log_softmax_ blocks on {device}")
+        with device:
+            out = np.zeros_like(x)
+            tile_softmax(x, out, launch=launch)
+            _check(out, _softmax_rows(x.astype(np.float64)), f"softmax on {device}")
+            out = np.zeros_like(x)
+            tile_log_softmax(x, out, launch=launch)
+            _check(out, _log_softmax_rows(x.astype(np.float64)), f"log_softmax on {device}")
+            stored = x.copy()
+            tile_inplace_softmax_blocks(stored, launch=launch)
+            _check(stored, _softmax_blocks(x.astype(np.float64)), f"softmax_ blocks on {device}")
+            stored = x.copy()
+            tile_inplace_log_softmax_blocks(stored, launch=launch)
+            _check(stored, _log_softmax_blocks(x.astype(np.float64)), f"log_softmax_ blocks on {device}")
 
 
 _WIDE_LAUNCH = Blocks(1, 5, threads=32)
@@ -996,40 +1008,45 @@ def _square(seed: int) -> np.ndarray:
 
 
 def _run_wide_out(kernel_of, device, out_dtype) -> np.ndarray:
-    x = _wide_values()
-    out = np.zeros(x.shape, out_dtype)
-    kernel_of[device](x, out, launch=_WIDE_LAUNCH)
-    return out
+    with device:
+        x = _wide_values()
+        out = np.zeros(x.shape, out_dtype)
+        kernel_of(x, out, launch=_WIDE_LAUNCH)
+        return out
 
 
 def _run_square_out(kernel_of, device, *operands) -> np.ndarray:
-    out = np.zeros((8, 8), np.float32)
-    kernel_of[device](*operands, out, launch=_SQUARE_LAUNCH)
-    return out
+    with device:
+        out = np.zeros((8, 8), np.float32)
+        kernel_of(*operands, out, launch=_SQUARE_LAUNCH)
+        return out
 
 
 def _g6_to(device) -> str:
-    x = _wide_values()
-    out = np.zeros(x.shape, np.float16)
-    g6_to[device](x, out, launch=_WIDE_LAUNCH)
-    np.testing.assert_array_equal(out, x.astype(np.float16), err_msg=f"to f16 on {device}")
-    return "executed"
+    with device:
+        x = _wide_values()
+        out = np.zeros(x.shape, np.float16)
+        g6_to(x, out, launch=_WIDE_LAUNCH)
+        np.testing.assert_array_equal(out, x.astype(np.float16), err_msg=f"to f16 on {device}")
+        return "executed"
 
 
 def _g6_to_in_place(device) -> str:
-    x = _wide_values()
-    stored = x.copy()
-    g6_to_[device](stored, launch=_WIDE_LAUNCH)
-    np.testing.assert_array_equal(stored, x, err_msg=f"to_ f32 on {device}")
-    return "executed"
+    with device:
+        x = _wide_values()
+        stored = x.copy()
+        g6_to_(stored, launch=_WIDE_LAUNCH)
+        np.testing.assert_array_equal(stored, x, err_msg=f"to_ f32 on {device}")
+        return "executed"
 
 
 def _g6_view(device) -> str:
-    x = _wide_values()
-    out = np.zeros(x.shape, np.uint32)
-    g6_view[device](x, out, launch=_WIDE_LAUNCH)
-    np.testing.assert_array_equal(out, x.view(np.uint32), err_msg=f"view u32 on {device}")
-    return "executed"
+    with device:
+        x = _wide_values()
+        out = np.zeros(x.shape, np.uint32)
+        g6_view(x, out, launch=_WIDE_LAUNCH)
+        np.testing.assert_array_equal(out, x.view(np.uint32), err_msg=f"view u32 on {device}")
+        return "executed"
 
 
 def _g6_transpose(device) -> str:
@@ -1057,11 +1074,12 @@ def _g6_map(device) -> str:
 
 
 def _g6_map_in_place(device) -> str:
-    x = _wide_values()
-    stored = x.copy()
-    g6_map_[device](stored, launch=_WIDE_LAUNCH)
-    np.testing.assert_allclose(stored, 2.0 * x, rtol=1e-6, err_msg=f"map_ on {device}")
-    return "executed"
+    with device:
+        x = _wide_values()
+        stored = x.copy()
+        g6_map_(stored, launch=_WIDE_LAUNCH)
+        np.testing.assert_allclose(stored, 2.0 * x, rtol=1e-6, err_msg=f"map_ on {device}")
+        return "executed"
 
 
 def _g6_where(device) -> str:
@@ -1072,11 +1090,12 @@ def _g6_where(device) -> str:
 
 
 def _g6_where_in_place(device) -> str:
-    x = _wide_values()
-    stored = x.copy()
-    g6_where_[device](stored, launch=_WIDE_LAUNCH)
-    np.testing.assert_array_equal(stored, np.where(x > 0.0, x, np.float32(9.0)), err_msg=f"where_ on {device}")
-    return "executed"
+    with device:
+        x = _wide_values()
+        stored = x.copy()
+        g6_where_(stored, launch=_WIDE_LAUNCH)
+        np.testing.assert_array_equal(stored, np.where(x > 0.0, x, np.float32(9.0)), err_msg=f"where_ on {device}")
+        return "executed"
 
 
 def _g6_dot(device) -> str:
@@ -1104,11 +1123,12 @@ def _g6_mma(device) -> str:
 
 
 def _g6_pad(device) -> str:
-    x = _square(3)
-    out = np.zeros((10, 10), np.float32)
-    g6_pad[device](x, out, launch=_SQUARE_LAUNCH)
-    np.testing.assert_array_equal(out, np.pad(x, 1, constant_values=0.0), err_msg=f"pad[1, 1] on {device}")
-    return "executed"
+    with device:
+        x = _square(3)
+        out = np.zeros((10, 10), np.float32)
+        g6_pad(x, out, launch=_SQUARE_LAUNCH)
+        np.testing.assert_array_equal(out, np.pad(x, 1, constant_values=0.0), err_msg=f"pad[1, 1] on {device}")
+        return "executed"
 
 
 def _g6_relayout(device) -> str:
@@ -1137,18 +1157,19 @@ def _g6_ein(device) -> str:
 def _g6_conv(device) -> str:
     """The valid-weight form runs: each valid 2 by 2 window of x, unflipped, against the 2 by 2 weight tile. A weight of
     the wrong shape is refused by name before the device runs."""
-    x, w = _square(3), _square(4)
-    out = np.zeros((7, 7), np.float32)
-    g6_conv[device](x, w, out, launch=_SQUARE_LAUNCH)
-    windows = np.lib.stride_tricks.sliding_window_view(x.astype(np.float64), (2, 2))
-    want = np.einsum("ijab,ab->ij", windows, w[0:2, 0:2].astype(np.float64))
-    _check(out, want, f"conv valid window on {device}")
-    try:
-        _run_square_out(g6_conv_wide_weight, device, x, w)
-    except CaptureError as error:
-        assert "needs a weight of shape (2, 2)" in str(error), (device, str(error))
-        return "executed"
-    raise AssertionError(f"conv accepted an 8 by 8 weight for a 2 by 2 window on {device}")
+    with device:
+        x, w = _square(3), _square(4)
+        out = np.zeros((7, 7), np.float32)
+        g6_conv(x, w, out, launch=_SQUARE_LAUNCH)
+        windows = np.lib.stride_tricks.sliding_window_view(x.astype(np.float64), (2, 2))
+        want = np.einsum("ijab,ab->ij", windows, w[0:2, 0:2].astype(np.float64))
+        _check(out, want, f"conv valid window on {device}")
+        try:
+            _run_square_out(g6_conv_wide_weight, device, x, w)
+        except CaptureError as error:
+            assert "needs a weight of shape (2, 2)" in str(error), (device, str(error))
+            return "executed"
+        raise AssertionError(f"conv accepted an 8 by 8 weight for a 2 by 2 window on {device}")
 
 
 GROUP6_RUNS = {
@@ -1183,8 +1204,9 @@ def test_cumsum_along_each_row_matches_numpy_on_every_device() -> None:
     want = reference(x.astype(np.float64))
     bound = 1e-6 + 1e-5 * np.cumsum(np.abs(x.astype(np.float64)), axis=1)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        kernel_of[device](x, out, launch=Blocks(1, 5, threads=32))
-        error = np.abs(out.astype(np.float64) - want)
-        worst = np.unravel_index(np.argmax(error - bound), error.shape)
-        assert (error <= bound).all(), f"cumsum on {device}: {error[worst]} at {worst}, bound {bound[worst]}"
+        with device:
+            out = np.zeros_like(x)
+            kernel_of(x, out, launch=Blocks(1, 5, threads=32))
+            error = np.abs(out.astype(np.float64) - want)
+            worst = np.unravel_index(np.argmax(error - bound), error.shape)
+            assert (error <= bound).all(), f"cumsum on {device}: {error[worst]} at {worst}, bound {bound[worst]}"

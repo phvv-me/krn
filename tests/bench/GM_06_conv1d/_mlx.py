@@ -7,6 +7,8 @@ from kbench import setup
 
 
 def conv1d(x: mx.array, w: mx.array) -> mx.array:
+    if x.shape[0] < w.shape[0]:
+        return x[:0]
     out = mx.conv1d(x.reshape(1, -1, 1), w.reshape(1, -1, 1)).reshape(-1)
     mx.async_eval(out)
     return out

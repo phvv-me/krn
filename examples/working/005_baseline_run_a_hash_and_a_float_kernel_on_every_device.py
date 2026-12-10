@@ -20,7 +20,6 @@ import logging
 import numpy as np
 
 from krn import backends, items, kernel
-from krn import types as T
 
 log = logging.getLogger("005_baseline_run_a_hash_and_a_float_kernel_on_every_device")
 INTEGERS = np.concatenate(
@@ -30,14 +29,14 @@ FLOATS = np.linspace(-2, 2, 1000, dtype=np.float32)
 
 
 @kernel
-def hash_u32(x: T.vu32, out: T.vu32) -> None:
-    for i in items(x.shape[0]):
+def hash_u32(x, out) -> None:
+    for i in items(x):
         out[i] = ((x[i] * 40503) >> 4) ^ x[i]
 
 
 @kernel
-def square_plus_one(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def square_plus_one(x, out) -> None:
+    for i in items(x):
         out[i] = x[i] * x[i] + 1
 
 

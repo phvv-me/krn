@@ -1,0 +1,19 @@
+# The first calls `bounded-unroll` does not reach: with the diff, L1_035_group_norm at batch=100 in float32 still
+# takes 10.1 s to its first call on a quarter GH200 (8.0 s without it, PBS 4425747 and 4425745), where the half
+# types fell from 10.5 to 1.2 s, and L1_034_instance_norm at batch=100 in float32 took 65.5 s without it (PBS
+# 4425741). tests/hardware/first_call_profile.py makes each of the two first calls alone on one thread in the tree
+# with the diff and keeps its IL steps, module and PTX. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-check-1208-float32-norm-first-calls-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-float32-norm-first-calls-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/float32-norm-first-calls-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/float32-norm-first-calls-gh200-mig && s=${LOCALDIR:-/tmp}/krn-f32-norm && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all bounded-unroll > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && for problem in L1_035_group_norm L1_034_instance_norm; do mkdir -p $p/$problem && KEEP=$p/$problem timeout -k 10 400 python $r/tests/hardware/first_call_profile.py 16 tests/bench/L1_normalization/_krn.py set:batch=100 float32 gpu $problem > $p/$problem.log 2>&1; echo "$problem exit $?"; grep -v "^$" $p/$problem.log | cut -c1-190 | head -34; wc -l $p/$problem/*.ll $p/$problem/*.ptx; cat $p/$problem/*.steps/steps.txt | cut -c1-200 | head -30; done' '''

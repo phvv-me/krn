@@ -1,0 +1,32 @@
+# Board 10's krn jobs whose session reached its timeout (exit 124) before every cell had a row, resumed with
+# --bench-resume on the tree of the earlier resumes (stack.txt through `fresh-floor`): krn-123 (L1_matmul, PBS
+# 4413607) finished L1_008 and never reached L1_009, and krn-127 (L1_normalization, PBS 4413613) reached L1_034, so
+# its five problems left run as two jobs. L1_008's and L1_034's timeout rows are outcomes and are not run again. The
+# scratch falls back to a folder under /work when the node's /local refuses it (mg1097, PBS 4415272). Written on
+# December 7, 2026; board-campaigns.md#board-10.
+name = "krn-board10-gh200-resume3"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board10-gh200-krn-123-resume1"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board10/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board10/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board10 && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-board10-$PBS_JOBID && mkdir -p $s/home && echo "local scratch refused, using $s" > $o/logs/123r.scratch.log; }; } && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree fresh-floor > $o/logs/123r.stack.log 2>&1 && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "L1_009_tall_skinny_matmul" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board10:krn:1:33; e=$?; case $s in /work/*) rm -rf $s;; esac; exit $e''''
+
+[[jobs]]
+name = "krn-board10-gh200-krn-127-resume1"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board10/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board10/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board10 && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-board10-$PBS_JOBID && mkdir -p $s/home && echo "local scratch refused, using $s" > $o/logs/127r.scratch.log; }; } && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree fresh-floor > $o/logs/127r.stack.log 2>&1 && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization -k "L1_035_group_norm or L1_036_rms_norm or L1_037_frobenius_norm" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board10:krn:1:37; e=$?; case $s in /work/*) rm -rf $s;; esac; exit $e''''
+
+[[jobs]]
+name = "krn-board10-gh200-krn-127-resume2"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board10/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board10/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board10 && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-board10-$PBS_JOBID && mkdir -p $s/home && echo "local scratch refused, using $s" > $o/logs/127s.scratch.log; }; } && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree fresh-floor > $o/logs/127s.stack.log 2>&1 && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization -k "L1_038_l1_norm or L1_039_l2_norm" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board10:krn:1:47; e=$?; case $s in /work/*) rm -rf $s;; esac; exit $e''''
+

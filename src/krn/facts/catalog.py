@@ -857,9 +857,9 @@ ENTRIES += (
 )  # fmt: skip
 
 ENTRIES += (
-    Entry("async_copy.copy", "copy 1, 2, or 4 elements from global to block-shared memory", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig("dst: out shared T, src: ref global T, count: const -> None", T="i32 u32 f32"), note="other backends copy synchronously; reading the destination requires wait", composed=frozenset({"nv", "amd", "apple", "cpu"}), impure=True),
-    Entry("async_copy.commit", "commit the calling thread's async copy group", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig(" -> None"), note="a synchronous copy needs no commit", impure=True),
-    Entry("async_copy.wait", "wait until at most pending groups remain", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig("pending: const -> None"), note="pending is 0 through 7; a synchronous copy needs no wait", composed=frozenset({"nv"}), impure=True),
+    Entry("acopy.copy", "copy 1, 2, or 4 elements from global to block-shared memory", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig("dst: out shared T, src: ref global T, count: const -> None", T="i32 u32 f32"), note="other backends copy synchronously; reading the destination requires wait", composed=frozenset({"nv", "amd", "apple", "cpu"}), impure=True),
+    Entry("acopy.commit", "commit the calling thread's async copy group", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig(" -> None"), note="a synchronous copy needs no commit", impure=True),
+    Entry("acopy.wait", "wait until at most pending groups remain", frozenset({"nv", "amd", "apple", "cpu"}), sm=80, signature=sig("pending: const -> None"), note="pending is 0 through 7; a synchronous copy needs no wait", composed=frozenset({"nv"}), impure=True),
 )  # fmt: skip
 
 _MBARRIER_NOTE = "NVIDIA only; a shared mbarrier init and arrive are sm_80 instructions and up"
@@ -874,6 +874,22 @@ ENTRIES += (
     Entry("bulk.store", "copy a multiple of 16 bytes from shared memory to global memory, complete before the thread goes on", frozenset({"nv"}), signature=sig("dst: out global T, src: ref shared T, nbytes: u32 -> None", T="i32 u32 f32"), sm=90, note=_TX_NOTE, composed=frozenset({"nv"}), impure=True),
     Entry("dsmem.load", "load from the shared memory of a cluster block", frozenset({"nv"}), Feature.CLUSTERS, _CLUSTER_NOTE, signature=sig("x: ref shared T, rank: u32 -> T", T="i32 u32 f32"), sm=90, composed=frozenset({"nv"})),
     Entry("dsmem.store", "store to the shared memory of a cluster block", frozenset({"nv"}), Feature.CLUSTERS, _CLUSTER_NOTE, signature=sig("x: out shared T, rank: u32, value: T -> None", T="i32 u32 f32"), sm=90, composed=frozenset({"nv"}), impure=True),
+)  # fmt: skip
+
+_TMEM_NOTE = "NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks"
+_TMEM_WARP = "one whole warp executes it, with every lane at the same call"
+ENTRIES += (
+    Entry("tcgen05.alloc", f"allocate tensor memory columns and write their address to shared memory ({_TMEM_WARP})", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig("slot: out shared u32, columns: const -> None"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.relinquish", f"give up the right to allocate tensor memory ({_TMEM_WARP})", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig(" -> None"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.dealloc", f"free tensor memory columns, which every allocation needs before the kernel ends ({_TMEM_WARP})", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig("taddr: u32, columns: const -> None"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.descriptor", "the shared memory descriptor of a K-major tile with no swizzling, from the shared address of its first element", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig("tile: ref shared T, leading: const, stride: const -> u64", T="u8 f8e4m3fn u16 bf16 u32 i32 f32"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.mma", "multiply two shared memory tiles into tensor memory (one thread issues it, and it completes later)", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig("d: u32, a: u64, b: u64, idesc: u32, accumulate: u1 -> None"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.mma_scaled", "multiply two shared memory tiles of 8-bit floats, each 32 of k scaled by an e8m0 byte in tensor memory, into tensor memory", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig("d: u32, a: u64, b: u64, idesc: u32, scale_a: u32, scale_b: u32, accumulate: u1 -> None"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.store", f"write one 32-bit column of the warp's 32 tensor memory lanes ({_TMEM_WARP})", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig("taddr: u32, word: u32 -> None"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.commit", "arrive at a shared barrier when every earlier tcgen05.mma of the thread has completed", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig("bar: out shared u64 -> None"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.load", f"read one 32-bit column of the warp's 32 tensor memory lanes ({_TMEM_WARP})", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig("taddr: u32 -> f32"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.fence_before", "order the earlier tcgen05 operations before the thread synchronization that follows", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig(" -> None"), composed=frozenset({"nv"}), impure=True),
+    Entry("tcgen05.fence_after", "order the tcgen05 operations after the thread synchronization that precedes them", frozenset({"nv"}), Feature.TENSOR_MEMORY, _TMEM_NOTE, signature=sig(" -> None"), composed=frozenset({"nv"}), impure=True),
 )  # fmt: skip
 
 

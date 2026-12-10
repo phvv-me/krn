@@ -12,19 +12,19 @@ from .tensor_reduce import cast_middle
 
 @kernel
 def map_unary[E: T.Scalar](x: Vector[E], out: Vector[T.f32], fn: Kernel[[T.f32], T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = fn(T.f32(x[i]))
 
 
 @kernel
 def map_binary[E: T.Scalar](x: Vector[E], y: Vector[E], out: Vector[T.f32], fn: Kernel[[T.f32, T.f32], T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = fn(T.f32(x[i]), T.f32(y[i]))
 
 
 @kernel
 def map_scalar[E: T.Scalar](x: Vector[E], s: T.f32, out: Vector[T.f32], fn: Kernel[[T.f32, T.f32], T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = fn(T.f32(x[i]), s)
 
 
@@ -32,13 +32,13 @@ def map_scalar[E: T.Scalar](x: Vector[E], s: T.f32, out: Vector[T.f32], fn: Kern
 def compare_binary[E: T.Scalar](
     x: Vector[E], y: Vector[E], out: Vector[T.u1], fn: Kernel[[T.f32, T.f32], T.u1]
 ) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = fn(T.f32(x[i]), T.f32(y[i]))
 
 
 @kernel
 def compare_scalar[E: T.Scalar](x: Vector[E], s: T.f32, out: Vector[T.u1], fn: Kernel[[T.f32, T.f32], T.u1]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = fn(T.f32(x[i]), s)
 
 
@@ -70,7 +70,7 @@ def _gelu(v: T.f32) -> T.f32:
 @kernel
 def map_same[E: T.ℂ](x: Vector[E], out: Vector[E], fn: Kernel[[E], E]) -> None:
     """`fn` of every element, computed and stored in the element's own type."""
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = fn(x[i])
 
 

@@ -1,13 +1,13 @@
 from collections.abc import Callable, Mapping
 
-from ....compiler.dtypes import I32, I64, U1, U16, U32, U64, fp
+from ....compiler.dtypes import F32, I32, I64, U1, U16, U32, U64, fp
 from ....compiler.narrow import native
 from ....errors import TargetError
 from ....facts.targets import NV, Apple, Feature, Target
 from .. import ops
 from ..builder import Builder
 from ..context import Refusal
-from ..ops import ShuffleMode, VendorOp
+from ..ops import CastKind, ShuffleMode, VendorOp
 from ..types import VecType, element
 from ..values import Value
 from .nodes import (
@@ -44,6 +44,16 @@ from .nodes import (
     NVReduxSync,
     NVShflSync,
     NVShuffle,
+    NVTmemAlloc,
+    NVTmemCommit,
+    NVTmemDealloc,
+    NVTmemDescriptor,
+    NVTmemFence,
+    NVTmemLoad,
+    NVTmemMma,
+    NVTmemMmaScaled,
+    NVTmemRelinquish,
+    NVTmemStore,
     NVVote,
     NVVoteSync,
 )
@@ -53,6 +63,7 @@ from .table import Site, row
 type Build = Callable[[Builder, ops.Intrinsic, Site], tuple[Value, ...]]
 
 SM80 = NV[80]
+TMEM_COLUMNS = (32, 64, 128, 256, 512)
 APPLE_FAST = ("exp", "exp2", "log2", "sin", "cos", "rsqrt")
 CVT = {
     "e4m3": (NarrowFormat.E4M3FN, fp(4, 3)),
@@ -293,6 +304,102 @@ def _dsmem_load(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     return (emit(b, NVDsmemLoad, op.results[0].type, pointer, convert(b, rank, I32)),)
 
 
+def _tensor_memory(op: ops.Intrinsic, site: Site) -> None:
+    _need(
+        op,
+        site,
+        Feature.TENSOR_MEMORY in site.target.features,
+        "it has no tensor memory or tcgen05 matrix instructions, which sm_100a and sm_110a have",
+        "multiply with mma.sync or `@`, or run on a target with TENSOR_MEMORY",
+    )
+
+
+def _tmem_columns(op: ops.Intrinsic, site: Site, columns: Value) -> int:
+    count = int(_constant(op, site, columns, "columns"))
+    _need(
+        op,
+        site,
+        count in TMEM_COLUMNS,
+        f"tensor memory comes in a power of two of 32 columns up to 512, not {count}",
+        "ask for 32, 64, 128, 256 or 512 columns",
+    )
+    return count
+
+
+def _tmem_alloc(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    slot, columns = op.args
+    emit_void(b, NVTmemAlloc, _tmem_columns(op, site, columns), slot)
+    return ()
+
+
+def _tmem_dealloc(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    taddr, columns = op.args
+    emit_void(b, NVTmemDealloc, _tmem_columns(op, site, columns), taddr)
+    return ()
+
+
+def _tmem_relinquish(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    emit_void(b, NVTmemRelinquish)
+    return ()
+
+
+def _tmem_descriptor(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    tile, leading, stride = op.args
+    offsets = (int(_constant(op, site, leading, "leading")), int(_constant(op, site, stride, "stride")))
+    _need(
+        op,
+        site,
+        all(offset % 16 == 0 and 0 < offset < 1 << 18 for offset in offsets),
+        f"the descriptor takes byte offsets that are multiples of 16 below 256 KiB, not {offsets}",
+        "lay the core matrices of 8 rows by 16 bytes at such offsets",
+    )
+    return (emit(b, NVTmemDescriptor, op.results[0].type, *offsets, tile),)
+
+
+def _tmem_mma(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    d, lhs, rhs, idesc, accumulate = op.args
+    emit_void(b, NVTmemMma, d, lhs, rhs, idesc, b.cast(accumulate, U32, CastKind.CONVERT))
+    return ()
+
+
+def _tmem_mma_scaled(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    *operands, accumulate = op.args
+    emit_void(b, NVTmemMmaScaled, *operands, b.cast(accumulate, U32, CastKind.CONVERT))
+    return ()
+
+
+def _tmem_store(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    emit_void(b, NVTmemStore, *op.args)
+    return ()
+
+
+def _tmem_commit(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    emit_void(b, NVTmemCommit, *op.args)
+    return ()
+
+
+def _tmem_load(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _tensor_memory(op, site)
+    return (b.cast(emit(b, NVTmemLoad, U32, *op.args), F32, CastKind.BITCAST),)
+
+
+def _tmem_fence(*, before: bool) -> Build:
+    def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+        _tensor_memory(op, site)
+        emit_void(b, NVTmemFence, before)
+        return ()
+
+    return build
+
+
 def _encode(name: str) -> Build:
     def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
         form, dtype = CVT[name]
@@ -336,6 +443,17 @@ NV_BUILDS: Mapping[str, Build] = {
     "cluster_block_rank": _cluster_rank(count=False),
     "cluster_num_blocks": _cluster_rank(count=True),
     "dsmem_load": _dsmem_load,
+    "tcgen05_alloc": _tmem_alloc,
+    "tcgen05_relinquish": _tmem_relinquish,
+    "tcgen05_dealloc": _tmem_dealloc,
+    "tcgen05_descriptor": _tmem_descriptor,
+    "tcgen05_mma": _tmem_mma,
+    "tcgen05_mma_scaled": _tmem_mma_scaled,
+    "tcgen05_store": _tmem_store,
+    "tcgen05_commit": _tmem_commit,
+    "tcgen05_load": _tmem_load,
+    "tcgen05_fence_before": _tmem_fence(before=True),
+    "tcgen05_fence_after": _tmem_fence(before=False),
     **{f"fast_{function}": _fast(NVFast, function) for function in sorted(FAST_NAMES)},
     **{f"cvt_rn_satfinite_{name}x2_f32": _encode(name) for name in CVT},
     **{f"cvt_rn_f16x2_{name}x2": _decode(name) for name in CVT},

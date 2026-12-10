@@ -1,0 +1,94 @@
+# A team of every core (`whole-team.diff`, the 102nd line) costs a narrow launch on a wide host. On a GH200 node's 72
+# Grace cores a launch of 4 chunks takes 20.3 us on it where a team of 4 took 7.7, and one of 16 chunks 23.8 against
+# 10.3 (tests/hardware/team_sizes.py, PBS 4423501); that line's own checks ran on 18 and 14 cores, where the two were
+# level. Between boards 12 and 13 Grace's cells of 4 to 16 chunks got that much slower: GM_01_vector_add at 100,000
+# values 10.0 to 22.5 us a call (NumPy 12.0) and E1_floor there 10.1 to 22.7 (8.2).
+# Now a calling thread's team is as wide as the widest launch of a spell (`Spell`, one a thread, since libgomp keeps a
+# pool of threads for each thread that calls it): it grows to a wider launch at once, so launches of different widths
+# in turn still share the wider team and start no thread, and it narrows after `PATIENCE` (256) launches in a row that
+# all asked for less, to the widest of them. A thread libgomp starts again costs about 40 us (2,272 us a pair of
+# launches for 57 threads) and a whole team costs a narrow launch about 12.6 us more, so about 180 narrow launches
+# have paid what narrowing can cost when a wide launch follows.
+# On the whole node, the forms side by side twice (tests/hardware/team_widths.py, a held job): a launch of 4 chunks
+# takes 7.8 us on this team as on a team of its chunks, 9.9 on a fixed team of 18, 13.3 on one of 36, 21.1 on every
+# core and 13.8 on every core when idle members leave the claim counter alone; a wide and a narrow launch in turn
+# take 54.1 us a pair here, 52.8 on every core and 2,206 on a team of each launch's chunks (55 threads born a pair).
+# The stack's 117 lines against the same with this diff, sessions in turn twice on neon (us a call, float32, a held
+# job): GM_01_vector_add at 100,000 values 22.3 and 22.0 to 11.1 and 10.5, E1_floor there 22.8 and 22.6 to 11.2 and
+# 11.5, layer norm at 10 to the 4th 31.6 and 31.5 to 21.8 and 22.4, gelu at 100 values 21.4 and 21.3 to 16.8 and
+# 17.1. The cells the whole team made faster keep it: the sum over a dimension at 100 cubed 33.0 and 32.5 to 34.1
+# and 31.9, E2_gamma at 10,000 values 33.2 and 32.9 to 32.7 and 33.1, layer norm in mxfp8 73.1 and 76.5 to 65.3 and
+# 65.7. No cell of 34 is slower in both rounds past 5% (the mean of one value in mxfp8, 12.9 to 13.5 and 13.4).
+# Its 14 CPU integration files exit 0 on a quarter node (PBS 4428365) and on the M4 Pro, which this diff does not
+# reach.
+diff -ruN a/src/krn/runtime/fan_out.py b/src/krn/runtime/fan_out.py
+--- a/src/krn/runtime/fan_out.py	2026-12-08 11:55:57
++++ b/src/krn/runtime/fan_out.py	2026-12-08 12:00:32
+@@ -4,6 +4,7 @@
+ own block-shared arrays, so no two chunks share one, and a fan-out returns once every chunk has run."""
+ 
+ import ctypes
++import threading
+ from abc import ABC, abstractmethod
+ from collections.abc import Callable
+ from concurrent.futures import Future, ThreadPoolExecutor, wait
+@@ -14,6 +15,7 @@
+ 
+ ENTRY = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int64)
+ OPENMP = "libgomp.so.1"
++PATIENCE = 256
+ TEAM = """define void @krn.team(ptr %claims) {
+ entry:
+   %fn = load ptr, ptr %claims, align 8
+@@ -93,25 +95,44 @@
+         wait(futures)
+ 
+ 
++class Spell(threading.local):
++    """The width of one calling thread's team, since libgomp keeps a pool of threads for each thread that calls it.
++
++    It grows to a wider launch at once and narrows only after `PATIENCE` launches in a row that all asked for less, to
++    the widest of them."""
++
++    narrow = peak = width = 0
++
++    def team(self, asked: int) -> int:
++        """The threads of the team a launch that could use `asked` of them runs on."""
++        self.peak, self.narrow = max(self.peak, asked), self.narrow + 1
++        if asked >= self.width or self.narrow == PATIENCE:
++            self.width, self.peak, self.narrow = self.peak, 0, 0
++        return self.width
++
++
+ class Teamed(FanOut):
+-    """libgomp's `GOMP_parallel`, which runs `TEAM` on a team of the calling thread and every other core.
++    """libgomp's `GOMP_parallel`, which runs `TEAM` on a team of the calling thread and other cores.
+ 
+-    Each member claims chunks from one counter until none is left, and one that finds none returns at once. The team is
+-    every core whatever the chunks: libgomp ends the pool threads a smaller team leaves out and starts them again for
+-    the next larger one, so two launches of different widths in turn paid for those threads at every launch. Waking
+-    every core costs more than a team of two did, so a launch needs `least` chunks to pay for it."""
++    Each member claims chunks from one counter until none is left, and one that finds none returns at once. libgomp
++    ends the pool threads a smaller team leaves out and starts them again for the next larger one, about 40 us a
++    thread, so two launches of different widths in turn paid for those threads at every launch (2,272 us a pair on 72
++    cores). A team of every core never does, and costs a launch of 4 chunks 20.3 us there where a team of 4 costs 7.7.
++    So the team is as wide as the widest launch of a spell (`Spell`): launches of different widths in turn share the
++    wider team, and a run of narrow ones pays for the wide team `PATIENCE` times, about what the threads it would
++    start again cost. A launch needs `least` chunks to pay for a team at all."""
+ 
+     least = 4
+ 
+     def __call__(self, entry: int, frame: int, chunks: int) -> None:
+         claims = (ctypes.c_uint64 * 4)(entry, frame, chunks, 0)
+-        self._parallel(self._team, ctypes.addressof(claims), CPU_WORKERS, 0)
++        self._parallel(self._team, ctypes.addressof(claims), self._spell.team(min(chunks, CPU_WORKERS)), 0)
+ 
+     def __init__(self, parallel: Callable[[int, int, int, int], None]) -> None:
+         layout = jit.host()
+         text = f'target datalayout = "{layout.datalayout}"\ntarget triple = "{layout.triple}"\n{TEAM}'
+         self._parallel, self._engine = parallel, jit.compile(text, "krn.team", 1, jit.OPTIMIZATION)
+-        self._team = self._engine.get_function_address("krn.team")
++        self._team, self._spell = self._engine.get_function_address("krn.team"), Spell()
+ 
+ 
+ @cache

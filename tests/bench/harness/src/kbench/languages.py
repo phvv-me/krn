@@ -3,6 +3,7 @@ where its calls ran, the device it is expected to run on and the hook that retur
 item. A kernel language writes the device code and is compared for size. A library language calls someone else's
 kernels, so it is a speed reference, never a size competitor."""
 
+import os
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import field
@@ -11,6 +12,10 @@ from pathlib import Path
 
 from ._values import value
 from .placement import CUDA_ARRAY, JAX, MLX, NO_PROBE, NUMPY, TAICHI, TORCH, WARP, Probe, RanOn
+
+# Each JAX item opens a client beside the held inputs, so reserving 75% of the device ran JAX and Pallas out of memory
+# (board 8, GH200)
+os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 try:
     import jax.extend.backend as jax_backend
@@ -66,9 +71,10 @@ def _release_jax() -> None:
 
 
 def _release_numba_cuda() -> None:
-    """Free the device memory numba-cuda holds for deallocations it has deferred to its next launch, on a machine with a
-    CUDA device: without one there is no context to clear."""
-    if (cuda := sys.modules.get("numba.cuda")) is not None and cuda.is_available():
+    """Free the device memory Numba-CUDA-MLIR holds for deallocations it has deferred to its next launch.
+
+    Only on a machine with a CUDA device: without one there is no context to clear."""
+    if (cuda := sys.modules.get("numba_cuda_mlir.cuda")) is not None and cuda.is_available():
         cuda.current_context().deallocations.clear()
 
 
@@ -102,7 +108,7 @@ class Language:
 LANGUAGES: dict[str, Language] = {
     "krn": Language(kind=Kind.KERNEL, clock=Clock.KRN),  # the host of krn reads its launches' device
     "triton": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH),  # its tensors are torch's
-    "cuda": Language(kind=Kind.KERNEL, probe=CUDA_ARRAY, release=_release_numba_cuda),  # numba-cuda
+    "cuda": Language(kind=Kind.KERNEL, probe=CUDA_ARRAY, release=_release_numba_cuda),  # Numba-CUDA-MLIR
     "cute": Language(kind=Kind.KERNEL, probe=TORCH),
     "cutile": Language(kind=Kind.KERNEL, probe=TORCH),
     "tilelang": Language(kind=Kind.KERNEL, probe=TORCH),  # its output's device is the one its kernel compiled for
@@ -115,13 +121,17 @@ LANGUAGES: dict[str, Language] = {
     "taichi": Language(kind=Kind.KERNEL, probe=TAICHI),
     "warp": Language(kind=Kind.KERNEL, probe=WARP, expected_on={"apple": RanOn.CPU}),  # Warp has no Metal backend
     "numba": Language(kind=Kind.KERNEL, clock=Clock.CPU, expected=RanOn.CPU, probe=NUMPY),  # on the CPU
-    "krn_library": Language(kind=Kind.LIBRARY, clock=Clock.KRN),
     "cupy": Language(kind=Kind.LIBRARY, probe=CUDA_ARRAY, release=_release_cupy),
     "jax": Language(kind=Kind.LIBRARY, probe=JAX, expected_on={"apple": RanOn.CPU}, release=_release_jax),  # no Mac GPU
     "mlx": Language(kind=Kind.LIBRARY, clock=Clock.MLX, probe=MLX),  # a call queues with mx.async_eval
     "numpy": Language(kind=Kind.LIBRARY, clock=Clock.CPU, expected=RanOn.CPU, probe=NUMPY),
     "torch": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "nvmath": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),  # nvmath-python on torch tensors
+    "flex_attention": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+    "quack": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+    "flash_attn1": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+    "flash_attn2": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+    "flash_attn3": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "torch_compile": Language(
         kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH, variant_of="torch", derive="kbench.derive:torch_compile"
     ),  # torch.compile, mode max-autotune-no-cudagraphs, derived from the torch file
@@ -131,12 +141,10 @@ LANGUAGES: dict[str, Language] = {
     "helion_autotune": Language(
         kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="helion"
     ),  # Helion's autotuner on
-    "krn_autotune": Language(
-        kind=Kind.KERNEL, clock=Clock.KRN, variant_of="krn"
-    ),  # krn's kernel at the fastest of a set of schedules, measured before the timed call
 }
-# Records written under an old name still read: `krn_kernel` was the written kernel, now `krn`.
-RENAMED = {"krn_kernel": "krn"}
+# Records written under an old name still read: `krn_kernel` was the written kernel, now `krn`, and `krn_library` and
+# `krn_autotune` were second krn versions of a folder until each problem kept one krn version (owner, 2026-12-01).
+RENAMED = {"krn_kernel": "krn", "krn_library": "krn", "krn_autotune": "krn"}
 
 
 def get(name: str) -> Language:

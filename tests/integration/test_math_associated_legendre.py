@@ -9,19 +9,19 @@ from krn.profile import error_report
 
 @kernel
 def assoc_legendre_each(n: Vector[T.i32], m: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.assoc_legendre_p(n[i], m[i], x[i])
 
 
 @kernel
 def sph_legendre_each(n: Vector[T.i32], m: Vector[T.i32], theta: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.sph_legendre_p(n[i], m[i], theta[i])
 
 
 @kernel
 def assoc_laguerre_each(x: Vector[T.f32], n: Vector[T.i32], k: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.assoc_laguerre(x[i], n[i], k[i])
 
 
@@ -38,14 +38,15 @@ def test_associated_legendre_matches_scipy_on_every_device() -> None:
         [float(np.ravel(sp.sph_legendre_p(int(a), int(b), float(c)))[0]) for a, b, c in zip(n, m, theta, strict=True)]
     )
     for device in krn.devices():
-        out = np.zeros(x.shape, np.float32)
-        assoc_legendre_each[device](n, m, x, out, launch=Items(x.size))
-        report = error_report(out, want.astype(np.float32), rtol=1e-5, atol=1e-6, name="assoc_legendre_p")
-        assert report.passed, report
-        out = np.zeros(theta.shape, np.float32)
-        sph_legendre_each[device](n, m, theta, out, launch=Items(theta.size))
-        report = error_report(out, want_sph.astype(np.float32), rtol=5e-4, atol=1e-6, name="sph_legendre_p")
-        assert report.passed, report
+        with device:
+            out = np.zeros(x.shape, np.float32)
+            assoc_legendre_each(n, m, x, out, launch=Items(x.size))
+            report = error_report(out, want.astype(np.float32), rtol=1e-5, atol=1e-6, name="assoc_legendre_p")
+            assert report.passed, report
+            out = np.zeros(theta.shape, np.float32)
+            sph_legendre_each(n, m, theta, out, launch=Items(theta.size))
+            report = error_report(out, want_sph.astype(np.float32), rtol=5e-4, atol=1e-6, name="sph_legendre_p")
+            assert report.passed, report
 
 
 def test_associated_laguerre_matches_scipy_on_every_device() -> None:
@@ -55,7 +56,8 @@ def test_associated_laguerre_matches_scipy_on_every_device() -> None:
     grid_k = np.full(grid_x.size, 1.5, np.float32)
     want = sp.eval_genlaguerre(grid_n, grid_k.astype(np.float64), grid_x.astype(np.float64)).astype(np.float32)
     for device in krn.devices():
-        out = np.zeros_like(grid_x)
-        assoc_laguerre_each[device](grid_x, grid_n, grid_k, out, launch=Items(grid_x.size))
-        report = error_report(out, want, rtol=1e-5, atol=1e-6, name="assoc_laguerre")
-        assert report.passed, report
+        with device:
+            out = np.zeros_like(grid_x)
+            assoc_laguerre_each(grid_x, grid_n, grid_k, out, launch=Items(grid_x.size))
+            report = error_report(out, want, rtol=1e-5, atol=1e-6, name="assoc_laguerre")
+            assert report.passed, report

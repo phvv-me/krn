@@ -28,11 +28,11 @@ def where[E: Scalar](condition: u1 | bool, x: E | int | float, y: E | int | floa
 
 
 @overload
-def where[E: Scalar, D: Rank](condition: Tile[u1, D], x: Tile[E, D], y: Tile[E, D]) -> Tile[E, D]: ...
+def where[E: Scalar, D: Rank](condition: Tile[u1, D] | u1 | bool, x: Tile[E, D], y: Tile[E, D]) -> Tile[E, D]: ...
 
 
 @overload
-def where[E: Scalar, D: Rank](condition: Tile[u1, D], x: Tile[E, D], y: E | float) -> Tile[E, D]: ...
+def where[E: Scalar, D: Rank](condition: Tile[u1, D] | u1 | bool, x: Tile[E, D], y: E | float) -> Tile[E, D]: ...
 
 
 @overload
@@ -44,7 +44,7 @@ def where[E: Scalar, D: Rank](condition: Tensor[u1, D], x: Tensor[E, D], y: E | 
 
 
 @overload
-def where[E: Scalar, D: Rank](condition: Tile[u1, D], x: E | float, y: Tile[E, D]) -> Tile[E, D]: ...
+def where[E: Scalar, D: Rank](condition: Tile[u1, D] | u1 | bool, x: E | float, y: Tile[E, D]) -> Tile[E, D]: ...
 
 
 @overload

@@ -49,6 +49,8 @@ class _Positions:
                 self.used.append((op.stop, first))
             for region in inner:
                 self.region(region)
+            if isinstance(op, For):
+                self.used.append((op.step, self.at))
             if isinstance(op, For | While):
                 self.loops.append((first, self.at))
         for result in op.results:

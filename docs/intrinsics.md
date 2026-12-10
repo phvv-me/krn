@@ -4,9 +4,9 @@ Generated from `krn.facts.catalog` by `krn._internals.spec.intrinsics`; do not e
 
 | Intrinsic | What it does | NVIDIA | Apple | Reached by |
 |---|---|---|---|---|
-| `async_copy.commit` | commit the calling thread's async copy group | native from sm_80 | native | not mapped |
-| `async_copy.copy` | copy 1, 2, or 4 elements from global to block-shared memory | composed | composed | not mapped |
-| `async_copy.wait` | wait until at most pending groups remain | composed | native | not mapped |
+| `acopy.commit` | commit the calling thread's async copy group | native from sm_80 | native | not mapped |
+| `acopy.copy` | copy 1, 2, or 4 elements from global to block-shared memory | composed | composed | not mapped |
+| `acopy.wait` | wait until at most pending groups remain | composed | native | not mapped |
 | `atomic_block.add` | block-scope atomic add, returning the old value | native | native | `atomic.add` on block-shared memory |
 | `atomic_block.and_` | block-scope atomic and, returning the old value | native | native | `atomic.and_` on block-shared memory |
 | `atomic_block.cas` | block-scope atomic cas, returning the old value | native | native | `atomic.cas` on block-shared memory |
@@ -308,6 +308,17 @@ Generated from `krn.facts.catalog` by `krn._internals.spec.intrinsics`; do not e
 | `simd.vsubus2` | packed lane operation | native | refused: no apple lowering of this row | not reached: krn.simd and krn.math lower these lanes lane by lane on NVIDIA until the spelling lands |
 | `simd.vsubus4` | packed lane operation | native | refused: no apple lowering of this row | not reached: krn.simd and krn.math lower these lanes lane by lane on NVIDIA until the spelling lands |
 | `sleep` | suspend the thread | native from sm_70 | refused: AMD sleeps in units of 64 clocks; the CPU returns at once; Metal has no thread sleep and refuses the call by name | not mapped |
+| `tcgen05.alloc` | allocate tensor memory columns and write their address to shared memory (one whole warp executes it, with every lane at the same call) | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.commit` | arrive at a shared barrier when every earlier tcgen05.mma of the thread has completed | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.dealloc` | free tensor memory columns, which every allocation needs before the kernel ends (one whole warp executes it, with every lane at the same call) | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.descriptor` | the shared memory descriptor of a K-major tile with no swizzling, from the shared address of its first element | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.fence_after` | order the tcgen05 operations after the thread synchronization that precedes them | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.fence_before` | order the earlier tcgen05 operations before the thread synchronization that follows | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.load` | read one 32-bit column of the warp's 32 tensor memory lanes (one whole warp executes it, with every lane at the same call) | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.mma` | multiply two shared memory tiles into tensor memory (one thread issues it, and it completes later) | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.mma_scaled` | multiply two shared memory tiles of 8-bit floats, each 32 of k scaled by an e8m0 byte in tensor memory, into tensor memory | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.relinquish` | give up the right to allocate tensor memory (one whole warp executes it, with every lane at the same call) | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
+| `tcgen05.store` | write one 32-bit column of the warp's 32 tensor memory lanes (one whole warp executes it, with every lane at the same call) | composed | refused: NVIDIA only; the fifth-generation tensor cores (tcgen05) of sm_100a and sm_110a, which sm_120a lacks | not mapped |
 | `thread.clock` | low 32 bits of the cycle counter | native | refused: Metal exposes no cycle counter; the host reads time with its own clock | not mapped |
 | `thread.clock64` | cycle counter | native | refused: Metal exposes no cycle counter; the host reads time with its own clock | not mapped |
 | `thread.fence_acq_rel_block` | acquire-release memory fence for block | native | native | `krn.thread.fence_acq_rel_block` |

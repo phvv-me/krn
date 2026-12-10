@@ -376,7 +376,7 @@ class ReturnGrammar:
                         f"items(n) covers one axis, and `{name}` has rank {len(shape)}: cover each axis with "
                         "`block.tile`, or pipelined(n, tile) over one",
                     )
-                if ast.unparse(count) != spell(shape[0]):
+                if spell(shape[0]) not in (ast.unparse(count), f"{ast.unparse(count)}.shape[0]"):
                     raise self.error(
                         count,
                         f"items(n) must cover the output extent `{spell(shape[0])}`, not `{ast.unparse(count)}`",

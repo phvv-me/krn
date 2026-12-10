@@ -1,0 +1,18 @@
+# L1_036's RMS norm over 64 features of 512 by 512 on the held GH200 with its kernel linked for each count of
+# resident blocks a multiprocessor, whatever it spills (tests/hardware/forced_blocks.py over profile_cell.py).
+# starved-blocks.diff took this kernel from 324 to 477 us on a quarter GH200 (PBS 4433650) where it took the row
+# norms of the same folder from 48.2 to 19.7 ms; each count's registers, spilled bytes and time say what separates
+# the two. Written on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-19.
+name = "krn-check-1208-rms-blocks-gh200-held"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+mem_gb = 100
+walltime = "00:14:00"
+
+[[jobs]]
+name = "krn-check-1208-rms-blocks-gh200-held"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/rms-blocks-gh200-held"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/rms-blocks-gh200-held && s=${LOCALDIR:-/tmp}/krn-rms-blocks && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home LINES=2 && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; e=$(($(date +%s) + 760)); for b in -1 0 2 3 4 5 6 8 12 16; do [ $(date +%s) -lt $e ] || break; timeout -k 10 120 python $r/tests/hardware/forced_blocks.py $b $r/tests/hardware/profile_cell.py tests/bench/L1_normalization/_krn.py set:batch=1 - gpu 30 L1_036_rms_norm > $o/rms-blocks$b.log 2>&1; echo "rms blocks $b exit $?: $(grep -E "us a call, the best" $o/rms-blocks$b.log | cut -c1-90)"; grep "^blocks" $o/rms-blocks$b.log | cut -c1-200; done' '''

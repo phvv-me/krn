@@ -97,16 +97,17 @@ def run(
 ) -> tuple[np.ndarray, ...]:
     """The outputs of `function` on `values` resident on `device`, after the delivery it must make: nothing, the bare
     error of one failing element, or the group of several."""
-    held = krn.tensor(values, device=device)
-    arrays = tuple(krn.zeros(values.shape, dtype=dtype, device=device) for _ in range(outputs))
-    if not failing:
-        function[device](held, *arrays)
-        device.sync()
-    else:
-        with pytest.raises(KernelErrorGroup if len(failing) > 1 else OverflowError):
-            function[device](held, *arrays)
+    with device:
+        held = krn.tensor(values, device=device)
+        arrays = tuple(krn.zeros(values.shape, dtype=dtype, device=device) for _ in range(outputs))
+        if not failing:
+            function(held, *arrays)
             device.sync()
-    return tuple(array.numpy().astype(np.int64) for array in arrays)
+        else:
+            with pytest.raises(KernelErrorGroup if len(failing) > 1 else OverflowError):
+                function(held, *arrays)
+                device.sync()
+        return tuple(array.numpy().astype(np.int64) for array in arrays)
 
 
 @DEVICES

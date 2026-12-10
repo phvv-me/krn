@@ -1,0 +1,17 @@
+# Board 12's part 127 (the L1_normalization folder on both places) on the held line, pass 7: the second pass was
+# cut at 26 minutes (exit 124) at about 40% of the folder, so the same session runs again and skips the cells
+# already written. Written by board_batch.py on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-12.
+name = "krn-board12-gh200-krn-again7"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board12-gh200-krn-127-again7"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board12/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board12/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board12 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree unwaited-settle > $o/logs/127.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board12:krn:1:37; c=$?; done; exit $c' '''
+

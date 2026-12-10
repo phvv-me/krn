@@ -1,6 +1,6 @@
 """Correctness folder M2 (mbarrier phases) in eager PyTorch: each integer part doubled, then plus one, on CUDA or MPS.
 torch has no mbarrier: its two elementwise kernels run in stream order, which stands in for the two phases of the
-folder's barrier. The integer parts are taken on the host, as the krn version takes them."""
+folder's barrier. The integer parts are taken on the host."""
 
 import numpy as np
 import pytest

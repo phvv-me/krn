@@ -1,0 +1,18 @@
+# M1_async_copy_pipeline at 1,000,000 rows on a quarter GH200 (sm_90a), where board 12 still refused a grid of 125,000
+# blocks along y for `row_sums_staged` while the Jetson Thor (sm_110a) folded it and passed
+# (checks-1207-async-rows-thor.toml): the cell through kbench on the stack's tree, then tests/hardware/profile_cell.py
+# with the compiler's steps kept, to read what the grid pass saw on this target. Written on December 7, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-12.
+name = "krn-check-1207-async-rows-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1207-async-rows-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/async-rows-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/async-rows-gh200-mig && s=${LOCALDIR:-/tmp}/krn-async-rows && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && timeout -k 10 600 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/M1_async_copy_pipeline --bench-languages krn --bench-set rows=1000000 --timeout 300 -q -W ignore -rA --bench-json $p/ > $p/pytest.log 2>&1; echo "pytest exit $?" >> $p/exits.txt; KEEP=$s/keep timeout -k 10 300 python $r/tests/hardware/profile_cell.py tests/bench/M1_async_copy_pipeline/_krn.py set:rows=1000000 - gpu 20 > $p/profile.log 2>&1; echo "profile exit $?" >> $p/exits.txt; for f in $(find $s/keep -name steps.txt); do echo "== $f" >> $p/steps.txt; cat $f >> $p/steps.txt; done; mkdir -p $p/il && for d in $(find $s/keep -name "*.steps" -type d); do cp -r $d $p/il/; done; echo done' '''

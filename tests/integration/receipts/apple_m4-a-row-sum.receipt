@@ -5,13 +5,13 @@
    "kernel": "row_sums",
    "source": "4a53d08e570a32b1073ac5d1c427063f2c1a7d4bc6d9b9bcf80fb97c5ee201ab",
    "target": "apple_m4",
-   "key": "b9f4b5b4e157cc59",
+   "key": "26a090103421e5bb",
    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
    "trees": [
     [
      "add along axis 1 of [4, 4096]",
      "16:36",
-     "strides(128, halving(32), blocks(32, halving(32), chain(4)))"
+     "blocks(4, halving(4), strides(128, halving(8), blocks(32, halving(32), chain(4))))"
     ]
    ],
    "inputs": [
@@ -23,7 +23,7 @@
    "outputs": [
     [
      "out",
-     "0c1ecae20be76d1f76bcc34d98adf9e08d84d988400ed0735b25e4d32687042d"
+     "45e213ce4001cf53c85f4552d99f412e4cd8c28c94d130a55a6f079e20caf16f"
     ]
    ]
   }

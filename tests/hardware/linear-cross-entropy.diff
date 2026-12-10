@@ -1,0 +1,508 @@
+# Linear cross entropy, the loss of a language model's head and the subject of cut cross entropy (owner, December 7;
+# roadmap #nn-linear-cross-entropy): a new folder at Llama 3.2 1B's head, 2,048 by 128,256, with the tokens on the
+# decades, beside L1_095, whose logits are already taken. krn takes the product a chunk of at most 2**28 logits at a
+# time through lib.matmul into a buffer of the operands' type, then one pass in float32 keeps each block's running
+# maximum and sum of exponentials over a piece of a row and a block a row folds them into the log-sum-exp less the
+# class's logit, so the logits are read once and the memory is bounded at every size. On the GH200 that holds 10 of the
+# 12 GPU cells (bfloat16 9.3 ms at 10,000 tokens against torch_compile's 8.8, 92.1 at 100,000 against Liger's 91.1); a
+# float32 buffer took 10.3 and 101.9, `la.log_softmax` and a gather 12.7 at 10,000, and the first row statistic, `items`
+# over a `logits[row, :]` tile, 16.5 ms at one token (docs/leaderboard-bugs.md, December 7). torch takes the logits in
+# float32, as a model's head does; cut_cross_entropy (impl cce) and Liger's fused linear cross entropy are the fused
+# Triton competitors, registered in kbench's languages. Labels are floor(u * classes) with the product rounded to
+# float32 in every version and in the reference, since 128,256 overflows float16 and a float64 product moves 0.26% of
+# float32 targets to the next class.
+# JAX under jax.jit (the logits in float32 through `preferred_element_type`, at highest precision so float32 is not
+# TF32, as L1_001's JAX version) and MLX (the logits in the operands' type, then float32) are the library rows where
+# their wheels run: JAX on the GH200's GPU and the Mac's CPU, MLX on the Apple GPU.
+# One token never writes its logits: a warp a class reduces each logit and a block keeps its classes' maximum and sum of
+# exponentials, which one block folds less the class's logit, 0.215 ms in bfloat16 on the whole GH200 against the
+# product and pass's 0.309 (tests/hardware/fused_head.py, checks-1207/fused-head-held).
+diff -ruN a/tests/bench/harness/src/kbench/languages.py b/tests/bench/harness/src/kbench/languages.py
+--- a/tests/bench/harness/src/kbench/languages.py	2026-12-07 17:15:02
++++ b/tests/bench/harness/src/kbench/languages.py	2026-12-07 17:15:02
+@@ -129,6 +129,8 @@
+     "nvmath": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),  # nvmath-python on torch tensors
+     "flex_attention": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+     "quack": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
++    "cut_cross_entropy": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),  # Apple's CCE kernels
++    "liger": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),  # Liger Kernel on torch tensors
+     "flash_attn1": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+     "flash_attn2": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+     "flash_attn3": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+diff -ruN a/tests/bench/linear_cross_entropy/_cut_cross_entropy.py b/tests/bench/linear_cross_entropy/_cut_cross_entropy.py
+--- a/tests/bench/linear_cross_entropy/_cut_cross_entropy.py	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/_cut_cross_entropy.py	2026-12-07 17:15:02
+@@ -0,0 +1,30 @@
++"""Linear cross entropy through Apple's cut cross entropy (Wijmans et al., ICLR 2025): `linear_cross_entropy` with its
++CCE implementation, Triton kernels that fuse the product with an online log-sum-exp and never write the logits."""
++
++from importlib import import_module
++
++import torch
++from kbench import setup
++from kbench.plugin import NamedRefusal
++from kbench.tensors import Codec, to_numpy
++
++
++@setup
++def check(data, bench):
++    if not torch.cuda.is_available():
++        raise NamedRefusal("cut cross entropy runs its CCE kernels in Triton on a CUDA GPU, elsewhere torch.compile")
++    try:
++        linear_cross_entropy = import_module("cut_cross_entropy").linear_cross_entropy
++    except ModuleNotFoundError as error:
++        if error.name != "cut_cross_entropy":
++            raise
++        raise NamedRefusal("Install cut-cross-entropy in the CUDA benchmark environment") from error
++
++    codec = Codec("cuda")
++
++    def loss(embeddings: torch.Tensor, classifier: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
++        embeddings, classifier, targets = codec.decode(embeddings), codec.decode(classifier), codec.decode(targets)
++        labels = (targets.float() * classifier.shape[0]).long().clamp_(max=classifier.shape[0] - 1)
++        return linear_cross_entropy(embeddings, classifier, labels, impl="cce").float().reshape(1)
++
++    data.check(to_numpy(bench(loss)(*(codec.hold(x) for x in data.inputs))))
+diff -ruN a/tests/bench/linear_cross_entropy/_jax.py b/tests/bench/linear_cross_entropy/_jax.py
+--- a/tests/bench/linear_cross_entropy/_jax.py	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/_jax.py	2026-12-07 17:38:06
+@@ -0,0 +1,36 @@
++"""Linear cross entropy in JAX under jax.jit: the logits `E @ C.T` accumulated and kept in float32
++(`preferred_element_type`), then `jax.nn.logsumexp` a row less the class's logit, which XLA fuses after the product.
++The product runs at highest precision, so float32 operands multiply as float32 and not TF32 (0.37 ms at 100 tokens
++on the GH200 in TF32 against krn's 1.51 in float32, December 7)."""
++
++import jax
++import jax.numpy as jnp
++import numpy as np
++from kbench import setup
++
++# XLA's CUDA work runs in the primary context, so the harness's context synchronize waits for it and the call returns as
++# soon as it is queued, as every other GPU language's does. On the CPU backend (the Mac) no synchronize the harness
++# makes covers JAX's asynchronous dispatch, so the call blocks there.
++BLOCKS = jax.default_backend() == "cpu"
++
++
++@jax.jit
++def _loss(embeddings: jax.Array, classifier: jax.Array, targets: jax.Array) -> jax.Array:
++    classes = classifier.shape[0]
++    labels = jnp.minimum((targets.astype(jnp.float32) * classes).astype(jnp.int32), classes - 1)
++    logits = jnp.matmul(
++        embeddings, classifier.T, precision=jax.lax.Precision.HIGHEST, preferred_element_type=jnp.float32
++    )
++    picked = jnp.take_along_axis(logits, labels[:, None], axis=1)[:, 0]
++    return jnp.mean(jax.nn.logsumexp(logits, axis=1) - picked).reshape(1)
++
++
++def loss(embeddings: jax.Array, classifier: jax.Array, targets: jax.Array) -> jax.Array:
++    out = _loss(embeddings, classifier, targets)
++    return out.block_until_ready() if BLOCKS else out
++
++
++@setup
++def check(data, bench):
++    held = [jnp.asarray(x) for x in data.inputs]
++    data.check(np.asarray(bench(loss)(*held)))
+diff -ruN a/tests/bench/linear_cross_entropy/_krn.py b/tests/bench/linear_cross_entropy/_krn.py
+--- a/tests/bench/linear_cross_entropy/_krn.py	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/_krn.py	2026-12-07 17:29:16
+@@ -0,0 +1,158 @@
++"""Linear cross entropy in krn, a chunk of tokens at a time: each chunk's logits through krn's product into one buffer
++of the operands' type and at most CHUNK elements, then one pass over them in float32 that keeps each block's running
++maximum and sum of exponentials over a piece of a row, and a block a row that folds the pieces into the row's
++log-sum-exp and takes off its class's logit. The logits are read once and never rewritten: `la.log_softmax` read them
++twice and wrote them once, 12.7 ms of 10,000 tokens on the GH200 in bfloat16, and a float32 buffer took 10.3 against
++the half buffer's 9.3 (December 7). The memory is bounded at any number of tokens, as Liger's chunks bound it, while
++the product keeps the dispatcher's fastest route. A block is as wide as the target runs its threads at once
++(`block_lanes`): a CPU's is one thread, since 512 run one after another took 93 ms over 100 rows where one took 7. krn
++has no slice view of a tensor on the host, so the embeddings are held as their row chunks.
++
++One token is a product of a matrix and a vector, where the logits' trip through memory is a third of the work, so it
++never writes them: a warp a class reduces the class's logit, and each block keeps the maximum and sum of exponentials
++of its classes, which one block folds and takes the class's logit from. On the whole GH200 that took 0.215 ms in
++bfloat16 against the product and pass's 0.309 (December 7)."""
++
++import numpy as np
++from kbench import setup
++
++import krn
++from krn import Blocks, Matrix, T, Tensor, Vector, block, cg, kernel, lib, math, warp
++
++CHUNK = 2**28  # logits a chunk: 1 GiB in float32 and half that in the half types, 2,092 tokens of a 128,256-class head
++LANES = 512
++BLOCKS = 2048  # blocks a pass aims at: a short chunk of tokens cuts each row into pieces until it has them
++STEP = 8192  # a piece is a multiple of these values, as `la` cuts long lines
++# One token's head: classes and threads a block and consecutive columns a lane, the whole GH200's best over 16 or 64
++# classes, 128 or 256 threads and runs of 1 to 8 (`tests/hardware/fused_head.py`); a run of 8 took a third longer.
++CLASSES, THREADS, RUN = 16, 128, 4
++
++
++def pieces(rows: int, classes: int, lanes: int) -> int:
++    """Return how many pieces each of `rows` rows of `classes` logits is cut into, for blocks of `lanes` threads."""
++    aimed = max(1, min(BLOCKS // rows, classes // lanes))
++    return -(-classes // (-(-classes // (aimed * STEP)) * STEP))
++
++
++@kernel
++def peaks[E: T.fp](logits: Matrix[E], parts: Tensor[T.f32, T.L[3]], piece_length: int, lanes: int) -> None:
++    """Each block's maximum and sum of exponentials about it over one piece of one row of `logits`."""
++    group = cg.this_thread_block()
++    row, piece, lane = block.index().x, block.index().y, block.thread_rank()
++    top, total = -math.inf, 0.0
++    for column in range(piece * piece_length + lane, min((piece + 1) * piece_length, logits.shape[1]), lanes):
++        value = logits[row, column].to(T.f32)
++        higher = max(top, value)
++        total = total * math.exp(top - higher) + math.exp(value - higher)
++        top = higher
++    peak = group.reduce(top, cg.greater)
++    total = group.reduce(total * math.exp(top - peak), cg.plus)
++    if lane == 0:
++        parts[row, piece, 0] = peak
++        parts[row, piece, 1] = total
++
++
++@kernel
++def losses(logits, parts, targets, out: Vector[T.f32], offset: T.i64, classes: int, lanes: int) -> None:
++    """Each row's log-sum-exp from its pieces, less the logit of the row's class, into `out` past `offset`."""
++    group = cg.this_thread_block()
++    row, lane = block.index().x, block.thread_rank()
++    peak = -math.inf
++    for piece in range(lane, parts.shape[1], lanes):
++        peak = max(peak, parts[row, piece, 0])
++    peak = group.reduce(peak, cg.greater)
++    total = 0.0
++    for piece in range(lane, parts.shape[1], lanes):
++        total += parts[row, piece, 1] * math.exp(parts[row, piece, 0] - peak)
++    total = group.reduce(total, cg.plus)
++    if lane == 0:
++        label = math.min((targets[offset + row, 0].to(T.f32) * classes).to(T.i32), T.i32(classes - 1))
++        out[offset + row] = peak + math.log(total) - logits[row, label].to(T.f32)
++
++
++@kernel
++def head[E: T.fp](
++    classifier: Matrix[E], embeddings: Matrix[E], parts: Tensor[T.f32, T.L[3]], classes: int, lanes: int, run: int
++) -> None:
++    """One token's maximum and sum of exponentials over `classes` classes a block, a warp a class.
++
++    Each lane reads `run` consecutive columns at a time, and the warp's reduce gives the class's logit."""
++    group = cg.this_thread_block()
++    team = cg.tiled_partition(group, warp.size())
++    first, width, lane = block.index().x * classes, warp.size(), team.thread_rank()
++    top, total = -math.inf, 0.0
++    for row in range(first + team.meta_group_rank(), min(first + classes, classifier.shape[0]), lanes // width):
++        dot = 0.0
++        for column in range(lane * run, classifier.shape[1], width * run):
++            for sub in range(run):
++                dot += classifier[row, column + sub].to(T.f32) * embeddings[0, column + sub].to(T.f32)
++        logit = team.reduce(dot, cg.plus)
++        higher = max(top, logit)
++        total = total * math.exp(top - higher) + math.exp(logit - higher)
++        top = higher
++    peak = group.reduce(top, cg.greater)
++    total = group.reduce(total * math.exp(top - peak) if lane == 0 else 0.0, cg.plus)
++    if block.thread_rank() == 0:
++        parts[0, block.index().x, 0] = peak
++        parts[0, block.index().x, 1] = total
++
++
++@kernel
++def head_loss(classifier, embeddings, parts, targets, out: Vector[T.f32], lanes: int) -> None:
++    """The token's log-sum-exp from the head's parts, less its class's logit, the class's row times the embedding."""
++    group = cg.this_thread_block()
++    lane, classes = block.thread_rank(), classifier.shape[0]
++    peak = -math.inf
++    for piece in range(lane, parts.shape[1], lanes):
++        peak = max(peak, parts[0, piece, 0])
++    peak = group.reduce(peak, cg.greater)
++    label = math.min((targets[0, 0].to(T.f32) * classes).to(T.i32), T.i32(classes - 1))
++    total, dot = 0.0, 0.0
++    for piece in range(lane, parts.shape[1], lanes):
++        total += parts[0, piece, 1] * math.exp(parts[0, piece, 0] - peak)
++    for column in range(lane, classifier.shape[1], lanes):
++        dot += classifier[label, column].to(T.f32) * embeddings[0, column].to(T.f32)
++    total, dot = group.reduce(total, cg.plus), group.reduce(dot, cg.plus)
++    if lane == 0:
++        out[0] = peak + math.log(total) - dot
++
++
++def token(embeddings, classifier, targets, parts, out, lanes, threads, run):
++    head(classifier, embeddings, parts, CLASSES, threads, run, launch=Blocks(parts.shape[1], threads=threads))
++    head_loss(classifier, embeddings, parts, targets, out, lanes, launch=Blocks(1, threads=lanes))
++    return out
++
++
++def loss(chunks, classifier, targets, buffers, parts, out):
++    offset, lanes = 0, classifier.device.target.block_lanes(LANES)
++    for embeddings in chunks:
++        rows = embeddings.shape[0]
++        logits, cut = buffers[rows], parts[rows]
++        lib.matmul(embeddings, classifier.T, out=logits)
++        length = -(-logits.shape[1] // cut.shape[1])
++        peaks(logits, cut, length, lanes, launch=Blocks(rows, cut.shape[1], threads=lanes))
++        losses(logits, cut, targets, out, offset, classifier.shape[0], lanes, launch=Blocks(rows, threads=lanes))
++        offset += rows
++    return out.mean().reshape(1)
++
++
++@setup
++def check(data, bench, device):
++    embeddings, classifier, targets = data.inputs
++    tokens, classes = len(embeddings), len(classifier)
++    rows, lanes = min(tokens, max(1, CHUNK // classes)), device.target.block_lanes(LANES)
++    with device:
++        chunks = [krn.tensor(np.ascontiguousarray(embeddings[s : s + rows])) for s in range(0, tokens, rows)]
++        sizes = {c.shape[0] for c in chunks}
++        held, labels = krn.tensor(classifier, device=device), krn.tensor(targets.reshape(tokens, 1), device=device)
++        out = krn.empty(tokens, dtype=T.f32, device=device)
++        if tokens == 1:
++            parts = krn.empty((1, -(-classes // CLASSES), 2), dtype=T.f32, device=device)
++            run = RUN if classifier.shape[1] % RUN == 0 else 1
++            threads = device.target.block_lanes(THREADS)
++            total = bench(token)(chunks[0], held, labels, parts, out, lanes, threads, run)
++        else:
++            buffers = {n: krn.empty((n, classes), dtype=held.dtype, device=device) for n in sizes}
++            parts = {n: krn.empty((n, pieces(n, classes, lanes), 2), dtype=T.f32, device=device) for n in sizes}
++            total = bench(loss)(chunks, held, labels, buffers, parts, out)
++        data.check(total.numpy())
+diff -ruN a/tests/bench/linear_cross_entropy/_liger.py b/tests/bench/linear_cross_entropy/_liger.py
+--- a/tests/bench/linear_cross_entropy/_liger.py	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/_liger.py	2026-12-07 17:15:02
+@@ -0,0 +1,30 @@
++"""Linear cross entropy through Liger Kernel's fused linear cross entropy: Triton kernels that take the product a
++chunk of tokens at a time and reduce each chunk's logits before the next, so the whole logits never exist."""
++
++from importlib import import_module
++
++import torch
++from kbench import setup
++from kbench.plugin import NamedRefusal
++from kbench.tensors import Codec, to_numpy
++
++
++@setup
++def check(data, bench):
++    if not torch.cuda.is_available():
++        raise NamedRefusal("Liger's fused linear cross entropy is Triton on a CUDA GPU")
++    try:
++        fused = import_module("liger_kernel.transformers.functional").liger_fused_linear_cross_entropy
++    except ModuleNotFoundError as error:
++        if not (error.name or "").startswith("liger_kernel"):
++            raise
++        raise NamedRefusal("Install liger-kernel in the CUDA benchmark environment") from error
++
++    codec = Codec("cuda")
++
++    def loss(embeddings: torch.Tensor, classifier: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
++        embeddings, classifier, targets = codec.decode(embeddings), codec.decode(classifier), codec.decode(targets)
++        labels = (targets.float() * classifier.shape[0]).long().clamp_(max=classifier.shape[0] - 1)
++        return fused(embeddings, classifier, labels).float().reshape(1)
++
++    data.check(to_numpy(bench(loss)(*(codec.hold(x) for x in data.inputs))))
+diff -ruN a/tests/bench/linear_cross_entropy/_mlx.py b/tests/bench/linear_cross_entropy/_mlx.py
+--- a/tests/bench/linear_cross_entropy/_mlx.py	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/_mlx.py	2026-12-07 17:15:13
+@@ -0,0 +1,24 @@
++"""Linear cross entropy in MLX on the Apple GPU: the logits `E @ C.T` in the operands' type, taken in float32 as torch's
++version takes them, then `mx.logsumexp` a row less the class's logit."""
++
++import mlx.core as mx
++import numpy as np
++from kbench import setup
++
++
++def loss(embeddings: mx.array, classifier: mx.array, targets: mx.array) -> mx.array:
++    classes = classifier.shape[0]
++    labels = mx.minimum((targets.astype(mx.float32) * classes).astype(mx.int32), classes - 1)
++    logits = (embeddings @ classifier.T).astype(mx.float32)
++    picked = mx.take_along_axis(logits, labels[:, None], axis=1)[:, 0]
++    out = mx.mean(mx.logsumexp(logits, axis=1) - picked).reshape(1)
++    mx.async_eval(out)
++    return out
++
++
++@setup
++def check(data, bench):
++    dtype = getattr(mx, data.inputs[0].dtype.name)
++    embeddings, classifier, targets = (mx.array(x.astype(np.float32)).astype(dtype) for x in data.inputs)
++    mx.eval(embeddings, classifier, targets)
++    data.check(np.array(bench(loss)(embeddings, classifier, targets)))
+diff -ruN a/tests/bench/linear_cross_entropy/_numpy.py b/tests/bench/linear_cross_entropy/_numpy.py
+--- a/tests/bench/linear_cross_entropy/_numpy.py	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/_numpy.py	2026-12-07 17:15:02
+@@ -0,0 +1,18 @@
++"""Linear cross entropy in NumPy on the host: the logits as one product, then each row's log-sum-exp."""
++
++import numpy as np
++from kbench import setup
++
++
++def loss(embeddings: np.ndarray, classifier: np.ndarray, targets: np.ndarray) -> np.ndarray:
++    logits = embeddings @ classifier.T
++    labels = np.minimum(np.floor(targets * len(classifier)).astype(np.int64), len(classifier) - 1)
++    top = logits.max(axis=1)
++    logsumexp = top + np.log(np.exp(logits - top[:, None]).sum(axis=1))
++    picked = logits[np.arange(len(logits)), labels]
++    return np.array([np.mean(logsumexp - picked)], dtype=np.float32)
++
++
++@setup
++def check(data, bench):
++    data.check(bench(loss)(*data.inputs))
+diff -ruN a/tests/bench/linear_cross_entropy/_torch.py b/tests/bench/linear_cross_entropy/_torch.py
+--- a/tests/bench/linear_cross_entropy/_torch.py	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/_torch.py	2026-12-07 17:15:02
+@@ -0,0 +1,24 @@
++"""Linear cross entropy in eager PyTorch on CUDA or MPS: `F.cross_entropy` over the logits `E @ C.T` materializes,
++taken in float32 as a model's head takes its loss (a half-precision log-softmax missed the tolerance by 0.07)."""
++
++from functools import partial
++
++import pytest
++import torch
++from kbench import setup
++from kbench.tensors import Codec, best_device, to_numpy
++
++
++def loss(codec: Codec, embeddings: torch.Tensor, classifier: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
++    embeddings, classifier, targets = codec.decode(embeddings), codec.decode(classifier), codec.decode(targets)
++    labels = (targets.float() * classifier.shape[0]).long().clamp_(max=classifier.shape[0] - 1)
++    return torch.nn.functional.cross_entropy((embeddings @ classifier.T).float(), labels).reshape(1)
++
++
++@setup
++def check(data, bench):
++    if (name := best_device()) is None:
++        pytest.skip("unsupported: torch has neither a CUDA nor an MPS device here")
++    codec = Codec(name)
++    held = [codec.hold(x) for x in data.inputs]
++    data.check(to_numpy(bench(partial(loss, codec))(*held)))
+diff -ruN a/tests/bench/linear_cross_entropy/common.py b/tests/bench/linear_cross_entropy/common.py
+--- a/tests/bench/linear_cross_entropy/common.py	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/common.py	2026-12-07 17:15:02
+@@ -0,0 +1,33 @@
++"""Linear cross entropy in float64, a block of tokens at a time."""
++
++import numpy as np
++
++ROWS = 256  # tokens a block, so the reference holds 256 rows of logits and never the whole batch's
++
++
++def labels(targets: np.ndarray, classes: int) -> np.ndarray:
++    """Return each token's class as an int64 vector, floor(u times the number of classes) clipped to the last class.
++
++    targets: the (tokens,) draws u in [0, 1) of any float type. The product is rounded to float32 as every version
++        rounds it: in float64, 2,607 of a million float32 targets fall on the next class (the half types' products are
++        exact either way).
++    """
++    return np.minimum((targets.astype(np.float32) * np.float32(classes)).astype(np.int64), classes - 1)
++
++
++def reference(embeddings: np.ndarray, classifier: np.ndarray, targets: np.ndarray) -> np.ndarray:
++    """Return the mean over tokens of logsumexp(C E_i) minus C_{x_i} E_i as a float64 array of shape (1,).
++
++    embeddings: (tokens, dim). classifier: (classes, dim). targets: (tokens,), drawn in [0, 1).
++    """
++    weights = classifier.astype(np.float64)
++    picked_rows = labels(targets, len(weights))
++    total = 0.0
++    for start in range(0, len(embeddings), ROWS):
++        block = embeddings[start : start + ROWS].astype(np.float64)
++        logits = block @ weights.T
++        top = logits.max(axis=1)
++        logsumexp = top + np.log(np.exp(logits - top[:, None]).sum(axis=1))
++        picked = np.einsum("ij,ij->i", block, weights[picked_rows[start : start + ROWS]])
++        total += float((logsumexp - picked).sum())
++    return np.array([total / len(embeddings)])
+diff -ruN a/tests/bench/linear_cross_entropy/common.toml b/tests/bench/linear_cross_entropy/common.toml
+--- a/tests/bench/linear_cross_entropy/common.toml	1970-01-01 09:00:00
++++ b/tests/bench/linear_cross_entropy/common.toml	2026-12-07 17:16:46
+@@ -0,0 +1,88 @@
++operation = "Loss functions"
++# Linear cross entropy, the loss of a language model's head and the subject of cut cross entropy (Wijmans et al.,
++# ICLR 2025): the mean over the tokens of the log-sum-exp over the classes of C_j . E_i minus the term at the token's
++# class, from embeddings E (tokens by dim) and a classifier C (classes by dim). L1_095 is the case whose product is
++# already taken. A fused version never writes the tokens by classes logits. Each token's class is floor(u classes).
++decade_axes = ["tokens"]
++title = "Linear cross entropy"
++topics = ["losses", "matrix multiplication", "softmax", "fusion"]
++seed = 20261207
++
++# Llama 3.2 1B's head, 128,256 classes over a 2,048-wide embedding, at 4,096 tokens.
++[sizes.kb]
++tokens = 4096
++dim = 2048
++classes = 128256
++
++# Mid keeps the head and takes an eighth of the tokens.
++[sizes.mid]
++tokens = 512
++dim = 2048
++classes = 128256
++
++# Small is ragged on every axis.
++[sizes.small]
++tokens = 3
++dim = 70
++classes = 1000
++
++[check]
++batch = "tokens"
++mean = true
++
++[inputs.embeddings]
++dtype = "float32"
++shape = ["tokens", "dim"]
++distribution = "uniform"
++low = -1.0
++high = 1.0
++
++# Logits spread about 1.5 at dim 2,048, as a trained head's do, so the softmax is neither flat nor one-hot.
++[inputs.classifier]
++dtype = "float32"
++shape = ["classes", "dim"]
++distribution = "uniform"
++low = -0.1
++high = 0.1
++
++[inputs.targets]
++dtype = "float32"
++shape = ["tokens"]
++distribution = "uniform"
++low = 0.0
++high = 1.0
++
++[tolerance]
++rtol = 0.001
++atol = 0.0001
++
++# Two FLOP a multiply-add of the product and three a logit for the log-sum-exp. E, C and the classes are read once and
++# the logits never written, the traffic a fused version moves.
++[work]
++unit = "FLOP"
++ops = "2 * tokens * dim * classes + 3 * tokens * classes"
++bytes = "4 * (tokens * dim + classes * dim + tokens)"
++
++[types]
++names = ["float16", "bfloat16"]
++languages = ["krn", "torch", "torch_compile", "cut_cross_entropy", "liger", "jax", "mlx"]
++
++[implementations]
++cut_cross_entropy = "Cut cross entropy, Apple's CCE kernels"
++liger = "Liger Kernel fused linear cross entropy"
++
++[provenance.torch]
++source = "torch.nn.functional.cross_entropy over torch.matmul(E, C.T), the materialized logits a model's head computes"
++
++[provenance.krn]
++source = "The product through krn's dispatcher, then one row statistic a token: the log-sum-exp minus the class's logit"
++
++[provenance.cut_cross_entropy]
++source = "https://github.com/apple-aiml-research/ml-cross-entropy"
++revision = "25.1.1"
++path = "cut_cross_entropy/linear_cross_entropy.py (impl cce: cce_lse_forward.py, indexed_dot.py)"
++
++[provenance.liger]
++source = "https://github.com/linkedin/Liger-Kernel"
++revision = "0.8.6"
++path = "liger_kernel/transformers/functional.py, liger_fused_linear_cross_entropy (ops/fused_linear_cross_entropy.py)"

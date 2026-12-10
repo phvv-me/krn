@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from math import prod
 from typing import cast
 
-from .. import Blocks, Tensor, block, empty, kernel, pipelined, zeros
+from .. import Tensor, empty
 from .. import types as T
 from ..compiler.dtypes import from_sketch
 from ..errors import EinError, LayoutError, PerformanceWarning
@@ -21,19 +21,6 @@ _ELEMENTWISE: dict[Elementwise, Callable[[Tensor, Tensor], Tensor]] = {
     "subtract": operator.sub,
     "multiply": operator.mul,
 }
-
-
-TILE = 16
-
-
-@kernel
-def _batched_matmul[E: T.fp, D: T.fp](a: Tensor[E, T.L[3]], b: Tensor[E, T.L[3]], out: Tensor[D, T.L[3]]) -> None:
-    batch = block.index().z
-    rows, cols = block.tile(16, 16)
-    acc = zeros(16, 16)
-    for ks in pipelined(a.shape[2], 16):
-        acc += a[batch, rows, ks] @ b[batch, ks, cols]
-    out[batch, rows, cols] = acc
 
 
 def ein(source: Tensor, expr: str, others: Sequence[Tensor], op: Op | None) -> Tensor:
@@ -79,24 +66,19 @@ def _reduce(source: Tensor, op: Reduction, expression: Expression, lengths: Mapp
     return _flatten(total, _shape(expression.output, lengths))
 
 
-BATCHED = (T.f32, T.f16, T.bf16, T.f64)
-
-
 def _batched(a: Tensor, b: Tensor) -> Tensor:
-    """`b m k, b k n -> b m n` as one launch of the batched kernel: block z is the batch, and blocks x and y are the
-    tiles of each product, kept in the accumulator of the operands' type (float32, or float64 for float64)."""
+    """The batched library product with its accumulator dtype as the result."""
     if a.dtype is not b.dtype:
         raise EinError(f"a batched product takes both operands in one dtype, got {a.dtype} and {b.dtype}: convert one")
-    if a.dtype not in BATCHED:
+    if a.dtype not in lib.STACK_TYPES:
         raise EinError(
             f"a batched product runs on float32, float16, bfloat16 and float64 operands, not {a.dtype}: convert them "
-            "with ``"
+            "before multiplying"
         )
     batches, rows, _ = a.shape
     cols = b.shape[2]
     out = empty((batches, rows, cols), dtype=T.acc(a.dtype), device=a.device)
-    _batched_matmul[a.device](a, b, out, launch=Blocks(-(-cols // TILE), -(-rows // TILE), batches))
-    return out
+    return lib.matmul(a, b, out=out)
 
 
 def _matmul(a: Tensor, b: Tensor, expression: Expression) -> Tensor:

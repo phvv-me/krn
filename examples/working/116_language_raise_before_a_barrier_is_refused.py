@@ -29,7 +29,7 @@ LANES = 4
 
 
 @kernel
-def nested_raise_before_barrier(x: T.vf32, out: T.vf32) -> None:
+def nested_raise_before_barrier(x, out) -> None:
     i = grid.thread_rank()
     if i < x.shape[0] and x[i] > 2.0:
         raise ValueError("too large")  # the raise that can end one lane
@@ -38,7 +38,7 @@ def nested_raise_before_barrier(x: T.vf32, out: T.vf32) -> None:
 
 
 @kernel
-def uniform_raise_before_barrier(x: T.vf32, out: T.vf32, n: T.u32) -> None:
+def uniform_raise_before_barrier(x, out, n: T.u32) -> None:
     if n == 0:
         raise ValueError("no work")
     block.sync()
@@ -48,7 +48,7 @@ def uniform_raise_before_barrier(x: T.vf32, out: T.vf32, n: T.u32) -> None:
 
 
 @kernel
-def divide_then_sync(x: T.vi32, d: T.vi32, out: T.vi32) -> None:
+def divide_then_sync(x, d, out) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = x[i] // d[i]  # lane 1 overflows here and fails, its later writes are dropped
@@ -79,39 +79,40 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    name = Path(__file__).name
-    level = f"[device {device.target.arch}]"
-    x = krn.tensor(np.array([1, 3, 2, 0], np.float32), device=device)
-    out = krn.zeros(LANES, dtype=T.f32, device=device)
-    raise_line = line_of("the raise that can end one lane")
-    barrier_line = line_of("the barrier the other lanes wait at")
-    refused(
-        partial(nested_raise_before_barrier[device], x, out, launch=Items(LANES)),
-        "this raise can end some lanes of a block while the others wait at the barrier at",
-        f"{name}:{raise_line}:",
-        f"barrier at {Path(__file__)}:{barrier_line}:",
-    )
-    assert not out.numpy().any(), out.numpy()
-    log.info("%s the raise on line %d is refused; it names the barrier on line %d", level, raise_line, barrier_line)
+    with device:
+        name = Path(__file__).name
+        level = f"[device {device.target.arch}]"
+        x = krn.tensor(np.array([1, 3, 2, 0], np.float32))
+        out = krn.zeros(LANES, dtype=T.f32)
+        raise_line = line_of("the raise that can end one lane")
+        barrier_line = line_of("the barrier the other lanes wait at")
+        refused(
+            partial(nested_raise_before_barrier, x, out, launch=Items(LANES)),
+            "this raise can end some lanes of a block while the others wait at the barrier at",
+            f"{name}:{raise_line}:",
+            f"barrier at {Path(__file__)}:{barrier_line}:",
+        )
+        assert not out.numpy().any(), out.numpy()
+        log.info("%s the raise on line %d is refused; it names the barrier on line %d", level, raise_line, barrier_line)
 
-    out = krn.zeros(LANES, dtype=T.f32, device=device)
-    uniform_raise_before_barrier[device](x, out, 1, launch=Items(LANES))
-    device.sync()
-    np.testing.assert_array_equal(out.numpy(), np.array([2, 4, 3, 1], np.float32))
-    log.info("%s a raise on a parameter is admitted before the barrier: %s", level, out.numpy().tolist())
-
-    x = krn.tensor(np.array([10, -2147483648, 9, 8], np.int32), device=device)
-    d = krn.tensor(np.array([2, -1, 3, 4], np.int32), device=device)
-    out = krn.zeros(LANES, dtype=T.i32, device=device)
-    try:
-        divide_then_sync[device](x, d, out, launch=Items(LANES))
+        out = krn.zeros(LANES, dtype=T.f32)
+        uniform_raise_before_barrier(x, out, 1, launch=Items(LANES))
         device.sync()
-    except OverflowError as error:
-        assert "i32 division overflows" in str(error), str(error)
-    else:
-        raise AssertionError("the overflowing lane was honored")
-    np.testing.assert_array_equal(out.numpy(), np.array([6, 0, 4, 3], np.int32))
-    log.info("%s the failed lane keeps its state and reaches the barrier: outputs %s", level, out.numpy().tolist())
+        np.testing.assert_array_equal(out.numpy(), np.array([2, 4, 3, 1], np.float32))
+        log.info("%s a raise on a parameter is admitted before the barrier: %s", level, out.numpy().tolist())
+
+        x = krn.tensor(np.array([10, -2147483648, 9, 8], np.int32))
+        d = krn.tensor(np.array([2, -1, 3, 4], np.int32))
+        out = krn.zeros(LANES, dtype=T.i32)
+        try:
+            divide_then_sync(x, d, out, launch=Items(LANES))
+            device.sync()
+        except OverflowError as error:
+            assert "i32 division overflows" in str(error), str(error)
+        else:
+            raise AssertionError("the overflowing lane was honored")
+        np.testing.assert_array_equal(out.numpy(), np.array([6, 0, 4, 3], np.int32))
+        log.info("%s the failed lane keeps its state and reaches the barrier: outputs %s", level, out.numpy().tolist())
 
 
 if __name__ == "__main__":

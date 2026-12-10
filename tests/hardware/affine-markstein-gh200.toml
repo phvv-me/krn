@@ -1,0 +1,20 @@
+# krn's line norms on GH200 with the patch chain, staged-valid.diff and broadcast-view.diff (a/) and with
+# affine-markstein.diff on top (b/: a long line's affine write multiplies by the divisor's reciprocal and corrects the
+# quotient with two fused multiply-adds where the reciprocal is normal, instead of an IEEE divide an element), the rows
+# of the two normalization folders at every decade in turn twice, then Nsight Compute's counters of softmax, layer norm
+# and a row cumsum on each side (anatomy.md, cause 11 and abstraction 3).
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-affine-markstein"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-affine-markstein"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/affine-markstein"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/affine-markstein && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && chain="held-form rows-grid line-tiles hot-views serial-scan between-replicates default-replay planned-contest rules-cleanup tile-cells max-extremum tensor-rank softmax-exact fold-in-place wide-lines line-offset gb10-clusters c2-scan c3-columns m3-host-words c4-flip staged-valid broadcast-view" && for side in a b; do k=$s/krn-am-$side && rm -rf $k && mkdir -p $k && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && cd $k && for d in $chain; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done && if [ $side = b ]; then patch -p1 -s < tests/hardware/affine-markstein.diff || echo "patch affine-markstein failed"; fi; cd - > /dev/null; done && for round in 1 2; do for side in a b; do cd $s/krn-am-$side && mkdir -p $o/$side-$round && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 300 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_040_layernorm tests/bench/L1_normalization -m "float32 or bfloat16" --bench-languages krn,krn_library --bench-places sm_90a --bench-size decades --bench-run-seconds 3 --timeout 200 -q -W ignore --bench-json $o/$side-$round/ > $o/$side-$round/pytest.log 2>&1; echo "$side $round pytest_exit=$?"; cd - > /dev/null; done; done && for side in a b; do cd $s/krn-am-$side && PATH=/work/opt/local/aarch64/cores/cuda/13.4/bin:$PATH PYTHONPATH=src:. timeout -k 10 150 python -W ignore tests/hardware/register-run/counters_probe.py > $o/counters-$side.log 2>&1; echo "counters $side exit=$?"; cd - > /dev/null; done' '''

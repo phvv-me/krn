@@ -1,0 +1,109 @@
+operation = "Norm"
+seed = 20261111
+decade_axes = ["n"]
+topics = ["axis reductions"]
+[sizes.kb]
+n = 1048576
+[sizes.small]
+n = 33
+[inputs.x]
+dtype = "float32"
+distribution = "uniform"
+low = -1.0
+high = 1.0
+shape = ["n"]
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+[work]
+unit = "FLOP"
+ops = "2 * n"
+bytes = "4 * (n + 1)"
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+
+[problems.softmax_vector]
+operation = "Softmax"
+title = "Vector · softmax across elements (axis 0)"
+params = { function = "softmax" }
+work = { ops = "5 * n", bytes = "8 * n" }
+
+[problems.log_softmax_vector]
+operation = "Softmax"
+title = "Vector · log-softmax across elements (axis 0)"
+params = { function = "log_softmax" }
+work = { ops = "6 * n", bytes = "8 * n" }
+
+[problems.norm_l1_vector]
+title = "L1 · vector to scalar (axis 0)"
+params = { function = "l1" }
+
+[problems.norm_l2_vector]
+title = "Euclidean · vector to scalar (axis 0)"
+params = { function = "l2" }
+
+[problems.norm_l1_rows]
+title = "L1 · matrix to row magnitudes (axis 1)"
+decade_axes = ["rows", "n"]
+params = { function = "l1" }
+inputs.x.shape = ["rows", "n"]
+sizes.kb = { rows = 1024, n = 4096 }
+sizes.small = { rows = 5, n = 33 }
+check = { batch = "rows" }
+work = { ops = "2 * rows * n", bytes = "4 * (rows * n + rows)" }
+
+[problems.norm_l2_rows]
+title = "Euclidean · matrix to row magnitudes (axis 1)"
+decade_axes = ["rows", "n"]
+params = { function = "l2" }
+inputs.x.shape = ["rows", "n"]
+sizes.kb = { rows = 1024, n = 4096 }
+sizes.small = { rows = 5, n = 33 }
+check = { batch = "rows" }
+work = { ops = "2 * rows * n", bytes = "4 * (rows * n + rows)" }
+
+[problems.layer_vector]
+operation = "Normalization"
+title = "Layer normalization · vector (axis 0)"
+params = { function = "layer" }
+work = { ops = "5 * n", bytes = "8 * n" }
+
+[problems.layer_rows]
+operation = "Normalization"
+title = "Layer normalization · matrix rows (axis 1)"
+decade_axes = ["rows", "n"]
+params = { function = "layer" }
+inputs.x.shape = ["rows", "n"]
+sizes.kb = { rows = 1024, n = 4096 }
+sizes.small = { rows = 5, n = 33 }
+check = { batch = "rows" }
+work = { ops = "5 * rows * n", bytes = "8 * rows * n" }
+
+[problems.rms_vector]
+operation = "Normalization"
+title = "RMS normalization · vector (axis 0)"
+params = { function = "rms" }
+work = { ops = "5 * n", bytes = "8 * n" }
+
+[problems.rms_rows]
+operation = "Normalization"
+title = "RMS normalization · matrix rows (axis 1)"
+decade_axes = ["rows", "n"]
+params = { function = "rms" }
+inputs.x.shape = ["rows", "n"]
+sizes.kb = { rows = 1024, n = 4096 }
+sizes.small = { rows = 5, n = 33 }
+check = { batch = "rows" }
+work = { ops = "5 * rows * n", bytes = "8 * rows * n" }
+
+[problems.frobenius_matrix]
+title = "Frobenius · whole matrix to scalar (both axes)"
+decade_axes = ["rows", "n"]
+params = { function = "frobenius" }
+inputs.x.shape = ["rows", "n"]
+sizes.kb = { rows = 1024, n = 4096 }
+sizes.small = { rows = 5, n = 33 }
+work = { ops = "2 * rows * n", bytes = "4 * (rows * n + 1)" }

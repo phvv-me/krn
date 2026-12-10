@@ -6,37 +6,37 @@ from .operation_core import halve_sixteen, join_lanes, scale_by_default, scale_o
 
 @kernel
 def entry_default(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = wrap_by_lanes(x[i])
 
 
 @kernel
 def entry_explicit(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = wrap_by_lanes(x[i], divisor=5.0)
 
 
 @kernel
 def entry_scale_default(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = scale_or_double(x[i])
 
 
 @kernel
 def entry_scale_factor(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = scale_or_double(x[i], factor=3.0)
 
 
 @kernel
 def entry_halve(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = halve_sixteen(x[i])
 
 
 @kernel
 def entry_join_divergent(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         if x[i] > 0.0:
             out[i] = join_lanes(x[i])
 
@@ -48,5 +48,5 @@ def entry_join_once(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 
 @kernel
 def entry_scale_none(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = scale_by_default(x[i], scale=None)

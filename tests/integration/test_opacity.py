@@ -1,7 +1,8 @@
 import pytest
 
 import krn
-from krn.facts.opacity import OPAQUE, OpaqueBehavior, Provenance, opaque_for
+from krn.facts.enums import Provenance
+from krn.facts.opacity import OPAQUE, OpaqueBehavior, opaque_for
 from krn.facts.targets import CPU, NV, Apple, Opaque, Target
 
 EXPECTED_ACCUMULATE: dict[type[Target], str | None] = {
@@ -19,7 +20,7 @@ def test_every_entry_documents_its_source_and_none_claims_portable_equality() ->
 def test_each_device_runs_the_opaque_compute_of_its_own_target() -> None:
     for device in krn.devices():
         entry = opaque_for(device.target, "accumulate")
-        assert (entry.name if entry else None) == EXPECTED_ACCUMULATE[type(device.target)], str(device.target.arch)
+        assert (entry.name if entry else None) == EXPECTED_ACCUMULATE[type(device.target)], device.target.arch
 
 
 def test_a_hopper_target_runs_mma_sync_and_an_avx512_target_runs_no_opaque_compute() -> None:

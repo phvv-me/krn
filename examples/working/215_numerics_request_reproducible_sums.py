@@ -40,7 +40,7 @@ UNIT = 2.0**-24  # unit roundoff of f32 with round to nearest
 
 # A reduction's type keeps only its rank, so each kernel adds the sum to a zero tile before it stores the result.
 @kernel
-def row_sum(x: T.mf32, out: T.mf32) -> None:
+def row_sum(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -48,7 +48,7 @@ def row_sum(x: T.mf32, out: T.mf32) -> None:
 
 
 @kernel
-def row_sum_wide(x: T.mf32, out: T.mf32) -> None:
+def row_sum_wide(x, out) -> None:
     rows, cols = block.tile(1, 32)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -79,7 +79,7 @@ def main() -> None:
     bound = (ROW.size - 1) * UNIT * ABS_SUM
 
     native = np.zeros((300, 1), np.float32)
-    row_sum[device](ROWS, native)
+    row_sum(ROWS, native)
     assert np.all(np.abs(native.ravel() - float(EXACT)) <= bound)
     log.info(
         "%s native: sum=%r on every row, error %g <= bound %g = (n-1) 2**-24 sum|x|",
@@ -92,12 +92,12 @@ def main() -> None:
     with configure(reproducibility=Reproducibility.REPEATABLE):
         repeats = [np.zeros((300, 1), np.float32) for _ in range(3)]
         for out in repeats:
-            row_sum[device](ROWS, out)
+            row_sum(ROWS, out)
         for out in repeats[1:]:
             np.testing.assert_array_equal(out, repeats[0])
         log.info("%s repeatable, geometry 16: three runs share the bits, sum=%r", level, float(repeats[0][0, 0]))
         wide = np.zeros((300, 1), np.float32)
-        row_sum_wide[device](ROWS, wide)
+        row_sum_wide(ROWS, wide)
         log.info(
             "%s repeatable, geometry 32 (16 masked lanes): sum=%r; bits are claimed for one geometry only",
             level,
@@ -111,25 +111,25 @@ def main() -> None:
         refused(level, "tiling invariance", TargetError, "keeps no invariance", out),
         configure(invariance=Invariance.TILING),
     ):
-        row_sum[device](ROWS, out)
+        row_sum(ROWS, out)
 
     with (
         refused(level, "portable set naming another card", TargetError, "is not available on sm_90a", out),
         configure(reproducibility=Reproducibility.PORTABLE, portable=other),
     ):
-        row_sum[device](ROWS, out)
+        row_sum(ROWS, out)
 
     with (
         refused(level, "portable set naming this card", TargetError, f"is not available on {device.target.arch}", out),
         configure(reproducibility=Reproducibility.PORTABLE, portable=named),
     ):
-        row_sum[device](ROWS, out)
+        row_sum(ROWS, out)
 
     with (
         refused(level, "portable without a set", SettingError, "a krn.Portable naming targets", out),
         configure(reproducibility=Reproducibility.PORTABLE),
     ):
-        row_sum[device](ROWS, out)
+        row_sum(ROWS, out)
 
 
 if __name__ == "__main__":

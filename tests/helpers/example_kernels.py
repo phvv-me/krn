@@ -1,4 +1,4 @@
-from krn import Const, Items, Matrix, T, Vector, block, grid, kernel, struct
+from krn import Items, Matrix, T, Vector, block, grid, kernel, struct
 
 
 @kernel
@@ -11,8 +11,8 @@ def saxpy(a: T.f32, x: Vector[T.f32], y: Vector[T.f32]) -> None:
 
 @struct
 class Tiling:
-    rows: Const[int] = 128
-    cols: Const[int] = 128
+    rows: int = 128
+    cols: int = 128
 
 
 @kernel

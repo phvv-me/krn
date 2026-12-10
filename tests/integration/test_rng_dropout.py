@@ -1,3 +1,5 @@
+from math import nextafter
+
 import numpy as np
 import pytest
 
@@ -7,6 +9,16 @@ from krn import types as T
 
 PROBABILITIES = (0.25, 0.5, 0.1)
 SEED = 0x9E3779B9
+
+
+def test_dropout_threshold_fits_the_kernel_argument_at_both_ends() -> None:
+    assert np.uint32(rng.keep_threshold(2.0**-50)) == np.iinfo(np.uint32).max
+    assert rng.keep_threshold(1.0 - 2.0**-50) == 0
+    assert rng.keep_threshold(nextafter(1.5 * 2.0**-32, 0)) == 2**32 - 1
+    assert rng.keep_threshold(nextafter(1.5 * 2.0**-32, 1)) == 2**32 - 2
+    for p in (0, 1, -1, 2, float("nan")):
+        with pytest.raises(ValueError, match="probability"):
+            rng.keep_threshold(p)
 
 
 def philox_word0(counter: int, seed: int) -> int:
@@ -39,7 +51,7 @@ def random_normal_values(rng_host: np.random.Generator, shape: tuple[int, ...]) 
 def drop_scalars(
     x: Vector[T.f32], counter: Vector[T.u32], seed: T.u32, keep_below: T.u32, keep: T.f32, y: Vector[T.f32]
 ) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = rng.dropout(x[i], counter[i], seed, keep_below, keep)
 
 
@@ -58,11 +70,12 @@ def test_scalar_dropout_matches_the_oracle_mask_and_scale_on_every_device(p: flo
     counter = np.arange(n, dtype=np.uint32)
     want = expected(x, counter, p)
     for device in krn.devices():
-        y = np.zeros(n, np.float32)
-        drop_scalars[device](
-            x, counter, np.uint32(SEED), np.uint32(rng.keep_threshold(p)), np.float32(1 - p), y, launch=Items(n)
-        )
-        assert np.array_equal(y, want), (device.target.arch, p, np.flatnonzero(y != want)[:5])
+        with device:
+            y = np.zeros(n, np.float32)
+            drop_scalars(
+                x, counter, np.uint32(SEED), np.uint32(rng.keep_threshold(p)), np.float32(1 - p), y, launch=Items(n)
+            )
+            assert np.array_equal(y, want), (device.target.arch, p, np.flatnonzero(y != want)[:5])
 
 
 @pytest.mark.parametrize("p", PROBABILITIES, ids=lambda p: f"p{p}")
@@ -72,6 +85,7 @@ def test_tile_dropout_over_ragged_edges_matches_the_oracle_on_every_device(p: fl
     index = np.arange(shape[0] * shape[1], dtype=np.uint32).reshape(shape)
     want = expected(x, index, p)
     for device in krn.devices():
-        y = np.zeros(shape, np.float32)
-        drop_tiles[device](x, index, np.uint32(SEED), np.uint32(rng.keep_threshold(p)), np.float32(1 - p), y)
-        assert np.array_equal(y, want), (device.target.arch, p, np.argwhere(y != want)[:3].tolist())
+        with device:
+            y = np.zeros(shape, np.float32)
+            drop_tiles(x, index, np.uint32(SEED), np.uint32(rng.keep_threshold(p)), np.float32(1 - p), y)
+            assert np.array_equal(y, want), (device.target.arch, p, np.argwhere(y != want)[:3].tolist())

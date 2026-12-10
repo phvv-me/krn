@@ -20,7 +20,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Feature, Vector, items, kernel, math
+from krn import Feature, items, kernel, math
 from krn import types as T
 from krn.errors import TargetError
 
@@ -29,38 +29,38 @@ HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])  # the hos
 
 
 @kernel
-def rotate_and_scale(z: Vector[T.c64], scale: T.vf32, out: Vector[T.c64], size: T.vf32) -> None:
+def rotate_and_scale(z, scale, out, size) -> None:
     """Each value turned a quarter, scaled by a real and shifted by a Python number, with its modulus."""
-    for i in items(z.shape[0]):
+    for i in items(z):
         turned = z[i] * T.c64(0.0, 1.0)
         out[i] = turned * scale[i] + 0.5
         size[i] = abs(z[i])
 
 
 @kernel
-def euler(angle: T.vf32, out: Vector[T.c64]) -> None:
+def euler(angle, out) -> None:
     """e to the i times an angle, built from two parts and read back through the conjugate."""
-    for i in items(angle.shape[0]):
+    for i in items(angle):
         out[i] = math.exp(T.c64(0.0, angle[i])).conj()
 
 
 @kernel
-def roots(z: Vector[T.c64], out: Vector[T.c64]) -> None:
-    for i in items(z.shape[0]):
+def roots(z, out) -> None:
+    for i in items(z):
         out[i] = math.sqrt(z[i])
 
 
 @kernel
-def wide_square(z: Vector[T.c128], out: Vector[T.c128]) -> None:
-    for i in items(z.shape[0]):
+def wide_square(z, out) -> None:
+    for i in items(z):
         out[i] = z[i] * z[i]
 
 
 @kernel
-def half_turn(z: Vector[T.c32], turned: Vector[T.c32], root: Vector[T.c32]) -> None:
+def half_turn(z, turned, root) -> None:
     """Each value turned a quarter in half precision, and its square root, taken in `c64` by the kernel's own
     conversion: a function with no `c32` form refuses a `c32` value by name."""
-    for i in items(z.shape[0]):
+    for i in items(z):
         turned[i] = z[i] * T.c32(0.0, 1.0)
         root[i] = math.sqrt(z[i].to(T.c64)).to(T.c32)
 
@@ -76,58 +76,63 @@ def main() -> None:
 
 
 def _check_arithmetic(device: krn.host.Device, level: str) -> None:
-    z = np.array([1 + 2j, -3 + 0.5j, 0.25 - 4j], np.complex64)
-    scale = np.array([2.0, 0.5, -1.0], np.float32)
-    out, size = np.zeros_like(z), np.zeros(3, np.float32)
-    rotate_and_scale[device](z, scale, out, size)
-    np.testing.assert_array_equal(out, z * np.complex64(1j) * scale + np.float32(0.5))
-    np.testing.assert_allclose(size, np.abs(z), rtol=1e-6)
-    log.info("%s z * i * scale + 0.5 matches NumPy bit for bit: %s", level, out.tolist())
+    with device:
+        z = np.array([1 + 2j, -3 + 0.5j, 0.25 - 4j], np.complex64)
+        scale = np.array([2.0, 0.5, -1.0], np.float32)
+        out, size = np.zeros_like(z), np.zeros(3, np.float32)
+        rotate_and_scale(z, scale, out, size)
+        np.testing.assert_array_equal(out, z * np.complex64(1j) * scale + np.float32(0.5))
+        np.testing.assert_allclose(size, np.abs(z), rtol=1e-6)
+        log.info("%s z * i * scale + 0.5 matches NumPy bit for bit: %s", level, out.tolist())
 
 
 def _check_euler(device: krn.host.Device, level: str) -> None:
-    angle = np.array([0.0, np.pi / 2, np.pi], np.float32)
-    turned = np.zeros(3, np.complex64)
-    euler[device](angle, turned)
-    np.testing.assert_allclose(turned, np.conj(np.exp(1j * angle.astype(np.float64))), atol=1e-6)
-    log.info("%s conj(exp(i t)) lies on the unit circle: %s", level, np.round(turned, 3).tolist())
+    with device:
+        angle = np.array([0.0, np.pi / 2, np.pi], np.float32)
+        turned = np.zeros(3, np.complex64)
+        euler(angle, turned)
+        np.testing.assert_allclose(turned, np.conj(np.exp(1j * angle.astype(np.float64))), atol=1e-6)
+        log.info("%s conj(exp(i t)) lies on the unit circle: %s", level, np.round(turned, 3).tolist())
 
 
 def _check_branch_cut(device: krn.host.Device, level: str) -> None:
-    cut = np.array([complex(-4, 0.0), complex(-4, -0.0)], np.complex64)
-    both = np.zeros(2, np.complex64)
-    roots[device](cut, both)
-    assert both[0].imag == 2.0 and both[1].imag == -2.0, both
-    log.info("%s sqrt(-4 + 0i) is 2i and sqrt(-4 - 0i) is -2i: the zero's sign picks the side of the cut", level)
+    with device:
+        cut = np.array([complex(-4, 0.0), complex(-4, -0.0)], np.complex64)
+        both = np.zeros(2, np.complex64)
+        roots(cut, both)
+        assert both[0].imag == 2.0 and both[1].imag == -2.0, both
+        log.info("%s sqrt(-4 + 0i) is 2i and sqrt(-4 - 0i) is -2i: the zero's sign picks the side of the cut", level)
 
 
 def _check_wide(device: krn.host.Device, level: str) -> None:
-    wide = np.array([1 + 2j], np.complex128)
-    squared = np.zeros_like(wide)
-    if Feature.FLOAT64 in device.target.features:
-        wide_square[device](wide, squared)
-        assert squared[0] == -3 + 4j, squared
-        log.info("%s c128 computes in f64 parts: (1 + 2i)**2 = %s", level, squared[0])
-        return
-    try:
-        wide_square[device](wide, squared)
-    except TargetError as error:
-        assert "64-bit float" in str(error), str(error)
-        log.info("%s c128 is refused by name: its parts are f64, which the target lacks", level)
-    else:
-        raise AssertionError("expected TargetError for c128")
+    with device:
+        wide = np.array([1 + 2j], np.complex128)
+        squared = np.zeros_like(wide)
+        if Feature.FLOAT64 in device.target.features:
+            wide_square(wide, squared)
+            assert squared[0] == -3 + 4j, squared
+            log.info("%s c128 computes in f64 parts: (1 + 2i)**2 = %s", level, squared[0])
+            return
+        try:
+            wide_square(wide, squared)
+        except TargetError as error:
+            assert "64-bit float" in str(error), str(error)
+            log.info("%s c128 is refused by name: its parts are f64, which the target lacks", level)
+        else:
+            raise AssertionError("expected TargetError for c128")
 
 
 def _check_halves(device: krn.host.Device, level: str) -> None:
-    z = np.zeros(3, HALF_COMPLEX)
-    z["real"], z["imag"] = [3.0, -4.0, 0.25], [4.0, 0.0, -1.5]
-    turned, root = np.zeros_like(z), np.zeros_like(z)
-    half_turn[device](z, turned, root)
-    assert np.array_equal(turned["real"], -z["imag"]) and np.array_equal(turned["imag"], z["real"]), turned
-    exact = np.sqrt(z["real"].astype(np.float64) + 1j * z["imag"])
-    assert np.array_equal(root["real"], exact.real.astype(np.float16)), root
-    assert np.array_equal(root["imag"], exact.imag.astype(np.float16)), root
-    log.info("%s c32 holds 4 bytes a value: sqrt(3 + 4i) = %s, the c64 root rounded once", level, root[0])
+    with device:
+        z = np.zeros(3, HALF_COMPLEX)
+        z["real"], z["imag"] = [3.0, -4.0, 0.25], [4.0, 0.0, -1.5]
+        turned, root = np.zeros_like(z), np.zeros_like(z)
+        half_turn(z, turned, root)
+        assert np.array_equal(turned["real"], -z["imag"]) and np.array_equal(turned["imag"], z["real"]), turned
+        exact = np.sqrt(z["real"].astype(np.float64) + 1j * z["imag"])
+        assert np.array_equal(root["real"], exact.real.astype(np.float16)), root
+        assert np.array_equal(root["imag"], exact.imag.astype(np.float16)), root
+        log.info("%s c32 holds 4 bytes a value: sqrt(3 + 4i) = %s, the c64 root rounded once", level, root[0])
 
 
 if __name__ == "__main__":

@@ -49,14 +49,15 @@ def test_the_block_scan_is_exact_against_a_serial_scan_on_every_device() -> None
     x = np.random.default_rng(5).integers(-1000, 1000, size=BLOCKS * THREADS, dtype=np.int32)
     want = np.cumsum(x.reshape(BLOCKS, THREADS), axis=1, dtype=np.int32).reshape(-1)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        scan_block[device](x, out, launch=Blocks(BLOCKS, threads=THREADS))
-        np.testing.assert_array_equal(out, want, err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros_like(x)
+            scan_block(x, out, launch=Blocks(BLOCKS, threads=THREADS))
+            np.testing.assert_array_equal(out, want, err_msg=str(device.target.arch))
 
 
 def test_a_scan_with_the_barrier_between_read_and_store_missing_is_refused_at_capture_on_every_device() -> None:
     x = np.zeros(BLOCKS * THREADS, dtype=np.int32)
     refusal = r"buffer 's' is refilled before its readers passed a barrier; barrier first.*add block\.sync\(\)"
     for device in krn.devices():
-        with pytest.raises(CaptureError, match=refusal):
-            scan_block_missing_barrier[device](x, np.zeros_like(x), launch=Blocks(BLOCKS, threads=THREADS))
+        with device, pytest.raises(CaptureError, match=refusal):
+            scan_block_missing_barrier(x, np.zeros_like(x), launch=Blocks(BLOCKS, threads=THREADS))

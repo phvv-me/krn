@@ -57,103 +57,103 @@ class Case:
 
 @kernel
 def sqrt_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.sqrt(x[i])
 
 
 @kernel
 def rsqrt_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.rsqrt(x[i])
 
 
 @kernel
 def recip_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.recip(x[i])
 
 
 @kernel
 def div_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.div(x[i], y[i])
 
 
 @kernel
 def exp_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.exp(x[i])
 
 
 @kernel
 def exp2_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.exp2(x[i])
 
 
 @kernel
 def exp10_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.exp10(x[i])
 
 
 @kernel
 def log_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.log(x[i])
 
 
 @kernel
 def log2_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.log2(x[i])
 
 
 @kernel
 def log10_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.log10(x[i])
 
 
 @kernel
 def sin_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.sin(x[i])
 
 
 @kernel
 def cos_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.cos(x[i])
 
 
 @kernel
 def tan_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.tan(x[i])
 
 
 @kernel
 def tanh_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.tanh(x[i])
 
 
 @kernel
 def pow_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.pow(x[i], y[i])
 
 
 @kernel
 def half_exp(x: Vector[T.f16], out: Vector[T.f16]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.exp(x[i])
 
 
 @kernel
 def double_exp(x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.exp(x[i])
 
 
@@ -414,16 +414,17 @@ def _limit(bound: Bound, x: np.ndarray, exact: np.ndarray) -> np.ndarray:
 
 def _check(case: Case, group: Group, device: Device, vendor: str) -> None:
     """Run one group on one device and compare each result with the exact value within the vendor's bound."""
-    rng = np.random.default_rng(SEED)
-    operands = [_draw(domain, rng) for domain in group.domains]
-    out = np.zeros(N, np.float32)
-    case.kernel[device](*operands, out, launch=Items(N))
-    exact = case.reference(*[v.astype(np.float64) for v in operands])
-    with np.errstate(all="ignore"):
-        allowed = _limit(group.bounds[vendor], operands[0].astype(np.float64), exact)
-        error = np.abs(out.astype(np.float64) - exact)
-    assert np.isfinite(out).all(), (case.name, device.target.arch)
-    assert (error <= allowed).all(), (case.name, device.target.arch, operands[0][error > allowed][:3], error.max())
+    with device:
+        rng = np.random.default_rng(SEED)
+        operands = [_draw(domain, rng) for domain in group.domains]
+        out = np.zeros(N, np.float32)
+        case.kernel(*operands, out, launch=Items(N))
+        exact = case.reference(*[v.astype(np.float64) for v in operands])
+        with np.errstate(all="ignore"):
+            allowed = _limit(group.bounds[vendor], operands[0].astype(np.float64), exact)
+            error = np.abs(out.astype(np.float64) - exact)
+        assert np.isfinite(out).all(), (case.name, device.target.arch)
+        assert (error <= allowed).all(), (case.name, device.target.arch, operands[0][error > allowed][:3], error.max())
 
 
 def test_each_fast_function_is_within_its_stated_accuracy_on_every_device() -> None:
@@ -457,25 +458,27 @@ APPLE_SPECIALS = (
 
 def test_special_values_match_the_measured_apple_values_on_every_device() -> None:
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        for index, (kernel_fn, first, second, want) in enumerate(APPLE_SPECIALS):
-            x = np.array(first, np.float32)
-            out = np.zeros_like(x)
-            if second is None:
-                kernel_fn[device](x, out, launch=Items(x.size))
-            else:
-                kernel_fn[device](x, np.array(second, np.float32), out, launch=Items(x.size))
-            expected = np.array(want, np.float32)
-            np.testing.assert_array_equal(out, expected, err_msg=f"case {index} on {device.target.arch}")
-            zero = expected == 0
-            assert np.array_equal(np.signbit(out[zero]), np.signbit(expected[zero])), f"case {index}"
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            for index, (kernel_fn, first, second, want) in enumerate(APPLE_SPECIALS):
+                x = np.array(first, np.float32)
+                out = np.zeros_like(x)
+                if second is None:
+                    kernel_fn(x, out, launch=Items(x.size))
+                else:
+                    kernel_fn(x, np.array(second, np.float32), out, launch=Items(x.size))
+                expected = np.array(want, np.float32)
+                np.testing.assert_array_equal(out, expected, err_msg=f"case {index} on {device.target.arch}")
+                zero = expected == 0
+                assert np.array_equal(np.signbit(out[zero]), np.signbit(expected[zero])), f"case {index}"
 
 
 def _apple_run(kernel_fn: Kernel, device: Device, values: np.ndarray) -> np.ndarray:
-    out = np.zeros_like(values)
-    kernel_fn[device](values, out, launch=Items(values.size))
-    return out
+    with device:
+        out = np.zeros_like(values)
+        kernel_fn(values, out, launch=Items(values.size))
+        return out
 
 
 APPLE_DOMAINS = (
@@ -509,9 +512,10 @@ def test_a_half_operand_computes_through_f32_and_a_double_is_refused_by_name_on_
     x = np.linspace(-8.0, 8.0, 4001, dtype=np.float16)
     exact = np.exp(x.astype(np.float64))
     for device in krn.devices():
-        out = np.zeros_like(x)
-        half_exp[device](x, out)
-        assert np.all(np.abs(out.astype(np.float64) - exact) <= np.spacing(exact.astype(np.float16))), device
-        with pytest.raises(CaptureError, match=r"fast\.math\.exp is not available on ") as refused:
-            capture(double_exp, target=device)
-        assert "Instead:" in str(refused.value), str(refused.value)
+        with device:
+            out = np.zeros_like(x)
+            half_exp(x, out)
+            assert np.all(np.abs(out.astype(np.float64) - exact) <= np.spacing(exact.astype(np.float16))), device
+            with pytest.raises(CaptureError, match=r"fast\.math\.exp is not available on ") as refused:
+                capture(double_exp, target=device)
+            assert "Instead:" in str(refused.value), str(refused.value)

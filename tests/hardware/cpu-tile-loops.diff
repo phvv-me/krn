@@ -1,0 +1,172 @@
+# One-thread blocks (every CPU tile kernel): a block barrier legalizes to nothing (host.lone_barrier), so the thread
+# keeps its locals in registers rather than a resumable frame; a tile's elements loop over its axes, last innermost, so a
+# row operand stays put and the inner axis reads consecutive elements; the validity a carried tile read is not stored
+# back; and the host printer no longer forces element loops of up to 64 trips unrolled, so LLVM vectorizes them
+# (L1_054 conv, M4 Pro CPU, side 16: 0.25 s to 0.016 s warm, 256 fmla.4s against 0 before, 2026-12-06).
+# A kernel that raises over a tile keeps the flat loop, since the failure holds back the element whose index is the
+# counter of the one loop over elements around it: in the loops of axes a failed element held back its column in
+# every later row (test_failing_element_placement on the M4 Pro's and GB10's CPUs, 2026-12-06).
+--- a/src/krn/_internals/il/legal/host.py
++++ b/src/krn/_internals/il/legal/host.py
+@@ -30,6 +30,22 @@
+     return ()
+ 
+ 
++def _one_thread(op: ops.Barrier, site: Site) -> bool:
++    return site.threads == 1
++
++
++@row(
++    ops.Barrier,
++    "host.lone_barrier",
++    CPU,
++    variants={"block"},
++    guard=_one_thread,
++    note="a block of one thread is always at its barrier, so the thread needs no frame to resume from",
++)
++def _lone_barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
++    return ()
++
++
+ @row(ops.Math, "host.libm", CPU, variants={"exp", "log"}, guard=precise, note="the precise version only")
+ def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
+     return (emit(b, HostLibm, op.results[0].type, op.fn.value, op.args),)
+--- a/src/krn/_internals/il/passes/tiles.py
++++ b/src/krn/_internals/il/passes/tiles.py
+@@ -1,5 +1,5 @@
+ from collections.abc import Callable, Generator, Sequence
+-from contextlib import contextmanager
++from contextlib import ExitStack, contextmanager
+ from dataclasses import replace
+ from math import prod
+ 
+@@ -321,6 +321,7 @@
+         self.local_ops: set[int] = set()
+         self._canon: dict[int, tuple] = {}
+         self._decide(kernel)
++        self.raises = any(isinstance(site.op, ops.TileRaise) for site in self.sites)
+ 
+     def _decide(self, kernel: Kernel) -> None:
+         """Every tile's verdict: the kernel's scalars and sites are read, its carries checked, then each site decided
+@@ -1584,17 +1585,17 @@
+ 
+     def write_homes(self, pairs: list[tuple[Value, Value]]) -> None:
+         """Stage the next values in lane registers. Finish reading the old generation before publishing shared tiles."""
+-        groups: dict[Distribution, list[tuple[Registers, Value]]] = {}
++        groups: dict[Distribution, list[tuple[Registers, Value, Value]]] = {}
+         for target, source in pairs:
+             home = self.carry_registers[target.id]
+-            groups.setdefault(home.dist, []).append((home, source))
++            groups.setdefault(home.dist, []).append((home, target, source))
+         for dist, group in groups.items():
+ 
+-            def write(frame: Frame, group: list[tuple[Registers, Value]] = group) -> None:
+-                held = [self.element(source, frame.coords) for _, source in group]
+-                for (home, _), new in zip(group, held, strict=True):
++            def write(frame: Frame, group: list[tuple[Registers, Value, Value]] = group) -> None:
++                held = [self.element(source, frame.coords) for _, _, source in group]
++                for (home, target, _), new in zip(group, held, strict=True):
+                     self.builder.store(home.values, frame.register, new.value)
+-                    if home.valids is not None:
++                    if home.valids is not None and not self.unchanged(target, home, frame, new):
+                         self.builder.store(home.valids, frame.register, new.valid or self.true())
+ 
+             self.elements(dist, write)
+@@ -1623,10 +1624,9 @@
+         """The element of `value` at `coords`, computed once in the loop being built."""
+         if not _is_tile(value):
+             return Element(self.lookup(value))
++        if (found := self.memoized(value, coords)) is not None:
++            return found
+         key = (value.id, tuple(c.id for c in coords))
+-        for scope in reversed(self.memo):
+-            if key in scope:
+-                return scope[key]
+         home = self.homes.get(value.id)
+         found = (
+             self.read(home, value, coords)
+@@ -1635,6 +1635,19 @@
+         )
+         self.memo[-1][key] = found
+         return found
++
++    def memoized(self, value: Value, coords: tuple[Value, ...]) -> Element | None:
++        """The element of `value` at `coords` that the loop being built already computed or read, else None."""
++        key = (value.id, tuple(c.id for c in coords))
++        return next((scope[key] for scope in reversed(self.memo) if key in scope), None)
++
++    def unchanged(self, target: Value, home: Registers, frame: Frame, new: Element) -> bool:
++        """Whether `new`'s validity is the one this frame read from `home`, where `target` lives: storing it back is a
++        byte read and written per element, which keeps a CPU's loop from vectorizing."""
++        old = self.memoized(target, frame.coords)
++        return (
++            self.homes.get(target.id) is home and old is not None and new.valid is not None and new.valid == old.valid
++        )
+ 
+     def read(self, home: Home, value: Value, coords: tuple[Value, ...]) -> Element:
+         b = self.builder
+@@ -2359,7 +2372,13 @@
+     def elements(self, dist: Distribution, body: Callable[[Frame], None], *, trip: int = 1) -> None:
+         """A loop over the registers of one thread: `body` gets the register, and the coordinates of its element.
+         Each trip takes `trip` registers in turn where it divides them, so the accesses of one trip are in flight
+-        together."""
++        together. A block of one thread, as on a CPU, loops over the axes of a tile of two axes or more (`axes`), unless
++        the kernel raises over a tile: the failure holds back the element whose index is the counter of the one loop
++        over elements it stands in (`failure.element_trips`), and in the loops of `axes` a failed element held back its
++        column in every later row (test_failing_element_placement, 2026-12-06)."""
++        if self.threads == 1 and trip == 1 and not self.plan.raises and sum(extent > 1 for extent in dist.shape) > 1:
++            self.axes(dist, body)
++            return
+         trip = trip if dist.registers % trip == 0 else 1
+         trips = self.const(dist.registers // trip, INDEX)
+         with self.builder.for_(Level.ELEMENTS, self.const(0, INDEX), trips, name="r") as loop, self.scope():
+@@ -2381,6 +2400,29 @@
+                     body(frame)
+                 self.frame = saved
+ 
++    def axes(self, dist: Distribution, body: Callable[[Frame], None]) -> None:
++        """The registers of a thread that holds the whole tile, one loop an axis of more than one element, in the
++        order the distribution takes them with the last innermost. Its registers stay in row-major order, while an
++        operand that the inner axis does not move stays loop-invariant and the inner axis reads consecutive elements,
++        which a CPU's loop vectorizer needs: a flat loop reads a row operand at `register / width`, a gather."""
++        order = dist.order or tuple(range(len(dist.shape)))
++        index: dict[int, Value] = {}
++        with ExitStack() as loops:
++            for axis in order:
++                if dist.shape[axis] == 1:
++                    index[axis] = self.const(0, INDEX)
++                    continue
++                extent = self.const(dist.shape[axis], INDEX)
++                loop = loops.enter_context(self.builder.for_(Level.ELEMENTS, self.const(0, INDEX), extent, name="r"))
++                loops.enter_context(self.scope())
++                self.counting.add(loop.index.id)
++                index[axis] = loop.index
++            register = self.ravel([index[axis] for axis in order], [dist.shape[axis] for axis in order])
++            frame = Frame(dist, register, tuple(index[axis] for axis in range(len(dist.shape))))
++            saved, self.frame = self.frame, frame
++            body(frame)
++            self.frame = saved
++
+     def runs(self, dist: Distribution, loads: Sequence[ops.TileLoad], body: Callable[[Frame], None]) -> None:
+         """A loop over the runs of one thread's registers: each run's `loads` move as one vector where the run lies
+         whole inside their tensors, then `body` gets each register of the run and the coordinates of its element."""
+--- a/src/krn/_internals/il/print/printer.py
++++ b/src/krn/_internals/il/print/printer.py
+@@ -601,9 +601,15 @@
+     def _unrolled(self, op: For) -> bool:
+         """Whether `op` is unrolled whole: a loop over a thread's elements of a tile, whose trips are constants. Its
+         registers are then named by constants and its addresses differ by constants, where ptxas would otherwise
+-        decide alone, differently for each small change, which of a kernel's loops to unroll."""
++        decide alone, differently for each small change, which of a kernel's loops to unroll. A host, which runs the
++        grid as loops, keeps a thread's elements in a local array instead, and the vectorizer needs the loop kept."""
+         trips = trip_count(op, self.constants)
+-        return op.level is Level.ELEMENTS and trips is not None and 1 < trips <= UNROLLED_TRIPS
++        return (
++            not self.dialect.grid_loops
++            and op.level is Level.ELEMENTS
++            and trips is not None
++            and 1 < trips <= UNROLLED_TRIPS
++        )
+ 
+     def _for(self, op: For) -> None:
+         if op.level.distributed:

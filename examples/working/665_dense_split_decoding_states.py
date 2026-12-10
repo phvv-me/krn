@@ -19,33 +19,26 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, Matrix, Vector, items, kernel, math, struct
-from krn import types as T
+from krn import items, kernel, math
 
 log = logging.getLogger("665_dense_split_decoding_states")
 
 
-@struct
-class States:
-    values: Const[int] = 1
-
-
 @kernel
 def merge(
-    s: States,
-    left: Matrix[T.f32],
-    left_lse: Vector[T.f32],
-    right: Matrix[T.f32],
-    right_lse: Vector[T.f32],
-    out: Matrix[T.f32],
-    out_lse: Vector[T.f32],
+    left,
+    left_lse,
+    right,
+    right_lse,
+    out,
+    out_lse,
 ) -> None:
     for i in items(left.shape[0]):
         high = max(left_lse[i], right_lse[i])
         wl = math.exp(left_lse[i] - high)
         wr = math.exp(right_lse[i] - high)
         total = wl + wr
-        for c in range(s.values):
+        for c in range(left.shape[1]):
             out[i, c] = (left[i, c] * wl + right[i, c] * wr) / total
         out_lse[i] = high + math.log(total)
 
@@ -61,10 +54,8 @@ def partial(scores: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndar
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
-    one = States(values=1)
     tiny_out, tiny_lse = np.zeros((1, 1), np.float32), np.zeros(1, np.float32)
     merge(
-        one,
         np.array([[2.0]], np.float32),
         np.array([0.0], np.float32),
         np.array([[6.0]], np.float32),
@@ -86,7 +77,6 @@ def main() -> None:
     right, right_lse = partial(scores[:, split:], values[split:])
     got, got_lse = np.zeros((queries, dv), np.float32), np.zeros(queries, np.float32)
     merge(
-        States(values=dv),
         left.astype(np.float32),
         left_lse.astype(np.float32),
         right.astype(np.float32),

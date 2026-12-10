@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from tests.bench.common.py.same_size_inputs import prepare as prepare
+
 
 def reference(q: np.ndarray, k: np.ndarray, v: np.ndarray) -> np.ndarray:
     """softmax(q k^T / sqrt(E)) v over the last two axes, with the scores and the softmax in float64."""

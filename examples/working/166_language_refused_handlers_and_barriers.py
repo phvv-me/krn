@@ -28,7 +28,7 @@ LANES = 4
 
 
 @kernel
-def except_star(x: T.vf32, y: T.vf32) -> None:
+def except_star(x, y) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         try:
@@ -38,7 +38,7 @@ def except_star(x: T.vf32, y: T.vf32) -> None:
 
 
 @kernel
-def handler_value(x: T.vf32, y: T.vf32) -> None:
+def handler_value(x, y) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         try:
@@ -49,7 +49,7 @@ def handler_value(x: T.vf32, y: T.vf32) -> None:
 
 
 @kernel
-def nested_five(x: T.vf32, y: T.vf32) -> None:
+def nested_five(x, y) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         try:
@@ -71,14 +71,14 @@ def nested_five(x: T.vf32, y: T.vf32) -> None:
 
 
 @kernel
-def bare_raise_outside(x: T.vf32, y: T.vf32) -> None:
+def bare_raise_outside(x, y) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         raise
 
 
 @kernel
-def keyboard(x: T.vf32, y: T.vf32) -> None:
+def keyboard(x, y) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         if x[i] == 0.0:
@@ -87,7 +87,7 @@ def keyboard(x: T.vf32, y: T.vf32) -> None:
 
 
 @kernel
-def barrier_in_try(x: T.vf32, y: T.vf32) -> None:
+def barrier_in_try(x, y) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         try:
@@ -98,7 +98,7 @@ def barrier_in_try(x: T.vf32, y: T.vf32) -> None:
 
 
 @kernel
-def raise_before_barrier(x: T.vf32, y: T.vf32) -> None:
+def raise_before_barrier(x, y) -> None:
     i = grid.thread_rank()
     if i < x.shape[0] and x[i] < 0.0:
         raise ValueError("uneven lane")  # the raise that can end one lane
@@ -107,7 +107,7 @@ def raise_before_barrier(x: T.vf32, y: T.vf32) -> None:
 
 
 @kernel
-def uniform_raise_before_barrier(x: T.vf32, y: T.vf32, n: T.u32) -> None:
+def uniform_raise_before_barrier(x, y, n: T.u32) -> None:
     if n == 0:
         raise ValueError("no work")
     block.sync()
@@ -136,41 +136,44 @@ def refused(device: host.Device, launch: partial, *fragments: str) -> None:
 
 def main() -> None:
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        x = krn.tensor(np.array([2, 0, 4, 8], np.float32), device=device)
-        y = krn.zeros(LANES, dtype=T.f32, device=device)
-        refusals = [
-            (except_star, "group handling inside a kernel is a separate capability: `except*` is not admitted"),
-            (
-                handler_value,
-                "the exception `e` of a handler is not a value: only `raise` and `raise ... from e` take it",
-            ),
-            (nested_five, "try statements nest at most 4 deep; this one is depth 5"),
-            (bare_raise_outside, "no active exception to re-raise"),
-            (keyboard, "KeyboardInterrupt is refused as host control flow"),
-            (barrier_in_try, "a barrier inside a try region is not admitted: move the barrier outside the try"),
-        ]
-        for kernel_fn, fragment in refusals:
-            refused(device, partial(kernel_fn[device], x, y, launch=Items(LANES)), fragment)
-        log.info("%s %d refused forms, each named by its message", level, len(refusals))
+        with device:
+            level = f"[device {device.target.arch}]"
+            x = krn.tensor(np.array([2, 0, 4, 8], np.float32))
+            y = krn.zeros(LANES, dtype=T.f32)
+            refusals = [
+                (except_star, "group handling inside a kernel is a separate capability: `except*` is not admitted"),
+                (
+                    handler_value,
+                    "the exception `e` of a handler is not a value: only `raise` and `raise ... from e` take it",
+                ),
+                (nested_five, "try statements nest at most 4 deep; this one is depth 5"),
+                (bare_raise_outside, "no active exception to re-raise"),
+                (keyboard, "KeyboardInterrupt is refused as host control flow"),
+                (barrier_in_try, "a barrier inside a try region is not admitted: move the barrier outside the try"),
+            ]
+            for kernel_fn, fragment in refusals:
+                refused(device, partial(kernel_fn, x, y, launch=Items(LANES)), fragment)
+            log.info("%s %d refused forms, each named by its message", level, len(refusals))
 
-        raise_line = line_of("the raise that can end one lane")
-        barrier_line = line_of("barrier the other lanes wait at")
-        name = Path(__file__).name
-        refused(
-            device,
-            partial(raise_before_barrier[device], x, y, launch=Items(LANES)),
-            "this raise can end some lanes of a block while the others wait at the barrier at",
-            f"{name}:{raise_line}:",
-            f"barrier at {Path(__file__)}:{barrier_line}:",
-        )
-        log.info("%s the raise on line %d names the barrier on line %d as its wait", level, raise_line, barrier_line)
+            raise_line = line_of("the raise that can end one lane")
+            barrier_line = line_of("barrier the other lanes wait at")
+            name = Path(__file__).name
+            refused(
+                device,
+                partial(raise_before_barrier, x, y, launch=Items(LANES)),
+                "this raise can end some lanes of a block while the others wait at the barrier at",
+                f"{name}:{raise_line}:",
+                f"barrier at {Path(__file__)}:{barrier_line}:",
+            )
+            log.info(
+                "%s the raise on line %d names the barrier on line %d as its wait", level, raise_line, barrier_line
+            )
 
-        out = krn.zeros(LANES, dtype=T.f32, device=device)
-        uniform_raise_before_barrier[device](x, out, 1, launch=Items(LANES))
-        device.sync()
-        np.testing.assert_array_equal(out.numpy(), np.ones(LANES, np.float32))
-        log.info("%s a raise on a parameter test is admitted before the barrier: %s", level, out.numpy().tolist())
+            out = krn.zeros(LANES, dtype=T.f32)
+            uniform_raise_before_barrier(x, out, 1, launch=Items(LANES))
+            device.sync()
+            np.testing.assert_array_equal(out.numpy(), np.ones(LANES, np.float32))
+            log.info("%s a raise on a parameter test is admitted before the barrier: %s", level, out.numpy().tolist())
 
 
 if __name__ == "__main__":

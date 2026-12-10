@@ -2,8 +2,7 @@
 stores of all programs before any read, then each block row sums what every block stored at each position. hl.barrier
 (helion/language/barrier.py, revision v1.6.0) is Helion's grid-wide barrier between top-level loops, which makes the
 kernel persistent, in the two-phase form of examples/split_k_barrier.py. One block row of 256 items per tile, as the
-krn version's blocks; a fixed Config, no autotuning. The integer parts are taken on the host, as the krn version takes
-them."""
+krn version's blocks; a fixed Config, no autotuning. The integer inputs are prepared on the host."""
 
 import helion
 import helion.language as hl
@@ -12,6 +11,8 @@ import pytest
 import torch
 from kbench import setup
 from kbench.tensors import hold, to_numpy
+
+from tests.bench.C3_grid_sync.common import padded_words
 
 THREADS = 256
 
@@ -37,5 +38,5 @@ def check(data, bench):
     if not torch.cuda.is_available():
         pytest.skip("unsupported: helion needs a CUDA device here")
     (values,) = data.inputs
-    x = hold(np.floor(values).astype(np.int32).reshape(-1, THREADS), "cuda")
-    data.check(to_numpy(bench(grid_sum)(x)).reshape(-1).astype(np.float64))
+    x = hold(padded_words(values).reshape(-1, THREADS), "cuda")
+    data.check(to_numpy(bench(grid_sum)(x)).reshape(-1).astype(np.float64)[: values.size])

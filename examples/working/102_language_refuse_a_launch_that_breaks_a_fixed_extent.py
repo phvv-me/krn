@@ -38,21 +38,22 @@ def copy_dynamic(x: T.mf16, out: T.mf16) -> None:
 
 def main() -> None:
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        try:
-            copy_fixed[device](np.zeros((5, 8), np.float16), np.zeros((4, 8), np.float16))
-        except TypeError as error:
-            assert "`x`" in str(error) and "4" in str(error), str(error)
-            log.info("%s a (5, 8) array for Matrix[T.f16, 4, 8] is refused: %s", level, error)
-        else:
-            raise AssertionError("a (5, 8) array passed the fixed extent 4")
+        with device:
+            level = f"[device {device.target.arch}]"
+            try:
+                copy_fixed(np.zeros((5, 8), np.float16), np.zeros((4, 8), np.float16))
+            except TypeError as error:
+                assert "`x`" in str(error) and "4" in str(error), str(error)
+                log.info("%s a (5, 8) array for Matrix[T.f16, 4, 8] is refused: %s", level, error)
+            else:
+                raise AssertionError("a (5, 8) array passed the fixed extent 4")
 
-        for rows in (4, 3):
-            source = np.arange(rows * 8, dtype=np.float16).reshape(rows, 8)
-            target = np.zeros((rows, 8), np.float16)
-            copy_dynamic[device](source, target)
-            np.testing.assert_array_equal(target, source)
-        log.info("%s the dynamic extent takes (4, 8) and (3, 8) arrays alike", level)
+            for rows in (4, 3):
+                source = np.arange(rows * 8, dtype=np.float16).reshape(rows, 8)
+                target = np.zeros((rows, 8), np.float16)
+                copy_dynamic(source, target)
+                np.testing.assert_array_equal(target, source)
+            log.info("%s the dynamic extent takes (4, 8) and (3, 8) arrays alike", level)
 
 
 if __name__ == "__main__":

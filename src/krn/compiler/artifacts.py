@@ -2,13 +2,14 @@ import dataclasses
 import logging
 from dataclasses import is_dataclass
 
+from .._internals.il import format_kernel
 from .._internals.launch import il_path
 from ..backends import Backend, serving
 from ..backends.lowered import Lowered
 from ..debug import Artifact, Debug, Inspection
 from ..errors import SettingError, TargetError
 from ..facts.targets import Target
-from ..frontend.geometry import Items
+from ..frontend.geometry import Geometry, Items
 from ..runtime.settings import configure, current_settings, retained
 from .dtypes import Dtype
 from .ir import Kernel, Node
@@ -18,17 +19,19 @@ log = logging.getLogger(__name__)
 
 
 @retained
-def emit(kernel: Kernel, target: Target) -> str:
+def emit(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> str:
     """The text of `lowered`, which is the text a launch compiles: the IL path's where every piece takes the kernel."""
-    return lowered(kernel, target).text
+    return lowered(kernel, target, launch=launch).text
 
 
 @retained
-def lowered(kernel: Kernel, target: Target) -> Lowered:
-    """`kernel` lowered by the backend a launch of `target` runs on, once that backend admits it. No launch is named,
-    so the block size is the one an `items` launch gets: the target's default threads per block."""
-    backend = _launched_backend(target)
-    geometry = Items(1)
+def lowered(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> Lowered:
+    """Lower with the supplied launch geometry, or the default item launch."""
+    return _lower(_launched_backend(target), kernel, target, launch)
+
+
+def _lower(backend: Backend, kernel: Kernel, target: Target, launch: Geometry | None) -> Lowered:
+    geometry = launch if launch is not None else Items(1)
     backend.admit(kernel, target, geometry)
     return il_path.lowered(kernel, backend, target, geometry, plan(kernel, geometry, target).threads)[0]
 
@@ -48,22 +51,24 @@ def format_ir[V](value: V, depth: int = 0) -> str:
 
 
 def inspect_kernel(
-    kernel: Kernel, target: Target, *, debug: Debug | None = None, artifacts: frozenset[Artifact] | None = None
+    kernel: Kernel,
+    target: Target,
+    *,
+    launch: Geometry | None = None,
+    debug: Debug | None = None,
+    artifacts: frozenset[Artifact] | None = None,
 ) -> Inspection:
     """Build the artifacts of `kernel` for `target`: `artifacts` when given, else those `debug.keep` names. The lowering
     runs under `debug`, so the artifacts match a launch under the same settings."""
     settings = debug or current_settings().debug
     backend = _launched_backend(target)
     asked = _asked(settings, backend, artifacts)
-    geometry = Items(1)
     with configure(debug=settings):
-        backend.admit(kernel, target, geometry)
-        lowered, _ = il_path.lowered(kernel, backend, target, geometry, plan(kernel, geometry, target).threads)
-        return _inspection(kernel, backend, lowered, asked, settings)
+        return _inspection(kernel, backend, _lower(backend, kernel, target, launch), asked, settings)
 
 
 def keep_launch(backend: Backend, lowered: Lowered) -> None:
-    """Save the artifacts a launch under `KRN_DEBUG_KEEP` names, from the build the launch compiles: `backend.inspect`
+    """Save the artifacts a launch requests through `debug.keep`, from the build the launch compiles: `backend.inspect`
     reads the same memoized build, so the saved PTX and cubin are the ones the launch loads."""
     settings = current_settings().debug
     if settings.keep is not None and not settings.keep:
@@ -76,9 +81,35 @@ def _inspection(
 ) -> Inspection:
     """The artifacts `asked` names, each from the lowering of `kernel` and the build `backend` keeps for it, saved to
     `settings.dump_dir` when `settings.keep` names any."""
-    made: dict[Artifact, str | bytes] = {}
-    if Artifact.IR in asked:
-        made[Artifact.IR] = format_ir(kernel.body)
+    captured: dict[Artifact, str | bytes] = {Artifact.IR: format_ir(kernel.body)} if Artifact.IR in asked else {}
+    builds = [
+        _build(phase.lowered, backend, asked, {Artifact.IR: format_kernel(phase.il)} if Artifact.IR in asked else {})
+        for phase in lowered.phases
+    ]
+    if builds:
+        first, _ = builds[0]
+        inspection = Inspection(
+            kernel.name,
+            {**first.artifacts, **captured},
+            backend.source_suffix,
+            lowered.key[:8],
+            tuple(phase for phase, _ in builds),
+        )
+    else:
+        build = _build(lowered, backend, asked, captured)
+        inspection, _ = build
+        builds.append(build)
+    if settings.keep is None or settings.keep:
+        log.info("saved %s", ", ".join(map(str, inspection.save(settings.dump_dir))))
+    for _, refusal in builds:
+        if refusal is not None:
+            raise refusal
+    return inspection
+
+
+def _build(
+    lowered: Lowered, backend: Backend, asked: frozenset[Artifact], made: dict[Artifact, str | bytes]
+) -> tuple[Inspection, TargetError | None]:
     if Artifact.SOURCE in asked:
         made[Artifact.SOURCE] = lowered.text
     deferred = asked & {Artifact.SASS}
@@ -90,12 +121,7 @@ def _inspection(
             made.update(backend.inspect(lowered, deferred))
         except TargetError as error:
             refusal = error
-    inspection = Inspection(kernel.name, made, backend.source_suffix, lowered.key[:8])
-    if settings.keep is None or settings.keep:
-        log.info("saved %s", ", ".join(map(str, inspection.save(settings.dump_dir))))
-    if refusal is not None:
-        raise refusal
-    return inspection
+    return Inspection(lowered.kernel.name, made, backend.source_suffix, lowered.key[:8]), refusal
 
 
 def _asked(settings: Debug, backend: Backend, artifacts: frozenset[Artifact] | None) -> frozenset[Artifact]:
@@ -121,10 +147,9 @@ def _asked(settings: Debug, backend: Backend, artifacts: frozenset[Artifact] | N
 def refuse_unadmitted(backend: Backend, target: Target) -> None:
     """Refuse `target` when the configured `backend` does not admit it, by the backend's name and the targets it admits.
     A launch and an inspection refuse alike, so the artifacts of a configured backend are never another backend's."""
-    admitted = backend.targets()
-    if target in admitted:
+    if backend.admits(target):
         return
-    names = ", ".join(sorted(item.arch for item in admitted))
+    names = ", ".join(sorted(item.arch for item in backend.targets()))
     cause = backend.unavailable_reason() or "no target of it matches this machine"
     reason = f"it admits {names}" if names else f"it admits no target here, because {cause}"
     raise TargetError(

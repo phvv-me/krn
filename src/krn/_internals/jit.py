@@ -120,7 +120,7 @@ def compile(text: str, entry: str, arguments: int, level: int | None = None) -> 
             "the printed module",
             "the cpu backend (llvmlite JIT)",
             "the LLVM verifier refused the printed IR, which is a printer defect",
-            "keep the source with KRN_DEBUG_KEEP=source and report it with the log",
+            "keep the source by including source in debug.keep and report it with the log",
             str(error),
         ) from error
     module = llvm.parse_assembly(text)

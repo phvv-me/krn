@@ -1,0 +1,18 @@
+# What libgomp's team costs a CPU launch by its width on a GH200 node's 72 Grace cores, and two ways to keep a narrow
+# launch off a whole team: tests/hardware/team_widths.py in two processes, on the full stack (117 diffs). A team of
+# every core (`whole-team`, the stack's 102nd line) read 20.3 us a launch of 4 chunks there where a team of 4 read 7.7
+# (`checks-1207-team-sizes-grace.toml`), and Grace's cells of 4 to 16 chunks got that much slower between boards 12
+# and 13. Written on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-17.
+name = "krn-check-1208-team-widths-gh200-held"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+mem_gb = 100
+walltime = "00:15:00"
+
+[[jobs]]
+name = "krn-check-1208-team-widths-gh200-held"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/team-widths-gh200-held"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/team-widths-gh200-held && s=${LOCALDIR:-/tmp}/krn-team-widths && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/t all > $p/stack.log 2>&1 && cd $s/t && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && for round in 1 2; do timeout -k 10 300 python $r/tests/hardware/team_widths.py > $p/widths$round.log 2>&1; echo "widths $round exit $?" >> $p/exits.txt; done; cat $p/widths1.log $p/exits.txt' '''

@@ -1,0 +1,95 @@
+# Board 11's parts that PBS estimated to start on regular-g between 22:00 on December 8 and 07:00 on December 9,
+# and part 0, which hit its in-job timeout: the same commands and sessions on the held line (ai-interact-g), one at a
+# time, each cancelled on regular-g first. They build stack.txt's tree as of this dispatch (100 diffs: board 11's and
+# thor-target, child-krn and transposed-stage, none of which changes NVIDIA code paths).
+name = "krn-board11-gh200-krn-held"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-0"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/0.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/E_functions --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:0' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-105"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/105.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_060_conv3d_square_input_asymmetric_kernel) or (L1_061_conv_transpose3d_square_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:17' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-106"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/106.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_062_conv2d_square_input_asymmetric_kernel) or (L1_063_conv2d_square_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:18' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-107"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/107.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_064_conv_transpose1d) or (L1_065_conv_transpose2d_square_input_asymmetric_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:19' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-108"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/108.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_066_conv3d_asymmetric_input_asymmetric_kernel) or (L1_067_conv1d)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:20' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-109"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/109.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_068_conv_transpose3d_square_input_asymmetric_kernel) or (L1_069_conv_transpose2d_asymmetric_input_asymmetric_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:21' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-110"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/110.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_070_conv_transpose3d_asymmetric_input_square_kernel) or (L1_071_conv_transpose2d_asymmetric_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:22' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-111"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/111.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_074_conv_transpose1d_dilated) or (L1_078_conv_transpose2d_asymmetric_input_asymmetric_kernel_padded)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:23' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-112"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/112.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_080_conv2d_square_input_asymmetric_kernel_dilated_padded) or (L1_050_conv2d_square_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:24' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-113"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/113.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped) or (L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:25' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-130"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/130.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/S3_matmul_2_4 tests/bench/U1_utf8_two_byte_rows --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:40' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-131"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/131.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/attention_block --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:41' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-133"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/133.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/flash_attention --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:42' '''
+
+[[jobs]]
+name = "krn-board11-gh200-krn-held-n3"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board11/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board11/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board11 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/n3.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/N3_reduction_repeatability --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board11:krn:1:43' '''

@@ -23,7 +23,7 @@ log = logging.getLogger("514_tiles_reduce_a_register_tile_twice")
 
 
 @kernel
-def center_by_sum(x: Matrix[T.f32]) -> Matrix[T.f32]:
+def center_by_sum(x) -> Matrix[T.f32]:
     y = empty_like(x)
     rows, cols = block.tile(1, 8)  # one row per block, and 8 columns cover a row of 7 with one invalid lane
     values = x[rows, cols]

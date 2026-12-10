@@ -15,14 +15,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, block, kernel, pipelined, zeros
+from krn import block, kernel, pipelined, zeros
 from krn import types as T
 
 log = logging.getLogger("540_tiles_einsum_beside_matmul_in_a_k_loop")
 
 
 @kernel
-def gemm_matmul(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+def gemm_matmul(a, b, out) -> None:
     rows, cols = block.tile(16, 16)
     acc = zeros(T.f32, 16, 16)
     for ks in pipelined(a.shape[1], 16):
@@ -31,7 +31,7 @@ def gemm_matmul(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 
 
 @kernel
-def gemm_ein(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+def gemm_ein(a, b, out) -> None:
     rows, cols = block.tile(16, 16)
     acc = zeros(T.f32, 16, 16)
     for ks in pipelined(a.shape[1], 16):
@@ -40,7 +40,7 @@ def gemm_ein(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 
 
 @kernel
-def gemm_ein_transposed(a_t: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+def gemm_ein_transposed(a_t, b, out) -> None:
     rows, cols = block.tile(16, 16)
     acc = zeros(T.f32, 16, 16)
     for ks in pipelined(a_t.shape[0], 16):
@@ -55,18 +55,19 @@ def main() -> None:
     a_t = np.ascontiguousarray(a.T)  # the same operand, stored as (k, m)
     want = np.einsum("mk,kn->mn", a.astype(np.float64), b.astype(np.float64))
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        matmul = krn.empty((32, 32), dtype=T.f32, device=device)
-        gemm_matmul[device](krn.tensor(a, device=device), krn.tensor(b, device=device), matmul)
-        ein = krn.empty((32, 32), dtype=T.f32, device=device)
-        gemm_ein[device](krn.tensor(a, device=device), krn.tensor(b, device=device), ein)
-        transposed = krn.empty((32, 32), dtype=T.f32, device=device)
-        gemm_ein_transposed[device](krn.tensor(a_t, device=device), krn.tensor(b, device=device), transposed)
-        for label, out in (("@", matmul), ("ein", ein), ("ein with a transposed operand", transposed)):
-            np.testing.assert_allclose(out.numpy(), want, rtol=1e-4, atol=1e-4, err_msg=f"{label} on {device}")
-        np.testing.assert_allclose(ein.numpy(), matmul.numpy(), rtol=1e-6, atol=1e-5, err_msg=str(device))
-        np.testing.assert_allclose(transposed.numpy(), matmul.numpy(), rtol=1e-5, atol=1e-5, err_msg=str(device))
-        log.info("%s the K loop with ein matches numpy and the @ form, and so does the transposed operand", level)
+        with device:
+            level = f"[device {device.target.arch}]"
+            matmul = krn.empty((32, 32), dtype=T.f32)
+            gemm_matmul(krn.tensor(a), krn.tensor(b), matmul)
+            ein = krn.empty((32, 32), dtype=T.f32)
+            gemm_ein(krn.tensor(a), krn.tensor(b), ein)
+            transposed = krn.empty((32, 32), dtype=T.f32)
+            gemm_ein_transposed(krn.tensor(a_t), krn.tensor(b), transposed)
+            for label, out in (("@", matmul), ("ein", ein), ("ein with a transposed operand", transposed)):
+                np.testing.assert_allclose(out.numpy(), want, rtol=1e-4, atol=1e-4, err_msg=f"{label} on {device}")
+            np.testing.assert_allclose(ein.numpy(), matmul.numpy(), rtol=1e-6, atol=1e-5, err_msg=str(device))
+            np.testing.assert_allclose(transposed.numpy(), matmul.numpy(), rtol=1e-5, atol=1e-5, err_msg=str(device))
+            log.info("%s the K loop with ein matches numpy and the @ form, and so does the transposed operand", level)
 
 
 if __name__ == "__main__":

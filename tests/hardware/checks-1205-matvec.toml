@@ -1,0 +1,57 @@
+# The product body krn picks on sm_90a for L1_004's half matrix-vector product, and its error (board 9, krn-121).
+name = "krn-check-1205-matvec"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:10:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-gh200-matvec-half"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1205/matvec-half"
+command = '''sh -c 'cd krn/krn.py && o=evidence/bench/checks-1205/matvec-half && mkdir -p $o && PYTHONPATH=src timeout -k 10 540 python tests/hardware/matvec_half_probe.py > $o/probe.log 2>&1; grep RESULT $o/probe.log' '''
+
+# The same product by route at depth 100,000: krn's plan, without split reductions, krn's kernel, nvmath's cuBLASLt.
+[[jobs]]
+name = "krn-check-gh200-matvec-routes"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1205/matvec-routes"
+command = '''sh -c 'cd krn/krn.py && o=evidence/bench/checks-1205/matvec-routes && mkdir -p $o && CUBLASLT_LOG_LEVEL=5 CUBLASLT_LOG_FILE=$o/cublaslt.log PYTHONPATH=src timeout -k 10 540 python tests/hardware/matvec_half_routes.py > $o/probe.log 2>&1; grep ROUTE $o/probe.log' '''
+
+# The cuBLASLt repro of roadmap/upstream/nv-cublaslt-half-matvec-hopper, by algorithm class: on a quarter GH200 and
+# on a whole one, whose 132 SMs may change the heuristic's pick.
+[[jobs]]
+name = "krn-check-gh200-cublaslt-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1205/cublaslt-mig"
+command = '''sh -c 'cd krn/krn.py && o=evidence/bench/checks-1205/cublaslt-mig && mkdir -p $o && CUBLASLT_LOG_LEVEL=5 CUBLASLT_LOG_FILE=$o/cublaslt.log timeout -k 10 540 python roadmap/upstream/nv-cublaslt-half-matvec-hopper/repro.py > $o/output.txt 2>&1; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader >> $o/output.txt; grep "k=" $o/output.txt' '''
+
+[[jobs]]
+name = "krn-check-gh200-cublaslt-full"
+env = "krn"
+queue = "debug-g"
+mem_gb = 100
+fetch = "krn/krn.py/evidence/bench/checks-1205/cublaslt-full"
+command = '''sh -c 'cd krn/krn.py && o=evidence/bench/checks-1205/cublaslt-full && mkdir -p $o && CUBLASLT_LOG_LEVEL=5 CUBLASLT_LOG_FILE=$o/cublaslt.log timeout -k 10 540 python roadmap/upstream/nv-cublaslt-half-matvec-hopper/repro.py > $o/output.txt 2>&1; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader >> $o/output.txt; grep "k=" $o/output.txt' '''
+
+# The speed of the FMA algorithms krn's plan would keep to for a half matrix-vector product, against the heuristic's
+# first pick, on a whole GH200 (torch operands, so the bench environment).
+[[jobs]]
+name = "krn-check-gh200-matvec-units"
+env = "bench"
+queue = "debug-g"
+mem_gb = 100
+fetch = "krn/krn.py/evidence/bench/checks-1205/matvec-units"
+command = '''sh -c 'cd krn/krn.py && o=evidence/bench/checks-1205/matvec-units && mkdir -p $o && timeout -k 10 540 python roadmap/upstream/nv-cublaslt-half-matvec-hopper/units.py > $o/probe.log 2>&1; grep UNITS $o/probe.log' '''
+
+# Each mask's first four cuBLASLt candidates, timed one by one at K = 10**4, 10**5 and 2**20 on a whole GH200.
+[[jobs]]
+name = "krn-check-gh200-matvec-candidates"
+env = "bench"
+queue = "debug-g"
+walltime = "00:20:00"
+mem_gb = 100
+fetch = "krn/krn.py/evidence/bench/checks-1205/matvec-candidates"
+command = '''sh -c 'cd krn/krn.py && o=evidence/bench/checks-1205/matvec-candidates && mkdir -p $o && timeout -k 10 900 python roadmap/upstream/nv-cublaslt-half-matvec-hopper/units.py > $o/probe.log 2>&1; grep UNITS $o/probe.log' '''

@@ -33,22 +33,23 @@ def bool_sum(x: Vector[T.u1], out: Vector[T.u1]) -> None:
 
 def test_an_unknown_name_is_an_unknown_name_error_on_every_device() -> None:
     for device in krn.devices():
-        x, out = np.ones(32, np.float32), np.zeros(32, np.float32)
-        with pytest.raises(UnknownName) as info:
-            unknown[device](x, out, launch=Blocks(1, threads=32))
-        assert info.value.name == "missing_helper", device
+        with device:
+            x, out = np.ones(32, np.float32), np.zeros(32, np.float32)
+            with pytest.raises(UnknownName) as info:
+                unknown(x, out, launch=Blocks(1, threads=32))
+            assert info.value.name == "missing_helper", device
 
 
 def test_a_literal_outside_its_type_is_a_constant_overflow_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(ConstantOverflowError, match="300 does not fit u8"):
-            literal_too_wide[device](np.zeros(32, np.uint8), launch=Blocks(1, threads=32))
+        with device, pytest.raises(ConstantOverflowError, match="300 does not fit u8"):
+            literal_too_wide(np.zeros(32, np.uint8), launch=Blocks(1, threads=32))
 
 
 def test_an_argument_of_the_wrong_dtype_names_the_parameter_and_both_types_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(TypeError, match="`x` is declared f32 and its argument is i32"):
-            copy_f32[device](np.ones(32, np.int32), np.zeros(32, np.float32), launch=Blocks(1, threads=32))
+        with device, pytest.raises(TypeError, match="`x` is declared f32 and its argument is i32"):
+            copy_f32(np.ones(32, np.int32), np.zeros(32, np.float32), launch=Blocks(1, threads=32))
 
 
 def test_an_unknown_numerics_setting_is_a_setting_error_naming_the_setting() -> None:
@@ -58,7 +59,8 @@ def test_an_unknown_numerics_setting_is_a_setting_error_naming_the_setting() -> 
 
 def test_a_bool_warp_sum_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(TargetError) as info:
-            bool_sum[device](np.ones(32, np.bool_), np.zeros(32, np.bool_), launch=Blocks(1, threads=32))
-        assert "warp.sum" in info.value.feature and "bool" in info.value.reason, device
-        assert info.value.instead, device
+        with device:
+            with pytest.raises(TargetError) as info:
+                bool_sum(np.ones(32, np.bool_), np.zeros(32, np.bool_), launch=Blocks(1, threads=32))
+            assert "warp.sum" in info.value.feature and "bool" in info.value.reason, device
+            assert info.value.instead, device

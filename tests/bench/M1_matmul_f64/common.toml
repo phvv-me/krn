@@ -1,5 +1,8 @@
+operation = "Matrix multiplication"
+native_only = true
 # KernelBench level 1, problem 1 in float64: the square product C = A @ B of two float64 N x N matrices, N = 2048. This
 # is the float64 twin of L1_001, so the emulated route and native FP64 meet the same operands and the same shapes.
+decade_axes = ["m", "k", "n"]
 title = "Square matrix multiplication in float64"
 kernelbench_level = 1
 kernelbench_id = 1
@@ -52,7 +55,7 @@ atol = 0.0
 # Two FLOP per multiply-add over m k n. A and B are read once and C is written once, at eight bytes per element.
 [strictness]
 torch = "float64 operands; torch.matmul runs cuBLAS DGEMM, native FP64, with no TF32 (TF32 applies to float32 only)"
-krn_library = "precision=\"emulated\": cuBLASLt FP64 fixed-point emulation, strategy EAGER, dynamic mantissa control, on NVIDIA Ampere and newer; a host call, the folder writes no kernel"
+krn = "Float64 operands and result. Ampere and newer NVIDIA GPUs use cuBLASLt fixed-point emulation with EAGER strategy and dynamic mantissa control. Other targets with native FP64 use exact precision."
 nvmath = "COMPUTE_64F_EMULATED_FIXEDPOINT, the library's default emulation strategy; the library chooses between emulation and native FP64"
 
 [work]
@@ -64,8 +67,8 @@ bytes = "8 * (m * k + k * n + m * n)"
 source = "KernelBench level1/1_Square_matrix_multiplication_.py, Model.forward: torch.matmul(A, B), with float64 inputs"
 adapted = "torch.matmul on float64 CUDA tensors, one call, timed with its synchronization"
 
-[provenance.krn_library]
-source = "lib.matmul(a, b, precision=\"emulated\"), the library route on float64 device tensors; no written krn emulation exists, so this folder has no krn kernel version"
+[provenance.krn]
+source = "lib.matmul on float64 device tensors, using the target's fixed-point emulation capability or native FP64. Targets with neither capability report the hardware reason."
 
 [provenance.nvmath]
 source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://docs.nvidia.com/cuda/nvmath-python/"

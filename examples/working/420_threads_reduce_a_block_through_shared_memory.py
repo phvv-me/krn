@@ -20,7 +20,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Blocks, Vector, block, grid, kernel, shared_array, thread
+from krn import Blocks, block, grid, kernel, shared_array, thread
 from krn import types as T
 
 log = logging.getLogger("420_threads_reduce_a_block_through_shared_memory")
@@ -29,7 +29,7 @@ LAUNCH = Blocks(3, threads=THREADS)
 
 
 @kernel
-def block_sum(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+def block_sum(x, out) -> None:
     scratch = shared_array(T.f32, 256)
     t = thread.index().x
     i = grid.thread_rank()
@@ -48,7 +48,7 @@ def block_sum(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 
 
 @kernel
-def block_votes(x: Vector[T.i32], counts: Vector[T.u32], anyone: Vector[T.i32]) -> None:
+def block_votes(x, counts, anyone) -> None:
     i = grid.thread_rank()
     positive = i < x.shape[0] and x[i] > 0
     n = block.count(positive)
@@ -64,7 +64,7 @@ def main() -> None:
 
     x = np.random.default_rng(5).standard_normal(700).astype(np.float32)
     sums = np.zeros(3, np.float32)
-    block_sum[device](x, sums, launch=LAUNCH)
+    block_sum(x, sums, launch=LAUNCH)
     padded = np.zeros(3 * THREADS, np.float64)
     padded[: x.size] = x
     exact = padded.reshape(3, THREADS).sum(1)
@@ -76,7 +76,7 @@ def main() -> None:
     marks = np.where(np.arange(700) % 5 == 0, 1, -1).astype(np.int32)
     marks[256:512] = -1  # the middle block holds no positive value
     counts, anyone = np.zeros(3, np.uint32), np.zeros(3, np.int32)
-    block_votes[device](marks, counts, anyone, launch=LAUNCH)
+    block_votes(marks, counts, anyone, launch=LAUNCH)
     per_block = [int(np.count_nonzero(rows > 0)) for rows in np.split(marks, [256, 512])]
     assert counts.tolist() == per_block, counts.tolist()
     assert anyone.tolist() == [int(n > 0) for n in per_block], anyone.tolist()

@@ -24,7 +24,7 @@ def fill_negative_zero(out: Matrix[T.f32]) -> None:
 @kernel
 def bulk_copy(x: Vector[T.f32]) -> Vector[T.f32]:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
     return out
 

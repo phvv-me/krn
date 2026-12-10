@@ -32,12 +32,13 @@ def _unary(
 ) -> None:
     x, m = _values(domain, VECTOR, 1), _values(domain, MATRIX, 2)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        scalar[device](x, out)
-        _check(out, reference(x.astype(np.float64)), f"scalar on {device}")
-        out = np.zeros_like(m)
-        tile[device](m, out)
-        _check(out, reference(m.astype(np.float64)), f"tile on {device}")
+        with device:
+            out = np.zeros_like(x)
+            scalar(x, out)
+            _check(out, reference(x.astype(np.float64)), f"scalar on {device}")
+            out = np.zeros_like(m)
+            tile(m, out)
+            _check(out, reference(m.astype(np.float64)), f"tile on {device}")
 
 
 def _binary(
@@ -49,21 +50,23 @@ def _binary(
     x, y = _values(domain, VECTOR, 3), _values(domain, VECTOR, 4)
     m, n = _values(domain, MATRIX, 5), _values(domain, MATRIX, 6)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        scalar[device](x, y, out)
-        _check(out, reference(x.astype(np.float64), y.astype(np.float64)), f"scalar on {device}")
-        out = np.zeros_like(m)
-        tile[device](m, n, out)
-        _check(out, reference(m.astype(np.float64), n.astype(np.float64)), f"tile on {device}")
+        with device:
+            out = np.zeros_like(x)
+            scalar(x, y, out)
+            _check(out, reference(x.astype(np.float64), y.astype(np.float64)), f"scalar on {device}")
+            out = np.zeros_like(m)
+            tile(m, n, out)
+            _check(out, reference(m.astype(np.float64), n.astype(np.float64)), f"tile on {device}")
 
 
 def test_tanh_matches_numpy_on_a_scalar_a_tile_and_a_whole_tensor_on_every_device() -> None:
     _unary(callers.scalar_tanh, callers.tile_tanh, np.tanh, GENERAL)
     m = _values(GENERAL, MATRIX, 2)
     for device in krn.devices():
-        stored = m.copy()
-        callers.tensor_tanh[device](stored)
-        _check(stored, np.tanh(m.astype(np.float64)), f"tensor in place on {device}")
+        with device:
+            stored = m.copy()
+            callers.tensor_tanh(stored)
+            _check(stored, np.tanh(m.astype(np.float64)), f"tensor in place on {device}")
 
 
 def test_atanh_matches_numpy_on_a_scalar_and_a_tile_on_every_device() -> None:
@@ -82,12 +85,13 @@ def test_copysign_with_a_literal_operand_matches_numpy_on_every_device() -> None
     x = _values(GENERAL, VECTOR, 7)
     m = _values(GENERAL, MATRIX, 8)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.scalar_copysign_literal[device](x, out)
-        _check(out, np.copysign(-1.0, x.astype(np.float64)), f"scalar literal first on {device}")
-        out = np.zeros_like(m)
-        callers.tile_copysign_literal[device](m, out)
-        _check(out, np.copysign(m.astype(np.float64), -1.0), f"tile literal second on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.scalar_copysign_literal(x, out)
+            _check(out, np.copysign(-1.0, x.astype(np.float64)), f"scalar literal first on {device}")
+            out = np.zeros_like(m)
+            callers.tile_copysign_literal(m, out)
+            _check(out, np.copysign(m.astype(np.float64), -1.0), f"tile literal second on {device}")
 
 
 def _erf(v: np.ndarray) -> np.ndarray:
@@ -173,14 +177,17 @@ def test_unary_form_matches_numpy_on_a_scalar_and_a_tile_on_every_device(name: s
     scalar, tile, reference, domain, ulps = UNARY[name]
     x, m = _values(domain, VECTOR, 1), _values(domain, MATRIX, 2)
     for device in krn.devices():
-        for kernel_, data in ((scalar, x), (tile, m)):
-            out = np.zeros_like(data)
-            try:
-                kernel_[device](data, out)
-            except TargetError as refused:
-                assert isinstance(device.target, Apple) and name in str(refused), str(refused)
-                break
-            _close(out, _expected(reference, (data,), _flags(device, name)), ulps, f"{name} on {device.target.arch}")
+        with device:
+            for kernel_, data in ((scalar, x), (tile, m)):
+                out = np.zeros_like(data)
+                try:
+                    kernel_(data, out)
+                except TargetError as refused:
+                    assert isinstance(device.target, Apple) and name in str(refused), str(refused)
+                    break
+                _close(
+                    out, _expected(reference, (data,), _flags(device, name)), ulps, f"{name} on {device.target.arch}"
+                )
 
 
 @pytest.mark.parametrize("name", BINARY)
@@ -189,11 +196,12 @@ def test_binary_form_matches_numpy_on_a_scalar_and_a_tile_on_every_device(name: 
     x, y = _values(GENERAL, VECTOR, 3), _values(GENERAL, VECTOR, 4)
     m, n = _values(GENERAL, MATRIX, 5), _values(GENERAL, MATRIX, 6)
     for device in krn.devices():
-        for kernel_, a, b in ((scalar, x, y), (tile, m, n)):
-            out = np.zeros_like(a)
-            try:
-                kernel_[device](a, b, out)
-            except TargetError as refused:
-                assert isinstance(device.target, Apple) and name in str(refused), str(refused)
-                break
-            _close(out, _expected(reference, (a, b), _flags(device, name)), ulps, f"{name} on {device.target.arch}")
+        with device:
+            for kernel_, a, b in ((scalar, x, y), (tile, m, n)):
+                out = np.zeros_like(a)
+                try:
+                    kernel_(a, b, out)
+                except TargetError as refused:
+                    assert isinstance(device.target, Apple) and name in str(refused), str(refused)
+                    break
+                _close(out, _expected(reference, (a, b), _flags(device, name)), ulps, f"{name} on {device.target.arch}")

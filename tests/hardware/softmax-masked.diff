@@ -1,0 +1,46 @@
+--- a/src/krn/lib/tensor_scan.py
++++ b/src/krn/lib/tensor_scan.py
+@@ -18,6 +18,7 @@
+ SCAN_STEP = 4  # the values a lane keeps in registers a step, which `_four` reads once (8 measured slower)
+ SCAN_WIDEST = 1024
+ ROW_BLOCKS = 2048
++LOWEST = -3.4028234663852886e38  # an online peak starts here, not at -inf, or a lane of only -inf finds -inf - -inf
+ 
+ 
+ @kernel
+@@ -57,7 +58,7 @@
+ def peak_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], chunk: int, lanes: int) -> None:
+     group = cg.this_thread_block()
+     r, part, lane = block.index().y, block.index().x, block.thread_rank()
+-    peak, total = -math.inf, 0.0
++    peak, total = LOWEST, 0.0
+     for c in range(part * chunk + lane, min((part + 1) * chunk, x.shape[1]), lanes):
+         value = x[r, c].to(T.f32)
+         new = max(peak, value)
+@@ -74,7 +75,7 @@
+ def softmax_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], y: Matrix[E], chunk: int, lanes: int) -> None:
+     group = cg.this_thread_block()
+     r, part, lane = block.index().y, block.index().x, block.thread_rank()
+-    peak, total = -math.inf, 0.0
++    peak, total = LOWEST, 0.0
+     for p in range(lane, parts.shape[1] // 2, lanes):
+         new = max(peak, parts[r, 2 * p])
+         total = total * math.exp(peak - new, method="precise") + parts[r, 2 * p + 1] * math.exp(
+--- a/tests/integration/test_tensor_scans.py
++++ b/tests/integration/test_tensor_scans.py
+@@ -28,6 +28,15 @@
+             np.testing.assert_allclose(result.numpy(), _softmax_reference(a, axis), rtol=rtol, atol=atol)
+ 
+ 
++@pytest.mark.parametrize("keys", [5, 300, 4100])
++def test_softmax_of_rows_masked_with_negative_infinity_matches_numpy_on_every_device(keys: int) -> None:
++    a = np.random.default_rng(1).uniform(-4, 4, (64, keys)).astype(np.float32)
++    a[np.arange(keys) > np.arange(64)[:, None]] = -np.inf
++    for device in krn.devices():
++        result = krn.tensor(a, device=device).softmax(axis=-1).numpy()
++        np.testing.assert_allclose(result, _softmax_reference(a, -1), rtol=1e-4, atol=1e-6, err_msg=device.target.arch)
++
++
+ @pytest.mark.parametrize("shape", SHAPES)
+ @pytest.mark.parametrize("dtype", [np.float32, np.int32])
+ def test_cumsum_matches_numpy_on_every_axis_and_device(shape: tuple[int, ...], dtype: type[np.generic]) -> None:

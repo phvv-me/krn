@@ -19,14 +19,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, Vector, block, empty_like, kernel
+from krn import Matrix, block, empty_like, kernel
 from krn import types as T
 
 log = logging.getLogger("525_tiles_normalize_a_layer")
 
 
 @kernel
-def layer_norm(x: Matrix[T.f32], weight: Vector[T.f32], bias: Vector[T.f32], eps: T.f32) -> Matrix[T.f32]:
+def layer_norm(x, weight, bias, eps: T.f32) -> Matrix[T.f32]:
     y = empty_like(x)
     rows, cols = block.tile(1, 8)
     values = x[rows, cols]

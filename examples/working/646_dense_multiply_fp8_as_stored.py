@@ -18,7 +18,7 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import Const, block, empty, kernel, pipelined, struct, zeros
+from krn import block, empty, kernel, pipelined, zeros
 from krn import types as T
 from krn.facts.targets import Dtype
 
@@ -34,19 +34,12 @@ TYPES = {
 PAIRS = (("e4m3", "e4m3"), ("e5m2", "e2m1"), ("e3m2", "e2m3"), ("e2m1", "e2m1"))
 
 
-@struct
-class Product:
-    bm: Const[int] = 64
-    bn: Const[int] = 64
-    bk: Const[int] = 32
-
-
 @kernel
-def multiply(t: Product, a, b):
+def multiply(a, b, bm=64, bn=64, bk=32):
     c = empty((a.shape[0], b.shape[1]), dtype=T.f32)
-    rows, cols = block.tile(t.bm, t.bn)
-    acc = zeros(T.f32, t.bm, t.bn)
-    for ks in pipelined(a.shape[1], t.bk):
+    rows, cols = block.tile(bm, bn)
+    acc = zeros(T.f32, bm, bn)
+    for ks in pipelined(a.shape[1], bk):
         acc += a[rows, ks] @ b[ks, cols]
     c[rows, cols] = acc
     return c
@@ -61,10 +54,10 @@ def main() -> None:
         a = rng.integers(-3, 4, size=(m, k)).astype(TYPES[left][0])
         b = rng.integers(-3, 4, size=(k, n)).astype(TYPES[right][0])
         want = (a.astype(np.float64) @ b.astype(np.float64)).astype(np.float32)
-        x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
-        np.testing.assert_array_equal(multiply[device](Product(), x, y).numpy(), want)
+        x, y = krn.tensor(a), krn.tensor(b)
+        np.testing.assert_array_equal(multiply(x, y).numpy(), want)
         instruction = device.target.matrix_instruction(TYPES[left][1], TYPES[right][1])
-        said = [why for _, what, why in multiply.explain(Product(), x, y).decisions if what.startswith("instruction")]
+        said = [why for _, what, why in multiply.explain(x, y).decisions if what.startswith("instruction")]
         if instruction:
             assert len(said) == 1 and said[0].startswith(instruction), said
         else:  # the pair has no instruction here: the operands convert to float16 and take its, or the register route

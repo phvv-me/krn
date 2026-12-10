@@ -1,0 +1,21 @@
+# krn's library softmax and log softmax on GH200 under three builds, in turn on one node: the tree, softmax-exact.diff
+# (each quotient from the sum's reciprocal, corrected by two fused multiply-adds), and softmax-exact.diff with
+# fold-in-place.diff (a tile that a reduction folds in place may stay in registers), at the board's decade shapes.
+# Each build's CUPTI device times go to <side>.log, the bit comparison of its results with the tree's to
+# compare-<side>.log, and Nsight Compute's counters of the tree and the last build, where the node allows them, to
+# counters-<side>.log.
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1205-softmax-tiles"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:20:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-softmax-tiles"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1205/softmax-tiles"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1205/softmax-tiles && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && shapes="1x1 10x10 10x10:bf16 100x100 100x100:bf16 1000x1000 1000x1000:bf16 1000x1000:f16 10000x10000 10000x10000:bf16 10000x10000:f16" && for side in tree softmax-exact softmax-exact,fold-in-place; do k=$s/krn-sx-$side && rm -rf $k && mkdir -p $k && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && cd $k && for d in $(echo $side | tr , " "); do [ $d = tree ] || patch -p1 -s < tests/hardware/$d.diff; done && PYTHONPATH=src:. timeout -k 10 400 python -W ignore tests/hardware/softmax/library.py $s/sx-out-$side $shapes > $o/$side.log 2>&1; echo "$side exit=$?"; case $side in tree|*fold*) PYTHONPATH=src:. timeout -k 10 200 python -W ignore tests/hardware/softmax/counters.py 1000x1000 10000x10000 > $o/counters-$side.log 2>&1; echo "counters $side exit=$?";; esac; cd - > /dev/null; done; for side in softmax-exact softmax-exact,fold-in-place; do timeout -k 10 300 python -W ignore $s/krn-sx-tree/tests/hardware/compare_saved.py $s/sx-out-tree $s/sx-out-$side > $o/compare-$side.log 2>&1; echo "compare $side exit=$?"; done' '''

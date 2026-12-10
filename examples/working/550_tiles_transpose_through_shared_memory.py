@@ -4,16 +4,16 @@ Each block loads one 8 by 8 tile of the input into shared memory, meets every ot
 the tile back transposed. The barrier makes the transposed read safe: a thread reads a slot another thread of the block
 wrote, so every write must finish before any read starts. Rows and columns past the matrix edge are guarded on the load
 and on the store, so a 2 by 3 matrix and a 19 by 13 matrix use one kernel, and the barrier sits outside every guard so
-that all 64 threads reach it. `row_words` is the row stride of the tile, a `Const`, so the kernel compiles once for 8
-words per row (packed) and once for 12 (padded). A stride changes where the elements sit and never their values, so
-both copies must equal NumPy's transpose exactly.
+that all 64 threads reach it. `row_words` is the row stride of the tile, an int the compiler keys as a constant because
+the shared array's size reads it, so the kernel compiles once for 8 words per row (packed) and once for 12 (padded). A
+stride changes where the elements sit and never their values, so both copies must equal NumPy's transpose exactly.
 
 Shared memory has 32 banks of 4-byte words, and a warp's 32 lanes are four groups of eight, one group per tile row. The
 store puts lane (group, column) at `group * row_words + column`, and the transposed read takes the eight lanes of one
-group down one column of the tile. Packed, the read puts those eight lanes into four banks, two lanes to a bank, a
-2-way conflict, while the store is conflict free. Padded to 12 words, the read is conflict free and the store is 2-way,
-since two rows of the tile share banks 4 to 7. Padding moves the conflict from the read to the store. `bank_conflicts`
-counts both for each stride, and the example asserts the counts.
+group down one column of the tile. Packed, the read puts those eight lanes into four banks, two lanes to a bank, a 2-way
+conflict, while the store is conflict free. Padded to 12 words, the read is conflict free and the store is 2-way, since
+two rows of the tile share banks 4 to 7. Padding moves the conflict from the read to the store. `bank_conflicts` counts
+both for each stride, and the example asserts the counts.
 
 Milestone: 4
 Topics: shared memory, tiles, barriers, bounds, row strides, bank conflicts
@@ -26,7 +26,7 @@ from collections import Counter
 import numpy as np
 
 import krn
-from krn import Blocks, Const, Matrix, block, kernel, shared_array, thread
+from krn import Blocks, block, kernel, shared_array, thread
 from krn import types as T
 
 log = logging.getLogger("550_tiles_transpose_through_shared_memory")
@@ -35,7 +35,7 @@ THREADS = 64
 
 
 @kernel
-def transpose_tile(a: Matrix[T.i32], out: Matrix[T.i32], row_words: Const[int]) -> None:
+def transpose_tile(a, out, row_words: int) -> None:
     # Kernels read no module variables: the tile is 8 rows of a compile-time stride, and 8 is a literal.
     tile = shared_array(T.i32, 8 * row_words)
     t = thread.index().x
@@ -51,10 +51,9 @@ def transpose_tile(a: Matrix[T.i32], out: Matrix[T.i32], row_words: Const[int]) 
 
 
 def transpose(a: np.ndarray, row_words: int) -> np.ndarray:
-    device = krn.device()
     rows, cols = a.shape
     out = np.zeros((cols, rows), np.int32)
-    transpose_tile[device](a, out, row_words, launch=Blocks(-(-cols // 8), -(-rows // 8), threads=THREADS))
+    transpose_tile(a, out, row_words, launch=Blocks(-(-cols // 8), -(-rows // 8), threads=THREADS))
     return out
 
 

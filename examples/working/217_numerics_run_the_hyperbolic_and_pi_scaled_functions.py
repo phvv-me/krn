@@ -19,7 +19,6 @@ import numpy as np
 import krn
 from krn import items, kernel
 from krn import math as kmath
-from krn import types as T
 
 log = logging.getLogger("217_numerics_run_the_hyperbolic_and_pi_scaled_functions")
 SEED = 0
@@ -29,22 +28,22 @@ BOUND = 4.0  # float32 spacings, the accuracy the item states for Metal's functi
 
 @kernel
 def wired_functions(
-    x: T.vf32,
-    y: T.vf32,
-    z: T.vf32,
-    t: T.vf32,
-    sinh_out: T.vf32,
-    cosh_out: T.vf32,
-    asinh_out: T.vf32,
-    acosh_out: T.vf32,
-    atanh_out: T.vf32,
-    sinpi_out: T.vf32,
-    cospi_out: T.vf32,
-    tanpi_out: T.vf32,
-    sin_out: T.vf32,
-    cos_out: T.vf32,
+    x,
+    y,
+    z,
+    t,
+    sinh_out,
+    cosh_out,
+    asinh_out,
+    acosh_out,
+    atanh_out,
+    sinpi_out,
+    cospi_out,
+    tanpi_out,
+    sin_out,
+    cos_out,
 ) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         sinh_out[i] = kmath.sinh(x[i])
         cosh_out[i] = kmath.cosh(x[i])
         asinh_out[i] = kmath.asinh(x[i])
@@ -75,26 +74,27 @@ def main() -> None:
 
 
 def check(device: krn.host.Device, x: np.ndarray, y: np.ndarray, z: np.ndarray, t: np.ndarray) -> None:
-    level = f"[device {device.target.arch}]"
-    outs = [np.zeros(COUNT, np.float32) for _ in range(10)]
-    wired_functions[device](x, y, z, t, *outs)
-    sinh_out, cosh_out, asinh_out, acosh_out, atanh_out, sinpi_out, cospi_out, tanpi_out, sin_out, cos_out = outs
-    references = {
-        "sinh": (sinh_out, np.sinh(x.astype(np.float64))),
-        "cosh": (cosh_out, np.cosh(x.astype(np.float64))),
-        "asinh": (asinh_out, np.arcsinh(x.astype(np.float64))),
-        "acosh": (acosh_out, np.arccosh(y.astype(np.float64))),
-        "atanh": (atanh_out, np.arctanh(z.astype(np.float64))),
-        "sinpi": (sinpi_out, np.sin(np.pi * x.astype(np.float64))),
-        "cospi": (cospi_out, np.cos(np.pi * x.astype(np.float64))),
-        "tanpi": (tanpi_out, np.tan(np.pi * t.astype(np.float64))),
-        "sincos sin": (sin_out, np.sin(x.astype(np.float64))),
-        "sincos cos": (cos_out, np.cos(x.astype(np.float64))),
-    }
-    for name, (actual, exact) in references.items():
-        worst = float(spacings(actual, exact).max())
-        assert worst <= BOUND, f"{name} is {worst:.2f} spacings from float64, above {BOUND}"
-        log.info("%s %s: worst %.2f float32 spacings over %d inputs", level, name, worst, COUNT)
+    with device:
+        level = f"[device {device.target.arch}]"
+        outs = [np.zeros(COUNT, np.float32) for _ in range(10)]
+        wired_functions(x, y, z, t, *outs)
+        sinh_out, cosh_out, asinh_out, acosh_out, atanh_out, sinpi_out, cospi_out, tanpi_out, sin_out, cos_out = outs
+        references = {
+            "sinh": (sinh_out, np.sinh(x.astype(np.float64))),
+            "cosh": (cosh_out, np.cosh(x.astype(np.float64))),
+            "asinh": (asinh_out, np.arcsinh(x.astype(np.float64))),
+            "acosh": (acosh_out, np.arccosh(y.astype(np.float64))),
+            "atanh": (atanh_out, np.arctanh(z.astype(np.float64))),
+            "sinpi": (sinpi_out, np.sin(np.pi * x.astype(np.float64))),
+            "cospi": (cospi_out, np.cos(np.pi * x.astype(np.float64))),
+            "tanpi": (tanpi_out, np.tan(np.pi * t.astype(np.float64))),
+            "sincos sin": (sin_out, np.sin(x.astype(np.float64))),
+            "sincos cos": (cos_out, np.cos(x.astype(np.float64))),
+        }
+        for name, (actual, exact) in references.items():
+            worst = float(spacings(actual, exact).max())
+            assert worst <= BOUND, f"{name} is {worst:.2f} spacings from float64, above {BOUND}"
+            log.info("%s %s: worst %.2f float32 spacings over %d inputs", level, name, worst, COUNT)
 
 
 if __name__ == "__main__":

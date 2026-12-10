@@ -1,0 +1,18 @@
+# The two GPU cells boards 9 to 12 failed by tolerance at batch 100, L1_056's conv2d in float16 and L1_058's
+# transposed conv3d in bfloat16, on a quarter GH200: tests/hardware/conv_half_ulps.py counts how many outputs of each
+# half precision call stand further than 0.51 and 1.01 ulps from the float32 call of the same values, and logs the
+# body each call took. On the M4 Pro's GPU every output is within 0.50 ulps. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-12.
+name = "krn-check-1208-conv-half-ulps-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-conv-half-ulps-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/conv-half-ulps-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/conv-half-ulps-gh200-mig && s=${LOCALDIR:-/tmp}/krn-conv-half-ulps && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=src:. && for b in 2 8; do timeout -k 10 700 python $r/tests/hardware/conv_half_ulps.py gpu $b >> $p/ulps.log 2>&1; echo "batch $b exit $?" >> $p/exits.txt; done; grep "conv-half-ulps\|takes" $p/ulps.log | cut -c1-260; cat $p/exits.txt' '''

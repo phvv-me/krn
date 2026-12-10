@@ -1,0 +1,170 @@
+# The host floor of a held replay on an Apple GPU, after `replay-floor`. A stream holds its launches' tensors until a
+# marker, up to 256 launches (`KEEP_LIMIT`), and frees them together, but the Metal tensor pool kept 8 idle buffers of a
+# size, so 0.98 calls in 1 made a new `MTLBuffer`, 5 us each (`floor/counts.py gpu buffer lease give`). The CUDA spares
+# had the rule already: one function, `shared_pool.spares`, now says how many idle buffers of a size every pool keeps,
+# at least `SPARES` and as many as a keep window frees while they hold no more than `SPARE_BYTES`, for the CUDA spares,
+# the Metal tensor pool and the Metal error buffers. A Metal launch held to new tensors also rebuilt its `Encoded` and
+# its `Dispatch` with `dataclasses.replace` to take the new buffers: `Encoded.bound` makes the dispatch alone.
+# M4 Pro GPU, best of 5 batches (`floor_now.py`), two rounds, `short-runs` against the same with this diff: softmax
+# 4 x 8 18.0 to 11.8 us, layer norm 18.8 to 13.1, matmul 4 x 4 @ 4 x 1 19.0 to 12.6, sum 19.3 to 13.1, cumsum 27.9 to
+# 22.4, with vector_add at 3.8 and the matmul plan, which allocates nothing, at 5.0 on both.
+diff -ruN -x __pycache__ a/src/krn/backends/_metal.py b/src/krn/backends/_metal.py
+--- a/src/krn/backends/_metal.py	2026-12-07 03:16:08
++++ b/src/krn/backends/_metal.py	2026-12-07 03:36:13
+@@ -286,20 +286,26 @@
+     def prepare(self) -> Prepared:
+         return PreparedDispatch(self)
+ 
+-    def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
+-        """The launch encoded for `arguments`, tensors of the views it was encoded for: their records are the same
+-        words, so a dispatch whose every buffer is bound directly takes the new tensors' buffers in their place."""
+-        if self.dispatch is None or self.device is None:
+-            return self
+-        dispatch = self.dispatch
++    def bound(self, arguments: Sequence[HostArgument]) -> Dispatch | None:
++        """The dispatch for `arguments`, tensors of the views it was encoded for, or None for no dispatch.
++
++        Their records are the same words, so a dispatch whose every buffer is bound directly takes the new tensors'
++        buffers in their place.
++        """
++        if (dispatch := self.dispatch) is None or self.device is None:
++            return None
+         held = [argument.buffer for argument in arguments if isinstance(argument, MetalTensor)]
+         kept = dispatch.buffers[len(held) :]
+         if not dispatch.reached and len(kept) == (self.errors is not None) + (dispatch.sink is not None):
+-            return replace(self, dispatch=replace(dispatch, buffers=(*held, *kept)))
++            return replace(dispatch, buffers=(*held, *kept))
+         read = _placeholder(self.device, self.errors)
+-        bound, block, reached = Bindings(self.abi, arguments).addressed(self.device, read)
+-        return replace(self, dispatch=replace(self.dispatch, buffers=bound, block=block, reached=reached))
++        buffers, block, reached = Bindings(self.abi, arguments).addressed(self.device, read)
++        return replace(dispatch, buffers=buffers, block=block, reached=reached)
+ 
++    def rebound(self, arguments: Sequence[HostArgument]) -> Encoded:
++        """The launch encoded for `arguments`, tensors of the views it was encoded for (`bound`)."""
++        return self if (dispatch := self.bound(arguments)) is None else replace(self, dispatch=dispatch)
++
+     def _reading(self, dispatch: Dispatch, buffer: MTLBuffer, arguments: Sequence[HostArgument]) -> Dispatch:
+         """The dispatch with `buffer` as its error buffer: the last buffer it binds, or the last address of its inline
+         block."""
+@@ -353,8 +359,8 @@
+         self._name, self._written = encoded.name, encoded.written
+ 
+     def hold(self, arguments: Sequence[HostArgument]) -> None:
+-        """Bind the dispatch to the buffers of `arguments` in place of the held ones (`Encoded.rebound`)."""
+-        if (dispatch := self._encoded.rebound(arguments).dispatch) is not None:
++        """Bind the dispatch to the buffers of `arguments` in place of the held ones (`Encoded.bound`)."""
++        if (dispatch := self._encoded.bound(arguments)) is not None:
+             self._dispatch = dispatch
+ 
+     def takes(self, arguments: Sequence[HostArgument]) -> bool:
+diff -ruN -x __pycache__ a/src/krn/runtime/constants.py b/src/krn/runtime/constants.py
+--- a/src/krn/runtime/constants.py	2026-12-07 01:39:25
++++ b/src/krn/runtime/constants.py	2026-12-07 03:29:56
+@@ -1,4 +1,3 @@
+-TENSORS_IDLE = 8
+ TENSORS_BUDGET = 2 << 30
+ LAYOUTS_KEPT = 4096
+ # The fewest buffers of one size a device keeps from dead tensors of its default stream for the next tensor of that
+diff -ruN -x __pycache__ a/src/krn/runtime/cuda_backend.py b/src/krn/runtime/cuda_backend.py
+--- a/src/krn/runtime/cuda_backend.py	2026-12-07 03:16:08
++++ b/src/krn/runtime/cuda_backend.py	2026-12-07 03:30:11
+@@ -55,14 +55,15 @@
+     require_dims,
+     struct_fields,
+ )
+-from .completion import KEEP_LIMIT, Completion, Held, Joined, Keeper, Passed, Waiter, outcome
+-from .constants import SPARE_BYTES, SPARES
++from .completion import Completion, Held, Joined, Keeper, Passed, Waiter, outcome
++from .constants import SPARE_BYTES
+ from .cuda_context import ThreadContext
+ from .cuda_launch import Value, device_view
+ from .dense_views import DenseViews
+ from .host import Device, Event, Graph, Stream, current_stream
+ from .permission import OWNED, Permission, share_reason
+ from .recorded_graph import RecordedGraph
++from .shared_pool import spares
+ from .storage import TensorStorage
+ 
+ log = logging.getLogger(__name__)
+@@ -652,12 +653,11 @@
+ 
+     def _recycle(self, memory: NativeBuffer, nbytes: int, stream: NativeStream) -> None:
+         """Keep the memory of a dead tensor of the default stream for the next tensor of its size, and free any other
+-        into the pool, ordered on its stream. A size of at most `SPARE_BYTES` keeps `SPARES` buffers, and as many as a
+-        keep window releases at once (`KEEP_LIMIT`) while they hold no more than `SPARE_BYTES`: a loop of library calls
+-        frees its outputs a window at a time, and four kept of 256 sent the other 252 calls to the driver's pool."""
++        into the pool, ordered on its stream. A size of at most `SPARE_BYTES` keeps `spares` of its buffers: four kept
++        of the 256 a keep window frees at once sent the other 252 calls of a loop to the driver's pool."""
+         if stream is self._default_stream.core and nbytes <= SPARE_BYTES:
+             kept = self._spares.setdefault(nbytes, [])
+-            if len(kept) < max(SPARES, min(KEEP_LIMIT, SPARE_BYTES // nbytes)):
++            if len(kept) < spares(nbytes):
+                 kept.append(memory)
+                 return
+         memory.free(stream)
+diff -ruN -x __pycache__ a/src/krn/runtime/metal_backend.py b/src/krn/runtime/metal_backend.py
+--- a/src/krn/runtime/metal_backend.py	2026-12-07 03:16:08
++++ b/src/krn/runtime/metal_backend.py	2026-12-07 03:29:59
+@@ -58,7 +58,7 @@
+     require_dims,
+ )
+ from .completion import Completion, Held, Joined, Keeper, Waiter
+-from .constants import TENSORS_BUDGET, TENSORS_IDLE
++from .constants import TENSORS_BUDGET
+ from .dense_views import DenseViews
+ from .host import Device, Event, Graph, Stream, current_stream
+ from .interop import ArrayExport, HostMemory, host_export
+@@ -602,7 +602,7 @@
+         self._streams: weakref.WeakSet[AppleStream] = weakref.WeakSet()
+         self._streams_lock = threading.Lock()
+         self._pipelines: dict[str, MTLComputePipelineState] = {}
+-        self.tensor_buffers = SharedBufferPool(self.buffer, idle=TENSORS_IDLE, budget=TENSORS_BUDGET)
++        self.tensor_buffers = SharedBufferPool(self.buffer, budget=TENSORS_BUDGET)
+         self._pipelines_lock = threading.Lock()
+ 
+     @property
+diff -ruN -x __pycache__ a/src/krn/runtime/shared_pool.py b/src/krn/runtime/shared_pool.py
+--- a/src/krn/runtime/shared_pool.py	2026-12-07 01:39:25
++++ b/src/krn/runtime/shared_pool.py	2026-12-07 03:29:48
+@@ -2,15 +2,26 @@
+ from collections import defaultdict
+ from collections.abc import Callable
+ 
+-IDLE_LIMIT = 64
++from .completion import KEEP_LIMIT
++from .constants import SPARE_BYTES, SPARES
+ 
+ 
++def spares(nbytes: int) -> int:
++    """The idle buffers of `nbytes` a device keeps for its next tensors of that size.
++
++    At least `SPARES`, and as many as a keep window releases at once (`KEEP_LIMIT`) while they hold no more than
++    `SPARE_BYTES`: a loop of library calls frees its outputs a window at a time, and the eight an M4 GPU kept of each
++    window sent 98 calls in 100 to Metal for a new buffer, 5 us each.
++    """
++    return max(SPARES, min(KEEP_LIMIT, SPARE_BYTES // max(nbytes, 1)))
++
++
+ class SharedBufferPool[B]:
+-    """Buffers by byte length: `lease` hands out an idle one of that length or allocates one, and `give` takes one back.
+-    Each buffer is with one owner at a time, so no owner reads a buffer another wrote."""
++    """Buffers by byte length: `lease` hands out an idle one of that length or allocates one, and `give` takes one back,
++    keeping `spares` of a length. Each buffer is with one owner at a time, so no owner reads a buffer another wrote."""
+ 
+-    def __init__(self, allocate: Callable[[int], B], *, idle: int = IDLE_LIMIT, budget: int | None = None) -> None:
+-        self._allocate, self._idle_limit, self._budget = allocate, idle, budget
++    def __init__(self, allocate: Callable[[int], B], *, budget: int | None = None) -> None:
++        self._allocate, self._budget = allocate, budget
+         self._idle: defaultdict[int, list[B]] = defaultdict(list)
+         self._held = 0
+         self._lock = threading.Lock()
+@@ -25,7 +36,7 @@
+         """Take back a buffer leased for `nbytes`, kept under that size."""
+         with self._lock:
+             idle = self._idle[nbytes]
+-            if len(idle) < self._idle_limit and (self._budget is None or self._held + nbytes <= self._budget):
++            if len(idle) < spares(nbytes) and (self._budget is None or self._held + nbytes <= self._budget):
+                 idle.append(buffer)
+                 self._held += nbytes
+ 

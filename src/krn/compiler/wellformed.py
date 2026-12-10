@@ -1,5 +1,6 @@
 from collections.abc import Iterable, Iterator
 
+from .._internals.dataclass import node
 from ..errors import CaptureError, Span
 from .dtypes import U1
 from .ir import (
@@ -70,11 +71,11 @@ def _type_text(t: ValueType) -> str:
             return str(t)
 
 
+@node
 class _Check:
     """The rules of one kernel, run in the order the module doc gives them."""
 
-    def __init__(self, kernel: Kernel) -> None:
-        self.kernel = kernel
+    kernel: Kernel
 
     def run(self) -> None:
         self.block(self.kernel.body, frozenset())

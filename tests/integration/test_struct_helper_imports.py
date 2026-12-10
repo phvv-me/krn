@@ -12,13 +12,13 @@ from ..helpers.struct_reader import scaled as scaled_b
 
 @kernel
 def sum_of_both_helpers(x: Vector[T.f32], out: Vector[T.f32], factor: T.f32) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = scaled_a(x[i], factor) + scaled_b(x[i], factor)
 
 
 @kernel
 def through_the_reader(x: Vector[T.f32], out: Vector[T.f32], factor: T.f32) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = bias(x[i], factor)
 
 

@@ -1,0 +1,31 @@
+# A sampled check reads fewer rows where the float64 copy of its rows passes the budget of a whole check (an eighth of
+# the host, at most 8 GiB), and at least the first and the last. L1_convolution samples 8 rows, so a batch of 10 read 8:
+# building L1_055's data at batch 10 in bfloat16 peaked at 1,163 MB of a 1,611 MB host at a sixteenth of the size
+# (scratchpad rows_probe.py), and on the M4 Pro's 24 GB the row peaked at 16.8 GB and macOS killed the session
+# (2026-12-06). Clamped to 3 rows it peaks at 501 MB.
+--- a/tests/bench/harness/src/kbench/data.py
++++ b/tests/bench/harness/src/kbench/data.py
+@@ -80,7 +80,7 @@
+         elif common.check is not None:
+             batch = common.check.batch
+             self.extent = self.sizes[batch]
+-            self.rows = _sample_rows(rng, self.extent, common.check.samples)
++            self.rows = _sample_rows(rng, self.extent, _samples(common, self.sizes, self.extent))
+             reference = _reference(common)
+             if common.check.full_inputs:
+                 self.expected = reference(*self.inputs, rows=self.rows)
+@@ -366,6 +366,14 @@
+     if spec.distribution == "lower_triangular":
+         return np.tril(array)
+     return array
++
++
++def _samples(common: Common, sizes: dict[str, int], extent: int) -> int:
++    """The rows a sampled check reads: the `[check]` table's samples, fewer where the float64 copy of that many rows of
++    the run's bytes passes the budget of a whole check, and at least the first and the last. Eight rows of a batch of
++    ten held 16.8 GB of the M4 Pro's 24 at L1_055 in bfloat16, and macOS killed the session (2026-12-06)."""
++    row = 2 * common.work.nbytes(sizes) / extent
++    return max(2, min(common.check.samples, int(min(MAX_WHOLE_BYTES, host_memory_budget() // 8) // row)))
+ 
+ 
+ def _sample_rows(rng: np.random.Generator, extent: int, samples: int) -> slice | np.ndarray:

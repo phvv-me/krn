@@ -29,7 +29,7 @@ log = logging.getLogger("257_numerics_freeze_the_contract_at_capture")
 
 
 @kernel
-def row_sum(x: T.mf32, out: T.mf32) -> None:
+def row_sum(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)

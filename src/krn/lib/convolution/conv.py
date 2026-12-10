@@ -8,8 +8,7 @@ type Axes = int | tuple[int, ...]
 
 @value
 class Conv:
-    """A convolution of rank 1 to 3 in PyTorch's layout and arguments, applied by calling it on `(x, w)`. On an
-    NVIDIA device it is cuDNN's; elsewhere krn's own kernels, which take a stride along the last axis of 1."""
+    """Grouped forward or transposed convolution over one to three spatial axes in PyTorch's tensor layout."""
 
     stride: Axes = 1
     padding: Axes = 0

@@ -1,0 +1,183 @@
+# A half type's cuDNN convolution ran under tensor-op math, where a matrix unit sums the products below float32.
+# Boards 9 to 12 failed two GPU cells on the GH200 for it at batch 100, L1_056's conv2d in float16 and L1_058's
+# transposed conv3d in bfloat16, and the other half precision convolution cells passed by the draw: the outputs
+# outside the tolerance are sums that cancel to nearly zero, where the tolerance is its absolute 1e-4, and a few in
+# a billion land past it (6 of 1.6e9 and 4 of 7.3e7 on a quarter GH200; the largest error among outputs under 1/16
+# is 1.3e-4 and 2.6e-4, against 1.5e-5 for an algorithm that accumulates in float32 and rounds once).
+# tests/hardware/conv_half_ulps.py ran each plan under every algorithm and math type cuDNN accepts (PBS 4425404,
+# 4425406, 4425466, 4425467): only tensor-op math leaves outputs outside, and the transposed ALGO_0 under any math.
+# Now every plan is made under FMA math (`Plan._build`), so cuDNN lists a half type's algorithms as they run without
+# a matrix unit: float16's FFT tiling where the shape has one (exact; 120 ms against the matrix unit's 77 for
+# L1_056 at batch 100 on the slice), and otherwise algorithms 12 to 30 times slower than float32's. The contest of
+# `convolved` stops at the first body that holds the device past its cut of 20 ms, so with FMA math alone such a
+# plan was taken untried against `widened_plan` (float32 operands, one rounding): 507 ms a call for L1_058 in
+# bfloat16 at batch 100, where the widened plan took 31 (PBS 4425601). So `cudnn_plan` reads the time cuDNN
+# measured for the half plan and for float32's (`cudnn.milliseconds`, kept as the plan is made) and declines a half
+# plan past the cut and `FAR` times float32's, where `widened_plan` has the memory for its copies
+# (`_has_room_to_widen`, the rule that body had). `Problem.values`, which told a plan its float32 values were a half
+# type's so that TF32 kept them, has no reader left and goes.
+# Its six cases have 0 outputs outside on a quarter GH200 (PBS 4425710), and the whole integration folder there with
+# it exits 0 but for the replay failure the stack had before (PBS 4425755 to 4425765). Its price, the folder with it
+# against the stack: in bfloat16 over every size a slice holds (PBS 4425691 against 4425607), 48 cells correct on
+# both sides, 46 more than 1.3 times slower, a median of 3.43 times (1.21 to 49.8), L1_058 at batch=100 from failed to
+# correct at 31.5 ms and at batch=1000 from correct at 172 ms to a timeout; at batch=10, alternating in one job (PBS
+# 4425833), bfloat16 a median 2.92 times slower over 9 problems (1.19 to 11.1) and float16 1.33 (0.98 to 7.14). A
+# matrix unit is the whole of a half convolution's speed. Not listed in stack.txt: the owner decides between this
+# diff and a half tolerance the problems state. December 8, 2026.
+diff -ruN a/src/krn/lang/nv/cudnn.py b/src/krn/lang/nv/cudnn.py
+--- a/src/krn/lang/nv/cudnn.py	2026-12-08 03:12:14
++++ b/src/krn/lang/nv/cudnn.py	2026-12-08 04:11:24
+@@ -25,12 +25,9 @@
+ DATA_TYPES: dict[type[FloatingPoint], int] = {f32: 0, f16: 2, bf16: 9}
+ NCHW = 0
+ CROSS_CORRELATION = 1
+-TENSOR_OP_MATH = 1
+ FMA_MATH = 3
+ BWD_DATA_FFT = (2, 3)  # CUDNN_CONVOLUTION_BWD_DATA_ALGO_FFT and FFT_TILING
+-BWD_DATA_PRODUCTS = (0, 1)  # CUDNN_CONVOLUTION_BWD_DATA_ALGO_0 and ALGO_1, which multiply the operands' own values
+ BWD_DATA_WINOGRAD_NONFUSED = 5
+-FWD_PRODUCTS = (0, 1, 2, 3)  # CUDNN_CONVOLUTION_FWD_ALGO_IMPLICIT_GEMM, IMPLICIT_PRECOMP_GEMM, GEMM and DIRECT
+ LISTED = 8
+ # cuDNN 9 geometry refusals: generic, graph pattern, shape, dtype, layout, shared memory and padding.
+ UNSUPPORTED_PLAN = frozenset((3000, 3001, 3002, 3003, 3004, 3010, 3011))
+@@ -121,9 +118,9 @@
+             planning=True,
+         )
+         _check(api.cudnnSetConvolutionGroupCount(self.conv, problem.groups), "the group count", planning=True)
+-        # A matrix unit rounds float32 inputs to TF32's 10 bits, which keeps only values drawn from a half type exact.
+-        math = FMA_MATH if problem.values is f32 else TENSOR_OP_MATH
+-        _check(api.cudnnSetConvolutionMathType(self.conv, math), "the math type", planning=True)
++        # No plan takes a matrix unit, which sums a half type's products below float32: L1_056's float16 outputs near
++        # zero were 1.3e-4 off on a GH200, against 1.5e-5 for an algorithm that accumulates in float32.
++        _check(api.cudnnSetConvolutionMathType(self.conv, FMA_MATH), "the math type", planning=True)
+         found, listed = ctypes.c_int(), (Perf * LISTED)()
+         if problem.transposed:
+             order = (handle, self.w, self.x, self.conv, self.out)
+@@ -139,10 +136,6 @@
+         if problem.transposed and problem.dtype is f32:
+             # The nonfused Winograd transform exceeded the FP32 error bound on Hopper.
+             usable = [entry for entry in usable if entry.algo != BWD_DATA_WINOGRAD_NONFUSED]
+-        if problem.values is not problem.dtype:
+-            # An FFT or Winograd transform's values are no half type's, so TF32 rounds them: 0.03 off on GH200.
+-            products = BWD_DATA_PRODUCTS if problem.transposed else FWD_PRODUCTS
+-            usable = [entry for entry in usable if entry.algo in products]
+         if not usable:
+             for entry in listed[: found.value]:
+                 if entry.status not in UNSUPPORTED_PLAN:
+@@ -154,13 +147,7 @@
+             if problem.dtype is f16:
+                 # The zero-workspace backward-data variants can round partial sums to FP16.
+                 chosen = next((entry for entry in usable if entry.algo in BWD_DATA_FFT), chosen)
+-        if math == TENSOR_OP_MATH:
+-            _check(
+-                api.cudnnSetConvolutionMathType(self.conv, chosen.math_type),
+-                "the selected algorithm's math type",
+-                planning=True,
+-            )
+-        self.algorithm = chosen.algo
++        self.algorithm, self.milliseconds = chosen.algo, float(chosen.time)
+         nbytes = ctypes.c_size_t()
+         _check(measure(*order, self.algorithm, ctypes.byref(nbytes)), "the workspace size", planning=True)
+         self.workspace = nbytes.value
+@@ -233,6 +220,11 @@
+ 
+ 
+ _sessions = libraries.PerThread(Session)
++
++
++def milliseconds(problem: Problem) -> float:
++    """The time cuDNN measured for the algorithm of the plan of `problem`, as it made the plan."""
++    return _sessions().plan(problem).milliseconds
+ 
+ 
+ def convolve(x: Tensor, w: Tensor, out: Tensor, problem: Problem, stream: Stream) -> None:
+diff -ruN a/src/krn/lib/convolution/call.py b/src/krn/lib/convolution/call.py
+--- a/src/krn/lib/convolution/call.py	2026-12-08 03:12:54
++++ b/src/krn/lib/convolution/call.py	2026-12-08 04:11:24
+@@ -14,6 +14,7 @@
+ from ...layout import layout_of
+ from ...runtime.api import place
+ from ..candidates import Declined
++from ..constants import CONTEST_MILLISECONDS, FAR
+ from ..general import General
+ from ..lib import matmul
+ from ..tiles import launches
+@@ -128,7 +129,6 @@
+         lead = (1,) * (kept - self.rank)
+         return Problem(
+             dtype=self.x.dtype,
+-            values=self.x.dtype,
+             x=(*self.x.shape[:2], *lead, *self.x.shape[2:]),
+             w=(*self.w.shape[:2], *lead, *self.w.shape[2:]),
+             out=(self.x.shape[0], self.filters, *self.sizes[3 - kept :]),
+@@ -253,29 +253,44 @@
+ 
+ @convolved.on(NV)
+ def cudnn_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+-    """cuDNN's convolution, forward or as its backward data pass."""
++    """cuDNN's convolution, forward or as its backward data pass.
++
++    A half type's plan sums in float32 without a matrix unit, which most shapes run many times slower than float32's
++    own plan, and the contest stops at a body past its cut. So a half plan that cuDNN measured past the cut and `FAR`
++    times float32's leaves the call to `widened_plan`, where that one has the memory."""
+     _decline_unless_cudnn_reads(call, out)
++    if call.x.dtype is not T.f32 and _has_room_to_widen(call, out):
++        half, wide = (cudnn.milliseconds(problem) for problem in (call.problem, replace(call.problem, dtype=T.f32)))
++        if half > max(CONTEST_MILLISECONDS, FAR * wide):
++            raise Declined(f"cuDNN measured {half:.1f} ms for {T.name_of(call.x.dtype)} against {wide:.1f} for f32")
+     cudnn.convolve(call.x, call.w, out, call.problem, call.x.device.launch_stream())
+ 
+ 
+ @convolved.on(NV, label="widened")
+ def widened_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+-    """cuDNN's float32 convolution of a half type's operands, each widened once and the result rounded once, with FMA
+-    math: every product and partial sum is float32, where TF32's matrix units summed below it (2.8e-4 against 8.9e-6 on
+-    gold, L1_058), so a shape whose half-type algorithms are slow, or round their partial sums, runs at float32's speed.
+-    It declines when the copies would hold more than an eighth of the device's memory."""
++    """cuDNN's float32 convolution of a half type's operands, widened once, with the result rounded once.
++
++    Every product and partial sum is float32, where a matrix unit summed below it (2.8e-4 against 8.9e-6 on gold,
++    L1_058), so a shape whose half-type algorithms without one are slow, or round their partial sums, runs at
++    float32's speed. It declines when the copies would hold more than an eighth of the device's memory."""
+     if call.x.dtype not in (T.f16, T.bf16):
+         raise Declined("only a half type widens to float32")
+     _decline_unless_cudnn_reads(call, out)
+     device = call.x.device
+-    if 4 * sum(prod(tensor.shape) for tensor in (call.x, call.w, out)) > (device.adapter.memory.total or 0) // 8:
++    if not _has_room_to_widen(call, out):
+         raise Declined("the float32 copies would hold more than an eighth of the device's memory")
+     x, w, wide = (device._empty(T.f32, *tensor.shape) for tensor in (call.x, call.w, out))
+     with device:
+         for source, target in ((call.x, x), (call.w, w)):
+             converted(source.reshape(-1), target.reshape(-1))
+-        cudnn.convolve(x, w, wide, replace(call.problem, dtype=T.f32, values=T.f32), device.launch_stream())
++        cudnn.convolve(x, w, wide, replace(call.problem, dtype=T.f32), device.launch_stream())
+         converted(wide.reshape(-1), out.reshape(-1))
++
++
++def _has_room_to_widen[E: T.fp](call: Call[E], out: Tensor[E]) -> bool:
++    """Whether float32 copies of the call's tensors fit an eighth of the device's memory."""
++    copies = 4 * sum(prod(tensor.shape) for tensor in (call.x, call.w, out))
++    return copies <= (call.x.device.adapter.memory.total or 0) // 8
+ 
+ 
+ def _decline_unless_cudnn_reads[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
+diff -ruN a/src/krn/lib/convolution/problem.py b/src/krn/lib/convolution/problem.py
+--- a/src/krn/lib/convolution/problem.py	2026-12-08 03:12:54
++++ b/src/krn/lib/convolution/problem.py	2026-12-08 04:11:24
+@@ -4,13 +4,10 @@
+ 
+ @value
+ class Problem:
+-    """One convolution as a vendor library reads it: the element type, the type every operand value is exact in, the
+-    shapes of the input, the weight and the output, the window on each spatial axis, the groups, and whether it is the
+-    transpose (a backward data pass). The values are narrower than the element type when a half type was widened to
+-    float32, so a matrix unit's rounding to TF32 keeps them exact."""
++    """One convolution as a vendor library reads it: the element type, the shapes of the input, the weight and the
++    output, the window on each spatial axis, the groups, and whether it is the transpose (a backward data pass)."""
+ 
+     dtype: type[FloatingPoint]
+-    values: type[FloatingPoint]
+     x: tuple[int, ...]
+     w: tuple[int, ...]
+     out: tuple[int, ...]

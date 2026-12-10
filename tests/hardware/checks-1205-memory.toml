@@ -1,0 +1,14 @@
+# Board 9's killed L1_004 cell (100,000² in float32) with between-replicates.diff in a scratch copy, and its peak.
+name = "krn-check-1205-memory"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-memory-fix"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1205/memory-fix"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1205/memory-fix && k=${LOCALDIR:-/tmp}/krn-memory && rm -rf $k && mkdir -p $k $o && rm -f $o/* && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && cd $k && patch -p1 -s < tests/hardware/between-replicates.diff && export PYTHONPATH=tests/bench/harness/src:src:. && t="" && { [ -x /usr/bin/time ] && t="/usr/bin/time -v" || true; } && $t timeout -k 10 1500 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "L1_004_matrix_vector_matmul and float32" --bench-languages krn --timeout 600 -q -W ignore --bench-compile-seconds 300 --bench-json $o/ --bench-session check1205:krn:1:0 > $o/pytest.log 2>&1; echo "pytest_exit=$?" >> $o/pytest.log; cg=$(grep -m1 ":memory:" /proc/self/cgroup | cut -d: -f3); [ -n "$cg" ] || cg=$(head -1 /proc/self/cgroup | cut -d: -f3); for f in memory.memsw.max_usage_in_bytes memory.max_usage_in_bytes memory.peak; do for r in /sys/fs/cgroup/memory /sys/fs/cgroup; do [ -r $r$cg/$f ] && echo "PEAK $r$cg/$f $(cat $r$cg/$f)"; done; done >> $o/pytest.log; grep -E "PEAK|Maximum resident|pytest_exit|passed|failed" $o/pytest.log' '''

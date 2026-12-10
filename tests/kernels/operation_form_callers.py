@@ -4,7 +4,7 @@ from krn import types as T
 
 @kernel
 def scalar_tanh(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.tanh(x[i], method="precise")
 
 
@@ -21,7 +21,7 @@ def tensor_tanh(x: Matrix[T.f32]) -> None:
 
 @kernel
 def scalar_atanh(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.atanh(x[i])
 
 
@@ -33,13 +33,13 @@ def tile_atanh(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 
 @kernel
 def scalar_copysign(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.copysign(x[i], y[i])
 
 
 @kernel
 def scalar_copysign_literal(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.copysign(-1.0, x[i])
 
 
@@ -57,7 +57,7 @@ def tile_copysign_literal(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 
 @kernel
 def scalar_atan2(y: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         out[i] = math.atan2(y[i], x[i])
 
 

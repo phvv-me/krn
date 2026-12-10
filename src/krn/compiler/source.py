@@ -9,7 +9,9 @@ import sysconfig
 import threading
 import time
 from collections import ChainMap, Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import is_dataclass
 from enum import Enum, StrEnum, auto
 from functools import cache, cached_property
@@ -253,17 +255,30 @@ class FieldDef:
 
     @property
     def is_const(self) -> bool:
-        return isinstance(self.annotation, ast.Subscript) and ast.unparse(self.annotation.value).endswith("Const")
+        """Whether the field folds into the kernel at capture rather than travelling with the launch.
+
+        A bool, a mode (`Literal[0, 1, 2]`, a field whose type lists its values), a number type (`type[F]`) and an
+        optional value (`int | None`) fold. In a struct of settings every field folds (`StructDef.folds`); elsewhere
+        another field is a runtime value, and an int of them is keyed by value where a constant place reads it.
+        """
+        match self.annotation:
+            case ast.Name(id="bool"):
+                return True
+            case ast.Subscript(value=ast.Name(id="type" | "Literal" | "L") | ast.Attribute(attr="Literal" | "L")):
+                return True
+            case ast.BinOp(op=ast.BitOr()):
+                return "None" in ast.unparse(self.annotation)
+        return False
 
     @property
     def is_bool(self) -> bool:
-        """Whether a `Const[bool]` field, which takes a bool and no number."""
-        return isinstance(self.annotation, ast.Subscript) and ast.unparse(self.annotation.slice) == "bool"
+        """Whether a bool field, which takes a bool and no number."""
+        return isinstance(self.annotation, ast.Name) and self.annotation.id == "bool"
 
     @property
     def is_float(self) -> bool:
-        """Whether a `Const[float]` field, the one kind of constant that is not an integer."""
-        return isinstance(self.annotation, ast.Subscript) and ast.unparse(self.annotation.slice) == "float"
+        """Whether a float field, which takes a float or an int a float holds exactly."""
+        return ast.unparse(self.annotation) in ("float", "float | None")
 
 
 @node
@@ -276,6 +291,16 @@ class StructDef:
     span: Span
     base: StructDef | None = None
     own: tuple[ast.FunctionDef, ...] = ()
+
+    def folds(self, field: FieldDef) -> bool:
+        """Whether `field` folds into the kernel at capture: a mode of its own (`FieldDef.is_const`), or any field of a
+        struct that holds settings only, numbers and number types, since such a struct configures a kernel rather than
+        carrying its data (`holds_settings` in `frontend/records.py` decides the same at launch)."""
+        settings = all(
+            f.is_const or (isinstance(f.annotation, ast.Name) and f.annotation.id in ("int", "float"))
+            for f in self.fields
+        )
+        return field.is_const or settings
 
     def defining(self, method: ast.FunctionDef) -> StructDef | None:
         """The class of this chain whose own body defines `method`, this class first, or None if none does."""
@@ -315,6 +340,14 @@ def slice_args(subscript: ast.expr) -> list[ast.expr]:
 PARSED: dict[tuple[Path, str], Module] = {}
 UNCHANGED: dict[str, tuple[tuple[int, int, int, int], Module]] = {}
 SETTLED_NS = 2_000_000_000
+_CAPTURE_READS: ContextVar[dict[Path, Module | None] | None] = ContextVar("capture_source_reads", default=None)
+
+
+@contextmanager
+def capture_sources() -> Generator[None]:
+    """Read each source file once during a capture. A later capture checks the filesystem again."""
+    with _CAPTURE_READS.set({}):
+        yield
 
 
 def _text(path: Path) -> tuple[Path, str] | None:
@@ -496,6 +529,16 @@ class Module:
 
     @classmethod
     def find(cls, path: Path) -> Module | None:
+        """The parsed module at this path, consistent across lookups in a single capture."""
+        reads = _CAPTURE_READS.get()
+        if reads is None:
+            return cls._from_file(path)
+        if path not in reads:
+            reads[path] = cls._from_file(path)
+        return reads[path]
+
+    @classmethod
+    def _from_file(cls, path: Path) -> Module | None:
         """The module at `path` as its text is now, or None when neither the file nor linecache has the text. A parse is
         reused while the text is unchanged, so an edit made in a running process reaches the next capture. A file is not
         read again while its inode, size and times are those of its last read, when that read found it `SETTLED_NS`
@@ -524,6 +567,9 @@ class Module:
         return Span.of(self.file, node)
 
     def lookup(self, name: str) -> tuple[Module, FuncOrClass] | None:
+        """The definition `name` reaches from this file.
+
+        A struct declared in any file stands for a name this file leaves free, never for one of its own type aliases."""
         if name in self.defs:
             found = self.defs[name]
             return None if host_declaration(Path(self.file), found) else (self, found)
@@ -531,7 +577,7 @@ class Module:
             file, original = self.imports[name]
             sibling = Module.find(file)
             return sibling.lookup(original) if sibling is not None else None
-        value = self.known(name) or declared_struct(name)
+        value = self.known(name) or (None if name in self.aliases else declared_struct(name))
         if isinstance(value, FunctionType):
             file = _source_file(value)
             module = Module.find(Path(file)) if file is not None else None
@@ -684,18 +730,6 @@ class Module:
             case ast.Attribute(value=base, attr=attr) if (head := self.sketch(base)) is not None:
                 return plain(getattr(head, attr, None))
         return None
-
-    def is_const(self, node: ast.expr | None) -> bool:
-        """Whether an annotation is `Const[...]`, written inline or as a string."""
-        match node:
-            case ast.Constant(value=str() as text):
-                try:
-                    return self.is_const(ast.parse(text, mode="eval").body)
-                except SyntaxError:
-                    return False
-            case ast.Subscript(value=head):
-                return getattr(self.sketch(head), "__name__", None) == "Const"
-        return False
 
     def evaluate(self, node: ast.expr) -> Sketch | None:
         """A compile-time value built from literals and `krn` names only: `T.fp.emax(8)`, `T.uint[T.L[3]]`."""

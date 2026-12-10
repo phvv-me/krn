@@ -17,31 +17,33 @@ import logging
 import numpy as np
 
 import krn
-from krn import Vector, host, items, kernel
+from krn import host, items, kernel
 from krn import types as T
 
 log = logging.getLogger("811_launch_taskgroup_catches_device_failures")
 
 
 @kernel
-def double_positive(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def double_positive(x, out) -> None:
+    for i in items(out):
         if x[i] < 0.0:
             raise ValueError(f"negative input {x[i]:g}")
         out[i] = 2.0 * x[i]
 
 
 async def batch(device: host.Device, x: krn.Tensor, out: krn.Tensor) -> None:
-    """One batch on its own stream: the launch fails when the stream is awaited at the end of the block."""
-    async with device.stream():
-        double_positive[device](x, out)
+    with device:
+        """One batch on its own stream: the launch fails when the stream is awaited at the end of the block."""
+        async with device.stream():
+            double_positive(x, out)
 
 
 async def two_launches(device: host.Device, x: krn.Tensor, y: krn.Tensor) -> None:
-    """Two launches, both failing: the synchronize of the task raises their failures together."""
-    double_positive[device](x, krn.zeros(2, dtype=T.f32, device=device))
-    double_positive[device](y, krn.zeros(2, dtype=T.f32, device=device))
-    device.sync()
+    with device:
+        """Two launches, both failing: the synchronize of the task raises their failures together."""
+        double_positive(x, krn.zeros(2, dtype=T.f32))
+        double_positive(y, krn.zeros(2, dtype=T.f32))
+        device.sync()
 
 
 def leaves(group: BaseExceptionGroup) -> list[BaseException]:

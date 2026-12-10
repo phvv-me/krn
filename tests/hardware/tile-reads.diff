@@ -1,0 +1,336 @@
+--- a/src/krn/_internals/il/passes/tiles.py
++++ b/src/krn/_internals/il/passes/tiles.py
+@@ -725,8 +725,11 @@
+         fence, order = False, ()
+         if isinstance(op, ops.TileLoad):
+             safe, fence = self._load_safe(site, roots, in_place)
+-            # a load marked `ahead` that fits a thread's registers is issued where it is written, not at its reader
+-            ahead = dict(op.attrs).get("ahead", False) and in_place and self.dist(value).registers <= MAX_REGISTERS
++            # a load marked `ahead`, or one that several loops read, that fits a thread's registers is issued where it
++            # is written, not at each reader: a line's two folds then read it once (a layer norm's took two reads)
++            ahead = (dict(op.attrs).get("ahead", False) or len(roots) > 1) and (
++                in_place and self.dist(value).registers <= MAX_REGISTERS
++            )
+             order = self.transposed(op, roots, in_place=in_place) if not gather else ()
+             if safe and not gather and not ahead and not order:
+                 return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
+@@ -819,9 +822,9 @@
+             case ops.TileLoad():
+                 pointer = self.made(op.view).ptr.type
+                 return not (isinstance(pointer, PtrType) and pointer.space is Space.SHARED)
+-            case ops.TileReduce():
++            case ops.TileReduce() | ops.TileOnline():
+                 return self.invalid.get(op.x.id, False)
+-            case ops.Fill() | ops.Arange() | ops.TileOnline() | ops.Pad():
++            case ops.Fill() | ops.Arange() | ops.Pad():
+                 return False
+         return any(self.invalid.get(v.id, False) for v in op.operands() if _is_tile(v))
+ 
+@@ -1370,11 +1373,16 @@
+                     self.bind(result, total)
+                 return
+             out = _tile(op.results[0]).shape
+-            homes = [Table(self.local(_tile(r).dtype, prod(out)), None, out) for r in op.results]
++            # a row past the tensor's folds nothing, so its maximum is -inf: its validity masks the checks that read it
++            valids = self.local(U1, prod(out)) if self.plan.invalid[op.results[0].id] else None
++            homes = [Table(self.local(_tile(r).dtype, prod(out)), valids, out) for r in op.results]
+ 
+             def row(q: Value) -> None:
+-                for home, total in zip(homes, self.online_fold(op, self.unravel(q, out)), strict=True):
++                coords = self.unravel(q, out)
++                for home, total in zip(homes, self.online_fold(op, coords), strict=True):
+                     b.store(home.values, q, total)
++                if valids is not None:
++                    b.store(valids, q, self.logical_valid(op, coords) or self.true())
+ 
+             self.serial(prod(out), row)
+             for result, home in zip(op.results, homes, strict=True):
+@@ -1857,15 +1865,18 @@
+ 
+         self.serial(prod(out), row)
+ 
+-    def logical_valid(self, op: ops.TileReduce, out: tuple[Value, ...]) -> Value | None:
++    def logical_valid(self, op: ops.TileReduce | ops.TileOnline, out: tuple[Value, ...]) -> Value | None:
+         """Whether the output element at `out` is a row of the tensor."""
+-        skip = 1 if op.keepdims else 0
++        skip = 1 if len(out) == len(_tile(op.x).shape) else 0
+         return self.row_valid(op.x, (*out[: op.axis], self.const(0, INDEX), *out[op.axis + skip :]), op.axis)
+ 
+     def row_valid(self, value: Value, coords: tuple[Value, ...], axis: int) -> Value | None:
+-        """The bounds of the loads under `value`, at `coords`, on every axis but `axis` (None: nothing bounds it)."""
++        """The bounds of the loads under `value`, at `coords`, on every axis but `axis` (None: nothing bounds it).
++
++        A value kept in a home has the bounds of the loads it was computed from: a log softmax's line, held in registers
++        because three loops read it, lost its rows' bounds and raised on the padded rows of a tile of 4 by 8."""
+         site = self.plan.producer.get(value.id)
+-        if not _is_tile(value) or site is None or value.id in self.homes:
++        if not _is_tile(value) or site is None:
+             return None
+         op = site.op
+         with self.builder.at(op.span):
+@@ -1924,6 +1935,8 @@
+         counting = fold.kind is CombineOp.COUNT
+         combining = CombineOp.ADD if counting else fold.kind
+         dtype = I32 if counting else accumulator(tile.dtype, fold.kind)
++        if counting and (counted := self.counted(fold, out)) is not None:
++            return self.finished(fold, out, counted, dtype)
+         frame_dist = self.plan.dist(fold.x, op)
+         lanes = self.plan.fold_lanes(op)
+         pin = self.plan.pin(op)
+@@ -2097,10 +2110,80 @@
+             scope = CollectiveScope.BLOCK if lanes >= self.threads else CollectiveScope.GROUP
+             partial, total = total, b.value(total.type)
+             b.emit(ops.Reduce.of(combining, partial, scope, results=(total,), attrs=PINNED))
++        return self.finished(fold, out, total, dtype)
++
++    def finished(self, fold: _Fold, out: tuple[Value, ...], total: Value, dtype: Dtype) -> Value:
++        """The folded `total` combined with the fold's starting value where it has one, as the fold's result type."""
+         if fold.acc is not None:
+-            total = combine(b, combining, self.typed_cast(self.element(fold.acc, out).value, dtype), total)
++            combining = CombineOp.ADD if fold.kind is CombineOp.COUNT else fold.kind
++            start = self.typed_cast(self.element(fold.acc, out).value, dtype)
++            total = combine(self.builder, combining, start, total)
+         return total if fold.result == dtype else self.cast(total, fold.result)
++
++    def counted(self, fold: _Fold, out: tuple[Value, ...]) -> Value | None:
++        """The valid elements a count folds along its one axis, read from the bounds of the one load that decides them,
++        or None where another tile does: a mean of a loaded line divides by what the bounds leave of it, with no fold.
++
++        An operand of extent 1 on that axis, such as a broadcast mean, adds only its row's validity, so each of a layer
++        norm's three means counts from the bounds of the line it loaded (six of its twelve barriers were counts)."""
++        tile = _tile(fold.x)
++        axis = fold.axes[0]
++        loads = self.bounding_loads(fold.x, axis) if len(fold.axes) == 1 else None
++        if loads is None or len(loads) > 1 or any(_tile(load.results[0]).shape != tile.shape for load in loads):
++            return None
++        along = [[a for a, squeezed in enumerate(load.squeezed) if not squeezed][axis] for load in loads]
++        if not all(self.nonnegative(load.starts[a]) for load, a in zip(loads, along, strict=True)):
++            return None
++        extent, b = tile.shape[axis], self.builder
++        coords = tuple(self.const(0, INDEX) if slot is None else slot for slot in fold.slots(out, len(tile.shape)))
++        self.notes.append(
++            Decision(
++                "tiles",
++                fold_name(fold.kind, fold.along, tile.shape),
++                f"extent {extent} counted from the bounds of its load: no fold",
++                fold.op.span,
++            )
++        )
++        with b.at(fold.op.span):
++            rows, count = self.row_valid(fold.x, coords, axis), self.const(extent, I32)
++            for load, a in zip(loads, along, strict=True):
++                made, start = self.plan.made(load.view), load.starts[a]
++                rows = self.conjoin(rows, *self.cells(made, load, coords, a)[1])
++                if load.bounds[a] is None and self.known_inside(start, extent, made.extents[a]):
++                    continue
++                end = self.index64(made.extents[a])
++                if (stop := load.bounds[a]) is not None:
++                    end = combine(b, CombineOp.MIN, end, self.index64(stop))
++                left = self.arith(Arith.SUB, end, self.index64(start))
++                within = combine(b, CombineOp.MIN, left, self.const(extent, I64))
++                count = self.cast(combine(b, CombineOp.MAX, within, self.const(0, I64)), I32)
++            return count if rows is None else b.select(rows, count, self.const(0, I32))
+ 
++    def bounding_loads(self, value: Value, axis: int) -> list[ops.TileLoad] | None:
++        """The loads whose bounds alone decide which elements of `value` are valid along `axis`: none where every one
++        is, or where `value` has extent 1 there and so adds only its row's validity; None where another tile decides."""
++        tile = _tile(value)
++        if tile.shape[axis] == 1 or not self.plan.invalid.get(value.id, False):
++            return []
++        site = self.plan.producer.get(value.id)
++        op = None if site is None else site.op
++        if isinstance(op, ops.TileLoad):
++            return [op]
++        if isinstance(op, ops.Broadcast):
++            operands = [op.x]
++        elif isinstance(op, ELEMENTWISE):
++            operands = [v for v in op.operands() if _is_tile(v)]
++        else:
++            return None
++        found: list[ops.TileLoad] = []
++        for operand in operands:
++            here = axis - (len(tile.shape) - len(_tile(operand).shape))
++            inner = [] if here < 0 else self.bounding_loads(operand, here)
++            if inner is None:
++                return None
++            found += [load for load in inner if all(load is not seen for seen in found)]
++        return found
++
+     def fold_run(self, fold: _Fold, loads: tuple[ops.TileLoad, ...]) -> int:
+         """The consecutive elements one access of a fold reads, 1 for one at a time: the widest vector of the target
+         that divides a row, where the fold computes each element from global tensors of whole-byte numbers and reduces
+@@ -2299,16 +2382,19 @@
+         return self.arith(Arith.ADD, self.arith(Arith.MUL, register, self.const(dist.lanes, INDEX)), lane)
+ 
+     def unravel(self, position: Value, shape: Sequence[int], order: Sequence[int] = ()) -> tuple[Value, ...]:
+-        """The coordinates of the row-major `position` in a tile of `shape`.
++        """The coordinates of the row-major `position` of an element of a tile of `shape`.
+ 
+-        Its axes are taken in `order` when one is given."""
++        Its axes are taken in `order` when one is given. The position lies inside the tile, so the axes before the last
++        one above 1 are 0 and that axis is the position: a line's tile of 1 by 10,240 divides nothing an element."""
+         if order:
+             found = self.unravel(position, tuple(shape[a] for a in order))
+             return tuple(found[order.index(axis)] for axis in range(len(shape)))
+         found = []
+-        for extent in reversed(shape[1:]):
+-            found.append(self.arith(Arith.MOD, position, self.const(extent, INDEX)))
+-            position = self.arith(Arith.DIV, position, self.const(extent, INDEX))
++        for axis in range(len(shape) - 1, 0, -1):
++            if prod(shape[:axis]) == 1:
++                return (*[self.const(0, INDEX)] * axis, position, *reversed(found))
++            found.append(self.arith(Arith.MOD, position, self.const(shape[axis], INDEX)))
++            position = self.arith(Arith.DIV, position, self.const(shape[axis], INDEX))
+         found.append(position)
+         return tuple(reversed(found))
+ 
+--- a/src/krn/_internals/il/passes/pairs.py
++++ b/src/krn/_internals/il/passes/pairs.py
+@@ -1,5 +1,6 @@
+ from collections.abc import Mapping
+ from dataclasses import replace
++from math import prod
+ 
+ from krn._internals.dataclass import node
+ from krn.compiler.contract import ReductionOrder
+@@ -22,11 +23,13 @@
+     Op,
+     Select,
+     TileFold,
++    TileLoad,
+     TileOnline,
+     TileReduce,
+     Unary,
+ )
+ from ..regions import Decision, Kernel, Region, uses
++from ..size import MAX_REGISTERS
+ from ..types import TileType, Type
+ from ..values import Value
+ 
+@@ -58,7 +61,7 @@
+ 
+     def run(self, kernel: Kernel, context: Context) -> Kernel:
+         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
+-        rewrite = _Rewrite(uses(kernel), order)
++        rewrite = _Rewrite(uses(kernel), order, context.threads)
+         body = rewrite.region(kernel.body)
+         if not rewrite.decisions:
+             return kernel
+@@ -69,17 +72,24 @@
+     """One walk over the regions of a kernel: each region's pairs are replaced (under a routine order), and the
+     decisions say what was done or kept."""
+ 
+-    def __init__(self, uses_of: dict[Value, list[Op]], order: ReductionOrder) -> None:
++    def __init__(self, uses_of: dict[Value, list[Op]], order: ReductionOrder, threads: int) -> None:
+         self.uses = uses_of
+         self.order = order
++        self.threads = threads
+         self.decisions: list[Decision] = []
+ 
+     def region(self, region: Region) -> Region:
+         region = self._chained(self._counted(region))
+-        found = _Matcher(region, self.uses).pairs()
++        matcher = _Matcher(region, self.uses)
++        found = matcher.pairs()
+         if self.order is not ReductionOrder.ROUTINE:
+-            self.decisions.extend(self._kept(pair) for pair in found)
++            fixed = f"the {self.order} order of the contract fixes how each reduction folds, and one pass reorders them"
++            self.decisions.extend(self._kept(pair, fixed) for pair in found)
+             found = []
++        held = [pair for pair in found if matcher.held(pair.first, self.threads)]
++        why = "its operand is a loaded line a thread's registers hold, which the second pass reads again for free"
++        self.decisions.extend(self._kept(pair, why) for pair in held)
++        found = [pair for pair in found if pair not in held]
+         self.decisions.extend(self._made(pair) for pair in found)
+         online: dict[Op, _Pair] = {pair.first: pair for pair in found}
+         gone: set[Op] = {pair.second for pair in found} | {drop for pair in found for drop in pair.drops}
+@@ -155,13 +165,9 @@
+         kind = FoldKind(outer.op.value)
+         return TileFold((kind,), (inner.x,), tuple(sorted((inner.axis, moved))), results=outer.results, span=outer.span)
+ 
+-    def _kept(self, pair: _Pair) -> Decision:
+-        return Decision(
+-            "pairs",
+-            f"kept two passes: {pair.kind}",
+-            f"the {self.order} order of the contract fixes how each reduction folds, and one pass reorders them",
+-            pair.second.span,
+-        )
++    @staticmethod
++    def _kept(pair: _Pair, why: str) -> Decision:
++        return Decision("pairs", f"kept two passes: {pair.kind}", why, pair.second.span)
+ 
+     @staticmethod
+     def _made(pair: _Pair) -> Decision:
+@@ -246,6 +252,21 @@
+         alone = self.uses.get(first.results[0], []) == [mean]
+         return _Pair(OnlineKind.MOMENTS, first, second, mean.results[0], (mean,), keeps=not alone)
+ 
++    def held(self, first: TileReduce, threads: int) -> bool:
++        """Whether the operand of the pair that starts with `first` is a loaded line a thread's registers hold.
++
++        The tiles pass keeps such a load where it is read, so a second pass reads it for free, where one pass takes an
++        exponential (or a division) more an element and rounds as two passes do not."""
++        tile, made = first.x.type, self.defs.get(first.x)
++        if isinstance(made, Cast):
++            made = self.defs.get(made.x)
++        return (
++            isinstance(made, TileLoad)
++            and isinstance(tile, TileType)
++            and first.axis == len(tile.shape) - 1
++            and -(-prod(tile.shape) // threads) <= MAX_REGISTERS
++        )
++
+     def _through(self, value: Value) -> Value:
+         """The value a broadcast stretches, or the value itself."""
+         op = self.defs.get(value)
+--- a/src/krn/compiler/capture.py
++++ b/src/krn/compiler/capture.py
+@@ -7799,19 +7799,21 @@
+         axis %= rank
+         element = element_dtype(base.type)
+         operand = self.convert(self.normalizing_accumulator(element, name, node), base, node)
++        if not isinstance(operand, Var):
++            operand = self.held_tile(operand, "line")
++            self.note_whole(operand, base)
++            self.note_opening(operand, base)
+ 
+         def total(x: Expr, keep: bool) -> Expr:
+             return self.reduce(Reduction.SUM, x, axis, keep, node)
+ 
+-        def shifted(top: Expr) -> Expr:
+-            """e^(x - max), the stable exponent shared by softmax and log_softmax."""
+-            return self.math(Fn.EXP, [self.binary(Op.SUB, operand, top, node)], node)
+-
+         top = self.row_maximum(operand, axis, node, name)
++        shifted = self.math(Fn.EXP, [self.binary(Op.SUB, operand, top, node)], node)
+         if name == "softmax":
+-            value = self.binary(Op.DIV, shifted(top), total(shifted(top), True), node)
++            weights = self.held_tile(shifted, "weights")
++            value = self.binary(Op.DIV, weights, total(weights, True), node)
+         else:
+-            logsum = self.math(Fn.LOG, [total(shifted(top), True)], node)
++            logsum = self.math(Fn.LOG, [total(shifted, True)], node)
+             value = self.binary(Op.SUB, self.binary(Op.SUB, operand, top, node), logsum, node)
+         return self.convert(element, value, node)
+ 
+@@ -7827,11 +7829,17 @@
+     def held_maximum(self, top: Expr, name: str) -> Expr:
+         """The maximum `top` of a normalizing reduction, held in a variable. Its failures are masked raises over the
+         logical rows (see `Checks.normalizing`), emitted before the exponentials read the maximum."""
+-        held = Var(top.type, self.fresh("maximum"), span=top.span)
+-        self.tiles[held.name] = held
+-        self.out.append(TileAssign(held, top, span=top.span))
++        held = self.held_tile(top, "maximum")
+         for check in Checks(held).normalizing(name):
+             self.out.append(self.failure(check, top.span))
++        return held
++
++    def held_tile(self, value: Expr, name: str) -> Var:
++        """`value` in a tile variable of its own, so a step that reads it several times computes it once, as Python
++        evaluates a receiver once: a slice passed on unnamed was read again at each of a log softmax's three reads."""
++        held = Var(value.type, self.fresh(name), span=value.span)
++        self.tiles[held.name] = held
++        self.out.append(TileAssign(held, value, span=value.span))
+         return held
+ 
+     def reduce(

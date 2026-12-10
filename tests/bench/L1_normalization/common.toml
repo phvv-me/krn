@@ -1,7 +1,9 @@
+operation = "Normalization"
 # KernelBench level 1, the normalizations but LayerNorm, which has a folder of its own with every language. Every
 # kind is (x - center) / (reduce(|x - center| ** p) + eps) ** (1 / p) over a set of axes, and a problem names what is
 # its own in `params`: `axes` (or `groups`, the groups its channels split in, each a line with the later axes),
 # `center` (the mean, else none), `p` (2 unless stated), `mean` (a mean unless false, then a sum) and `eps`.
+decade_axes = ["batch"]
 kernelbench_level = 1
 seed = 20261111
 
@@ -16,9 +18,8 @@ unit = "FLOP"
 
 # KernelBench level 1, problem 33: batch normalization in training mode of a float32 input of 64 x 64 x 512 x 512, with
 # the default unit scale and zero shift, eps 1e-5 and the biased variance. KernelBench draws torch.rand (0 to 1); this
-# folder draws -1 to 1. Each channel is normalized over its batch and spatial axes, so a sampled check cannot compute
-# it: mid and kb check the whole output where it fits kbench's memory budget and are timed only past it, and small
-# checks every element against the full normalization.
+# folder draws -1 to 1. The reference computes statistics over the full batch and spatial axes for each channel.
+# Above the host-memory budget it retains only the selected output rows.
 [problems.L1_033_batch_norm]
 title = "Batch normalization"
 kernelbench_id = 33
@@ -26,6 +27,7 @@ topics = ["normalization", "reduction"]
 sizes.kb = { batch = 64, features = 64, dim1 = 512, dim2 = 512 }
 sizes.mid = { batch = 8, features = 64, dim1 = 512, dim2 = 512 }
 sizes.small = { batch = 3, features = 2, dim1 = 5, dim2 = 7 }
+check = { batch = "batch", full_inputs = true, samples = 4 }
 inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
 tolerance = { rtol = 0.0001, atol = 1e-06 }
 work = { ops = "5 * batch * features * dim1 * dim2", bytes = "12 * batch * features * dim1 * dim2" }
@@ -46,7 +48,7 @@ check = { batch = "batch" }
 inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
 tolerance = { rtol = 0.0001, atol = 1e-06 }
 work = { ops = "5 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "krn_library", "torch", "torch_compile"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
 params = { kind = "instance", axes = [2, 3], center = true, eps = 1e-05 }
 
 # KernelBench level 1, problem 35: group normalization of a float32 input of 112 x 64 x 512 x 512 into 8 groups of 8 channels,
@@ -65,7 +67,7 @@ check = { batch = "batch" }
 inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
 tolerance = { rtol = 0.0001, atol = 1e-06 }
 work = { ops = "5 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "krn_library", "torch", "torch_compile"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
 params = { kind = "group", groups = 8, center = true, eps = 1e-05 }
 
 # KernelBench level 1, problem 36: RMS normalization over the feature axis, x / sqrt(mean of x^2 over features + 1e-5),
@@ -81,15 +83,14 @@ check = { batch = "batch" }
 inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
 tolerance = { rtol = 0.0001, atol = 1e-06 }
 work = { ops = "3 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "krn_library", "torch", "torch_compile"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
 params = { kind = "rms", axes = [1], eps = 1e-05 }
 
 # KernelBench level 1, problem 37: the Frobenius norm normalization, x / sqrt(sum of x squared over every element), of a
 # float32 input of 112 x 64 x 512 x 512 at KernelBench's size. That is 7.5 GB per tensor, more than a card holds beside
 # its output, so kb takes a quarter of the batch (28 of 112) and mid takes half of kb's. KernelBench draws torch.rand (0
-# to 1); this folder draws -1 to 1. The norm is a whole-tensor reduction, so a sampled check cannot compute it: mid and
-# kb check the whole output where it fits kbench's memory budget and are timed only past it, and small checks every
-# element against the full normalization.
+# to 1); this folder draws -1 to 1. The reference accumulates the squared norm of every input row in float64,
+# retaining only the selected output rows when the whole reference exceeds the host-memory budget.
 [problems.L1_037_frobenius_norm]
 title = "Frobenius norm normalization"
 kernelbench_id = 37
@@ -97,15 +98,17 @@ topics = ["normalization", "reduction", "atomics"]
 sizes.kb = { batch = 28, features = 64, dim1 = 512, dim2 = 512 }
 sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
 sizes.small = { batch = 3, features = 2, dim1 = 5, dim2 = 7 }
+check = { batch = "batch", full_inputs = true, samples = 4 }
 inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
 tolerance = { rtol = 0.001, atol = 1e-05 }
 work = { ops = "3 * batch * features * dim1 * dim2", bytes = "12 * batch * features * dim1 * dim2" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "krn_library", "torch", "torch_compile"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
 params = { kind = "frobenius", axes = [0, 1, 2, 3], mean = false }
 
 # KernelBench level 1, problem 38: L1 normalization, x / mean of |x| over dimension 1, of float32 input of 32768 by 65535.
 # KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
 [problems.L1_038_l1_norm]
+case_label = "Mean-absolute normalization (KernelBench L1Norm)"
 title = "L1 normalization"
 kernelbench_id = 38
 topics = ["normalization", "reduction"]
@@ -116,7 +119,7 @@ check = { batch = "batch" }
 inputs.x = { shape = ["batch", "dim"] }
 tolerance = { rtol = 0.0001, atol = 1e-06 }
 work = { ops = "4 * batch * dim", bytes = "8 * batch * dim" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "krn_library", "torch", "torch_compile"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
 params = { kind = "l1", axes = [1], p = 1 }
 
 # KernelBench level 1, problem 39: L2 normalization, x / the L2 norm over dimension 1, of float32 input of 32768 by 65535.
@@ -132,7 +135,20 @@ check = { batch = "batch" }
 inputs.x = { shape = ["batch", "dim"] }
 tolerance = { rtol = 0.0001, atol = 1e-06 }
 work = { ops = "4 * batch * dim", bytes = "8 * batch * dim" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "krn_library", "torch", "torch_compile"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch", "torch_compile"] }
 params = { kind = "l2", axes = [1], mean = false }
 
 
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/la/lines/*.py",
+    "../../../src/krn/math/core/rms.py",
+    "../../../src/krn/math/core/rsqrt.py",
+]

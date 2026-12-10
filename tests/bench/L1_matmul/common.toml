@@ -1,6 +1,7 @@
+operation = "Matrix multiplication"
 # KernelBench level 1, C = A @ B for float32 operands. A may carry leading axes (10, 11), both a batch axis (3), B may
 # be a vector (4). `params`: `triangle` keeps a triangle of C (14, 15), `diagonal` gives A as its diagonal (12),
-# `scalar` multiplies A by a number (5). Operands are uniform on -1 to 1, so no version can skip half the work.
+# `scalar` multiplies A by a number (5). The structured cases form symmetric or triangular operands before timing.
 kernelbench_level = 1
 seed = 20261111
 
@@ -9,6 +10,12 @@ dtype = "float32"
 distribution = "uniform"
 low = -1.0
 high = 1.0
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn", "nvmath"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 
 [work]
 unit = "FLOP"
@@ -34,10 +41,11 @@ source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://doc
 path = "examples/linalg/advanced/matmul/example04_stateful_torch.py (plan and execute) and example30_torch_inplace.py (c as the inplace output)"
 revision = "bb27be436099b36559bae15a307c94d76b12e902"
 license = "Apache-2.0"
-adapted = "Matmul(a, b, c) on torch CUDA tensors with c as the inplace output and beta 0.0, planned once before the timed call, execute() alone timed; leading axes of A folded into its rows, a vector B as a column, a batch of both as cuBLASLt's batch; the triangle of 14 and 15 kept after the product; 5 (scalar) and 12 (diagonal) are no matrix product and are skipped"
+adapted = "Matmul(a, b, c) on torch CUDA tensors with c as the inplace output and beta 0.0, planned once before the timed call, execution timed; leading axes of A folded into its rows, a vector B as a column, a batch of both as cuBLASLt's batch; 14 and 15 time both the product and its in-place triangle mask; 5 (scalar) and 12 (diagonal) are no matrix product and are skipped"
 strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: exact float32, no TF32; alpha 1.0, beta 0.0; cuBLASLt reads the operands in place with no copy"
 
 [problems.L1_002_standard_matmul]
+decade_axes = ["m"]
 title = "Standard matrix multiplication"
 kernelbench_id = 2
 topics = ["matrix multiplication", "tiles"]
@@ -80,6 +88,7 @@ bytes = "4 * (m * k + k * n + m * n)"
 
 
 [problems.L1_003_batched_matmul]
+decade_axes = ["batch", "m", "k", "n"]
 title = "Batched matrix multiplication"
 kernelbench_id = 3
 topics = ["matrix multiplication", "batched"]
@@ -125,6 +134,8 @@ bytes = "4 * batch * (m * k + k * n + m * n)"
 
 
 [problems.L1_004_matrix_vector_matmul]
+operation = "Matrix-vector multiplication"
+decade_axes = ["m", "k"]
 title = "Matrix-vector multiplication"
 kernelbench_id = 4
 topics = ["matrix-vector", "reduction"]
@@ -164,6 +175,8 @@ bytes = "4 * (m * k + k + m)"
 
 
 [problems.L1_005_matrix_scalar]
+operation = "Matrix scaling"
+decade_axes = ["m", "n"]
 title = "Matrix-scalar multiplication"
 kernelbench_id = 5
 topics = ["elementwise", "matrix"]
@@ -200,6 +213,7 @@ scalar = 3.14
 
 
 [problems.L1_006_matmul_large_k]
+decade_axes = ["m", "n"]
 title = "Matrix multiplication with a large K dimension"
 kernelbench_id = 6
 topics = ["matrix multiplication", "tiles", "reduction"]
@@ -242,6 +256,7 @@ bytes = "4 * (m * k + k * n + m * n)"
 
 
 [problems.L1_007_matmul_small_k]
+decade_axes = ["m", "n"]
 title = "Matrix multiplication with a small K dimension"
 kernelbench_id = 7
 topics = ["matrix multiplication", "tiles"]
@@ -284,6 +299,7 @@ bytes = "4 * (m * k + k * n + m * n)"
 
 
 [problems.L1_008_matmul_irregular_shapes]
+decade_axes = ["m"]
 title = "Matrix multiplication with irregular shapes"
 kernelbench_id = 8
 topics = ["matrix multiplication", "tiles", "ragged edges"]
@@ -326,6 +342,7 @@ bytes = "4 * (m * k + k * n + m * n)"
 
 
 [problems.L1_009_tall_skinny_matmul]
+decade_axes = ["m", "n"]
 title = "Tall and skinny matrix multiplication"
 kernelbench_id = 9
 topics = ["matrix multiplication", "tiles"]
@@ -368,6 +385,7 @@ bytes = "4 * (m * k + k * n + m * n)"
 
 
 [problems.L1_010_3d_tensor_matrix_matmul]
+decade_axes = ["n", "m", "k", "l"]
 title = "3D tensor matrix multiplication"
 kernelbench_id = 10
 topics = ["matrix multiplication", "tiles", "flattened views"]
@@ -413,6 +431,7 @@ bytes = "4 * (n * m * k + k * l + n * m * l)"
 
 
 [problems.L1_011_4d_tensor_matrix_matmul]
+decade_axes = ["b", "i", "j", "l", "k"]
 title = "4D tensor matrix multiplication"
 kernelbench_id = 11
 topics = ["matrix multiplication", "tiles", "flattened views"]
@@ -461,6 +480,7 @@ bytes = "4 * (b * i * j * l + l * k + b * i * j * k)"
 
 
 [problems.L1_012_matmul_with_diagonal]
+decade_axes = ["n", "m"]
 title = "Matrix multiplication with a diagonal matrix"
 kernelbench_id = 12
 topics = ["matrix multiplication", "elementwise"]
@@ -503,6 +523,9 @@ diagonal = true
 
 
 [problems.L1_013_matmul_symmetric]
+params = { symmetric = true }
+input_revision = 2
+decade_axes = ["m", "k", "n"]
 title = "Matrix multiplication of symmetric matrices"
 kernelbench_id = 13
 topics = ["matrix multiplication", "tiles", "symmetry"]
@@ -514,24 +537,25 @@ n = 4096
 
 [problems.L1_013_matmul_symmetric.sizes.mid]
 m = 512
-k = 4096
-n = 4096
+k = 512
+n = 512
 
 [problems.L1_013_matmul_symmetric.sizes.small]
 m = 37
-k = 50
-n = 23
+k = 37
+n = 37
 
 [problems.L1_013_matmul_symmetric.check]
 batch = "m"
 
 [problems.L1_013_matmul_symmetric.inputs.a]
+distribution = "symmetric"
 shape = ["m", "k"]
 
 [problems.L1_013_matmul_symmetric.inputs.b]
 dtype = "float32"
 shape = ["k", "n"]
-distribution = "uniform"
+distribution = "symmetric"
 low = -1.0
 high = 1.0
 
@@ -545,6 +569,8 @@ bytes = "4 * (m * k + k * n + m * n)"
 
 
 [problems.L1_014_matmul_upper_triangular]
+input_revision = 2
+decade_axes = ["n"]
 title = "Upper triangular matrix multiplication"
 kernelbench_id = 14
 topics = ["matrix multiplication", "triangular"]
@@ -559,12 +585,13 @@ n = 2048
 n = 37
 
 [problems.L1_014_matmul_upper_triangular.inputs.a]
+distribution = "upper_triangular"
 shape = ["n", "n"]
 
 [problems.L1_014_matmul_upper_triangular.inputs.b]
 dtype = "float32"
 shape = ["n", "n"]
-distribution = "uniform"
+distribution = "upper_triangular"
 low = -1.0
 high = 1.0
 
@@ -581,6 +608,8 @@ triangle = "upper"
 
 
 [problems.L1_015_matmul_lower_triangular]
+input_revision = 2
+decade_axes = ["n"]
 title = "Lower triangular matrix multiplication"
 kernelbench_id = 15
 topics = ["matrix multiplication", "triangular"]
@@ -595,12 +624,13 @@ n = 2048
 n = 37
 
 [problems.L1_015_matmul_lower_triangular.inputs.a]
+distribution = "lower_triangular"
 shape = ["n", "n"]
 
 [problems.L1_015_matmul_lower_triangular.inputs.b]
 dtype = "float32"
 shape = ["n", "n"]
-distribution = "uniform"
+distribution = "lower_triangular"
 low = -1.0
 high = 1.0
 
@@ -614,4 +644,20 @@ bytes = "4 * (2 * n * n + n * n)"
 
 [problems.L1_015_matmul_lower_triangular.params]
 triangle = "lower"
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/lib/tiles.py",
+    "../../../src/krn/lib/lib.py",
+    "../../../src/krn/lib/lib_kernels.py",
+    "../../../src/krn/lib/lib_ours.py",
+    "../../../src/krn/layout.py",
+    "../../../src/krn/_internals/metal_guards.py",
+    "../../../src/krn/_internals/apple/ane.py",
+    "../../../src/krn/lang/apple/mps.py",
+    "../../../src/krn/lang/apple/mpsgraph.py",
+    "../../../src/krn/lang/apple/npu.py",
+    "../../../src/krn/lang/nv/cublas.py",
+    "../../../src/krn/lang/nv/cublaslt.py",
+]
 

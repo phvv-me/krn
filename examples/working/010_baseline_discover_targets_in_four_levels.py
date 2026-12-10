@@ -30,34 +30,35 @@ LIBRARY: dict[str, str] = {"nv": "cublas", "amd": "rocblas", "apple": "MetalPerf
 
 @kernel
 def add_two(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] + 2
 
 
 def survey(system: host.System, device: host.Device, arch: str, discovered: frozenset[str]) -> None:
-    target = targets.Target.of(arch)
-    name = LIBRARY[target.vendor]
-    library = name in system.libraries
-    log.info("[inspect] %-8s library %s: %s", arch, name, "present" if library else "not found")
-    log.info("[inspect] %-8s hardware: %s", arch, "discovered" if arch in discovered else "not discovered")
-    try:
-        source = emit(capture(add_two, target=target), target)
-    except TargetError as error:
-        log.info("[capture] %-8s refused: %s", arch, error.instead)
-    else:
-        assert source, f"{arch} emitted no source"
-        log.info("[capture] %-8s emitted %d lines", arch, len(source.splitlines()))
-    if not (library and arch in discovered):
-        log.info("[capture] skipped: the %s row needs its library and a device of %s", arch, arch)
-        return
-    if device.target.arch != arch:
-        log.info("[capture] skipped: the device of this machine is %s, not %s", device.target.arch, arch)
-        return
-    values = np.arange(300, dtype=np.float32)
-    result = np.zeros_like(values)
-    add_two[device](values, result)
-    np.testing.assert_array_equal(result, values + 2)
-    log.info("[device %s] %s executed: %d values agree with numpy", device.target.arch, arch, values.size)
+    with device:
+        target = targets.Target.of(arch)
+        name = LIBRARY[target.vendor]
+        library = name in system.libraries
+        log.info("[inspect] %-8s library %s: %s", arch, name, "present" if library else "not found")
+        log.info("[inspect] %-8s hardware: %s", arch, "discovered" if arch in discovered else "not discovered")
+        try:
+            source = emit(capture(add_two, target=target), target)
+        except TargetError as error:
+            log.info("[capture] %-8s refused: %s", arch, error.instead)
+        else:
+            assert source, f"{arch} emitted no source"
+            log.info("[capture] %-8s emitted %d lines", arch, len(source.splitlines()))
+        if not (library and arch in discovered):
+            log.info("[capture] skipped: the %s row needs its library and a device of %s", arch, arch)
+            return
+        if device.target.arch != arch:
+            log.info("[capture] skipped: the device of this machine is %s, not %s", device.target.arch, arch)
+            return
+        values = np.arange(300, dtype=np.float32)
+        result = np.zeros_like(values)
+        add_two(values, result)
+        np.testing.assert_array_equal(result, values + 2)
+        log.info("[device %s] %s executed: %d values agree with numpy", device.target.arch, arch, values.size)
 
 
 def main() -> None:
@@ -68,7 +69,7 @@ def main() -> None:
         "available" if backend.is_available() else backend.unavailable_reason(),
     )
     device = krn.device()
-    system = host.System.detect()
+    system = host.System()
     discovered = frozenset(
         adapter.target.arch
         for adapter in system.adapters

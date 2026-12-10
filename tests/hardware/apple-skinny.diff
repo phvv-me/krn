@@ -1,0 +1,25 @@
+# krn's own product on an Apple GPU chose its block from rows times columns alone, so a product of one row by 128,256
+# columns took the 64 by 64 block and did 64 times its work: the bfloat16 matrix rate could not hide that behind the
+# classifier's read (linear cross entropy at one token, 9.7 ms against torch's 2.4 on the M4 Pro). Products of at most
+# 8 rows take a block of 8 by 64, 32 deep, on 64 threads: one row by 2,048 by 128,256 into float32 takes 4.0 ms in
+# bfloat16, 4.7 in float32 and 2.5 in float16 (4.9 and 2.5 before), every output exact (December 7).
+--- a/src/krn/lib/lib_ours.py	2026-12-07 14:51:13
++++ b/src/krn/lib/lib_ours.py	2026-12-07 14:51:19
+@@ -60,6 +60,8 @@
+ APPLE_LARGE = (64, 64, 16, 128)
+ APPLE_SMALL = (32, 32, 32, 128)
+ APPLE_SMALL_ELEMENTS = 256 * 256
++# At most 8 rows: the 64 by 64 block did 64 times a one-row product's work, 9.7 ms in bfloat16 against 4.0 (2026-12-07).
++APPLE_SKINNY = (8, 64, 32, 64)
+ # A launch that passes a tensor of one element costs 15 us more on the M4 Pro than one of 4,096 (2026-11-30).
+ BIAS_ELEMENTS = 4096
+ # A float of 8 bits takes the leaderboard's written schedule (L1_001_square_matmul/_krn.py): its instruction is 32 deep.
+@@ -99,6 +101,8 @@
+         if not isinstance(target, Apple):
+             return None
+         m, n, _ = problem.shape
++        if m <= APPLE_SKINNY[0]:
++            return APPLE_SKINNY
+         return APPLE_SMALL if m * n <= APPLE_SMALL_ELEMENTS else APPLE_LARGE
+ 
+     def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:

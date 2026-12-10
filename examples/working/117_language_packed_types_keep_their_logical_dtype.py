@@ -34,30 +34,31 @@ def copy_words(x: T.mu32, out: T.mu32) -> None:
 
 def main() -> None:
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        values = krn.tensor(np.array([-3, -2, -1, 0, 1, 2, 3, -3, 0], dtype=ml_dtypes.int4), device=device)
-        assert values.dtype is T.i4, values.dtype
-        log.info("%s an int4 upload of nine values reports the logical type %s", level, values.dtype)
+        with device:
+            level = f"[device {device.target.arch}]"
+            values = krn.tensor(np.array([-3, -2, -1, 0, 1, 2, 3, -3, 0], dtype=ml_dtypes.int4))
+            assert values.dtype is T.i4, values.dtype
+            log.info("%s an int4 upload of nine values reports the logical type %s", level, values.dtype)
 
-        words = krn.empty((2, 8), dtype=T.i8x4, device=device)
-        assert words.dtype is T.i8x4, words.dtype
-        log.info("%s a device allocation of i8x4 words reports %s, not uint32", level, words.dtype)
+            words = krn.empty((2, 8), dtype=T.i8x4)
+            assert words.dtype is T.i8x4, words.dtype
+            log.info("%s a device allocation of i8x4 words reports %s, not uint32", level, words.dtype)
 
-        try:
-            copy_words[device](words, krn.empty((2, 8), dtype=T.u32, device=device))
-        except TypeError as error:
-            assert "i8x4" in str(error) and "u32" in str(error), str(error)
-            log.info("%s an i8x4 argument for a u32 kernel is refused by name: %s", level, error)
-        else:
-            raise AssertionError("an i8x4 argument was read as u32 words")
+            try:
+                copy_words(words, krn.empty((2, 8), dtype=T.u32))
+            except TypeError as error:
+                assert "i8x4" in str(error) and "u32" in str(error), str(error)
+                log.info("%s an i8x4 argument for a u32 kernel is refused by name: %s", level, error)
+            else:
+                raise AssertionError("an i8x4 argument was read as u32 words")
 
-        try:
-            krn.empty(8, dtype=T.u4, device=device)
-        except TargetError as error:
-            assert "u4" in str(error) and "host copy" in str(error), str(error)
-            log.info("%s an unpacked uint4 allocation is refused with the host copy to make: %s", level, error)
-        else:
-            raise AssertionError("a device u4 allocation was accepted")
+            try:
+                krn.empty(8, dtype=T.u4)
+            except TargetError as error:
+                assert "u4" in str(error) and "host copy" in str(error), str(error)
+                log.info("%s an unpacked uint4 allocation is refused with the host copy to make: %s", level, error)
+            else:
+                raise AssertionError("a device u4 allocation was accepted")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,37 @@
+# Board 14's second part on the GH200: the cells of 10^10 values that boards 9 to 12 end `capacity`, since their plan
+# lowers MB_JOB_MEMORY_BYTES for parts 121 and 122 (board 9's answer to PBS killing them past the 100 GiB cgroup, when
+# krn.tensor held a second host copy of each input). The stack's 11th line took that copy away, so these run with the
+# job's whole budget: L1_004 at m=100000,k=100000 and L1_007 at m=100000,n=100000, one job a place, so a kill costs
+# one session. Each logs the cgroup's peak beside its rows. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-board14-gh200-krn-big"
+
+[defaults]
+target = "miyabi-g"
+queue = "regular-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board14-gh200-krn-big-004-sm_90a"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board14/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board14/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board14-big && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree wide-grid > $o/logs/big-004-sm_90a.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree || exit 3; HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k L1_004_matrix_vector_matmul --bench-set m=100000,k=100000 --bench-places sm_90a --bench-languages krn,krn_library --timeout 1200 -q -W ignore -rA --bench-compile-seconds 300 --bench-json $o/ --bench-session board14:krn:1:1 > $o/logs/big-004-sm_90a.log 2>&1; e=$?; c=$(cut -d: -f3 /proc/self/cgroup | tail -1); cat /sys/fs/cgroup$c/memory.peak /sys/fs/cgroup/memory$c/memory.max_usage_in_bytes > $o/logs/big-004-sm_90a.peak 2>/dev/null; tail -5 $o/logs/big-004-sm_90a.log; exit $e' '''
+
+[[jobs]]
+name = "krn-board14-gh200-krn-big-004-neon"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board14/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board14/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board14-big && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree wide-grid > $o/logs/big-004-neon.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree || exit 3; HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k L1_004_matrix_vector_matmul --bench-set m=100000,k=100000 --bench-places neon --bench-languages krn,krn_library --timeout 1200 -q -W ignore -rA --bench-compile-seconds 300 --bench-json $o/ --bench-session board14:krn:1:2 > $o/logs/big-004-neon.log 2>&1; e=$?; c=$(cut -d: -f3 /proc/self/cgroup | tail -1); cat /sys/fs/cgroup$c/memory.peak /sys/fs/cgroup/memory$c/memory.max_usage_in_bytes > $o/logs/big-004-neon.peak 2>/dev/null; tail -5 $o/logs/big-004-neon.log; exit $e' '''
+
+[[jobs]]
+name = "krn-board14-gh200-krn-big-007-sm_90a"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board14/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board14/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board14-big && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree wide-grid > $o/logs/big-007-sm_90a.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree || exit 3; HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k L1_007_matmul_small_k --bench-set m=100000,n=100000 --bench-places sm_90a --bench-languages krn,krn_library --timeout 1200 -q -W ignore -rA --bench-compile-seconds 300 --bench-json $o/ --bench-session board14:krn:1:3 > $o/logs/big-007-sm_90a.log 2>&1; e=$?; c=$(cut -d: -f3 /proc/self/cgroup | tail -1); cat /sys/fs/cgroup$c/memory.peak /sys/fs/cgroup/memory$c/memory.max_usage_in_bytes > $o/logs/big-007-sm_90a.peak 2>/dev/null; tail -5 $o/logs/big-007-sm_90a.log; exit $e' '''
+
+[[jobs]]
+name = "krn-board14-gh200-krn-big-007-neon"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board14/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board14/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board14-big && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree wide-grid > $o/logs/big-007-neon.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree || exit 3; HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k L1_007_matmul_small_k --bench-set m=100000,n=100000 --bench-places neon --bench-languages krn,krn_library --timeout 1200 -q -W ignore -rA --bench-compile-seconds 300 --bench-json $o/ --bench-session board14:krn:1:4 > $o/logs/big-007-neon.log 2>&1; e=$?; c=$(cut -d: -f3 /proc/self/cgroup | tail -1); cat /sys/fs/cgroup$c/memory.peak /sys/fs/cgroup/memory$c/memory.max_usage_in_bytes > $o/logs/big-007-neon.peak 2>/dev/null; tail -5 $o/logs/big-007-neon.log; exit $e' '''

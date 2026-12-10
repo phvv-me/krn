@@ -16,33 +16,32 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel, math
-from krn import types as T
+from krn import Items, items, kernel, math
 
 log = logging.getLogger("490_threads_interleave_bits_into_morton_keys")
 
 
 @kernel
-def interleave8(even: Vector[T.u8], odd: Vector[T.u8], key: Vector[T.u16]) -> None:
-    for i in items(even.shape[0]):
+def interleave8(even, odd, key) -> None:
+    for i in items(even):
         key[i] = math.interleave_bits(even[i], odd[i])
 
 
 @kernel
-def interleave16(even: Vector[T.u16], odd: Vector[T.u16], key: Vector[T.u32]) -> None:
-    for i in items(even.shape[0]):
+def interleave16(even, odd, key) -> None:
+    for i in items(even):
         key[i] = math.interleave_bits(even[i], odd[i])
 
 
 @kernel
-def morton32(x: Vector[T.u32], y: Vector[T.u32], key: Vector[T.u64]) -> None:
-    for i in items(x.shape[0]):
+def morton32(x, y, key) -> None:
+    for i in items(x):
         key[i] = math.morton2(x[i], y[i])
 
 
 @kernel
-def split64(key: Vector[T.u64], x: Vector[T.u32], y: Vector[T.u32]) -> None:
-    for i in items(key.shape[0]):
+def split64(key, x, y) -> None:
+    for i in items(key):
         low, high = math.deinterleave_bits(key[i])
         x[i] = low
         y[i] = high
@@ -68,21 +67,24 @@ def main() -> None:
     want16 = [expected_key(int(a), int(b), 16) for a, b in zip(even16, odd16, strict=True)]
     want32 = [expected_key(int(a), int(b), 32) for a, b in zip(x, y, strict=True)]
     for device in krn.devices():
-        arch = device.target.arch
-        key8 = np.zeros(even8.size, np.uint16)
-        interleave8[device](even8, odd8, key8, launch=Items(even8.size))
-        assert key8.tolist() == want8, f"{arch}: u8 keys disagree with the bit loop"
-        key16 = np.zeros(even16.size, np.uint32)
-        interleave16[device](even16, odd16, key16, launch=Items(even16.size))
-        assert key16.tolist() == want16, f"{arch}: u16 keys disagree with the bit loop"
-        key32 = np.zeros(x.size, np.uint64)
-        morton32[device](x, y, key32, launch=Items(x.size))
-        assert key32.tolist() == want32, f"{arch}: u32 Morton keys disagree with the bit loop"
-        back_x, back_y = np.zeros_like(x), np.zeros_like(y)
-        split64[device](key32, back_x, back_y, launch=Items(key32.size))
-        assert back_x.tolist() == x.tolist(), f"{arch}: deinterleave lost the even bits"
-        assert back_y.tolist() == y.tolist(), f"{arch}: deinterleave lost the odd bits"
-        log.info("[device %s] u8, u16 and u32 keys equal the bit loop, and deinterleave returns every coordinate", arch)
+        with device:
+            arch = device.target.arch
+            key8 = np.zeros(even8.size, np.uint16)
+            interleave8(even8, odd8, key8, launch=Items(even8.size))
+            assert key8.tolist() == want8, f"{arch}: u8 keys disagree with the bit loop"
+            key16 = np.zeros(even16.size, np.uint32)
+            interleave16(even16, odd16, key16, launch=Items(even16.size))
+            assert key16.tolist() == want16, f"{arch}: u16 keys disagree with the bit loop"
+            key32 = np.zeros(x.size, np.uint64)
+            morton32(x, y, key32, launch=Items(x.size))
+            assert key32.tolist() == want32, f"{arch}: u32 Morton keys disagree with the bit loop"
+            back_x, back_y = np.zeros_like(x), np.zeros_like(y)
+            split64(key32, back_x, back_y, launch=Items(key32.size))
+            assert back_x.tolist() == x.tolist(), f"{arch}: deinterleave lost the even bits"
+            assert back_y.tolist() == y.tolist(), f"{arch}: deinterleave lost the odd bits"
+            log.info(
+                "[device %s] u8, u16 and u32 keys equal the bit loop, and deinterleave returns every coordinate", arch
+            )
 
 
 if __name__ == "__main__":

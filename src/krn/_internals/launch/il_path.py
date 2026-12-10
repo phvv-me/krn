@@ -17,8 +17,10 @@ from ..il.legal import legalize, spells_directly
 from ..il.passes.chunks import ChunkPass
 from ..il.passes.collectives import CollectivesPass
 from ..il.passes.constants import ConstantsPass
+from ..il.passes.grid import FOLDED, GridPass
 from ..il.passes.matrix import MatrixPass
 from ..il.passes.pairs import PairPass
+from ..il.passes.rows import RowsPass
 from ..il.passes.tiles import TilesPass
 from ..il.print import print_module
 from ..il.size import SizeClass, chunk_count, row_bucket, size_class
@@ -138,11 +140,13 @@ def _run(
         kernel = steps("bridge", bridge(ir, context))
         for each in (
             ConstantsPass(values, pins),
+            RowsPass(),
             PairPass(),
             ChunkPass(scalars),
             MatrixPass(),
             TilesPass(),
             CollectivesPass(spells_directly(target)),
+            GridPass(scalars),
         ):
             kernel = steps(each.name, each.run(kernel, context))
         planned = steps("planned", _planned(kernel, target))
@@ -173,10 +177,11 @@ def _printed_launches(
     declared = _launch_ir(ir, launches[0])
     if len(launches) == 1 and not launches[0].workspaces:
         lowered = backend.lower_legal(replace(launches[0], origin=declared), declared, target, geometry)
-        rows_on_grid = any(
-            each.pass_name == "chunks" and each.what == "rows loop on the grid" for each in launches[0].decisions
+        own_grid = any(
+            (each.pass_name, each.what) in (("chunks", "rows loop on the grid"), ("grid", FOLDED))
+            for each in launches[0].decisions
         )
-        return replace(lowered, launch=launches[0] if rows_on_grid else None)
+        return replace(lowered, launch=launches[0] if own_grid else None)
     phases = []
     for legal in launches:
         # a grid barrier is the boundary between two launches here, so no launch needs every block resident at once

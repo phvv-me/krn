@@ -19,7 +19,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, Matrix, block, empty_like, kernel, math, pipelined, struct, zeros
+from krn import Matrix, block, empty_like, kernel, math, pipelined, struct, zeros
 from krn import types as T
 
 log = logging.getLogger("520_tiles_softmax_rows_longer_than_a_tile")
@@ -27,8 +27,8 @@ log = logging.getLogger("520_tiles_softmax_rows_longer_than_a_tile")
 
 @struct
 class RowTiling:
-    rows: Const[int] = 4
-    cols: Const[int] = 1024
+    rows: int = 4
+    cols: int = 1024
 
 
 @kernel

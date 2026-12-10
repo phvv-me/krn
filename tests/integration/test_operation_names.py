@@ -16,25 +16,28 @@ from ..kernels import operation_names_callers as callers
 def test_a_local_that_binds_an_operation_name_runs_its_own_value_on_every_device() -> None:
     x = np.array([3.0], np.float32)
     for device in krn.devices():
-        out = np.zeros(1, np.float32)
-        callers.entry_shadow[device](x, out, launch=Items(1))
-        assert out[0] == np.float32(300.0), (device, out)
+        with device:
+            out = np.zeros(1, np.float32)
+            callers.entry_shadow(x, out, launch=Items(1))
+            assert out[0] == np.float32(300.0), (device, out)
 
 
 def test_the_operation_still_runs_outside_a_shadow_on_every_device() -> None:
     x = np.array([3.0], np.float32)
     for device in krn.devices():
-        out = np.zeros(1, np.float32)
-        callers.entry_operation[device](x, out, launch=Items(1))
-        assert out[0] == np.float32(18.0), (device, out)
+        with device:
+            out = np.zeros(1, np.float32)
+            callers.entry_operation(x, out, launch=Items(1))
+            assert out[0] == np.float32(18.0), (device, out)
 
 
 def test_a_plain_function_named_like_a_builtin_is_never_the_builtin_on_every_device() -> None:
     x = np.array([3.0], np.float32)
     for device in krn.devices():
-        out = np.zeros(1, np.float32)
-        callers.entry_fma[device](x, out, launch=Items(1))
-        assert out[0] == np.float32(6.0), (device, out)
+        with device:
+            out = np.zeros(1, np.float32)
+            callers.entry_fma(x, out, launch=Items(1))
+            assert out[0] == np.float32(6.0), (device, out)
 
 
 def test_a_name_bound_later_in_a_loop_is_local_before_the_loop_on_every_device(
@@ -64,17 +67,19 @@ def entry(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 def test_a_tuple_that_binds_an_operation_name_shadows_it_on_every_device() -> None:
     x = np.array([3.0], np.float32)
     for device in krn.devices():
-        out = np.zeros(1, np.float32)
-        callers.entry_tuple[device](x, out, launch=Items(1))
-        assert out[0] == np.float32(4.0), (device, out)
+        with device:
+            out = np.zeros(1, np.float32)
+            callers.entry_tuple(x, out, launch=Items(1))
+            assert out[0] == np.float32(4.0), (device, out)
 
 
 def test_a_comprehension_variable_does_not_shadow_an_operation_on_every_device() -> None:
     x = np.array([3.0], np.float32)
     for device in krn.devices():
-        out = np.zeros(1, np.float32)
-        callers.entry_comprehension[device](x, out, launch=Items(1))
-        assert out[0] == np.float32(18.0), (device, out)
+        with device:
+            out = np.zeros(1, np.float32)
+            callers.entry_comprehension(x, out, launch=Items(1))
+            assert out[0] == np.float32(18.0), (device, out)
 
 
 def test_a_printed_name_nothing_lowers_is_refused_by_name_on_every_device() -> None:

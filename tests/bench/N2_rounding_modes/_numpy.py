@@ -1,14 +1,17 @@
-"""Correctness folder N2 in NumPy: the float16 patterns widened to float64, with floor, ceil, trunc, np.round (ties to
-even) and the half-away form sign(x) * floor(|x| + 1/2), exact here since |x| + 1/2 is exact in float64 for every
-float16 value. Checked against the rationals of common.py on every pattern."""
+"""NumPy rounds every binary16 pattern in five modes, preserving the sign of each zero result."""
 
 import numpy as np
 from kbench import setup
 
 
+def rounded(values: np.ndarray) -> np.ndarray:
+    with np.errstate(invalid="ignore"):  # the input includes every signaling NaN
+        x = values.astype(np.float32)
+        away = np.copysign(np.floor(np.abs(x) + 0.5), x)
+        return np.stack([np.floor(x), np.ceil(x), np.trunc(x), np.round(x), away], axis=1)
+
+
 @setup
-def check(data):
+def check(data, bench):
     (codes,) = data.inputs
-    x = codes.view(np.float16).astype(np.float64)
-    away = np.sign(x) * np.floor(np.abs(x) + 0.5)
-    data.check(np.stack([np.floor(x), np.ceil(x), np.trunc(x), np.round(x), away], axis=1))
+    data.check(bench(rounded)(codes.view(np.float16)))

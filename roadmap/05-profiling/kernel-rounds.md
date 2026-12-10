@@ -2,19 +2,16 @@
 Refs: coverage-program.md, benchmarks.md, ../20-foundation-kernels/winning-patterns.md
 
 ### The tool
-`mb run kbench run <examples> --on <hosts> --languages ... [--size small,kb] [--set n=4096] [--seed 7] [--profile]`
-(`kbench.run`, settings in `krn/krn.py/kbench.toml`): one mb job a host, each environment's languages one after another
-on the card `kbench.toml` names, rows into `tmp/bench/runs/<UTC time>-<host>/` through the lake, and a table of each
-row's steady time and its ratio to the fastest correct competitor. A round's evidence is that table on the RTX 4090 and
-the RTX 5080, then a campaign (`mb run kbench campaign submit <plan> --on ...`) for the BEST verdict.
+
+Run each folder with `mb run pytest`. Mainboard selects the host and environment. Pytest selects the languages, sizes and devices and writes the measurements. Compare the RTX 4090 and RTX 5080 rows, then fit BEST to the replicated campaign. [Commands for several hosts](bench-examples.md#running-on-many-machines)
 
 ### A round
 1. Baseline: the four examples, krn and the four competitors, on the RTX 4090 and the RTX 5080.
-2. Profile krn against the fastest competitor (`--profile`, ncu where the profile is not enough): the launch shape, the
+2. Profile krn against the fastest competitor (`--bench-profile`, ncu where the profile is not enough): the launch shape, the
    memory traffic, what serializes.
 3. At most two krn versions a folder (plain and scheduled, #bench-warm); a cause shared by other folders is fixed in the
    compiler or the library, never in one file (general kernels only).
-4. Measure with `kbench run`; a version counts when it is `correct` everywhere and its steady time is at most the best
+4. Measure with `mb run pytest`. A version counts when it is `correct` everywhere and its steady time is at most the best
    competitor's on both cards, then BEST over a campaign confirms it.
 5. A Haiku critic reviews the round; findings are fixed before the next round starts.
 

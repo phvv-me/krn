@@ -1,7 +1,9 @@
+operation = "Convolution"
 # KernelBench level 1, problem 87: a pointwise 2D convolution, a 1 by 1 kernel with stride 1, padding 0 and one group, no bias,
 # of a float32 input of 16 x 64 x 1024 x 1024 with 128 output channels. KernelBench keeps the weights as module state; this
 # folder draws them as an input of shape out x in x 1 x 1, uniform -1 to 1. KernelBench draws torch.rand (0 to 1) for the
 # input; this folder draws -1 to 1. Each image is independent, so a sampled check over the batch axis is exact.
+decade_axes = ["batch"]
 title = "Pointwise 2D convolution, a 1 by 1 kernel"
 kernelbench_level = 1
 kernelbench_id = 87
@@ -76,3 +78,17 @@ revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
 license = "BSD-3-Clause"
 adapted = "matmul with the sample as a third tile axis: hl.tile over samples, output channels and pixels, torch.addmm(acc, w tile, x[sample] tile) over input-channel tiles; a fixed Config of 128 by 128 by 32 tiles, 8 warps and 2 stages; int64 indices, since the output holds more than 2^31 elements at kb; no autotuning"
 strictness = "dot_precision 'ieee' (the default is tf32); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/lib/tiles.py",
+    "../../../src/krn/lib/convolution/*.py",
+    "../../../src/krn/lang/nv/cudnn.py",
+    "../../../src/krn/lang/apple/mpsgraph.py",
+]

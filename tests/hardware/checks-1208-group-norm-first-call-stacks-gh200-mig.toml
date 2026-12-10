@@ -1,0 +1,20 @@
+# Where L1_035_group_norm's float32 first call at batch=100 waits in a kbench session, on a quarter GH200. With
+# `bounded-unroll` a session still reads 10.1 s for it (8.0 s without, 1.2 s in the half types after it), while
+# first_call_profile.py, which makes the cell outside a session, has 0.24 s of compile and 0.25 s of links (PBS
+# 4425905). tests/hardware/stacks_plugin.py samples every thread's stack twice a second through the session and
+# stack_samples.py counts where the first call (`proxy`) stood: the float32 cell alone in two sessions in turn, so a
+# cost of the first session's cold files shows as a difference, then float16 alone. The tree is stack.txt's with
+# `tail-block` and `bounded-unroll`. Written on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-check-1208-group-norm-first-call-stacks-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-group-norm-first-call-stacks-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/group-norm-first-call-stacks-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/group-norm-first-call-stacks-gh200-mig && s=${LOCALDIR:-/tmp}/krn-gn-stacks && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all tail-block bounded-unroll > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && run() { mkdir -p $o/$1 && STACKS=$o/$1.stacks STACKS_EVERY=0.5 timeout -k 10 300 python -m pytest -p stacks_plugin --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization --bench-problem L1_035_group_norm --bench-set batch=100 --bench-places sm_90a -k "$2" --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/$1/ --bench-session stacks:$1:1:0 > $o/$1.log 2>&1; echo "$1 exit $?"; python $r/tests/hardware/stack_samples.py $o/$1.stacks proxy 12; }; base="not float16 and not bfloat16 and not float8_e4m3fn and not mxfp and not nvfp"; run float32a "$base"; run float32b "$base"; run float16 "float16 and not bfloat16"' '''

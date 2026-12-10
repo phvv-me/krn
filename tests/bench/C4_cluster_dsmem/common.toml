@@ -1,9 +1,12 @@
+operation = "Thread cooperation"
 # Correctness folder C4 (cluster and distributed shared memory): blocks of a two-block cluster exchange one tile each
 # through distributed shared memory. Every block stores its values in its shared tile, a cluster barrier orders the
 # stores, dsmem.load reads the partner block's tile, and a second cluster barrier keeps each tile alive until its partner
-# has read it. Inputs are float32 values in [0, 1024); the host passes their integer parts as int32, so the check is exact.
+# has read it. Inputs are float32 values in [0, 1024); krn takes their integer parts on the device, so the check is exact.
 # Targets without clusters (Apple, the CPU, and NVIDIA below sm_90a) are refused by name: the row is unsupported.
-title = "Two-block cluster exchange through distributed shared memory, exact against the partner block's values"
+# An odd final block exchanges with a physical partner containing a copy of its row.
+decade_axes = ["blocks"]
+title = "Two-block exchange through distributed shared memory"
 topics = ["clusters", "distributed shared memory", "barriers", "sm_90a"]
 seed = 20261113
 
@@ -32,7 +35,7 @@ bytes = "8 * blocks * threads"
 source = "written for krn: a two-block cluster, cluster.sync() around dsmem.load(tile[t], partner rank)"
 
 [provenance.torch]
-source = "written for this folder: the rows of each adjacent pair of blocks swapped by torch.flip; torch has no cluster launch or distributed shared memory, so the copy through global memory stands in for the exchange of tiles in a two-block cluster; the integer parts taken on the host, as the krn version takes them"
+source = "written for this folder: the rows of each adjacent pair of blocks swapped by torch.flip; torch has no cluster launch or distributed shared memory, so the copy through global memory stands in for the exchange of tiles in a two-block cluster; the integer parts taken on the host"
 strictness = "bit exact: a copy"
 
 [provenance.triton]
@@ -50,3 +53,8 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "a 2-D tile loop with one block row of 128 items a tile, each row gathering its partner's row by the tensor index tile.index xor one, as embedding.py gathers rows; Helion has no cluster launch or distributed shared memory, so the gather through global memory stands in for dsmem.load; a fixed Config of 1 by 128 tiles and 4 warps; no autotuning"
 strictness = "bit exact: a copy"
+
+[types]
+names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn"]

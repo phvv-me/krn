@@ -26,7 +26,7 @@ log = logging.getLogger("242_numerics_refuse_a_mean_over_an_empty_axis")
 
 
 @kernel
-def row_mean(x: T.mf32, out: T.mf32) -> None:
+def row_mean(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].mean(axis=1, keepdims=True)
@@ -46,21 +46,22 @@ def refused(level: str, fragment: str, launch: Callable[[], None], out: np.ndarr
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    out = np.full((5, 1), -7.0, np.float32)
-    refused(
-        level,
-        "mean over an empty axis",
-        lambda: row_mean[device](np.zeros((5, 0), np.float32), out),
-        out,
-    )
-    values = np.arange(55, dtype=np.float32).reshape(5, 11)
-    means = np.zeros((5, 1), np.float32)
-    row_mean[device](values, means)
-    np.testing.assert_allclose(means, values.mean(axis=1, keepdims=True), rtol=1e-6)
-    log.info("%s a mean over eleven columns is unchanged: %s", level, means.ravel().tolist())
-    row_mean[device](np.zeros((0, 7), np.float32), np.zeros((0, 1), np.float32))
-    log.info("%s zero rows of seven columns have no logical row and raise nothing", level)
+    with device:
+        level = f"[device {device.target.arch}]"
+        out = np.full((5, 1), -7.0, np.float32)
+        refused(
+            level,
+            "mean over an empty axis",
+            lambda: row_mean(np.zeros((5, 0), np.float32), out),
+            out,
+        )
+        values = np.arange(55, dtype=np.float32).reshape(5, 11)
+        means = np.zeros((5, 1), np.float32)
+        row_mean(values, means)
+        np.testing.assert_allclose(means, values.mean(axis=1, keepdims=True), rtol=1e-6)
+        log.info("%s a mean over eleven columns is unchanged: %s", level, means.ravel().tolist())
+        row_mean(np.zeros((0, 7), np.float32), np.zeros((0, 1), np.float32))
+        log.info("%s zero rows of seven columns have no logical row and raise nothing", level)
 
 
 def main() -> None:

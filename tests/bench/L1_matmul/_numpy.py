@@ -1,10 +1,10 @@
 """KernelBench level 1, the products of a matrix in NumPy: `np.matmul`, a broadcast for a diagonal or a scalar, and
 `np.triu` or `np.tril` over the product."""
 
-from functools import partial
-
 import numpy as np
 from kbench import setup
+
+from tests.bench.L1_matmul.common import product_call
 
 
 def product(
@@ -22,4 +22,4 @@ def product(
 
 @setup
 def check(data, bench):
-    data.check(bench(partial(product, **data.params))(*data.inputs))
+    data.check(bench(product_call(product, data.params))(*data.inputs))

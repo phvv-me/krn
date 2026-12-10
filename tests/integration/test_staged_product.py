@@ -50,20 +50,23 @@ def test_a_staged_product_matches_its_definition_at_every_stage_count(
     want = a_host.astype(np.float64) @ b_host.astype(np.float64)
     launch = Tiles((m, n), (tile, tile))
     for device in krn.devices():
-        a, b = krn.tensor(a_host, dtype=dtype, device=device), krn.tensor(b_host, dtype=dtype, device=device)
-        c = krn.zeros((m, n), dtype=T.f32, device=device)
-        automatic[device](a, b, c, tile, step, launch=launch)
-        np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
-        for stages in (2, 3):
+        with device:
+            a, b = krn.tensor(a_host, dtype=dtype, device=device), krn.tensor(b_host, dtype=dtype, device=device)
             c = krn.zeros((m, n), dtype=T.f32, device=device)
-            if stages > 2 and not device.target.has(Feature.ASYNC_COPY):
-                with pytest.raises(TargetError, match="ASYNC_COPY"):
-                    staged[device](a, b, c, stages, tile, step, launch=launch)
-                continue
-            # a ring of registers holds two slots of each operand: 32 KB has no room for float32 ones at a step of 32
-            ahead = step if device.target.has(Feature.ASYNC_COPY) else min(step, 16)
-            staged[device](a, b, c, stages, tile, ahead, launch=launch)
-            np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages={stages} on {device}")
+            automatic(a, b, c, tile, step, launch=launch)
+            np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
+            for stages in (2, 3):
+                c = krn.zeros((m, n), dtype=T.f32, device=device)
+                if stages > 2 and not device.target.has(Feature.ASYNC_COPY):
+                    with pytest.raises(TargetError, match="ASYNC_COPY"):
+                        staged(a, b, c, stages, tile, step, launch=launch)
+                    continue
+                # a ring of registers holds two slots of each operand: 32 KB has no room for float32 at a step of 32
+                ahead = step if device.target.has(Feature.ASYNC_COPY) else min(step, 16)
+                staged(a, b, c, stages, tile, ahead, launch=launch)
+                np.testing.assert_allclose(
+                    c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages={stages} on {device}"
+                )
 
 
 @kernel
@@ -122,18 +125,21 @@ def test_a_staged_product_of_converted_operands_matches_its_definition(
     want = a_half @ b_half
     launch = Tiles((m, n), (tile, tile))
     for device in krn.devices():
-        a, b = krn.tensor(a_host, dtype=dtype, device=device), krn.tensor(b_host, dtype=dtype, device=device)
-        b_stored_half = krn.tensor(b_half.astype(np.float16), device=device)
-        c = krn.zeros((m, n), dtype=T.f32, device=device)
-        in_half_automatic[device](a, b, c, tile, step, launch=launch)
-        np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
-        for stages in (2, 3) if device.target.has(Feature.ASYNC_COPY) else (2,):
+        with device:
+            a, b = krn.tensor(a_host, dtype=dtype, device=device), krn.tensor(b_host, dtype=dtype, device=device)
+            b_stored_half = krn.tensor(b_half.astype(np.float16), device=device)
             c = krn.zeros((m, n), dtype=T.f32, device=device)
-            in_half[device](a, b, c, stages, tile, step, launch=launch)
-            np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages={stages} on {device}")
-            c = krn.zeros((m, n), dtype=T.f32, device=device)
-            left_in_half[device](a, b_stored_half, c, stages, tile, step, launch=launch)
-            np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"left, {stages} on {device}")
+            in_half_automatic(a, b, c, tile, step, launch=launch)
+            np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages left out on {device}")
+            for stages in (2, 3) if device.target.has(Feature.ASYNC_COPY) else (2,):
+                c = krn.zeros((m, n), dtype=T.f32, device=device)
+                in_half(a, b, c, stages, tile, step, launch=launch)
+                np.testing.assert_allclose(
+                    c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"stages={stages} on {device}"
+                )
+                c = krn.zeros((m, n), dtype=T.f32, device=device)
+                left_in_half(a, b_stored_half, c, stages, tile, step, launch=launch)
+                np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=f"left, {stages} on {device}")
 
 
 NARROW = {
@@ -160,21 +166,24 @@ def test_a_product_written_in_a_narrow_float_is_the_product_of_its_values(
     launch = Tiles((m, n), (tile, tile))
     held = str(as_dtype(dtype).widened)
     for device in krn.devices():
-        a = krn.tensor(rng.uniform(-1, 1, (m, k)).astype(np.float32), dtype=dtype, device=device)
-        b = krn.tensor(rng.uniform(-1, 1, (k, n)).astype(np.float32), dtype=dtype, device=device)
-        want = a.numpy().astype(np.float64) @ b.numpy().astype(np.float64)
-        plain, ahead = (krn.zeros((m, n), dtype=T.f32, device=device) for _ in range(2))
-        staged[device](a, b, plain, 1, tile, step, launch=launch)
-        automatic[device](a, b, ahead, tile, step, launch=launch)
-        as_is = any(str(x) == held == str(y) for x, y, _ in device.target.tensor_core) and step % 32 == 0
-        loose = as_is and opaque_for(device.target, "accumulate.fp8.mma") is not None
-        tolerance = 3e-2 if loose else 2e-3
-        for got, case in ((plain, "one stage"), (ahead, "stages left out")):
-            np.testing.assert_allclose(got.numpy(), want, rtol=tolerance, atol=tolerance, err_msg=f"{case} on {device}")
-        if device.target.has(Feature.ASYNC_COPY) and m % tile == 0:
-            said = automatic[device].explain(a, b, ahead, tile, step, launch=launch)
-            expected = "instruction of the dot" if as_is else "type of the dot"
-            assert any(what.startswith(expected) for _, what, why in said.decisions), (device, expected)
+        with device:
+            a = krn.tensor(rng.uniform(-1, 1, (m, k)).astype(np.float32), dtype=dtype, device=device)
+            b = krn.tensor(rng.uniform(-1, 1, (k, n)).astype(np.float32), dtype=dtype, device=device)
+            want = a.numpy().astype(np.float64) @ b.numpy().astype(np.float64)
+            plain, ahead = (krn.zeros((m, n), dtype=T.f32, device=device) for _ in range(2))
+            staged(a, b, plain, 1, tile, step, launch=launch)
+            automatic(a, b, ahead, tile, step, launch=launch)
+            as_is = any(str(x) == held == str(y) for x, y, _ in device.target.tensor_core) and step % 32 == 0
+            loose = as_is and opaque_for(device.target, "accumulate.fp8.mma") is not None
+            tolerance = 3e-2 if loose else 2e-3
+            for got, case in ((plain, "one stage"), (ahead, "stages left out")):
+                np.testing.assert_allclose(
+                    got.numpy(), want, rtol=tolerance, atol=tolerance, err_msg=f"{case} on {device}"
+                )
+            if device.target.has(Feature.ASYNC_COPY) and m % tile == 0:
+                said = automatic.explain(a, b, ahead, tile, step, launch=launch)
+                expected = "instruction of the dot" if as_is else "type of the dot"
+                assert any(what.startswith(expected) for _, what, why in said.decisions), (device, expected)
 
 
 @kernel
@@ -204,11 +213,12 @@ def test_a_product_stored_in_a_narrower_float_is_the_product_rounded_to_it(
     want = a_host.astype(np.float64) @ b_host.astype(np.float64)
     launch = Tiles((m, n), (tile, tile))
     for device in krn.devices():
-        a, b = krn.tensor(a_host, dtype=dtype, device=device), krn.tensor(b_host, dtype=dtype, device=device)
-        c = krn.zeros((m, n), dtype=dtype, device=device)
-        narrowed[device](a, b, c, tile, step, launch=launch)
-        rounded = want.astype(host).astype(np.float64)
-        np.testing.assert_allclose(c.numpy().astype(np.float64), rounded, rtol=0, atol=8e-3 * np.abs(want).max())
+        with device:
+            a, b = krn.tensor(a_host, dtype=dtype, device=device), krn.tensor(b_host, dtype=dtype, device=device)
+            c = krn.zeros((m, n), dtype=dtype, device=device)
+            narrowed(a, b, c, tile, step, launch=launch)
+            rounded = want.astype(host).astype(np.float64)
+            np.testing.assert_allclose(c.numpy().astype(np.float64), rounded, rtol=0, atol=8e-3 * np.abs(want).max())
 
 
 def test_a_staged_product_reads_operands_at_an_offset_and_refuses_stages_that_do_not_fit() -> None:
@@ -221,19 +231,20 @@ def test_a_staged_product_reads_operands_at_an_offset_and_refuses_stages_that_do
     a_host, b_host = whole_a[3:, 1:97], whole_b[3:, 5:]
     want = a_host.astype(np.float64) @ b_host.astype(np.float64)
     for device in krn.devices():
-        if not device.target.has(Feature.ASYNC_COPY):
-            continue
-        a = krn.tensor(np.ascontiguousarray(a_host), device=device)
-        b = krn.tensor(np.ascontiguousarray(b_host), device=device)
-        c = krn.zeros(want.shape, dtype=T.f32, device=device)
-        staged[device](a, b, c, 3, 64, 32, launch=Tiles(want.shape, (64, 64)))
-        np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=str(device))
-        big = krn.zeros((256, 256), dtype=T.f16, device=device)
-        out = krn.zeros((256, 256), dtype=T.f32, device=device)
-        with pytest.raises(TargetError, match="stages=64"):
-            staged[device](big, big, out, 64, 128, 128, launch=Tiles((256, 256), (128, 128)))
-        automatic[device](big, big, out, 128, 128, launch=Tiles((256, 256), (128, 128)))
-        assert not out.numpy().any(), device
+        with device:
+            if not device.target.has(Feature.ASYNC_COPY):
+                continue
+            a = krn.tensor(np.ascontiguousarray(a_host), device=device)
+            b = krn.tensor(np.ascontiguousarray(b_host), device=device)
+            c = krn.zeros(want.shape, dtype=T.f32, device=device)
+            staged(a, b, c, 3, 64, 32, launch=Tiles(want.shape, (64, 64)))
+            np.testing.assert_allclose(c.numpy(), want, rtol=2e-3, atol=2e-3, err_msg=str(device))
+            big = krn.zeros((256, 256), dtype=T.f16, device=device)
+            out = krn.zeros((256, 256), dtype=T.f32, device=device)
+            with pytest.raises(TargetError, match="stages=64"):
+                staged(big, big, out, 64, 128, 128, launch=Tiles((256, 256), (128, 128)))
+            automatic(big, big, out, 128, 128, launch=Tiles((256, 256), (128, 128)))
+            assert not out.numpy().any(), device
 
 
 @kernel
@@ -267,10 +278,11 @@ def test_a_product_stored_in_a_half_type_is_its_float32_product_rounded_to_neare
     want = (a_host.astype(np.float64) @ b_host.astype(np.float64)).astype(np.float32).astype(host)
     launch = Tiles((m, n), (tile, tile))
     for device in krn.devices():
-        a, b = krn.tensor(a_host, dtype=T.f16, device=device), krn.tensor(b_host, dtype=T.f16, device=device)
-        c = krn.zeros((m, n), dtype=dtype, device=device)
-        stored_in_half[device](a, b, c, tile, step, launch=launch)
-        np.testing.assert_array_equal(c.numpy(), want, err_msg=f"{name} on {device}")
-        if device.target.vendor == "nv":
-            said = [why for _, what, why in stored_in_half.explain(a, b, c, tile, step).decisions]
-            assert any("as they are stored" in why for why in said), (device.target.arch, said)
+        with device:
+            a, b = krn.tensor(a_host, dtype=T.f16, device=device), krn.tensor(b_host, dtype=T.f16, device=device)
+            c = krn.zeros((m, n), dtype=dtype, device=device)
+            stored_in_half(a, b, c, tile, step, launch=launch)
+            np.testing.assert_array_equal(c.numpy(), want, err_msg=f"{name} on {device}")
+            if device.target.vendor == "nv":
+                said = [why for _, what, why in stored_in_half.explain(a, b, c, tile, step).decisions]
+                assert any("as they are stored" in why for why in said), (device.target.arch, said)

@@ -23,30 +23,31 @@ log = logging.getLogger("163_language_return_a_tuple_and_refuse_a_view")
 
 
 @kernel
-def pair(x: T.vf32) -> tuple[T.vf32, T.vf32]:
+def pair(x) -> tuple[T.vf32, T.vf32]:
     plus = empty_like(x)
     doubled = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         plus[i] = x[i] + 1
         doubled[i] = x[i] * 2
     return plus, doubled
 
 
 @kernel
-def transposed(x: T.mf32) -> T.mf32:
+def transposed(x) -> T.mf32:
     return x.T
 
 
 def main() -> None:
     source = np.arange(1003, dtype=np.float32)
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        first, second = pair[device](krn.tensor(source, device=device))
-        np.testing.assert_array_equal(first.numpy(), source + 1)
-        np.testing.assert_array_equal(second.numpy(), source * 2)
-        empty_first, empty_second = pair[device](krn.tensor(np.zeros(0, np.float32), device=device))
-        assert empty_first.numpy().shape == (0,) and empty_second.numpy().shape == (0,)
-        log.info("%s pair returns two arrays of 1003 floats and two empty arrays", level)
+        with device:
+            level = f"[device {device.target.arch}]"
+            first, second = pair(krn.tensor(source))
+            np.testing.assert_array_equal(first.numpy(), source + 1)
+            np.testing.assert_array_equal(second.numpy(), source * 2)
+            empty_first, empty_second = pair(krn.tensor(np.zeros(0, np.float32)))
+            assert empty_first.numpy().shape == (0,) and empty_second.numpy().shape == (0,)
+            log.info("%s pair returns two arrays of 1003 floats and two empty arrays", level)
 
     try:
         transposed(np.arange(6, dtype=np.float32).reshape(2, 3))

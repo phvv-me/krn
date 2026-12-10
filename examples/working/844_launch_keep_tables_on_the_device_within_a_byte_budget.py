@@ -32,8 +32,8 @@ log = logging.getLogger("844_launch_keep_tables_on_the_device_within_a_byte_budg
 
 
 @kernel
-def look_up(table: Vector[T.f32], index: Vector[T.u8], out: Vector[T.f32]) -> None:
-    for i in items(index.shape[0]):
+def look_up(table, index, out) -> None:
+    for i in items(index):
         out[i] = table[index[i]]
 
 

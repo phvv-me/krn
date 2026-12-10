@@ -28,13 +28,13 @@ RUNGS = {"fp16": np.float16, "bf16": ml_dtypes.bfloat16, "fp32": np.float32}
 
 @kernel
 def store[A: T.fp](x: Vector[T.f32], out: Vector[A]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i].to(out.dtype)
 
 
 def show(settings: Settings) -> host.Resolution:
     """Resolve the ladder on the target `settings` names, or on the machine's own target when it names none."""
-    target = targets.Target.of(settings.run.target) if settings.run.target else host.System.detect().target
+    target = targets.Target.of(settings.run.target) if settings.run.target else host.System().target
     resolution = LADDER.resolve(target, settings)
     log.info("[inspect] target %s, ladder %s", target.arch, resolution)
     log.info(

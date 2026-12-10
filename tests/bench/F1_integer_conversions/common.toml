@@ -1,7 +1,11 @@
+operation = "Numeric conversions"
+native_only = true
+fixed_size = "small"
 # Correctness folder F1 (integers): every 16-bit pattern (65536 codes, kbench's `codes` distribution) converted two ways:
 # narrowed from uint16 to int8, which keeps the low eight bits (math-semantics rule 6), and reinterpreted as int16 and
 # converted to float16, which rounds to nearest, ties to even, since float16 has eleven significant bits. Saturating
 # conversions are not in this folder yet: their krn name is not confirmed.
+decade_axes = ["codes"]
 title = "Integer conversions of every 16-bit pattern: low-bit narrowing and int16 to float16 rounding"
 topics = ["integer conversions", "narrowing", "rounding to nearest even", "exhaustive"]
 seed = 20261113

@@ -1,16 +1,11 @@
-"""Square matrix product C = A @ B in numba-cuda: one 32 by 32 block per tile of C, the operand tiles staged in shared
+"""Square matmul C = A @ B in Numba-CUDA-MLIR: one 32 by 32 block per tile of C, the operand tiles staged in shared
 memory with a float32 accumulator and ragged edges loaded as zero. The fast_matmul example of numba-cuda's doc tests,
 with the K loop in steps of the tile in place of the square grid."""
 
 import numpy as np
 import pytest
-
-try:
-    from numba_cuda_mlir import cuda
-except ImportError:
-    from numba import cuda
-
 from kbench import setup
+from numba_cuda_mlir import cuda
 
 TILE = 32
 
@@ -45,6 +40,6 @@ def matmul(a, b):
 @setup
 def check(data, bench):
     if not cuda.is_available():
-        pytest.skip("unsupported: numba-cuda needs a CUDA device here")
+        pytest.skip("unsupported: Numba-CUDA-MLIR needs a CUDA device here")
     a, b = data.inputs
     data.check(bench(matmul)(cuda.to_device(a), cuda.to_device(b)).copy_to_host())

@@ -1,3 +1,4 @@
+import logging
 import shutil
 import subprocess
 import sys
@@ -13,18 +14,27 @@ from .native_compiler import Sass
 WHEEL = "nvidia-cuda-nvdisasm"
 NVDISASM = "nvdisasm"
 TIMEOUT = 120
+UNKNOWN = "version unknown"
+
+log = logging.getLogger(__name__)
 
 
 def nvdisasm(arch: str) -> Path:
-    """The first nvdisasm found, in the krn env's bin, the pinned wheel, the newest toolkit, then PATH. A machine with
-    none refuses SASS of `arch` by name, with the remedy."""
-    candidates = (_wheel_tool(), toolkit.newest(NVDISASM), _on_path())
-    if (found := next((tool for tool in candidates if tool is not None), None)) is not None:
-        return found
+    """The first nvdisasm that answers `--version`, of the krn env's bin, the pinned wheel, the newest toolkit, then
+    PATH. One that does not answer is skipped and named (13.5's dies on a 64 KiB page kernel, upstream N4); a machine
+    with none refuses SASS of `arch` by name, with the remedy."""
+    candidates = [tool for tool in (_wheel_tool(), toolkit.newest(NVDISASM), _on_path()) if tool is not None]
+    answering = [tool for tool in candidates if not tool_version(tool).startswith(UNKNOWN)]
+    for silent in candidates[: candidates.index(answering[0]) if answering else len(candidates)]:
+        log.warning("skipping %s: it does not answer `--version` (%s)", silent, tool_version(silent))
+    if answering:
+        return answering[0]
+    found = ", ".join(str(tool) for tool in candidates) or "none"
     raise TargetError(
         "SASS",
         arch,
-        f"no {NVDISASM} was found in the krn env's bin, the {WHEEL} wheel, under /usr/local/cuda*/bin, or on PATH",
+        f"no {NVDISASM} in the krn env's bin, the {WHEEL} wheel, under /usr/local/cuda*/bin, or on PATH answered "
+        f"`--version` (found: {found})",
         f"install {WHEEL} into the krn env (cuda-toolkit's nvdisasm extra), or put a CUDA toolkit's bin on PATH",
     )
 
@@ -59,11 +69,11 @@ def tool_version(tool: Path) -> str:
     try:
         result = subprocess.run([str(tool), "--version"], capture_output=True, text=True, timeout=TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
-        return "version unknown: no answer"
+        return f"{UNKNOWN}: no answer"
     except OSError:
-        return "version unknown: it could not start"
+        return f"{UNKNOWN}: it could not start"
     lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    return "; ".join(lines) if lines else "version unknown"
+    return "; ".join(lines) if lines else UNKNOWN
 
 
 def _refused(tool: Path, arch: str, why: str) -> TargetError:

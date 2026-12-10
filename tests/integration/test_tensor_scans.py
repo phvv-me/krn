@@ -120,3 +120,16 @@ def test_scan_options_combine_along_rows_and_not_along_another_axis() -> None:
             np.testing.assert_allclose(down, want, rtol=1e-4, atol=1e-4, err_msg=f"exclusive reverse down on {device}")
         with pytest.raises(TypeError, match="masked cumsum takes no exclusive or reverse option"):
             x.cumsum(0, reverse=True, where=mask)
+
+
+def test_scans_reject_out_of_range_axes_and_misshapen_masks_before_dispatch() -> None:
+    for device in krn.devices():
+        x = krn.tensor(np.ones((2, 3), np.float32), device=device)
+        mask = krn.tensor(np.ones((3, 2), np.bool_), device=device)
+        for axis in (3, -3):
+            for scan in (x.cumsum, x.cumprod):
+                with pytest.raises(IndexError, match="out of range"):
+                    scan(axis)
+        for axis in (0, 1):
+            with pytest.raises(ValueError, match="mask shape"):
+                x.cumsum(axis, where=mask)

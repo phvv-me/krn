@@ -1,5 +1,18 @@
 # Contributing
 
+## What we must do
+
+The rules below are numbered and dated; this list says which ones a change meets, in the order a change meets them.
+
+1. **Write the shortest correct kernel.** Parameters need no annotation, conversions and constants are the compiler's, a tile's sizes are plain int arguments, and `items(x)` covers every axis (rules 7, 52 and 53). Performance comes first and tokens second.
+2. **Keep the public surface small.** One way to do a thing, no switch or opt-in flag, private code in `krn._internals`, vendor code under `krn.lang.<vendor>` (rules 5, 6, 14 and 52).
+3. **Run everywhere or refuse by name.** What a target lacks raises an error that names the feature, the target, why, and what to do instead (rule 14).
+4. **Prove it on the devices.** Evidence is a working example, an integration test against an independent reference, or a property over a whole input space, run on every device krn lists; no unit tests, mocks or emulators (rules 27 to 29).
+5. **Trust only BEST for the leaderboard.** A speed claim needs a replicated campaign over several devices, number types and size classes, fitted by BEST (rule 54).
+6. **Keep results in the lake.** Evidence is written under `evidence/`, ingested and evicted; nothing lands in `/tmp` or the tree for good (rule 36).
+7. **Record decisions where they belong.** The owner's statements about plans go to the roadmap the day they are said, findings to AIZK, a changed decision to its line here and in AGENTS.md (rules 37 and 38).
+8. **Ask before publishing.** No commit, tag, push or release without the owner's explicit word, and no paid compute without an approved campaign (rules 34 and 35).
+
 ## Design principles
 
 The reasons behind the rules, in the order they decide a design question (owner, 2026-11-12).
@@ -23,10 +36,10 @@ The short reference for what has been decided, and by whom and when. AGENTS.md c
 4. A class is split out only when several places use it, keeping separation of concerns: one `Device`, not DeviceEntry, DeviceRef and DeviceIdentity (owner, 2026-11-07).
 5. Code in `krn._internals` is private: users and examples never import it, and nothing in it is re-exported (owner, 2026-11-03).
 6. The simplest API: correct behavior is the only path, never a switch or an opt-in flag (owner, standing).
-7. The API is `import krn`, `from krn import types as T`, `x = device.empty(T.u32, n)`, then `kernel[device](...)`, or `kernel(...)` when every argument already sits on one device; `device.sync()`, never `synchronize()` (owner, 2026-11-07). Kernels return their outputs rather than taking output buffers: `y = saxpy(a, x)`. Parameter types are optional and inferred from each call's inputs, and explicit types stay allowed. Type parameters (templating) give low-level control over input, output and intermediate types (owner, 2026-11-08). Also decided by the owner, 2026-11-08:
+7. The API is `import krn`, `from krn import types as T`, `x = device.empty(T.u32, n)`, then `kernel(...)`, which runs where its tensors live and runs host arrays on the current device (`krn.device()`, or `with device:`); a call names no device (owner, 2026-12-01: "We don't need to pass device to kernel. That is decided based on the inputs"); `device.sync()`, never `synchronize()` (owner, 2026-11-07). Kernels return their outputs rather than taking output buffers: `y = saxpy(a, x)`. Parameter types are optional and inferred from each call's inputs, and explicit types stay allowed. Type parameters (templating) give low-level control over input, output and intermediate types (owner, 2026-11-08). Also decided by the owner, 2026-11-08:
    - The device is optional. krn discovers the device, the target, tile sizes and launch geometry from the call's context, and caches one compiled variation per combination it sees.
-   - Tile sizes are launch configuration, never kernel arguments, as in Helion: `matmul(a, b)` picks them, and `matmul[Tiles(16, 16, 8)](a, b)` overrides them.
-   - Constants are inferred: every value the compiler can compute at capture is a constant, judged per definition (a reassignment outside a loop stays constant), and a value it cannot (carried by a loop, read from data) is an ordinary variable, never an error where a runtime form exists. An entry int or field is keyed by value only where a constant pays (a range step, a tile extent, a capacity), so sizes do not recompile. Constants are not tunable: tuning goes through launch configuration. `Const[...]` is only an optional pin, and a stored `Const` is refused by name (owner, 2026-11-22 and 2026-11-26).
+   - Tile sizes are launch configuration, as in Helion: `matmul(a, b)` picks them, and ints in the call's brackets override them, `matmul[16, 16, 8](a, b)`, filling the kernel's int parameters that have defaults in their order (owner, 2026-12-01: "can't we just pass them inside brackets as python int and slices"). Brackets take nothing else but a launch geometry: no device and no struct, and a tuple or a slice of sizes waits for autotuning (roadmap launch-forms).
+   - Constants are inferred: every value the compiler can compute at capture is a constant, judged per definition (a reassignment outside a loop stays constant), and a value it cannot (carried by a loop, read from data) is an ordinary variable, never an error where a runtime form exists. An entry int or field is keyed by value only where a constant pays (a range step, a tile extent, a capacity), so sizes do not recompile. Constants are not tunable: tuning goes through launch configuration. `Const` is not written: constness is the compiler's call alone, and the IL keeps it as an internal fact (owner, 2026-12-01: "If we leave so many options like, oh, this should be a const or this should be a cast and etc., we are thinking that we understand, but it creates a lot of degrees of freedom") (owner, 2026-11-22 and 2026-11-26).
    - Size is a specialization axis like target and dtype: the compiler plans one thread, one group, one block or several blocks from an extent's size class, keys the class (never the raw size) and names it in `explain()` (owner, 2026-11-26).
    - A variant is `@parent.on(condition)`, and any variant can be refined again, so variants form a graph under one general function: conditions are a vendor (`Apple`, `NV`), an architecture level that means that level or newer (`Apple[9]`, `NV[89]`; an exact level `NV["90a"]`), combined with `|` and `&`; dtypes stay annotations; a variant's unannotated parameters take the parent's; calling the parent by name runs its body; the most specific variant wins, and two that tie are refused at registration (owner, 2026-11-26).
    - Logical and physical: an `items` loop and a tile are logical, and the compiler maps them to a thread, a group, a block or chunks by size class, naming the mapping in `explain()`; explicit indices (`thread.index`, `block.index`, warp and lane code, `krn.lang.<vendor>` calls) are physical and never remapped (owner, 2026-11-26).
@@ -38,6 +51,7 @@ The short reference for what has been decided, and by whom and when. AGENTS.md c
    - A call with only NumPy inputs returns device tensors.
    - Elementwise kernels may return a comprehension, `return [f(v) for v in x]`.
    - A SIMT kernel that returns an array infers its launch size from the output.
+   - A loop over every axis of a tensor is `items(x)`, never `items(x.shape[0], ...)` (owner, 2026-12-01: "enforce items(x) instead of having to pass shape so many times"); `tests/conftest.py` refuses the long form and `python -m krn._internals.shortest --write` rewrites it.
    - Untyped Python numbers adopt the type they meet at each use. The types say so too: a parameter typed `u1` also accepts a Python bool, an integer type accepts a Python int, and a float type accepts a Python float, so `search(s, i, pattern, False)` type-checks as written (owner, 2026-11-08).
    - Host data enters a struct as explicit tensors, `Column(values=krn.tensor(arr), ...)`; struct fields stay typed as device tensors (owner, 2026-11-08).
    - Every operation is defined in one place, its own function: a generic body in plain krn code, `@native` lowerings, and per-vendor then per-architecture specializations dispatched like `functools.singledispatch`, from simple to complex. No `todo()` stubs and no central compiler tables per operation; the mechanism extends to numerics, types and every kind of function (owner, 2026-11-08; design #op-definitions).
@@ -91,10 +105,10 @@ The short reference for what has been decided, and by whom and when. AGENTS.md c
 30. Examples sit flat in `examples/working/` and `examples/planned/`, named `NNN_group_what.py`, with the groups 0 baseline, 1 language, 2 numerics, 3 diagnostics, 4 threads, 5 tiles, 6 dense, 7 workloads, 8 async, and 9 debugging and profiling (owner, 2026-11-07).
 31. The examples are krn's benchmark, and the leaderboard is `tests/bench/`, in this repository with every competitor's code (owner, 2026-11-27); its L1 problems come from KernelBench, which krn does not own, and keep its numbers as their provenance. Each becomes a folder `NNN_group_what/` holding:
     - `common.toml`, constants only;
-    - `_numpy.py`, the reference every version is checked against;
-    - one version per kernel language: `_krn.py`, `_cuda.py` (cuda.core and numba-cuda), `_cutile.py`, `_cute.py`, `_triton.py`, `_helion.py`, `_tilelang.py`, `_tilus.py`, `_mojo.mojo` and `_julia.jl`;
+    - `common.py`, the reference every version is checked against, and `_numpy.py`, NumPy's version;
+    - one version per kernel language: `_krn.py`, `_cuda.py` (cuda.core and Numba-CUDA-MLIR), `_cutile.py`, `_cute.py`, `_triton.py`, `_helion.py`, `_tilelang.py`, `_tilus.py`, `_mojo.mojo` and `_julia.jl`;
     - reference versions in array libraries: `_torch.py`, `_jax.py` and `_cupy.py` (CuPy through array operations and `cupy.fuse` only, never C-string kernels);
-    - `_numba.py`, Numba on the CPU, for CPU runs. `_cuda.py` moves to numba-cuda-mlir (`from numba_cuda_mlir import cuda`, NVIDIA's MLIR-based Numba) where it works; it is young, so numba-cuda stays the fallback (owner, 2026-11-09).
+    - `_numba.py`, Numba on the CPU, for CPU runs. `_cuda.py` is Numba-CUDA-MLIR alone (`from numba_cuda_mlir import cuda`, NVIDIA's MLIR-based Numba): numba-cuda is in maintenance mode with no Python 3.15 (NVIDIA/numba-cuda#902), and krn carries none of it (owner, 2026-11-30: "remove numbacuda entirely from the KRN project").
 
     Every language feature gets a short example of its own, so each one is tested on the devices and measured by every benchmark metric. The leading underscore keeps a version from shadowing the package it imports. Every version, krn's included, is the shortest correct form, and every version meets the standard under Benchmark examples below (owner, 2026-11-08).
 32. Every closing round runs the whole `krn-ci` and the whole hardware suite on each card, never a per-file subset (2026-11-07).
@@ -108,7 +122,7 @@ The short reference for what has been decided, and by whom and when. AGENTS.md c
 37. Findings, decisions and dev logs go to AIZK, not to report files for the owner (owner, 2026-11-08).
 38. The roadmap in `roadmap/` owns contracts and state, and only the manager edits it (2026-11-05). What the owner says about krn's plans, state or direction is written there the day it is said, never in an agent's memory (owner, 2026-11-30: "you should not be writing things in memory, delete memory and use the roadmap").
 39. Python 3.14 through Mainboard; a newer minor enters only after its lanes pass (standing).
-40. Acronyms stay uppercase in class names (`CUDADevice`, `GPU`, `NPU`); brands keep normal capitalization (`Nvidia`, `Apple`) (standing).
+40. Acronyms stay uppercase in class names (`CUDADevice`, `GPU`, `NPU`); vendors are `nv`, `apple`, `amd` and `intel` in identifiers and `NV`, `Apple`, `AMD` and `Intel` as class names, and "NVIDIA" appears only in prose (owner, 2026-11-09).
 41. No print, `typing.Any`, `object` annotations or type ignores; a cast only where a checker cannot follow correct code, with its reason at the site (standing).
 42. A behavior change updates README.md, and the site in `../krn.dev` when its pages change. No changelog before 0.1: the roadmap records state and AIZK the dev log (owner, 2026-11-08).
 43. Typing is PEP 695 only (owner, 2026-11-11): no Generic, TypeVar, TypeVarTuple, ParamSpec, TypeAlias or typing aliases of builtins; ruff UP and TID251 enforce it.
@@ -117,16 +131,22 @@ The short reference for what has been decided, and by whom and when. AGENTS.md c
 46. The element type is `Scalar | Format`: packed and block-scaled formats (`MXFP4`, `NVFP4`, `MXFP8`, `Int4`) are element types of the one `Tile` and `Tensor`; there is no `QTile`. Standard names are canonical and compact aliases (`mx4`, `mx8`, `nv4`) are the same objects. Arithmetic on a format is an explicit row or a named refusal, and `dequantize` and `quantize` are explicit (owner, 2026-11-12).
 47. Sparse and other compound storage are nominal classes named by their standard acronyms: `CSR`, `CSC`, `COO`, `BSR`, `ELL`, `NM` (N:M structured: 2:4, 1:2 for tf32, 4:8 for int4) and `Jagged`. No `Sparse24`. A sparse type is never a flag on `Tensor`; `prune`, `to_dense` and conversions are explicit (owner, 2026-11-12).
 48. Layout is optional and inferred. Its class (axis order, unit stride, alignment, divisibility, broadcast strides) is read from each argument and keyed into the specialization; a declaration with `Annotated` (`RowMajor`, `ColMajor`, `Aligned[N]`, `Axes("m", "k")`) is an assertion checked at launch with a named error, and the compiler never copies silently (owner, 2026-11-12).
-49. Mixing is classified by what it changes: layouts mix freely, sparse formats mix where an operation row exists, and precisions never mix silently: an unlike-dtype product needs a row keyed by (A, B, `Acc=`, `D=`) or a named refusal (owner, 2026-11-12; `roadmap/01-language/mixed-inputs.md`).
+49. Mixing is classified by what it changes: layouts mix freely, sparse formats mix where an operation row exists, and precisions never mix silently in a product: an unlike-dtype product needs a row keyed by (A, B, `Acc=`, `D=`) or a named refusal (owner, 2026-11-12; `roadmap/01-language/mixed-inputs.md`). Scalar and elementwise operands join by rule 53.
 50. A roadmap item is accepted when 2 or 3 working examples use it and pass correctly, each asserting on the result or the expected refusal (owner, 2026-11-13). Per-item integration tests are not the route to acceptance; the test folders are being reorganized to one sub folder per example. Items about tooling, releases or contracts that no example can use are accepted on their own named evidence.
 51. Host tensors are made like torch: top-level `krn.tensor(obj, dtype=None, device=None, copy=None)`, `krn.zeros`, `krn.ones`, `krn.full`, `krn.eye`, `krn.empty`, `krn.arange` and the `*_like` forms, with `dtype` and `device` optional keywords (the default device is `krn.device()`). `krn.tensor` accepts any object implementing the interop protocols (DLPack, `__array_interface__`, `__cuda_array_interface__`, the buffer protocol, sequences and scalars), not only NumPy; `from_numpy`, `from_dlpack` and the device-first factory methods are removed (owner, 2026-11-13).
-52. A vendor library is reached as `krn.lang.<vendor>.<library>.<function>` (`krn.lang.nv.cublas`, `krn.lang.nv.cudnn`, `krn.lang.apple.mpsgraph`), as a vendor header's function is (`krn.lang.nv.cuda_fp16`); `krn.lib` holds only general functions. A general host function is one `General` (`krn.lib.general`): its portable body is krn's own kernels, and `@name.on(condition)` adds a body that calls the vendor library and raises `Declined` for arguments the library does not take, so the function lowers to the vendor call where that is the fastest correct body, measured once a problem. No public class carries a tile's sizes: a kernel takes them as plain ints, which the compiler keys as constants where they are extents (owner, 2026-11-29).
+52. A vendor library is reached as `krn.lang.<vendor>.<library>.<function>` (`krn.lang.nv.cublas`, `krn.lang.nv.cudnn`, `krn.lang.apple.mpsgraph`), as a vendor header's function is (`krn.lang.nv.cuda_fp16`); `krn.lib` holds only general functions. A general host function is one `General` (`krn.lib.general`): its portable body is krn's own kernels, and `@name.on(condition)` adds a body that calls the vendor library and raises `Declined` for arguments the library does not take, so the function lowers to the vendor call where that is the fastest correct body, measured once a problem. No public class carries a tile's sizes: a kernel takes them as plain ints with defaults, which the compiler keys as constants where they are extents, and a call overrides them with ints in its brackets (owner, 2026-11-29 and 2026-12-01).
+53. Conversions are inferred (owner, 2026-11-27: "too many manual castings"; 2026-12-01: "we should not be opening ourselves to mistakes when the compiler is the one that knows how to do it best"). The compiler writes every conversion that loses no value: a literal adopts the type it meets and a literal local widens until its type holds it, two integers of one signedness or two floats where one holds the other join in the wider, and an operand takes the integer type its enclosing operation, variable, destination or parameter expects. A conversion that can change a value (narrowing, int and float, signedness) stays written, and the compiler refuses its absence with an error that names it. A kernel names a type only where the type is its meaning and nothing else in the code determines it: a parameter's domain (`fmix(x: u32 | u64)`), a requested width (`load(data, at, u64)`), the zero or all ones of a requested type (`kind(0)`); `Const` is not written.
+54. A leaderboard result is a BEST result, and nothing else is (owner, 2026-12-01: "We also need to be careful with the leader board results and only trust BEST results on several devices, dtypes and input sizes - only this can guarantee validity"). BEST is `kbench.report.best`: a hierarchical Bayesian fit of a campaign's rows, every version timed in at least two replicate processes, on several devices, number types and size classes fitted together. A cell is krn's win only when the 95% interval of its speedup lies above the 1% region of practical equivalence; equivalent, undecided and slower cells are published beside the wins, and the A/A calibration and a second campaign's replication check the fit. One session's medians, one device, one number type or one size class is a measurement that may direct work, never a result that is quoted.
+55. An asynchronous function starts with `a` (owner, 2026-12-02: "The rename was to start async functions with 'a' like acopy"): `krn.acopy`, `nv.acopy`, `amemcpy`, `krn.asyncio.adrain`, `krn.asyncio.awindow` and `Latest.aget`; the name of the instruction it emits, such as `cp.async`, stays inside the compiler.
+56. krn is SIMT first (owner, 2026-12-08: "I am wondering if we should make krn a simt only library", settled as "ok, we can follow your recommendation"). The GPUs are the places krn is tuned for and the leaderboard's share counts. A CPU place is the reference device: it stays compiling and correct, runs the integration tests, replay and `breakpoint()`, and its leaderboard rows are still written and read apart from the share. It is no longer tuned: no vendor BLAS route, no repeat-launch path under its launch floor and no calibration of its fan-out; a wrong result or a plain defect there is still a bug to fix.
 
 ## Benchmark examples
 
 The benchmark exists to show that krn is the shortest, simplest and most natural way to write these kernels, at competitive speed and cost (owner, 2026-11-08). It convinces only if every other version is the best one its language allows and krn's losses are published beside its wins, so these rules are fixed before results come in.
 
-1. One problem per example. The suite's `conftest.py` holds the settings every benchmark shares (rule 7). Correctness runs draw shapes, ragged edges, dtypes and edge values from Hypothesis strategies, so every version meets the same generated cases; timing runs use fixed, seeded inputs per configuration, so numbers reproduce (owner, 2026-11-09). `common.toml` fixes the sizes, dtypes, seed and tolerances, `_numpy.py` computes the reference, and every version checks its result against it. The harness reads `common.toml` and passes its values to each version as arguments, so no version carries a TOML reader its language would not otherwise need. Where multiply-add order matters, strictness is reported against both the two-rounding reference and the fused one.
+Leaderboard pages belong to operations. Each case identifies its input rank, reduction axes, size recipe and applicable formats. Systems group their measured execution targets. Seven formats and seven sizes are the ordinary numerical sweep; fixed-format cases declare their real dtype and legal input space. Use the existing `@setup` and pytest fixtures. Declare the scalable axes and legal input distributions once in the problem manifest. Record an over-budget shape, missing implementation, or checked numerical failure with its reason. Each measured target and MIG profile keeps its own results under its system.
+
+1. One problem per example. The suite's `conftest.py` holds the settings every benchmark shares (rule 7). Correctness runs draw shapes, ragged edges, dtypes and edge values from Hypothesis strategies, so every version meets the same generated cases; timing runs use fixed, seeded inputs per configuration, so numbers reproduce (owner, 2026-11-09). `common.toml` fixes the sizes, dtypes, seed and tolerances, `common.py` computes the reference, and every version checks its result against it. The harness reads `common.toml` and passes its values to each version as arguments, so no version carries a TOML reader its language would not otherwise need. Where multiply-add order matters, strictness is reported against both the two-rounding reference and the fused one.
 2. A kernel language's version is a kernel written in that language's kernel model (Julia's `@metal` or `@cuda` function, Triton's `@triton.jit`, Mojo's GPU function). An array-programming version, such as broadcasts and library reductions on GPU arrays, is a reference version and sits in the reference group beside NumPy, Torch, JAX and CuPy (owner's question, 2026-11-08: Julia's softmax had been an array version).
 3. A version a language cannot express is listed in `common.toml` with the reason (for example, no device printf), and the table shows it as n/a. A version that fails because its language or toolchain lacks an operation on that hardware (a missing op, a backend codegen gap) shows as unsupported, with the error. No cell is silently missing (owner, 2026-11-09).
 4. The best version, in this order:
@@ -150,189 +170,84 @@ The benchmark exists to show that krn is the shortest, simplest and most natural
    - cost: the cost-table columns of rule 21;
    - correctness and strictness.
 7. The benchmark runs on pytest, with no command line, and builds on Mainboard's existing pytest experiment suite (trials, receipts, registered artifacts, the lake and host dispatch) rather than beside it (owner, 2026-11-09):
+   - From the projects workspace run `mb run pytest krn/krn.py/tests/bench/<folder>` once per folder. For a named environment, put `--env <name>` before `pytest`. Pass selection and evidence options directly to pytest.
    - `kbench` (packages/kbench, owner, 2026-11-11) is the benchmark harness every language shares: the timing protocol, the language registry, the pytest plugin and the report, with no krn import, so every competitor environment runs the same protocol. krn's host (`krn.profile.bench.host`) registers with it and supplies krn's device timers, thermal guard and the device clock of its own launches, which stay in `krn.profile.bench` with no Mainboard dependency;
    - the suite (examples by languages by machines) is a set of Mainboard trials that measure through `kbench`. A piece Mainboard lacks is added to Mainboard, never rebuilt in the suite;
    - the simplest design is pytest-benchmark, already in the workspace (owner, 2026-11-09): its `benchmark` fixture and `@pytest.mark.benchmark(...)` mark, its precision-bounded rounds, warmup, statistics, grouping by parameter, saved runs and regression comparison. krn adds only what it lacks for GPUs, through its own extension points: `benchmark.pedantic(fn, setup=...)` for the cache flush and the thermal wait; `benchmark.extra_info` for device kernel times (CUPTI, Metal timestamps), work counts, temperature and observed clocks; and a hook that turns its JSON into lake records. `@pytest.mark.parametrize` gives sweeps and versions, the suite's `conftest.py` shared settings, a seeded test-order shuffle spreads drift across versions, and separate Hypothesis `@given` tests check correctness;
    - Mojo and Julia versions run in-process through their Python integrations (Mojo's Python import of compiled modules, juliacall), so every version is a pytest test;
    - each environment runs its own session (krn's CUDA 13.5 toolchain and torch's 13.2 cannot share one), and the records meet in the lake.
-8. The tables are generated from the results in the lake, never typed by hand: one table per machine (RTX 4090, RTX 5080, RTX 3090, M4 Pro), listing only the versions that run there. Each shows every metric per example and per language, a geometric mean per language, and every n/a and failure, and names its driver and versions.
+8. The tables are generated from the results in the lake, never typed by hand: one table per machine (RTX 4090, RTX 5080, M4 Pro, GH200), listing only the versions that run there. Each shows every metric per example and per language, a geometric mean per language, and every n/a and failure, and names its driver and versions.
+9. Only BEST decides a cell (rule 54). A campaign times every version in at least two replicate processes on each machine, over the folder's number types and size classes; BEST fits all cells at once, `--select` picks each side's best version in one campaign and estimates the speedup in another, and a cell's verdict is `faster`, `equivalent`, `undecided` or `slower`. The tables and every claim of a win quote these verdicts. A single session's numbers are a check that a version runs and roughly how fast; they never enter a table as a result.
 
 ## Working setup
 
-Python dependencies and optional backends live in `pyproject.toml`. Keep optional vendor libraries out of the base install. The parent workspace owns Mainboard environments, native toolchains, hosts and its shared lock; krn has no separate Mainboard manifest or lock.
+Python dependencies and optional backends live in `pyproject.toml`; optional vendor libraries stay out of the base install. The parent workspace owns Mainboard environments, native toolchains, hosts and the shared lock; krn has no Mainboard manifest or lock of its own. Python minors are admitted one at a time (rule 39): a newer minor enters `requires-python`, the classifiers and the CI matrix together, after its lanes pass on macOS and Linux. The Python 3.15 lanes live in `krn/py315/mb.toml` and are not admitted yet.
 
-Python minors are admitted one at a time. A newer minor enters `requires-python`, the classifiers and the CI matrix together, and only after its installation and compatibility lanes pass on macOS and Linux. Until those results exist the range stays `>=3.14,<3.15`.
-
-From the projects workspace:
+Every command runs from the projects workspace through Mainboard, bounded by a timeout:
 
 ```sh
 mb dep install --env krn
+mb run --timeout 900 --env krn krn-fast       # ruff, format, the device-free tests, pyrefly and ty; also the commit hook
 mb run --env krn krn-ci
-mb run --env krn krn-test
-mb run --env krn krn-hardware
+mb run --env krn krn-hardware                 # every test on this machine's devices
 ```
 
-Python 3.15 lanes live in `krn/py315/mb.toml`, a self-contained manifest (run from that folder). `mb run krn-fast`, `krn-test` and `krn-hardware` run 3.15 with the GIL; `mb run --env py315t krn-test` and `krn-hardware` run 3.15t, where the GIL must stay off after the test imports. These are not admitted lanes until `requires-python` changes.
+Code lives where its kind belongs: maintenance tools in the private `krn._internals` packages and `src/krn/data/_unicode_codegen.py`, compiler input fixtures in `tests/kernels/`, runnable public examples flat under `examples/working/` (sketches under `examples/planned/`, named as rule 30 says, each with a `Milestone:` header and current `Needs:` paths). The installed wheel contains `src/krn`; `src/stubs` supplies development-only types for optional dependencies.
 
-Hardware runs require the selected backend and driver. Use explicit `cuda` or `metal` markers to select a vendor. `--require-hardware` fails a hardware campaign that executes no passing device tests; skipped targets remain unverified.
+There are four test folders. `tests/examples` runs every public example on the device, and its device-free row checks each example's header and numbering. `tests/bench` is the leaderboard (rule 31): kbench times it outside the default test paths and loads no conftest above it. `tests/integration` holds end-to-end launches whose expected values come from NumPy, Python, a vendor library or a closed form, never from krn itself. `tests/properties` holds a handful of Hypothesis tests with an independent oracle. No unit test of a private module, no printed-text comparison, no fake, no mock, no monkeypatching of krn, no emulator (rules 27 and 28).
 
-Owned-runner campaigns are dispatched by hand: `gh workflow run hardware.yml -f runner=owned-metal -f revision=<reviewed 40-character SHA>`. The workflow refuses any other revision, reads no secrets and has no paid hosted option before M4. Host items the repository cannot enforce (ephemeral registration, egress allowlist, OS reset, no sudo) are owner-blocked until the owner does them on each runner.
+## Gates
 
-A standalone checkout can use `uv sync --extra dev`, then `uv run pytest -m 'not hardware'`; install `--extra apple` or `--extra nvidia` only for the relevant device lane. GitHub uses this standalone path to catch accidental workspace dependencies.
-
-Keep maintenance code in the private `krn._internals` packages (`spec`, `codegen`, `compat`) and in `src/krn/data/_unicode_codegen.py`, its checks in `tests/`, compiler input fixtures in `tests/kernels/`, and runnable public examples flat under `examples/working/` (planned sketches under `examples/planned/`), named as rule 30 says, each with a `Milestone:` header that is the only link to a milestone. Keep `Needs:` paths current. The installed wheel contains `src/krn`; `src/stubs` supplies development-only types for optional dependencies. Scratch work belongs in ignored `tmp/`, followed by lake ingestion for anything worth retaining.
-
-Four test folders only. `tests/examples` runs every public example on the card, and its device-free row checks each example's header and numbering. `tests/bench` is the leaderboard (decision 31): kbench times it outside the default test paths and loads no conftest above it, so no fixture or guard of the tests reaches a timed version. `tests/integration` holds end-to-end launches whose expected values come from NumPy, Python, a vendor library or a closed form and never from krn itself. `tests/properties` holds a handful of Hypothesis tests with an independent oracle. No unit test of a private module, no printed-text comparison, no fake, no mock, no monkeypatching of krn, no emulator. `mb run --env krn krn-test` checks the layout and the device-free rows on any host; `krn-hardware` runs everything on a card. Python line coverage is not measured: a suite whose tests run on cards has no useful whole-library figure.
-
-Run Mainboard maintainability rules after each feature, then at milestone integration. Reserve every writable file before using safe autofix; run focused behavior checks again when a fix changes code. Keep existing baseline findings and unsupported parser syntax visible through `check`. A clean subset is not a clean repository, and a skipped file is an analysis gap.
-
-```sh
-# From the projects workspace; replace the file with this task's reserved path.
-mb run --timeout 300 --env krn krn-rules src/krn/hw/peaks.py
-mb run --timeout 300 --env krn krn-rules --fix src/krn/hw/peaks.py
-```
-
-`krn-rules` is `mb code rules gate --root . --new`. A run takes about 20 s on a quiet machine and several minutes while test suites run beside it, so bound it; exit 124 is the timeout, not the gate. Exit 0 means no finding is new since each file's last check, not that the files are clean. The first check of a project records its findings without reporting them, so exit 0 on that run does not mean clean; a later check reports the findings that are new since the last check, and every finding of a named file the record has not seen. Exit 1 is a new finding or a refusal such as a file that does not exist, told apart by the printed line. The full baseline is `mb run --env krn mb code rules check --root krn/krn.py`. The gate analyzes the whole owner while reporting and fixing only named files; this preserves caller context. Subfolder-only discovery can misclassify externally used code. Use `gate` for acceptance: `check` can report findings with a successful exit. Keep configured exclusions explicit, never add exclusions to obtain green. Grammar gaps require manual review or a parser repair before claiming complete analysis. Whole-owner checks and cross-file fixes belong to one coordinator on a frozen snapshot; do not run competing autofix jobs or `--unsafe` against other workers' files. Read the current [Mainboard rules implementation](https://github.com/phvv-me/mainboard/blob/main/src/mainboard/analysis/engine/lint/verbs.py) before automating flags.
-
-Use `mb data lake ingest <path>` from the projects workspace before removing evidence. Restore old research with `mb data lake materialize krn/krn.py/experiments`; do not commit restored experiments. The site receives sanitized aggregates and plots, never raw traces or per-run samples.
-
-## Codex review
-
-After a task's peer review and before the manager's milestone review, an OpenAI Codex reviewer from another model family reads the task's changes. It uses `gpt-6-astra` at reasoning effort `xhigh` in a read-only sandbox, reports findings and never edits. The builder or peer reviewer fixes each finding; a finding they dispute goes to the manager.
-
-Write the instructions to `/tmp/krn/<task-id>/codex-instructions.md` from the template below, then run from the projects workspace, with the instructions file as the only argument and both streams kept:
-
-```sh
-mb run --timeout 1800 --env krn krn-codex-review /tmp/krn/<task-id>/codex-instructions.md > /tmp/krn/<task-id>/codex-review.md 2> /tmp/krn/<task-id>/codex-transcript.txt
-```
-
-All three paths are absolute under `/tmp`, so they resolve the same from any directory. stdout is the review, `codex-review.md`. stderr is the banner, which names the model, reasoning effort and sandbox, followed by Codex's commands, `codex-transcript.txt`. The task takes a path, never the instruction text, and feeds the file to Codex on stdin, so nothing in the instructions reaches a shell. It exits 2 without starting Codex when the file does not exist, has no `Files:` line, names no absolute path on that line, or names an absolute path that does not exist; the message names the problem. The task runs `codex exec`, not `codex exec review --uncommitted`, because CLI 0.160.1 refuses a prompt with `--uncommitted`; about ten agents' edits are uncommitted at once, so the instructions name the files.
-
-Template for `codex-instructions.md`. Paths are absolute. A file in the parent workspace repository gets `git -C` on that repository, since the krn repository's diff does not show it. Keep the `Files:` line at the start of its line. Give one line per named check for every file, with `n/a` and the reason when a check does not apply to that file, so that a skipped check is visible.
+A change runs the gates of its size and risk:
 
 ```text
-Task #<task-id> (roadmap file <roadmap path>, section "<heading>"; read it for the contract, never edit it).
-Files: <absolute path 1>, only <lines or tables>, its diff shown by git -C <repo> diff -- <file>; <absolute path 2>, only <lines>.
-Checks, each one named: (a) <check>; (b) <check>; ...
-Review only these files and lines; ignore every other changed file, since several agents edit this tree at once. You may run git diff and read commands; run no command that writes, and do not run mb, pytest or ruff.
-For each file, give a checklist with one line per named check, in order: the letter, the command or read that verified it, and its result (pass, fail, not verified, or n/a with the reason). A check you did not run is "not verified", never a pass; a check that does not apply is "n/a" with its reason, never left out.
-Then report each finding as path:line, severity (blocker, major, minor or nit) and reason, and say which findings you judge not real and why. Change nothing: no edits, no commits, no reverts.
+Every edit:        mb run --timeout 900 --env krn krn-fast
+A shared path:     the whole device suite on the Mac before a commit (the capture, the IL passes, the launch path)
+A target semantic: the hardware batch on every host whose architecture the change affects
+Release:           krn-ci, krn-hardware on the declared lanes, and the clean-install rows of tests/examples/test_clean_install.py
 ```
 
-The review stays in `/tmp`; its findings go back to the builder, and its conclusions to AIZK. Codex runs from the pixi global tool (`codex`, 0.160.1) and needs the owner's login in `~/.codex`; an `rmcp` transport error at start is harmless.
+Mainboard's maintainability rules run after each feature on the files it touched; a finding the change introduced is fixed before the change is done, and a finding that was there before stays visible:
 
-## Coordinate work
-
-The roadmap folder `roadmap/` owns feature contracts and their state; only the manager edits it (the manager's private roadmap tool checks, renders and briefs it). The lake retains research, task attempts and evidence; it is not an agent scheduler. Mainboard batches submit execution lists, not dependency graphs, and repeating an ordinary submission can run it again. One coordinator owns assignments, readiness and reservations. Workers never compete to edit a shared queue file.
-
-1. **Retrieve.** Find the task by stable HTML ID, then read its parent contracts and accepted dependency receipts. Dotted numbers are display locations and may change. Retrieve the previous conclusion, failed approaches and minimized reproducer before researching or testing again.
-2. **Admit.** Fill the plain-text brief below. Resolve decisions that affect this task, pin its source snapshot and reserve its writable files. Research, guide drafts and independent backend work can proceed without waiting for an entire milestone.
-3. **Assign.** Record the worker, unique attempt token, allowed checks and deadline before dispatch. Parallel workers need disjoint writable paths; shared IR definitions, public exports, dependency locks and generated files get one writer. New required paths go back to the coordinator.
-4. **Check.** Workers run the small named acceptance slice against an immutable snapshot, or freeze the files the check reads and verify their digest before and after execution. Disjoint writes alone do not protect shared test inputs. The coordinator combines compatible changes and runs affected integration checks once. Full suites and hardware campaigns are coordinator-owned; an equivalent in-flight job is reused by handle.
-5. **Accept.** Review the patch and oracle, verify delivered receipts, then accept the attempt and update the roadmap. A zero exit code without required cases or fetched evidence is incomplete. Local integration is allowed; commits and publication still need approval.
-
-Reserve the physical device for correctness and the whole host for timing. Plain krn pytest does not automatically acquire Mainboard's optional trial-session GPU lease. The coordinator checks existing work and serializes these campaigns. Owned runners only until an approved paid campaign exists. Do not change locks or environments beneath active workers.
-
-Use queue states `waiting`, `ready`, `running`, `review`, `accepted`, `blocked`, `superseded`. Keep one active attempt per task and source snapshot. Choose ready work that unblocks dependencies, then work with no file or device conflicts; do not start blocked tasks to keep agents busy. A missed deadline triggers inspection, not automatic reassignment. After a restart, reconcile workers and Mainboard handles before dispatching anything.
-
-Persist submission intent before calling Mainboard and put the attempt token in the job label. If submission succeeds but its response is lost, mark the attempt uncertain and reconcile registry, host and process evidence before retrying. A missing handle does not prove that no job started.
-
-One session does the work since 2026-11-28, and the `krn-round` tool of worker rounds is deleted (owner, 2026-11-29: "you can delete the unused things"). A round of parallel workers, if one returns, follows the five steps above by hand, with its attempts kept in the lake.
-
-## Keep reusable context
-
-When a task uses an upstream tutorial, blog or kernel, attach its krn translation before implementation: public source URL and revision, operation contract, proposed code, tiny input/output, failure cases, target constraints and the corresponding roadmap leaf. Start with the [translated references](examples/TRANSLATIONS.md). Reuse one mathematical body across targets; record changes to schedules separately from changes to semantics. Preserve licenses when copying source. If an example cannot yet be translated, record the missing contract and reason in its lake task packet rather than silently omitting it. Syntax checks and reference arithmetic never count as successful krn compilation or device execution.
-
-Upstream source is recorded where it is used, with its URL, revision and license (a leaderboard version in the `[provenance.<language>]` table of its folder's `common.toml`). Apache-2.0 files with LLVM Exceptions are readable as source. MAX-licensed components are used through their documented integration APIs only, never as input for generating a MAX replacement or reimplementation.
-
-Use `(repository, stable_id)` for every cross-repository edit, reservation, cache key and receipt; `krn.py/example-4-1-build` and `krn.dev/example-4-1-build` are different tasks. Preserve short IDs only within their own HTML document. Legacy unqualified records require repository reconciliation before reuse.
-
-Store immutable attempts outside package repositories at `/tmp/krn/coordination/<repository>/<task-id>/<attempt-id>/`, never under `evidence/` (owner, 2026-11-08); never overwrite an old attempt. The coordinator alone writes a small round index containing task IDs, states, dependency receipt paths, reservations and handles. Its current copy is operational state, so do not evict it while a round is running. Ingest each checkpoint under a new path. Mainboard does not enforce these agent claims; this is a single-coordinator protocol.
-
-Agents receive `brief.txt`, a short context manifest and only the needed source/evidence. They should not load all archived transcripts. The manifest records source HEAD **and dirty source-file hashes**, roadmap digest, dependency receipts, writable paths, lock/compiler identity, numerical policy, required target, time budget and evidence destination. A source SHA alone does not identify uncommitted work.
-
-Copy any task-specific receipt requirements into the brief. A profiler or media-engine claim requires qualification from the selected provider, device and toolchain; a generic implementation task or another vendor's receipt is insufficient. From M3 onward, milestone acceptance also requires the five capstone benchmark receipts, while implementation and guide drafts can proceed independently.
-
-Before implementation, a design reviewer traces one successful input and one failure through each assigned leaf, including its parent contracts. Record reviewed stable IDs, unresolved assumptions, a concrete counterexample and the smallest proposed correction. Structural checks, a task count or a syntax-valid snippet do not establish semantic review. Keep unfinished review packets in the lake queue with their actual blocker; never mark an entire milestone reviewed because one feature was examined.
-
-For composition, include the callback signature, captures, inferred effects and specialization key. For async work, include issue, visibility, final consumer and storage-release points. For a compiler adapter, identify a supported entry point and one deliberate refusal before implementation. If those contracts are missing, block only the affected leaf and continue independent tasks. Real upstream defects need a minimized, sanitized reproducer and duplicate search before filing an issue; local krn gaps remain local tasks.
-
-Example brief template, not dispatchable until the angle-bracket fields are filled:
-
-```text
-Implement <repository>/<stable task ID> on <snapshot digest>, preserving <parent contract>.
-Change only <paths>; read <source locations> and <verified references>.
-For <small input>, return <value/type/shape or numerical invariant>;
-for <failure input>, produce <error and completion boundary>.
-Reuse <accepted receipts> and avoid <failed approach with reason>.
-Run <focused commands> within <time/device budget>, then report <integration checks>.
-Apply <safe rules slice> only to <reserved paths>; report baseline findings and parser gaps.
-Stop if <scope or contract condition>; write a blocker instead of weakening the goal.
-Return <patch, exact results and receipt paths> under <attempt path>.
-No commits, publication, paid compute or environment changes are authorized.
+```sh
+mb run --timeout 300 --env krn krn-rules src/krn/<file>.py
 ```
 
-Reuse requires matching meaning, not just matching filenames:
+`krn-rules` is `mb code rules gate --root . --new`. Exit 0 means no finding is new since each file's last check, not that the file is clean; exit 124 is the timeout. Never add exclusions to obtain green.
 
-- **Research:** same question and contract, source URL/content digest, version and applicability; refresh changed APIs, licenses or relevant new research rather than repeat every search.
-- **Correctness:** source closure, test case, lock/compiler/runtime, actual device/driver, inputs, layout, dtype, numerical policy and seed; cached acceptance covers only that scope. A coordinator documents why unrelated edits do not invalidate a receipt.
-- **Performance:** all correctness identities plus clock, synchronization, cold/warm state, host isolation and sampling protocol; correctness evidence cannot substitute for timing.
-- **Failures:** keep reproducer, observed error and rejected hypothesis; retry only after a relevant change or an explicitly recorded transient failure.
+## Run on the devices
 
-Compiler artifacts, test receipts and research notes are different caches. Never execute an untrusted retrieved binary merely because its hash matches.
-
-## Run a hardware round
-
-The owned CUDA hosts take one batch, `krn/krn.py/tests/hardware/cuda.toml`, from the projects workspace: one job per host, each writing `evidence/cuda/<host>.xml` and its measured record under `evidence/cuda`, which the batch fetches back and the lake keeps (krn has no `tmp` folder: evidence goes under `evidence/`, then `mb data lake ingest` and `evict`; scratch goes to the system's temporary directory). Before a round, check each host the batch names with `mb host list <host> --facts`, and drop a host with a blocking finding from the batch, saying why in its comment. A host that still owes runs an outcome is not set up again, since setup would replace the environment those runs wait on. A shared card is included only when `mb host list <host> --gpus` shows it idle. Price the round before any dispatch:
+The Mac runs its device tests from a frozen full copy of the tree, so edits during a run cannot reach it. The owned CUDA hosts take one batch, `tests/hardware/cuda.toml`, one job per host; check each host with `mb host list <host> --facts` first, include a shared card only when `--gpus` shows it idle, and price the round before dispatching it:
 
 ```sh
 mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --estimate
 mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --yes
 mb proc timeout 3600 mb job show <batch id> --wait --timeout 3500
-mb data lake ingest krn/krn.py/tmp/cuda
-mb data lake evict krn/krn.py/tmp/cuda
 ```
 
-Run the watch in the background, since a round outlives a tool call. `--set select="cuda and sparse"` narrows the device tests of any feature, and `--only crimson,gold` picks hosts. Run `mb job list` under `mb proc timeout`, since it can hang on a host that stopped answering. miyabi-g is outside the batch while it is unreachable; when it answers, `mb host hold miyabi-g` comes first, and then one more `[[jobs]]` with `queue = "held"` joins the batch.
+Run the watch in the background, since a round outlives a tool call. No device test runs on a host while its leaderboard session measures. Results land under `evidence/`, then `mb data lake ingest` and `mb data lake evict` on the same path (rule 36); scratch goes to the system's temporary directory.
 
-## Gates
+## Upstream sources and review
 
-Each line names one gate, its command and where it runs. A change runs the gates of its size and risk, never the full product on every pull request. This is a development workflow contract: applying a gate to a task still needs that task's own hardware and environment receipts.
+Upstream source is recorded where it is used, with its URL, revision and license (a leaderboard version in the `[provenance.<language>]` table of its folder's `common.toml`). Apache-2.0 files with LLVM Exceptions are readable as source; MAX-licensed components are used through their documented integration APIs only. Syntax checks and reference arithmetic never count as successful krn compilation or device execution. A bug in a third-party tool is filed upstream with a minimal reproduction, or an existing issue gets a short comment, before any workaround.
 
-```text
-Pull request: mb run --env krn krn-ci locally; ci.yml on GitHub; no hardware
-Integration: krn-test, then krn-hardware -k metal on the Mac, then mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --set select="<feature marker>" on the hosts whose architecture the change affects; a change to a semantic of a target needs every advertised target that has hardware in the batch
-Scheduled: none exists; a campaign is dispatched by hand through the batch file with the exact revision recorded in its manifest
-Release: mb run --env krn python -m krn._internals.release SCRIPT --out DIR (with --install krn==VERSION for a published version) writes each lane's receipt on the Mac and silo lanes of the release candidate, then mb run --env krn env KRN_RELEASE=1 python -m pytest krn/krn.py/tests/examples/test_clean_install.py judges its rows; krn-ci, krn-hardware on the declared lanes; docs-only changes run krn-test and the site build only
+A roadmap item closes after an independent review (rule 33). The Codex reviewer from another model family reads the changed files read-only and reports findings; the builder fixes each one, and a disputed finding goes to the owner:
+
+```sh
+mb run --timeout 1800 --env krn krn-codex-review /tmp/krn/<task>/codex-instructions.md > /tmp/krn/<task>/codex-review.md 2> /tmp/krn/<task>/codex-transcript.txt
 ```
+
+The instructions file names the absolute paths on a `Files:` line and one check per letter; the review stays in `/tmp`, and its conclusions go to AIZK.
 
 ## Retrieve and retain
 
-Only data tables enter the lake (owner, 2026-11-08); receipts, reviews and attempts stay in `/tmp`, and conclusions go to AIZK. These commands run from the projects workspace; query before materializing.
+Only data tables enter the lake (rule 36); conclusions go to AIZK (rule 37). Query before materializing:
 
 ```sh
-mb data query "SELECT path, sha256, size FROM lake.evidence WHERE path LIKE 'evidence/krn/%' ORDER BY path"
-mb data query "SELECT * FROM jobs"
+mb data query "SELECT path, sha256, size FROM lake.evidence WHERE path LIKE 'krn/krn.py/evidence/%' ORDER BY path"
 mb data lake materialize <path>
 mb data lake ingest <table dir> && mb data lake evict <table dir>
 mb data lake check
 ```
 
-Older material also exists under `evidence/krn-cleanup-r9/`, `evidence/krn-roadmap-r8/` and the retained `krn/krn.py/experiments/` paths. Query those prefixes for historical work; do not rerun an experiment because it is absent from the new coordination prefix.
-
-`mb job list` can settle jobs; use the SQL view for passive inspection. Remote work must declare fetched output paths, retain its job handle and verify collection before releasing resources. Record a missing replica separately from verified primary storage. Do not claim the second copy exists when the drive is unavailable.
-
-## Report a blocker or result
-
-```text
-Repository / task / attempt / source digest:
-State: blocked | review
-Observed: exact failure or checked result, with receipt path and hash
-Cause: dependency | decision | contract | implementation | environment
-Tried: smallest reproducer and approaches already rejected
-Next: one specific action, responsible agent or owner, and condition for resuming
-Resources: job handles and file/device reservations still held
-Changes: writable files changed; remaining checks and scope not verified
-```
-
-The coordinator releases reservations only after reconciling the worker and its jobs. Resume with a new attempt referencing the old one. A block does not authorize a weaker numerical contract, a silent fallback or a paid runner. Public docs receive sanitized examples, plots and aggregates with their provenance; raw logs and per-run samples remain in the lake.
+Remote work declares its fetched output paths, keeps its job handle and verifies collection before releasing resources. Older material sits under `evidence/krn-cleanup-r9/`, `evidence/krn-roadmap-r8/` and `krn/krn.py/experiments/`; query those prefixes before rerunning an experiment. Public docs receive sanitized examples, plots and aggregates with their provenance; raw logs and per-run samples stay in the lake.

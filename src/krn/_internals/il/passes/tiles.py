@@ -306,7 +306,6 @@ class Plan:
         for op in walk(kernel.body):
             self.scalar.update({r.id: op for r in op.results if not _is_tile(r)})
         self._scan(kernel.body, False)
-        self._check_carries()
         for site in reversed(self.sites):
             for result in _results(site.op):
                 self.verdicts[result.id] = self._verdict(site, result)
@@ -395,16 +394,6 @@ class Plan:
                 if inner_local or id(op) in self.local_ops or init.id in self.local:
                     self.local.update((carry.arg.id, carry.result.id))
                 self.invalid[carry.arg.id] = self.invalid[carry.result.id] = self.invalid.get(init.id, False) or ragged
-
-    def _check_carries(self) -> None:
-        """A carried tile stays in the registers of the thread that holds each element, so it is read in place."""
-        for carry in self.carries.values():
-            for carried in (carry.arg, carry.result):
-                for reader in self.readers.get(carried.id, ()):
-                    if reader.access is not Access.IN_PLACE:
-                        raise Refusal(
-                            "for", "a tile that a loop carries is read at other coordinates", reader.site.op.span
-                        )
 
     def _effects(self, op: Op, order: int) -> None:
         match op:
@@ -625,9 +614,8 @@ class Plan:
             and (prod(lead) == 1 or cols % self.fold_lanes(op) == 0)
         )
 
-    def _verdict(self, site: Site, value: Value) -> Verdict:
-        """Where `value` is computed. Its readers are decided already (they come later in the kernel), so the roots it
-        feeds are the readers that keep their value, or the roots of the readers that compute theirs at their own."""
+    def reads(self, value: Value) -> tuple[set[int], bool, bool, bool]:
+        """The roots, in-place reads, broadcasts and gathers, including reads through fused expressions."""
         roots: set[int] = set()
         in_place, many, gather = True, False, False
         for reader in self.readers.get(value.id, ()):
@@ -646,6 +634,11 @@ class Plan:
                 gather |= decided.gather
             else:
                 roots.add(self.folds.get(reader.site.order, reader.site.order))
+        return roots, in_place, many, gather
+
+    def _verdict(self, site: Site, value: Value) -> Verdict:
+        """Choose a home after the consumers have decided where they read this value."""
+        roots, in_place, many, gather = self.reads(value)
         if not roots:
             return Verdict(frozenset(), True, True)
         op, invalid = site.op, self.invalid[value.id]
@@ -805,6 +798,7 @@ class Lowering(Rewriter):
         self.consts: dict[tuple[str, Type], Value] = {}
         self.known: dict[int, ConstValue] = {}
         self.homes: dict[int, Home] = {}
+        self.carry_registers: dict[int, Registers] = {}
         self.memo: list[dict[tuple[int, tuple[int, ...]], Element]] = [{}]
         self.made: list[dict[tuple, Value]] = [{}]
         self.loads: list[dict[tuple, Element]] = [{}]
@@ -1138,7 +1132,7 @@ class Lowering(Rewriter):
             return
         with self.builder.at(op.span):
             for carry in carries:
-                self.keep(carry)
+                self.keep(carry, op)
             self.write_homes([(carry.arg, carry.init) for carry in carries])
         scalars = [i for i, v in enumerate(op.inits) if not _is_tile(v)]
         args = (op.body.args[0], *(op.body.args[1 + i] for i in scalars))
@@ -1206,12 +1200,24 @@ class Lowering(Rewriter):
         along = f", read along its tensor's axis order {list(verdict.order)}" if verdict.order else ""
         self.note(op, f"{op.head} kept in {verdict.home}{along}", self.plan.dist(value))
 
-    def keep(self, carry: Carry) -> None:
-        """The registers of a carried tile: one local array for the init, the argument and the result."""
+    def keep(self, carry: Carry, op: ops.For) -> None:
+        """Hold the next iteration in registers. Publish an addressable copy when other lanes or coordinates read it."""
         tile = _tile(carry.arg)
         dist = self.plan.dist(carry.arg)
         valids = self.local(U1, dist.registers) if self.plan.invalid[carry.arg.id] else None
-        self.homes[carry.arg.id] = Registers(self.local(tile.dtype, dist.registers), valids, dist)
+        registers = Registers(self.local(tile.dtype, dist.registers), valids, dist)
+        self.carry_registers[carry.arg.id] = registers
+        if all(in_place for _, in_place, _, _ in map(self.plan.reads, (carry.arg, carry.result))):
+            self.homes[carry.arg.id] = registers
+            return
+        private = dist.lanes == 1
+        allocate = self.local if private else self.stage
+        storage = Table if private else Shared
+        self.homes[carry.arg.id] = storage(
+            allocate(tile.dtype, dist.elements), allocate(U1, dist.elements) if valids is not None else None, tile.shape
+        )
+        handoff = "private table" if private else "block-shared memory with a barrier before and after publication"
+        self.note(op, f"loop-carried tile {list(tile.shape)} read at other coordinates through {handoff}", dist)
 
     def in_registers(self, op: Op, value: Value, verdict: Verdict) -> None:
         tile = _tile(value)
@@ -1469,12 +1475,10 @@ class Lowering(Rewriter):
             self.builder.store(home.valids, q, held.valid or self.true())
 
     def write_homes(self, pairs: list[tuple[Value, Value]]) -> None:
-        """Stores the elements of each source into the registers of its target, each thread its own. The new elements
-        of every tile are computed before any is stored, since a source may read another target."""
+        """Stage the next values in lane registers. Finish reading the old generation before publishing shared tiles."""
         groups: dict[Distribution, list[tuple[Registers, Value]]] = {}
         for target, source in pairs:
-            home = self.homes[target.id]
-            assert isinstance(home, Registers), "a carried tile is held in registers"
+            home = self.carry_registers[target.id]
             groups.setdefault(home.dist, []).append((home, source))
         for dist, group in groups.items():
 
@@ -1486,6 +1490,26 @@ class Lowering(Rewriter):
                         self.builder.store(home.valids, frame.register, new.valid or self.true())
 
             self.elements(dist, write)
+
+        published = [(self.homes[target.id], self.carry_registers[target.id]) for target, _ in pairs]
+        shared = any(isinstance(home, Shared) for home, _ in published)
+        if shared:
+            self.builder.barrier(BarrierScope.BLOCK)
+        for home, staged in published:
+            if isinstance(home, Table | Shared):
+                self.publish_carry(home, staged)
+        if shared:
+            self.builder.barrier(BarrierScope.BLOCK)
+
+    def publish_carry(self, home: Table | Shared, staged: Registers) -> None:
+        def write(frame: Frame) -> None:
+            index = self.position(staged.dist, frame.register)
+            with self.when(self.first_copy(staged.dist) if isinstance(home, Shared) else None):
+                self.builder.store(home.values, index, self.builder.load(staged.values, frame.register))
+                if home.valids is not None and staged.valids is not None:
+                    self.builder.store(home.valids, index, self.builder.load(staged.valids, frame.register))
+
+        self.elements(staged.dist, write)
 
     def element(self, value: Value, coords: tuple[Value, ...]) -> Element:
         """The element of `value` at `coords`, computed once in the loop being built."""
@@ -1814,6 +1838,7 @@ class Lowering(Rewriter):
         )
         width = min(rounds, TREE_ROUNDS)
         blocks = -(-rounds // width)
+        grouped = blocked and self.plan.machine.group_width == 1 and blocks > TREE_ROUNDS
         joined = ("block" if lanes >= self.threads else "group") if tree else "no collective"
         sized = self.plan.machine.size_class(extent)
         where = f"size class {sized}"
@@ -1830,7 +1855,12 @@ class Lowering(Rewriter):
         if pairwise:
             order = Halving(count=rounds)
         elif blocked:
-            order = Blocks(size=width, inner=Halving(count=width), outer=Chain(count=blocks))
+            across: Tree = Chain(count=blocks)
+            if grouped:
+                groups = -(-blocks // TREE_ROUNDS)
+                across = Blocks(size=TREE_ROUNDS, inner=Chain(count=TREE_ROUNDS), outer=Chain(count=groups))
+                folding = f"folded pairwise in blocks of {width}, then in groups of {TREE_ROUNDS} block sums"
+            order = Blocks(size=width, inner=Halving(count=width), outer=across)
         if tree:
             order = Strides(lanes=lanes, inner=order, outer=self.plan.machine.lane_tree(lanes))
         if run > 1:
@@ -1916,19 +1946,29 @@ class Lowering(Rewriter):
             if blocks == 1:
                 total = block(None)
             else:
-                with (
-                    b.for_(
-                        Level.ELEMENTS,
-                        self.const(0, INDEX),
-                        self.const(blocks, INDEX),
-                        inits=(identity(b, combining, dtype),),
-                        name="b",
-                    ) as outer,
-                    self.scope(),
-                ):
-                    first = self.arith(Arith.MUL, outer.index, self.const(width, INDEX))
-                    outer.yield_(combine(b, combining, outer.carried[0], block(first)))
-                total = outer.results[0]
+                zero, stop = self.const(0, INDEX), self.const(blocks, INDEX)
+
+                def chain(start: Value, end: Value, leaf: Callable[[Value], Value]) -> Value:
+                    with (
+                        b.for_(Level.ELEMENTS, start, end, inits=(identity(b, combining, dtype),)) as loop,
+                        self.scope(),
+                    ):
+                        loop.yield_(combine(b, combining, loop.carried[0], leaf(loop.index)))
+                    return loop.results[0]
+
+                def block_sum(i: Value) -> Value:
+                    return block(self.arith(Arith.MUL, i, self.const(width, INDEX)))
+
+                def group(g: Value) -> Value:
+                    first = self.arith(Arith.MUL, g, self.const(TREE_ROUNDS, INDEX))
+                    end = self.arith(Arith.ADD, first, self.const(TREE_ROUNDS, INDEX))
+                    return chain(first, b.select(self.arith(Arith.LT, end, stop), end, stop), block_sum)
+
+                total = (
+                    chain(zero, self.const(-(-blocks // TREE_ROUNDS), INDEX), group)
+                    if grouped
+                    else chain(zero, stop, block_sum)
+                )
         else:
             with (
                 b.for_(
@@ -2289,36 +2329,26 @@ TRANSPARENT = (ops.TileRaise, ops.TileStore, ops.MakeView, ops.ViewDim, *PURE)
 
 
 def prune(kernel: Kernel) -> Kernel:
-    """The kernel without the operations that compute a value nobody reads: the coordinates of a loop that needs none,
-    the constants a fold left over."""
-    kept = {v.id for v in (*kernel.launch.grid, *kernel.launch.block, *(w.count for w in kernel.workspaces))}
-    while True:
-        read = kept | {v.id for op in kernel_ops(kernel) for v in op.operands()}
-        body = _without(kernel.body, read)
-        functions = tuple(replace(f, body=_without(f.body, read)) for f in kernel.functions)
-        gone = (
-            sum(1 for _ in kernel_ops(kernel))
-            - sum(1 for _ in walk(body))
-            - sum(sum(1 for _ in walk(f.body)) for f in functions)
-        )
-        kernel = replace(kernel, body=body, functions=functions)
-        if not gone:
-            return kernel
+    """Drop unused pure operations. Every SSA definition precedes its uses, including uses in nested regions."""
+    read = {v.id for v in (*kernel.launch.grid, *kernel.launch.block, *(w.count for w in kernel.workspaces))}
+    body = _without(kernel.body, read)
+    functions = tuple(replace(f, body=_without(f.body, read)) for f in kernel.functions)
+    return replace(kernel, body=body, functions=functions)
 
 
 def _without(region: Region, read: set[int]) -> Region:
-    """The region without its unread pure operations, nested regions included, and without a branch whose results are
-    unread and whose arms only compute (a guarded load that nothing uses)."""
-    kept = tuple(
-        op.map_regions(lambda inner: _without(inner, read))
-        for op in region.ops
-        if not (
+    """Mark the operands of live operations while walking backwards. A dead pure branch needs neither arm."""
+    kept = []
+    for op in reversed(region.ops):
+        if (
             op.results
             and all(r.id not in read for r in op.results)
-            and (isinstance(op, PURE) or (isinstance(op, ops.If) and all(_computes(r) for r in op.regions())))
-        )
-    )
-    return Region(region.args, kept)
+            and (isinstance(op, PURE) or (isinstance(op, ops.If) and all(map(_computes, op.regions()))))
+        ):
+            continue
+        read.update(v.id for v in op.operands())
+        kept.append(op.map_regions(lambda inner: _without(inner, read)))
+    return Region(region.args, tuple(reversed(kept)))
 
 
 def _computes(region: Region) -> bool:

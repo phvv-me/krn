@@ -11,7 +11,7 @@ from ..types.numbers.integer import u1
 from .tensor_copy import dense_copy
 from .tensor_ein import ein
 from .tensor_elementwise import elementwise_methods
-from .tensor_reduce import reduce
+from .tensor_reduce import axis_index, reduce
 from .tensor_scan import along_rows, masked_cumsum_middle, own_scan, row_scan, running, scanned, softmax
 
 
@@ -52,7 +52,7 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
         return dense_copy(self)
 
     def cumprod(self, axis: int = -1) -> Tensor[E]:
-        return scanned(self, axis, product=True, exclusive=False, reverse=False)
+        return scanned(self, axis_index(axis, len(self.shape)), product=True, exclusive=False, reverse=False)
 
     def cumsum[D: T.Scalar](
         self,
@@ -65,6 +65,11 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage](
     ) -> Tensor[E | D]:
         """Along the rows of a matrix or along a vector, one scan takes every option. Along another axis each option is
         a scan of its own, so the options are not combined there."""
+        axis = axis_index(axis, len(self.shape))
+        if where is not None and where.shape != self.shape:
+            raise ValueError(f"cumsum mask shape {where.shape} differs from input shape {self.shape}")
+        if where is not None and where.dtype is not u1:
+            raise TypeError(f"cumsum needs a boolean mask, got {where.dtype}")
         result = self.dtype if dtype is None else dtype
         if where is None and result == self.dtype:
             return scanned(self, axis, product=False, exclusive=exclusive, reverse=reverse)

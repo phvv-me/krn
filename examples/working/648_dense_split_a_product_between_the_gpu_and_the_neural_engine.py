@@ -38,7 +38,7 @@ def main() -> None:
     for m, k, n in SIZES:
         a_host, b_host = rng.uniform(-1, 1, (m, k)).astype(np.float16), rng.uniform(-1, 1, (k, n)).astype(np.float16)
         want = a_host.astype(np.float64) @ b_host.astype(np.float64)
-        a, b = krn.tensor(a_host, device=device), krn.tensor(b_host, device=device)
+        a, b = krn.tensor(a_host), krn.tensor(b_host)
         out = lib.matmul(a, b)
         error = error_of(out.numpy(), want)
         assert error < 2e-3, (m, k, n, error)
@@ -58,7 +58,7 @@ def main() -> None:
         rng.uniform(-1, 1, (2048, 2048)).astype(np.float16),
         rng.uniform(-1, 1, (2048, 2048)).astype(np.float16),
     )
-    a, b = krn.tensor(a_host, device=device), krn.tensor(b_host, device=device)
+    a, b = krn.tensor(a_host), krn.tensor(b_host)
     results = {}
     for route in ("npu", "mps"):
         with configure(lib=Lib(mode=route)):
@@ -68,7 +68,7 @@ def main() -> None:
     assert gap < 2e-3, gap
     log.info("%s 2048 cubed: the engine and MPS differ by %.2e of the largest entry", level, gap)
 
-    wide = krn.tensor(a_host.astype(np.float32), device=device), krn.tensor(b_host.astype(np.float32), device=device)
+    wide = krn.tensor(a_host.astype(np.float32)), krn.tensor(b_host.astype(np.float32))
     try:
         with configure(lib=Lib(mode="npu")):
             lib.matmul(*wide)

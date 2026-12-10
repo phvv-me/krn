@@ -322,7 +322,7 @@ def _replay(op: Op, operands: Sequence[Tensor]) -> Tensor:
 
 @kernel
 def add_row[E: T.fp](x: Matrix[E], row: Vector[E], out: Matrix[E]) -> None:
-    for i, j in items(out.shape[0], out.shape[1]):
+    for i, j in items(out):
         out[i, j] = x[i, j] + row[j]
 
 

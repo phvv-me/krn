@@ -18,7 +18,7 @@ def rounded(
     even: Vector[T.f32],
     away: Vector[T.f32],
 ) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         v = x[i].to(T.f32)
         down[i] = math.floor(v)
         up[i] = math.ceil(v)
@@ -29,9 +29,10 @@ def rounded(
 
 @setup
 def check(data, bench, device):
-    (codes,) = data.inputs
-    n = codes.size
-    x = krn.tensor(codes.view(np.float16), device=device)
-    outs = [krn.empty(n, dtype=T.f32, device=device) for _ in range(5)]
-    bench(rounded[device])(x, *outs)
-    data.check(np.stack([out.numpy().astype(np.float64) for out in outs], axis=1))
+    with device:
+        (codes,) = data.inputs
+        n = codes.size
+        x = krn.tensor(codes.view(np.float16), device=device)
+        outs = [krn.empty(n, dtype=T.f32, device=device) for _ in range(5)]
+        bench(rounded)(x, *outs)
+        data.check(np.stack([out.numpy().astype(np.float64) for out in outs], axis=1))

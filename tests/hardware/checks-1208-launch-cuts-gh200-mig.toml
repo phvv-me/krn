@@ -1,0 +1,19 @@
+# How Grace's small lost cells are launched: 22 cells where the leader takes 8 to 40 us and krn 1.5 to 600 times
+# that (tests/hardware/board_no_row.sql's neighbour, the lost list past the launch floor), each one session on neon
+# in float32 in the tree of stack.txt's lines, under tests/hardware/launch_cuts.py, which lists a cell's CPU plans
+# and the chunks of its launches. On a quarter GH200 (18 Grace cores); the rows and the lists land under
+# evidence/bench/checks-1208/launch-cuts-gh200-mig/. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-19.
+name = "krn-check-1208-launch-cuts-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-launch-cuts-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/launch-cuts-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/launch-cuts-gh200-mig && s=${LOCALDIR:-/tmp}/krn-launch-cuts && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && mkdir -p $o/cuts $o/rows && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && { hostname; nproc; } > $o/node.log 2>&1; cat $o/node.log; cd $s/tree && e=$(($(date +%s) + 1500)); n=0; for part in "L1_matmul L1_006_matmul_large_k m=1,n=1" "L1_matmul L1_004_matrix_vector_matmul m=1000,k=1000" "L1_matmul L1_014_matmul_upper_triangular n=100" "L1_matmul L1_009_tall_skinny_matmul m=100,n=100" "L1_001_square_matmul - m=100,k=100,n=100" "E_functions E2_j0 n=1000" "E_functions E2_erfinv n=1000" "E_functions E2_gamma n=1000" "E_functions E1_cos n=10000" "E_functions E1_erf n=1000" "L1_088_mingpt_new_gelu - batch=100,dim=100" "H2_hash H2_crc32_blocks keys=10" "H2_hash H2_crc32_blocks keys=100" "GM_03_histogram - n=10000" "GM_06_conv1d - n=10000" "L1_loss L1_094_mse_loss batch=1" "L1_loss L1_095_cross_entropy_loss batch=1" "L1_023_softmax - batch=100,dim=100" "L1_scan L1_093_masked_cumsum batch=100,length=100" "L1_scan L1_091_cumsum_reverse batch=100,length=100" "L1_047_sum_over_a_dimension - batch=100,dim1=100,dim2=100" "GM_02_prefix_sum - n=10000"; do set -- $part; [ $(date +%s) -lt $e ] || break; n=$((n + 1)); p=""; [ $2 = - ] || p="--bench-problem $2"; LAUNCH_CUTS=$o/cuts/$n.txt PYTHONPATH=tests/bench/harness/src:src:.:tests/hardware timeout -k 10 100 python -m pytest --confcutdir=tests/bench -p no:cacheprovider -p launch_cuts --no-cov tests/bench/$1 $p -k "not float16 and not bfloat16 and not mxfp8" --bench-set $3 --bench-places neon --bench-languages krn,krn_library --timeout 90 -q -W ignore --bench-compile-seconds 60 --bench-json $o/rows/ --bench-session cuts:1:1:0 >> $o/sessions.log 2>&1; echo "$n $1 $2 $3 exit $?"; done; cat $o/cuts/*.txt | cut -c1-900; grep -h -o "\"status\": \"[a-z]*\"" $o/rows/*.json | sort | uniq -c' '''

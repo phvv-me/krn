@@ -27,15 +27,15 @@ log = logging.getLogger("818_launch_read_a_result_from_another_stream")
 
 
 @kernel
-def add_two(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def add_two(x, out) -> None:
+    for i in items(x):
         out[i] = x[i] + 2
 
 
 @kernel
-def double_or_fail(x: Vector[T.f32]) -> Vector[T.f32]:
+def double_or_fail(x) -> Vector[T.f32]:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         if x[i] < 0.0:
             raise ValueError("negative")
         out[i] = x[i] * 2
@@ -54,7 +54,7 @@ def main() -> None:
 
     bad = krn.tensor(np.array([1.0, -1.0, 2.0], np.float32), device=device)
     try:
-        double_or_fail[device](bad)
+        double_or_fail(bad)
     except ValueError as error:
         assert "negative" in str(error), str(error)
         log.info("%s an uncaught checked error reaches the caller: %s", level, error)
@@ -68,7 +68,7 @@ def main() -> None:
     x2, out2 = krn.tensor(source, device=fresh), krn.empty((300,), dtype=T.f32, device=fresh)
     try:
         with stale:
-            add_two[fresh](x2, out2)
+            add_two(x2, out2)
     except StreamOwnerError as error:
         assert "another device" in str(error) and "generation 1" in str(error), str(error)
         log.info("[inspect] a generation 1 stream on a generation 2 device is refused: %s", error)

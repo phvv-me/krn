@@ -46,9 +46,10 @@ def test_many_blocks_counting_one_histogram_are_exact_on_every_device() -> None:
     for _ in range(ROUNDS):
         values = rng.integers(0, 16, N).astype(np.int32)
         for device in krn.devices():
-            bins = np.zeros(16, np.int32)
-            histogram[device](values, bins, launch=Blocks(BLOCKS, threads=THREADS))
-            np.testing.assert_array_equal(bins, np.bincount(values, minlength=16), err_msg=str(device.target.arch))
+            with device:
+                bins = np.zeros(16, np.int32)
+                histogram(values, bins, launch=Blocks(BLOCKS, threads=THREADS))
+                np.testing.assert_array_equal(bins, np.bincount(values, minlength=16), err_msg=str(device.target.arch))
 
 
 def test_a_running_maximum_and_minimum_across_many_blocks_equal_numpy_on_every_device() -> None:
@@ -56,28 +57,31 @@ def test_a_running_maximum_and_minimum_across_many_blocks_equal_numpy_on_every_d
     for _ in range(ROUNDS):
         x = rng.integers(-(10**9), 10**9, N).astype(np.int32)
         for device in krn.devices():
-            best = np.array([np.iinfo(np.int32).min], np.int32)
-            worst = np.array([np.iinfo(np.int32).max], np.int32)
-            running_extremes[device](x, best, worst, launch=Blocks(BLOCKS, threads=THREADS))
-            assert best[0] == x.max() and worst[0] == x.min(), str(device.target.arch)
+            with device:
+                best = np.array([np.iinfo(np.int32).min], np.int32)
+                worst = np.array([np.iinfo(np.int32).max], np.int32)
+                running_extremes(x, best, worst, launch=Blocks(BLOCKS, threads=THREADS))
+                assert best[0] == x.max() and worst[0] == x.min(), str(device.target.arch)
 
 
 def test_exactly_one_compare_and_swap_wins_the_lock_on_every_device() -> None:
     for _ in range(ROUNDS):
         for device in krn.devices():
-            lock = np.zeros(1, np.int32)
-            winners = np.zeros(N, np.int32)
-            take_lock[device](lock, winners, launch=Blocks(BLOCKS, threads=THREADS))
-            assert lock[0] == 1 and winners[0] == 1, str(device.target.arch)
+            with device:
+                lock = np.zeros(1, np.int32)
+                winners = np.zeros(N, np.int32)
+                take_lock(lock, winners, launch=Blocks(BLOCKS, threads=THREADS))
+                assert lock[0] == 1 and winners[0] == 1, str(device.target.arch)
 
 
 def test_a_float16_atomic_sums_exactly_on_every_device() -> None:
     """The atomic table defines float16 adds on every target: eight ones sum to exactly eight."""
     x = np.ones(8, np.float16)
     for device in krn.devices():
-        total = np.zeros(1, np.float16)
-        half_total[device](x, total, launch=Blocks(1, threads=8))
-        assert total[0] == np.float16(8), str(device.target.arch)
+        with device:
+            total = np.zeros(1, np.float16)
+            half_total(x, total, launch=Blocks(1, threads=8))
+            assert total[0] == np.float16(8), str(device.target.arch)
 
 
 def test_a_misaligned_host_array_is_refused_by_name_before_the_atomics_run() -> None:
@@ -87,10 +91,11 @@ def test_a_misaligned_host_array_is_refused_by_name_before_the_atomics_run() -> 
     misaligned = np.ndarray(N, np.int32, buffer=buffer, offset=1)
     assert misaligned.ctypes.data % 4 != 0
     for device in krn.devices():
-        bins = np.zeros(16, np.int32)
-        with pytest.raises(ValueError, match="aligned"):
-            histogram[device](misaligned, bins, launch=Blocks(BLOCKS, threads=THREADS))
-        assert not bins.any()
+        with device:
+            bins = np.zeros(16, np.int32)
+            with pytest.raises(ValueError, match="aligned"):
+                histogram(misaligned, bins, launch=Blocks(BLOCKS, threads=THREADS))
+            assert not bins.any()
 
 
 @kernel
@@ -111,12 +116,13 @@ def test_an_atomic_add_on_an_eight_or_sixteen_bit_integer_is_refused_by_name_on_
     """The table defines atomic add on 32- and 64-bit integers and on 16-, 32- and 64-bit floats, so an 8-bit or 16-bit
     integer add is refused at capture on every target, naming the operation, the target and the way out."""
     for device in krn.devices():
-        with pytest.raises(TargetError, match=r"atomic\.add is not available on .*not defined for u8") as refused:
-            add_u8[device](np.ones(8, np.uint8), np.zeros(1, np.uint8), launch=Blocks(1, threads=8))
-        assert "Instead" in str(refused.value), str(refused.value)
-        with pytest.raises(TargetError, match=r"atomic\.add is not available on .*not defined for i16") as refused:
-            add_i16[device](np.ones(8, np.int16), np.zeros(1, np.int16), launch=Blocks(1, threads=8))
-        assert "Instead" in str(refused.value), str(refused.value)
+        with device:
+            with pytest.raises(TargetError, match=r"atomic\.add is not available on .*not defined for u8") as refused:
+                add_u8(np.ones(8, np.uint8), np.zeros(1, np.uint8), launch=Blocks(1, threads=8))
+            assert "Instead" in str(refused.value), str(refused.value)
+            with pytest.raises(TargetError, match=r"atomic\.add is not available on .*not defined for i16") as refused:
+                add_i16(np.ones(8, np.int16), np.zeros(1, np.int16), launch=Blocks(1, threads=8))
+            assert "Instead" in str(refused.value), str(refused.value)
 
 
 @kernel
@@ -132,15 +138,16 @@ def test_float16_running_extremes_across_many_blocks_are_exact_on_every_device()
     for _ in range(ROUNDS):
         x = rng.uniform(-6e4, 6e4, N).astype(np.float16)
         for device in krn.devices():
-            best = np.array([-np.inf], np.float16)
-            worst = np.array([np.inf], np.float16)
-            half_extremes[device](x, best, worst, launch=Blocks(BLOCKS, threads=THREADS))
-            assert best[0] == x.max() and worst[0] == x.min(), str(device.target.arch)
+            with device:
+                best = np.array([-np.inf], np.float16)
+                worst = np.array([np.inf], np.float16)
+                half_extremes(x, best, worst, launch=Blocks(BLOCKS, threads=THREADS))
+                assert best[0] == x.max() and worst[0] == x.min(), str(device.target.arch)
 
 
 @kernel
 def a1_histogram(codes: Vector[T.u16], counts: Vector[T.u32], halves: Vector[T.f16], brains: Vector[T.bf16]) -> None:
-    for i in items(codes.shape[0]):
+    for i in items(codes):
         bin = codes[i] >> 8
         atomic.add(counts, bin, T.u32(1))
         atomic.add(halves, bin, T.f16(1.0))
@@ -154,10 +161,11 @@ def test_the_a1_histogram_shape_counts_exactly_on_every_device_over_ten_runs() -
     want = np.bincount(codes >> 8, minlength=256)
     for _ in range(10):
         for device in krn.devices():
-            counts = krn.zeros(256, dtype=T.u32, device=device)
-            halves = krn.zeros(256, dtype=T.f16, device=device)
-            brains = krn.zeros(256, dtype=T.bf16, device=device)
-            a1_histogram[device](krn.tensor(codes, device=device), counts, halves, brains)
-            np.testing.assert_array_equal(counts.numpy().astype(np.int64), want, err_msg=str(device.target.arch))
-            np.testing.assert_array_equal(halves.numpy().astype(np.float64), want, err_msg=str(device.target.arch))
-            np.testing.assert_array_equal(brains.numpy().astype(np.float64), want, err_msg=str(device.target.arch))
+            with device:
+                counts = krn.zeros(256, dtype=T.u32, device=device)
+                halves = krn.zeros(256, dtype=T.f16, device=device)
+                brains = krn.zeros(256, dtype=T.bf16, device=device)
+                a1_histogram(krn.tensor(codes, device=device), counts, halves, brains)
+                np.testing.assert_array_equal(counts.numpy().astype(np.int64), want, err_msg=str(device.target.arch))
+                np.testing.assert_array_equal(halves.numpy().astype(np.float64), want, err_msg=str(device.target.arch))
+                np.testing.assert_array_equal(brains.numpy().astype(np.float64), want, err_msg=str(device.target.arch))

@@ -13,6 +13,24 @@ the `BULK_COPY` feature that the `WarpSpecialized` schedule names. What it lacks
 say so: "Hopper's wgmma has no printer, so sm_90a names mma.sync's block"), tensor maps and `cp.async.bulk.tensor`,
 `setmaxnreg`, `stmatrix`, `elect.sync`, and a warp-specialized schedule (refused by name today).
 
+### Ragged bulk copies
+
+The bulk-copy example transfers complete 1,024-byte blocks and writes only the requested elements.
+Its staging kernel can now iterate over the padded output while reading a shorter input under
+`i < x.shape[0]`. All seven decade sizes produce a valid staging launch on SM90a. The assembled
+entry contains the asynchronous bulk copy and the transaction-barrier wait. A run of these sizes
+on whole Hopper and a named MIG slice is still needed. [Case and current receipts](../../evidence/bench/leaderboard/examples/M3_bulk_copy_tma/M3_bulk_copy_tma.md) · [Compiler and device checks](../../evidence/bench/leaderboard/bulk-copy-guards/)
+
+The competing descriptor implementations have different transfer sizes. Triton requests one
+256-word tile, while Helion requests a 4 × 256-word box. Helion previously generated pointer
+loads and stores for the smallest sizes. With a full physical box it generates descriptor
+accesses. Keep the logical size and physical transfer visible when interpreting the small rows.
+KRN stages MXFP8 by decoding its scales in software on Hopper before the same int32 bulk copy.
+Per-axis launch validation also checks scalar and atomic operands before explicit or inferred
+launches. Whole-Hopper qualification includes both guarded matrix tails and the decoder’s
+short, single-part path, which leaves its statistics workspace unused.
+[Target code and padded operands](../../evidence/bench/leaderboard/bulk-copy-guards/checks.log)
+
 ## Items, in order {#hopper-items}
 
 1. [ ] **The warpgroup product** {#hopper-wgmma}. `wgmma.mma_async.sync.aligned.m64nNk16` for float16 and bfloat16 into
@@ -88,8 +106,18 @@ failed, by cause:
    the cards included and since board 6 at least: their kernels write the whole matrix as one tile
    (`y[:, :] = x[:, :].cumsum(1)`), and the tiles pass stages that tile in shared memory ("staging needs 4294967296
    bytes"). A scan along an axis of a whole-tensor tile must map its rows across blocks; a planned-tile task, not a
-   Hopper one.
+   Hopper one. **Built 2026-11-30**: the IL's `rows` step (`il/passes/rows.py`, after `constants`) turns a kernel of
+   one block whose tiles all hold one matrix larger than a block's shared memory, and whose every operation keeps a row
+   to itself (maps, whole loads and stores, flips and scans along the columns), into a loop over the rows; a flip on
+   both sides of a scan becomes the scan the other way. `chunks` then puts the rows on the grid and cuts a scanned row
+   into chunks small enough to stage in half the block's shared memory (`_staged`), whatever the rows fill. On the M4
+   Pro the four forms and L1_089's `cumsum` build at `mid` and `kb` (32768 rows, 8 chunks of 4096, 2 phases) and match
+   NumPy at 64 by 32768 and 5 by 40001; L1_089 built on the cards only through the old printer before.
 3. **The library's fp8 product at the `small` size**: cuBLASLt has no algorithm for that shape and krn's own library
    kernel (`matmul_epilogue`) takes no fp8, so `lib.matmul` has no candidate; the native fp8 kernel should be one.
 4. **A convolution through cuDNN** failed its algorithm choice for lack of device memory (24 GB on the slice), and a
    later one raised a `KeyError` for a plan the interrupted call never stored.
+
+On a whole node (PBS 4339592, `debug-g`, 2026-11-30) the same folders left 14 failures: 9 overruns of the 3 s run at
+`kb` (the products L1_003, L1_006 and L1_011, which have no Hopper route yet, four convolutions and the attention's two
+rows), the four scans above, and the library's fp8 product at `small`.

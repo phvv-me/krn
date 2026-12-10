@@ -1,0 +1,470 @@
+--- a/src/krn/_internals/il/passes/chunks.py
++++ b/src/krn/_internals/il/passes/chunks.py
+@@ -440,9 +440,11 @@
+         )
+ 
+     def _streamed(self, kernel: Kernel, row: tuple[int, ...], reds: Sequence[Declared], machine: Machine) -> Plan:
+-        """The plan that scans a BLOCK class row in chunks of `STREAMED` elements a lane, one after another: every
+-        reduction of the row is a scan the same way along it, and the row is longer than two chunks, so staging it
+-        whole would take the shared memory that keeps other blocks on the multiprocessor."""
++        """The plan that scans a BLOCK class row in chunks of `STREAMED` elements a lane, one after another.
++
++        Every reduction of the row is a scan the same way along it, and the row is longer than two chunks, so staging
++        it whole would take the shared memory that keeps other blocks on the multiprocessor.
++        """
+         chunk = machine.threads * STREAMED
+         if len(row) != 1 or row[0] <= 2 * chunk:
+             raise Unchunked(f"its row of {prod(row)} elements is no longer than two chunks of {chunk}")
+@@ -919,14 +921,19 @@
+ 
+ 
+ class _Chunk(_Phase):
+-    """One chunk of a row scanned in chunks in turn: `part` is the loop's chunk, and each scan starts from the total
+-    the loop carries for it."""
++    """One chunk of a row scanned in chunks in turn, each scan starting from the total the loop carries.
++
++    `part` is the loop's chunk, and `carried` maps each scan's declared value to the total it starts from.
++    """
+ 
+     def __init__(self, owner: _Serial, part: Value, needed: list[_Reduction], carried: Sequence[Value]) -> None:
+         super().__init__(owner, 0, needed)
+         self._part = part
+-        self.carried = {id(red.op): carry for red, carry in zip(needed, carried, strict=True)}
++        self.carried = {red.op.results[0]: carry for red, carry in zip(needed, carried, strict=True)}
+ 
++    def _carry(self, red: _Reduction) -> Value:
++        return self.carried[red.op.results[0]]
++
+     def emit(self) -> None:
+         """Every store and check of the row, over this chunk."""
+         for store in self.owner.stores:
+@@ -938,6 +945,3 @@
+         chunk = self._convert(self.value(_operand(red.op)), red.dtype)
+         operator = combining(red.op)
+         return combine(self.b, operator, self._carry(red), self.b.tile_reduce(operator, chunk, 0))
+-
+-    def _carry(self, red: _Reduction) -> Value:
+-        return self.carried[id(red.op)]
+--- a/src/krn/backends/_cuda_python.py
++++ b/src/krn/backends/_cuda_python.py
+@@ -52,7 +52,8 @@
+ from .compiling import Compiling
+ from .lanes import admit_lanes
+ from .lowered import Lowered, launch_digest
+-from .prepared import Pinned, Prepared
++from .pinned import Pinned
++from .prepared import Prepared
+ from .staged import Staged
+ 
+ log = logging.getLogger(__name__)
+@@ -279,12 +280,12 @@
+         self._launch, self._stream, self._prepared, self._slots = launch, stream, prepared, slots
+         self._name, self._written = encoded.name, encoded.written
+ 
+-    def hold(self, arguments: tuple[HostArgument, ...]) -> None:
++    def hold(self, arguments: Sequence[HostArgument]) -> None:
+         for place, slot in self._slots:
+             if isinstance(tensor := arguments[place], LaunchTensor):
+                 slot.value = tensor.pointer
+ 
+-    def takes(self, arguments: tuple[HostArgument, ...]) -> bool:
++    def takes(self, arguments: Sequence[HostArgument]) -> bool:
+         """Whether every tensor starts on ALIGNMENT bytes, as the pinned ones did (`_placed`)."""
+         return _placed(arguments)
+ 
+--- a/src/krn/backends/_metal.py
++++ b/src/krn/backends/_metal.py
+@@ -41,7 +41,8 @@
+ from .compiling import Compiling
+ from .lanes import admit_lanes, value_of
+ from .lowered import Lowered, launch_digest
+-from .prepared import Pinned, Prepared
++from .pinned import Pinned
++from .prepared import Prepared
+ from .staged import Staged
+ 
+ try:
+@@ -351,12 +352,12 @@
+         self._dispatch, self._stream, self._prepared, self._encoded = dispatch, stream, prepared, encoded
+         self._name, self._written = encoded.name, encoded.written
+ 
+-    def hold(self, arguments: tuple[HostArgument, ...]) -> None:
++    def hold(self, arguments: Sequence[HostArgument]) -> None:
+         """Bind the dispatch to the buffers of `arguments` in place of the held ones (`Encoded.rebound`)."""
+         if (dispatch := self._encoded.rebound(arguments).dispatch) is not None:
+             self._dispatch = dispatch
+ 
+-    def takes(self, arguments: tuple[HostArgument, ...]) -> bool:
++    def takes(self, arguments: Sequence[HostArgument]) -> bool:
+         """Always: a dispatch binds any buffer, at any address."""
+         return True
+ 
+--- a/src/krn/backends/phased.py
++++ b/src/krn/backends/phased.py
+@@ -1,7 +1,8 @@
+ from collections.abc import Callable, Sequence
+ from typing import TYPE_CHECKING
+ 
+-from .prepared import Pinned, Prepared
++from .pinned import Pinned
++from .prepared import Prepared
+ from .staged import Staged
+ 
+ if TYPE_CHECKING:
+@@ -72,9 +73,9 @@
+     def __init__(self, phases: tuple[tuple[Pinned, tuple[HostArgument, ...]], ...]) -> None:
+         self._phases = phases
+ 
+-    def hold(self, arguments: tuple[HostArgument, ...]) -> None:
++    def hold(self, arguments: Sequence[HostArgument]) -> None:
+         for pinned, buffers in self._phases:
+             pinned.hold((*arguments, *buffers))
+ 
+-    def takes(self, arguments: tuple[HostArgument, ...]) -> bool:
++    def takes(self, arguments: Sequence[HostArgument]) -> bool:
+         return all(pinned.takes((*arguments, *buffers)) for pinned, buffers in self._phases)
+--- a/src/krn/backends/prepared.py
++++ b/src/krn/backends/prepared.py
+@@ -5,26 +5,9 @@
+ if TYPE_CHECKING:
+     from ..exceptions.program import ProgramErrors
+     from ..runtime.api import HostArgument, Stream
++    from .pinned import Pinned
+ 
+ 
+-class Pinned(ABC):
+-    """A prepared launch held to one call's tensors on one stream, queued by the fewest driver calls."""
+-
+-    __slots__ = ()
+-
+-    @abstractmethod
+-    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+-        """Queue the launch on `arguments`, the tensors it is held to."""
+-
+-    @abstractmethod
+-    def hold(self, arguments: tuple[HostArgument, ...]) -> None:
+-        """Hold the launch to `arguments`, tensors of the views it was pinned for that `takes` accepted."""
+-
+-    @abstractmethod
+-    def takes(self, arguments: tuple[HostArgument, ...]) -> bool:
+-        """Whether the launch can be held to `arguments`, tensors of the views it was pinned for."""
+-
+-
+ class Prepared(ABC):
+     """An encoded launch that owns its argument record, so each start writes the call's tensor addresses into it."""
+ 
+--- a/src/krn/frontend/kernel.py
++++ b/src/krn/frontend/kernel.py
+@@ -465,9 +465,11 @@
+ 
+ 
+ def sharing(values: Iterable[Keyword]) -> tuple[int, ...]:
+-    """For each tensor among `values`, those a partial binds included, the position of the first one on its storage:
+-    which arguments share bytes. Two calls whose tensors have the same views and share storage alike are the same
+-    launch."""
++    """Which arguments share bytes: for each tensor among `values`, the first one on its storage.
++
++    The tensors a partial binds count too. Two calls whose tensors have the same views and share storage alike are the
++    same launch.
++    """
+     storages = [
+         id(tensor.allocation)
+         for value in values
+@@ -499,8 +501,10 @@
+         return launcher
+ 
+     def _warm(self, recent: Recent, call: Call) -> None:
+-        """Make the hot launch of a call the kept prepared launch just served, which takes the later calls of the same
+-        tensors or of others of their views (`Hot`)."""
++        """Make the hot launch of a call the kept prepared launch just served.
++
++        The hot launch takes the later calls of the same tensors or of others of their views (`Hot`).
++        """
+         if (replay := recent.replay) is None or any(replay is cold for cold in self._cold):
+             return
+         made = recent.launcher.hot(replay, call)
+--- a/src/krn/la/lines/tile.py
++++ b/src/krn/la/lines/tile.py
+@@ -60,8 +60,11 @@
+ 
+ @lru_cache(maxsize=SHAPES_KEPT)
+ def _tile(count: int, length: int, vendor: str, tall: int | None) -> tuple[Lines, Blocks]:
+-    """The tile of `count` lines of `length` values on a vendor's GPU, and its launch. A tile holds no more lines than
+-    the power of two that covers `count`: one line of one value in a tile of 256 took 171 us on the GB10."""
++    """The tile of `count` lines of `length` values on a vendor's GPU, and its launch.
++
++    A tile holds no more lines than the power of two that covers `count`: one line of one value in a tile of 256 took
++    171 us on the GB10.
++    """
+     shape = TILE_SHAPES.get(vendor, TILE_DEFAULT)
+     cols = 1 << (length - 1).bit_length()
+     covered = 1 << (count - 1).bit_length()
+--- a/src/krn/lang/nv/cublaslt.py
++++ b/src/krn/lang/nv/cublaslt.py
+@@ -114,7 +114,7 @@
+     """cublasLtNumericalImplFlags_t, the bits of the IMPL_MASK preference: the unit an algorithm multiplies with is
+     bits 0 to 7, its accumulator and input types the bits above."""
+ 
+-    FMA = 0x01
++    FMA = auto()
+     TENSOR = 0xFE  # every matrix unit, HMMA, IMMA and DMMA among them
+     ALL = 2**64 - 1
+ 
+@@ -672,8 +672,10 @@
+             return "unavailable"
+ 
+     def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
+-        """The launch of this product with its plan, pointers, workspace and stream handle found once: the call it
+-        returns only enqueues the plan and keeps what the plan reads until it completes."""
++        """The launch of this product with its plan, pointers, workspace and stream handle found once.
++
++        The call it returns only enqueues the plan and keeps what the plan reads until it completes.
++        """
+         session = _sessions()
+         pointers, stored = _placed(operands)
+         plan = session.plan(problem, pointers, stored)
+--- a/src/krn/lib/lib.py
++++ b/src/krn/lib/lib.py
+@@ -84,6 +84,7 @@
+ # device for as long as it runs, which no wait cuts short, and the static order is the target's answer for large work.
+ CONTEST_MILLISECONDS = 5.0
+ TUNE_WINDOWS = 4
++LAZY_CONTEST_CALL = 8  # the call of a problem that holds its contest under lazy tuning
+ 
+ 
+ VENDOR_LIBRARIES = frozenset({"cublaslt", "cusparse", "hipblaslt", "mps", "mpsgraph", "npu", "mkl", "onednn"})
+@@ -164,8 +165,11 @@
+                 return
+ 
+     def admit(self, candidate: Candidate, problem: Problem, stream: Stream) -> None:
+-        """Refuse a launch of `candidate` on `stream` whose contract the streams in use break (`_refuse_streams`) or
+-        that does not realize the arithmetic the call asks for (`_effective`)."""
++        """Refuse a launch of `candidate` on `stream` that fails a check `launch` makes before each call.
++
++        The checks are the contract of the streams in use (`_refuse_streams`) and the arithmetic the call asks for
++        (`_effective`).
++        """
+         self._refuse_streams(candidate, problem, len(self.streams) + (stream not in self.streams))
+         if problem.arithmetic is not None:
+             self._effective(candidate, problem)
+@@ -262,16 +266,17 @@
+         *,
+         capturing: bool,
+         operands: O | None = None,
+-        planned: bool = False,
++        calls: int = 1,
+     ) -> Candidate[O]:
+-        """Capability check, the user's filter, the measured winner, then the static preference of the target. The
+-        contest that finds the winner is held on the eighth call under `lazy` tuning and the first under `eager`, and
+-        the call waits for it.
++        """Capability check, the user's filter, the measured winner, then the target's static preference.
+ 
++        The contest that finds the winner is held by the call that reaches `LAZY_CONTEST_CALL` under `lazy` tuning and
++        by the first under `eager`, and the call waits for it.
++
+         kind: the class of candidates that run the operation (`MatmulCandidate`, `SpmvCandidate`, `SpmmCandidate`).
+         problem: as `resolved` gives it, which every caller has done.
+-        planned: the choice of a plan, which holds the contest at once under either tuning, as a plan is made to be
+-        called many times.
++        calls: how many calls the choice stands for; a plan stands for `LAZY_CONTEST_CALL`, as it is made to be called
++        many times.
+         """
+         order = self.target.library_preference.get(problem.op, ())
+         choice = self.choices.get((kind, problem))
+@@ -286,13 +291,14 @@
+                 raise NoCandidate(f"{problem.op}: {names} cannot enqueue while a graph is captured; run once before")
+         if (stored := self._stored(choice, eligible, problem)) is not None:
+             return stored
+-        self.seen[choice.key] = seen = self.seen.get(choice.key, 0) + 1
++        before = self.seen.get(choice.key, 0)
++        self.seen[choice.key] = seen = before + calls
+         if (
+             operands is not None
+             and len(eligible) > 1
+             and not capturing
+             and not _bit_exact(problem.contract.reproducibility)
+-            and (self.tune == "eager" or (self.tune == "lazy" and (planned or seen == 8)))
++            and (self.tune == "eager" or (self.tune == "lazy" and before < LAZY_CONTEST_CALL <= seen))
+         ):
+             self._contest(choice.key, problem, [*pool, *(c for c in eligible if c.contender)], operands)
+             return self._stored(choice, eligible, problem) or pool[0]
+@@ -390,9 +396,12 @@
+     def _contest[O: OperationOperands](
+         self, key: str, problem: Problem, contest: Sequence[Candidate[O]], operands: O
+     ) -> None:
+-        """`_measure` on a thread of its own that the caller waits for, so the contest's event loop never meets one the
+-        caller runs. A contest the caller's calls go on beside shares the interpreter with them: it slowed each call of
+-        a 64 by 64 product from 16 to 50 microseconds on a GB10 and was still unsettled after 7000 calls."""
++        """`_measure` on a thread of its own that the caller waits for.
++
++        The contest's event loop then never meets one the caller runs. A contest the caller's calls go on beside shares
++        the interpreter with them: it slowed each call of a 64 by 64 product from 16 to 50 microseconds on a GB10 and
++        was still unsettled after 7000 calls.
++        """
+         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="krn-lib-contest") as pool:
+             pool.submit(self._measure, key, problem, contest, operands).result()
+ 
+@@ -613,14 +622,16 @@
+ 
+ 
+ def _prepared_portable(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
+-    """The launch of what the dispatcher chooses for the problem, its contest held and its checks made at once, with
+-    what that candidate builds on every call made once (the kernel, its tiling and launch geometry, or the vendor's plan
+-    and workspace), or the dispatcher's own launch for one that holds none or declines to."""
++    """The launch of the dispatcher's choice for the problem, its contest held and checks made at once.
++
++    What that candidate builds on every call is made once (the kernel, its tiling and launch geometry, or the vendor's
++    plan and workspace), or the launch is the dispatcher's own for a candidate that holds none or declines to.
++    """
+     device = operands.out.device
+     stream = stream or device.launch_stream()
+     dispatch = dispatcher(device.target)
+     problem = dispatch.resolved(problem)
+-    candidate = dispatch.choose(MatmulCandidate, problem, capturing=False, operands=operands, planned=True)
++    candidate = dispatch.choose(MatmulCandidate, problem, capturing=False, operands=operands, calls=LAZY_CONTEST_CALL)
+     if (prepare := getattr(candidate, "prepare", None)) is not None:
+         dispatch.admit(candidate, problem, stream)
+         try:
+--- a/src/krn/runtime/launcher.py
++++ b/src/krn/runtime/launcher.py
+@@ -85,7 +85,8 @@
+     from .._internals.il import Kernel as IlKernel
+     from ..backends.backend import Backend
+     from ..backends.lowered import Lowered
+-    from ..backends.prepared import Pinned, Prepared
++    from ..backends.pinned import Pinned
++    from ..backends.prepared import Prepared
+     from ..backends.staged import Staged
+     from ..compiler.ir import Kernel as IrKernel
+     from ..frontend.geometry import Geometry
+@@ -272,31 +273,40 @@
+         return _recorder.get() is None and current_generation() == self._generation and operation.current(self._stamp)
+ 
+     def _match(self, values: Sequence[Keyword]) -> Match | None:
+-        """How `values` match the held call's: each struct of tensors the same object, each partial that binds tensors
+-        one of the same kernel over the same tensors and numbers, each other value the same (`matches_kept`), and each
+-        tensor the same, which is EXACT, or another of its view and device whose storage the call's tensors share as
+-        the held ones did, which is SIMILAR; None for any other call."""
+-        found = Match.EXACT
+-        for at, tensor, view in self._tensors:
+-            if tensor() is not (value := values[at]):
+-                if not isinstance(value, Tensor) or (view_key(value), value.device) != view:
+-                    return None
+-                found = Match.SIMILAR
+-        if any(struct() is not values[at] for at, struct in self._structs):
+-            return None
+-        if not all(binding.binds(values[at]) for at, binding in self._bound):
++        """How `values` match the held call's (`_tensors_match`), None for a call that does not.
++
++        Each struct of tensors is the same object, each partial that binds tensors one of the same kernel over the same
++        tensors and numbers, and each other value the same (`matches_kept`).
++        """
++        if (
++            any(struct() is not values[at] for at, struct in self._structs)
++            or not all(binding.binds(values[at]) for at, binding in self._bound)
++            or (self._others and not all(matches_kept(held, values[at]) for at, held in self._others))
++        ):
+             return None
+-        if self._others and not all(matches_kept(held, values[at]) for at, held in self._others):
+-            return None
+-        return found if found is Match.EXACT or sharing(values) == self._sharing else None
++        return self._tensors_match(values)
+ 
+-    def _shaped(self, values: tuple[Keyword, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
++    def _shaped(self, values: Sequence[Keyword], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
+         """Whether a call passes as many values as the held one, under the same keywords and geometry."""
+         return not (
+             len(values) != self._count
+             or ((kwargs or self._keys) and tuple(kwargs) != self._keys)
+             or (launch is not self._launch and launch != self._launch)
+         )
++
++    def _tensors_match(self, values: Sequence[Keyword]) -> Match | None:
++        """EXACT when each tensor of `values` is the held one, SIMILAR or None when some are others.
++
++        SIMILAR is a call whose other tensors are each of the held one's view and device and share storage as the held
++        ones did.
++        """
++        found = Match.EXACT
++        for at, tensor, view in self._tensors:
++            if tensor() is not (value := values[at]):
++                if not isinstance(value, Tensor) or (view_key(value), value.device) != view:
++                    return None
++                found = Match.SIMILAR
++        return found if found is Match.EXACT or sharing(values) == self._sharing else None
+ 
+     def take(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
+         """Queue the pinned launch when this call matches the held one in its context, else return False."""
+@@ -517,8 +527,10 @@
+     def replay_of(
+         self, args: tuple[HostArgument, ...], kwargs: Mapping[str, HostArgument], names: tuple[str, ...]
+     ) -> Replay | None:
+-        """The prepared launch of the call of `args` and `kwargs`, which `replay` queues for later calls. A parameter
+-        the call leaves out takes its default, which the replay holds after the call's values."""
++        """The prepared launch of the call of `args` and `kwargs`, which `replay` queues for later calls.
++
++        A parameter the call leaves out takes its default, which the replay holds after the call's values.
++        """
+         arguments = self.arguments(*args, **kwargs)
+         if (found := self._repeated(arguments) or self._similar(arguments)) is None:
+             return None
+@@ -529,9 +541,9 @@
+         for place in repeat.places:
+             position, bound = (place, None) if isinstance(place, int) else place
+             name = self._names[position]
+-            if (at := called.get(name)) is None:
+-                at = omitted.setdefault(name, len(called) + len(omitted))
+-            order.append(at if bound is None else (at, bound))
++            if (slot := called.get(name)) is None:
++                slot = omitted.setdefault(name, len(called) + len(omitted))
++            order.append(slot if bound is None else (slot, bound))
+         if (prepared := repeat.staged.prepare()) is None:
+             return None
+         defaults = tuple(arguments[name] for name in omitted)
+--- a/src/stubs/cuda/bindings/driver.pyi
++++ b/src/stubs/cuda/bindings/driver.pyi
+@@ -27,6 +27,9 @@
+     CU_DEVICE_ATTRIBUTE_L2_CACHE_SIZE = 38
+     CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_MULTIPROCESSOR = auto()
+ 
++class CUpointer_attribute(IntEnum):
++    CU_POINTER_ATTRIBUTE_MEMORY_TYPE = 2
++
+ CU_MEMHOSTALLOC_PORTABLE: int
+ CU_MEMHOSTALLOC_DEVICEMAP: int
+ 
+@@ -51,6 +54,7 @@
+ def cuMemHostAlloc(bytesize: int, Flags: int) -> tuple[CUresult, int]: ...
+ def cuMemHostGetDevicePointer(p: int, Flags: int) -> tuple[CUresult, int]: ...
+ def cuMemFreeHost(p: int) -> tuple[CUresult]: ...
++def cuPointerGetAttribute(attribute: CUpointer_attribute, ptr: int) -> tuple[CUresult, int]: ...
+ def cuMemAllocAsync(bytesize: int, hStream: CUstream) -> tuple[CUresult, int]: ...
+ def cuMemFreeAsync(dptr: int, hStream: CUstream) -> tuple[CUresult]: ...
+ def cuMemsetD8Async(dstDevice: int, uc: int, N: int, hStream: CUstream) -> tuple[CUresult]: ...
+--- /dev/null
++++ b/src/krn/backends/pinned.py
+@@ -0,0 +1,24 @@
++from abc import ABC, abstractmethod
++from collections.abc import Sequence
++from typing import TYPE_CHECKING
++
++if TYPE_CHECKING:
++    from ..runtime.api import HostArgument
++
++
++class Pinned(ABC):
++    """A prepared launch held to one call's tensors on one stream, queued by the fewest driver calls."""
++
++    __slots__ = ()
++
++    @abstractmethod
++    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
++        """Queue the launch on `arguments`, the tensors it is held to, which the stream keeps until it completes."""
++
++    @abstractmethod
++    def hold(self, arguments: Sequence[HostArgument]) -> None:
++        """Hold the launch to `arguments`, tensors of the views it was pinned for that `takes` accepted."""
++
++    @abstractmethod
++    def takes(self, arguments: Sequence[HostArgument]) -> bool:
++        """Whether the launch can be held to `arguments`, tensors of the views it was pinned for."""

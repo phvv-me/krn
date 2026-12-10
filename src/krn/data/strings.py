@@ -5,7 +5,7 @@ import numpy as np
 
 from .. import Vector, items, kernel, struct, tensor
 from ..cache import Resident
-from ..hashlib import xxh64_bytes
+from ..hashlib import xxh_bytes
 from ..runtime.api import Device
 from ..types import i32, i64, u1, u8, u16, u32, u64
 from ..types.string import Documents, OtherStrings, Strings
@@ -217,7 +217,13 @@ def count_bytes(s: Strings, out: Vector[u32]) -> None:
 def count_characters(s: Strings, out: Vector[u32]) -> None:
     for item in items(s.rows):
         i = item.to(u32)
-        out[i] = u32(sum(1 for _ in s.codepoints(i)))
+        at, end = s.begin(i), s.end(i)
+        count = u32(0)
+        for _ in range(end - at):
+            if at < end:
+                count += 1
+                at += s.width(at)
+        out[i] = count
 
 
 @kernel
@@ -429,21 +435,10 @@ def compare(a: Strings, b: OtherStrings, out: Vector[i32]) -> None:
 
 @kernel
 def hash_strings(s: Strings, out: Vector[u64]) -> None:
-    """Polynomial base 0x100000001B3, with byte + 1 terms and zero seed, modulo 2**64."""
+    """The XXH64 of each row's bytes with seed zero; a null row has the empty input's hash."""
     for item in items(s.rows):
         i = item.to(u32)
-        value = u64(0)
-        for at in range(s.begin(i), s.end(i)):
-            value = value * 0x100000001B3 + (u64(s.chars[at]) + 1)
-        out[i] = value
-
-
-@kernel
-def hash_strings_xxh64(s: Strings, out: Vector[u64]) -> None:
-    """Hash each row's bytes with seed zero; null rows have the empty-input hash."""
-    for item in items(s.rows):
-        i = item.to(u32)
-        out[i] = xxh64_bytes(s.chars, s.begin(i), s.end(i), u64(0))
+        out[i] = xxh_bytes(s.chars, s.begin(i), s.end(i), u64(0))
 
 
 @kernel
@@ -640,14 +635,14 @@ def replace_fill(
 
 @kernel
 def from_integers_count(values: Vector[i64], lengths: Vector[u32]) -> None:
-    for item in items(values.shape[0]):
+    for item in items(values):
         i = item.to(u32)
         lengths[i] = u32(sum(1 for _ in from_integers_bytes(values, u32(i))))
 
 
 @kernel
 def from_integers_fill(values: Vector[i64], offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(values.shape[0]):
+    for item in items(values):
         i = item.to(u32)
         at = u32(offsets[i])
         for byte in from_integers_bytes(values, u32(i)):

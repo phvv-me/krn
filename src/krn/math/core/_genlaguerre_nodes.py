@@ -58,7 +58,7 @@ def _genlaguerre_nodes[F: fp](index: Vector[F], alpha: F):
     nf = index[n - 1] + 1.0
     x_out = empty_like(index)
     w_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         x = _laguerre_root(n, alpha, nf, index[i])
         x_out[i] = x
         w_out[i] = _laguerre_weight(n, alpha, x)

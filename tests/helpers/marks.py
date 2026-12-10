@@ -1,4 +1,3 @@
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
@@ -81,7 +80,7 @@ class Capabilities:
     @classmethod
     @cache
     def detect(cls) -> Self:
-        system = System.detect()
+        system = System()
         try:
             cpu_targets = (system.cpu_target,)
         except HardwareError:
@@ -145,7 +144,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Mark each test from its fixtures, its backend parameters and its `requires` marks, never from its name."""
     for item in items:
         fixtures = set(item.fixturenames) if isinstance(item, pytest.Function) else set()
@@ -161,8 +160,8 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(backend)
         if backends or _suite(item) in SUITES:
             item.add_marker("hardware")
-    if os.environ.get("KRN_HARDWARE") != "1":
-        skip = pytest.mark.skip(reason="set KRN_HARDWARE=1 to probe the host")
+    if not config.getoption("hardware"):
+        skip = pytest.mark.skip(reason="pass --hardware to probe the host")
         for item in items:
             if "hardware" in item.keywords:
                 item.add_marker(skip)
@@ -170,7 +169,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
     """Skip a test whose requirement the machine lacks, or fail it when that lane was required by `--require`. Pytest's
-    own skip marks run first, so a test already skipped by `KRN_HARDWARE` never probes the machine."""
+    own skip marks run first, so a test skipped without `--hardware` never probes the machine."""
     item.config.stash[_CURRENT] = item
     if isinstance(outcome := admit(item), Missing):
         required = {name for name in item.config.getoption("require").split(",") if name}
@@ -187,5 +186,5 @@ def pytest_fixture_setup(fixturedef: pytest.FixtureDef, request: pytest.FixtureR
         return
     if backend not in declared(item):
         pytest.fail(f"device fixture '{fixturedef.argname}' reached without a requires mark", pytrace=False)
-    if os.environ.get("KRN_HARDWARE") != "1":
-        pytest.skip("set KRN_HARDWARE=1 for device execution")
+    if not request.config.getoption("hardware"):
+        pytest.skip("pass --hardware for device execution")

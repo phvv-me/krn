@@ -1,8 +1,12 @@
+operation = "Histograms"
+native_only = true
+fixed_size = "small"
 # Correctness folder A1: an atomic histogram over every uint16 pattern (65536 items, kbench's `codes` distribution), binned by
 # the low byte into 256 bins. Each item adds one to its bin with an atomic add; the patterns come in order, so each
 # block's consecutive patterns reach every bin and all blocks collide on every bin (the high byte kept each bin's
 # patterns inside one block, so no add crossed blocks; changed 2026-11-24). Each bin receives exactly 256 items, so the
 # counts are exact in u32 and in float16 and bfloat16 (integers up to 256 are exact in both), and the check is exact.
+decade_axes = ["codes"]
 title = "Atomic histogram over every 16-bit pattern: u32, float16 and bfloat16 bins, colliding across blocks"
 topics = ["atomics", "contention", "histogram", "exhaustive"]
 seed = 20261113

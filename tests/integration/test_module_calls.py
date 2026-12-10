@@ -10,7 +10,8 @@ def test_qualified_frexp_unpacks_into_mantissa_and_exponent_on_every_device() ->
     x = np.concatenate([rng.standard_normal(300).astype(np.float32) * 10, np.array([0.0, 1.0, -3.5], np.float32)])
     expected_mantissa, expected_exponent = np.frexp(x)
     for device in krn.devices():
-        mantissa, exponent = np.zeros_like(x), np.zeros(x.shape, np.int32)
-        kernels.split[device](x, mantissa, exponent)
-        np.testing.assert_array_equal(mantissa, expected_mantissa)
-        np.testing.assert_array_equal(exponent, expected_exponent)
+        with device:
+            mantissa, exponent = np.zeros_like(x), np.zeros(x.shape, np.int32)
+            kernels.split(x, mantissa, exponent)
+            np.testing.assert_array_equal(mantissa, expected_mantissa)
+            np.testing.assert_array_equal(exponent, expected_exponent)

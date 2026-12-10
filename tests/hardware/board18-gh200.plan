@@ -1,0 +1,19 @@
+# Board 18 on Miyabi-G: the stack through `held-lead` (the 118th line), which moves first the kept recording of a
+# held library function that answered a call and has it hold the values that matched by comparison. On the GH200's
+# boards 80 cells read 1.3 times slower or more in float32, the last type a session runs, than in float16 and
+# bfloat16 (tests/hardware/board_fourth_type.sql): the folders those cells are in, on the Hopper first. One job a
+# line: its label, its exports and its pytest selection, separated by tabs.
+g1		tests/bench/GM_05_reduction tests/bench/GM_06_conv1d tests/bench/GM_07_transpose tests/bench/M1_async_copy_pipeline tests/bench/M2_mbarrier_phases tests/bench/L1_040_layernorm tests/bench/L1_loss --bench-places sm_90a
+g2		tests/bench/L1_normalization tests/bench/axis_operations tests/bench/S3_matmul_2_4 tests/bench/attention_block --bench-places sm_90a
+g3		tests/bench/L1_matmul --bench-places sm_90a
+g4		tests/bench/L1_convolution --bench-places sm_90a
+# Grace, through the line that settles the team (`settled-team`, 119) and the one after it if listed: every folder
+# with cells of 4 to 16 chunks or the fourth-type signature, in parts that each fit a debug-g job.
+n1		tests/bench/L1_activations tests/bench/GM_01_vector_add tests/bench/GM_04_grayscale tests/bench/GM_05_reduction tests/bench/L1_026_gelu tests/bench/L1_088_mingpt_new_gelu tests/bench/L1_040_layernorm --bench-places neon
+n2		tests/bench/E_functions --bench-places neon
+n3		tests/bench/L1_reduction tests/bench/L1_scan tests/bench/L1_089_cumsum tests/bench/GM_02_prefix_sum --bench-places neon
+n4		tests/bench/GM_06_conv1d tests/bench/GM_07_transpose tests/bench/GM_03_histogram tests/bench/H1_hash_murmur3_xxh32 tests/bench/H2_hash tests/bench/L1_047_sum_over_a_dimension tests/bench/C3_grid_sync --bench-places neon
+n5		tests/bench/L1_loss --bench-places neon
+n6		tests/bench/L1_normalization --bench-places neon
+n7		tests/bench/L1_016_matmul_with_transposed_a tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_086_conv_depthwise_separable2d tests/bench/L1_087_conv_pointwise2d tests/bench/M1_async_copy_pipeline --bench-places neon
+n8		tests/bench/L1_matmul tests/bench/L1_001_square_matmul --bench-places neon

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Const, Matrix, Tensor, Tiles, Vector, block, kernel, math, struct
+from krn import Matrix, Tensor, Tiles, Vector, block, kernel, math, struct
 from krn import types as T
 from krn.debug import capture
 from krn.errors import CaptureError
@@ -15,27 +15,27 @@ F = pytest.importorskip(
 
 @struct
 class Plane:
-    rows: Const[int] = 9
-    cols: Const[int] = 9
+    rows: int = 9
+    cols: int = 9
 
 
 @struct
 class Line:
-    n: Const[int] = 11
+    n: int = 11
 
 
 @struct
 class Cube:
-    depth: Const[int] = 3
-    rows: Const[int] = 5
-    cols: Const[int] = 5
+    depth: int = 3
+    rows: int = 5
+    cols: int = 5
 
 
 @struct
 class Block:
-    depth: Const[int] = 4
-    rows: Const[int] = 4
-    cols: Const[int] = 4
+    depth: int = 4
+    rows: int = 4
+    cols: int = 4
 
 
 @kernel
@@ -118,19 +118,20 @@ def test_max_pooling_matches_torch_over_one_two_and_three_dimensions_on_every_de
     want_stride = F.max_pool2d(_torch(plane)[None, None], 3, 2, dilation=2)[0, 0].numpy()
     want_cube = F.max_pool3d(_torch(cube)[None, None], 2, 2, ceil_mode=True)[0, 0].numpy()
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros(6, np.float32)
-        max_ceil_1d[device](Line(), line, out, launch=Tiles(line.shape, (11,)))
-        np.testing.assert_array_equal(out, want_line, err_msg=f"1d ceil on {device}")
-        out = np.zeros((5, 5), np.float32)
-        max_ceil_2d[device](Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
-        np.testing.assert_array_equal(out, want_plane, err_msg=f"2d ceil on {device}")
-        out = np.zeros((3, 3), np.float32)
-        max_stride_dilation_2d[device](Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
-        np.testing.assert_array_equal(out, want_stride, err_msg=f"2d step and dilation on {device}")
-        out = np.zeros((2, 3, 3), np.float32)
-        max_ceil_3d[device](Cube(), cube, out, launch=Tiles(cube.shape, (3, 5, 5)))
-        np.testing.assert_array_equal(out, want_cube, err_msg=f"3d ceil on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros(6, np.float32)
+            max_ceil_1d(Line(), line, out, launch=Tiles(line.shape, (11,)))
+            np.testing.assert_array_equal(out, want_line, err_msg=f"1d ceil on {device}")
+            out = np.zeros((5, 5), np.float32)
+            max_ceil_2d(Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
+            np.testing.assert_array_equal(out, want_plane, err_msg=f"2d ceil on {device}")
+            out = np.zeros((3, 3), np.float32)
+            max_stride_dilation_2d(Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
+            np.testing.assert_array_equal(out, want_stride, err_msg=f"2d step and dilation on {device}")
+            out = np.zeros((2, 3, 3), np.float32)
+            max_ceil_3d(Cube(), cube, out, launch=Tiles(cube.shape, (3, 5, 5)))
+            np.testing.assert_array_equal(out, want_cube, err_msg=f"3d ceil on {device}")
 
 
 def test_mean_and_sum_pooling_match_torch_with_padding_and_ceil_mode_on_every_device(
@@ -144,17 +145,20 @@ def test_mean_and_sum_pooling_match_torch_with_padding_and_ceil_mode_on_every_de
     want_sum = F.avg_pool2d(padded[None, None], 2, 2)[0, 0].numpy() * 4
     want_cube = F.avg_pool3d(_torch(cube)[None, None], 2)[0, 0].numpy()
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros((5, 5), np.float32)
-        mean_padded_2d[device](Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
-        np.testing.assert_allclose(out, want_padded_mean, rtol=1e-5, atol=1e-6, err_msg=f"padded mean {device}")
-        mean_ceil_2d[device](Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
-        np.testing.assert_allclose(out, want_ceil_mean[0, 0].numpy(), rtol=1e-5, atol=1e-6, err_msg=f"ceil {device}")
-        sum_ceil_2d[device](Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
-        np.testing.assert_allclose(out, want_sum, rtol=1e-5, atol=1e-5, err_msg=f"ceil sum {device}")
-        out = np.zeros((2, 2, 2), np.float32)
-        mean_3d[device](Block(), cube, out, launch=Tiles(cube.shape, (4, 4, 4)))
-        np.testing.assert_allclose(out, want_cube, rtol=1e-5, atol=1e-6, err_msg=f"3d mean {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros((5, 5), np.float32)
+            mean_padded_2d(Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
+            np.testing.assert_allclose(out, want_padded_mean, rtol=1e-5, atol=1e-6, err_msg=f"padded mean {device}")
+            mean_ceil_2d(Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
+            np.testing.assert_allclose(
+                out, want_ceil_mean[0, 0].numpy(), rtol=1e-5, atol=1e-6, err_msg=f"ceil {device}"
+            )
+            sum_ceil_2d(Plane(), plane, out, launch=Tiles(plane.shape, (9, 9)))
+            np.testing.assert_allclose(out, want_sum, rtol=1e-5, atol=1e-5, err_msg=f"ceil sum {device}")
+            out = np.zeros((2, 2, 2), np.float32)
+            mean_3d(Block(), cube, out, launch=Tiles(cube.shape, (4, 4, 4)))
+            np.testing.assert_allclose(out, want_cube, rtol=1e-5, atol=1e-6, err_msg=f"3d mean {device}")
 
 
 def test_a_window_that_does_not_fit_the_extent_is_refused_before_launch_on_every_device() -> None:

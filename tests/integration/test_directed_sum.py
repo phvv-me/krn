@@ -19,139 +19,139 @@ SEED = 2026
 
 @kernel
 def add_rd_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.add(a[i], b[i], T.rd)
 
 
 @kernel
 def add_ru_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.add(a[i], b[i], T.ru)
 
 
 @kernel
 def add_rz_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.add(a[i], b[i], T.rz)
 
 
 @kernel
 def mul_rd_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.mul(a[i], b[i], T.rd)
 
 
 @kernel
 def mul_ru_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.mul(a[i], b[i], T.ru)
 
 
 @kernel
 def mul_rz_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.mul(a[i], b[i], T.rz)
 
 
 @kernel
 def div_rd_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.div(a[i], b[i], T.rd)
 
 
 @kernel
 def div_ru_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.div(a[i], b[i], T.ru)
 
 
 @kernel
 def div_rz_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.div(a[i], b[i], T.rz)
 
 
 @kernel
 def sqrt_rd_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i], T.rd)
 
 
 @kernel
 def sqrt_ru_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i], T.ru)
 
 
 @kernel
 def sqrt_rz_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i], T.rz)
 
 
 @kernel
 def recip_rd_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.recip(x[i], T.rd)
 
 
 @kernel
 def recip_ru_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.recip(x[i], T.ru)
 
 
 @kernel
 def recip_rz_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.recip(x[i], T.rz)
 
 
 @kernel
 def add_rd_double(a: Vector[T.f64], b: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.add(a[i], b[i], T.rd)
 
 
 @kernel
 def mul_rd_double(a: Vector[T.f64], b: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.mul(a[i], b[i], T.rd)
 
 
 @kernel
 def div_rd_double(a: Vector[T.f64], b: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.div(a[i], b[i], T.rd)
 
 
 @kernel
 def sqrt_rd_double(x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i], T.rd)
 
 
 @kernel
 def fma_rd_each(a: Vector[T.f32], b: Vector[T.f32], c: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fma(a[i], b[i], c[i], T.rd)
 
 
 @kernel
 def fma_ru_each(a: Vector[T.f32], b: Vector[T.f32], c: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fma(a[i], b[i], c[i], T.ru)
 
 
 @kernel
 def fma_rz_each(a: Vector[T.f32], b: Vector[T.f32], c: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fma(a[i], b[i], c[i], T.rz)
 
 
 @kernel
 def fma_rd_double(a: Vector[T.f64], b: Vector[T.f64], c: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fma(a[i], b[i], c[i], T.rd)
 
 
@@ -326,19 +326,22 @@ def check(
 ) -> None:
     """Run the kernel on the device and compare each lane with the reference, except the open-range lanes (`open_lane`
     is true for them)."""
-    out = np.zeros_like(inputs[0])
-    kernel_fn[device](*inputs, out, launch=Items(out.size))
-    flushes = bool(device.target.denormal_flushes)
-    for index in range(out.size):
-        lanes = tuple(values[index] for values in inputs)
-        if open_lane(*lanes):
-            continue
-        want = expected(*lanes, mode)
-        if flushes and any(subnormal(value) for value in (*lanes, want)):
-            continue
-        got = out[index]
-        ok = (got == want or (np.isnan(got) and np.isnan(want))) and (np.signbit(got) == np.signbit(want) or want != 0)
-        assert ok, (device.target.arch, mode, *(float(value) for value in lanes), float(got), float(want))
+    with device:
+        out = np.zeros_like(inputs[0])
+        kernel_fn(*inputs, out, launch=Items(out.size))
+        flushes = bool(device.target.denormal_flushes)
+        for index in range(out.size):
+            lanes = tuple(values[index] for values in inputs)
+            if open_lane(*lanes):
+                continue
+            want = expected(*lanes, mode)
+            if flushes and any(subnormal(value) for value in (*lanes, want)):
+                continue
+            got = out[index]
+            ok = (got == want or (np.isnan(got) and np.isnan(want))) and (
+                np.signbit(got) == np.signbit(want) or want != 0
+            )
+            assert ok, (device.target.arch, mode, *(float(value) for value in lanes), float(got), float(want))
 
 
 def test_the_directed_sums_match_the_exact_rational_reference_on_every_device() -> None:

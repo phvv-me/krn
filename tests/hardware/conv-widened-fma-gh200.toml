@@ -1,0 +1,21 @@
+# krn on GH200 without and with the widened convolution in FMA math, in turn on one node: side a is the whole stack and
+# side b adds conv-widened-fma.diff, where `convolved` also times cuDNN's float32 plan on a half type's operands widened
+# once, with every product and partial sum in float32, and the result rounded once. Its TF32 form left L1_058 at float16
+# 0.0316 off, since TF32 sums below float32; FMA's float32 plan erred 8.9e-6 where TF32 erred 2.8e-4 on gold, and its
+# speed against the half plans, which hold float16's transposed problems to FFT, is unmeasured. The cells are float16
+# of the ten transposed problems where TF32 won or nearly did on gold and bfloat16 of L1_072, with the body each item
+# took in the INFO log (tests/hardware/routes.py). Side b first runs tests/integration/test_convolution.py on the card.
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-conv-widened-fma"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-conv-widened-fma"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/conv-widened-fma"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/conv-widened-fma && rm -rf $o/* && mkdir -p $o/a $o/b && s=${LOCALDIR:-/tmp}/krn-cwf && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/a all > $o/a/stack.log 2>&1 && sh tests/hardware/stack.sh $s/b all conv-widened-fma > $o/b/stack.log 2>&1 && cd $s/b && mkdir -p home && HOME=$s/b/home KRN_HARDWARE=1 timeout -k 10 240 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q tests/integration/test_convolution.py > $o/b-tests.log 2>&1; echo "b tests pytest_exit=$?" >> $o/b-tests.log; for side in a b; do cd $s/$side && mkdir -p home && HOME=$s/$side/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 600 sh tests/hardware/rerun.sh 4 --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(float16 and not bfloat16 and (L1_057 or L1_058 or L1_061 or L1_065 or L1_068 or L1_069 or L1_070 or L1_071 or L1_072 or L1_078)) or (bfloat16 and L1_072)" --bench-languages krn --bench-places sm_90a --bench-size decades --bench-run-seconds 2 --bench-resume --timeout 200 -q -W ignore -o log_cli=true --log-cli-level=INFO --bench-json $o/$side/ > $o/$side/pytest.log 2>&1; echo "pytest_exit=$?" >> $o/$side/pytest.log; done' '''

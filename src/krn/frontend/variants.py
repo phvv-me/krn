@@ -1,30 +1,19 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Concatenate, overload
+from typing import overload
 
 from .._internals.dataclass import node
 from ..debug import Explanation
 from ..errors import TargetError
 from ..facts.targets import Feature, Target
-from ..runtime.api import Device, HostArgument, explain_placement, place
+from ..runtime.api import HostArgument, explain_placement, place
 from ..runtime.settings import Settings, current_settings, retained
 from .geometry import Geometry
-from .kernel import Kernel, Placed
-
-if TYPE_CHECKING:
-    from _typeshed import DataclassInstance
+from .kernel import Kernel
 
 
 class AmbiguousVariant(LookupError):
     """Two variants of one family match a target with the same specificity."""
-
-
-type FamilyKernel[S: DataclassInstance, **P] = Kernel[Concatenate[S, P], None, S, P]
-
-
-def _family_kernel[S: DataclassInstance, **P](fn: Callable[Concatenate[S, P], None]) -> FamilyKernel[S, P]:
-    """Build a family's kernel with its configuration named, since the constructor alone types it as the default."""
-    return Kernel[Concatenate[S, P], None, S, P](fn)
 
 
 @node
@@ -54,36 +43,36 @@ class Rule:
 
 
 @node
-class Selection[S: DataclassInstance, **P]:
+class Selection[**P]:
     """The variant chosen for a target and the reason, for logs and for the kernel report."""
 
-    kernel: FamilyKernel[S, P]
+    kernel: Kernel[P, None]
     name: str
     reason: str
 
 
 @dataclass(slots=True)
-class Family[S: DataclassInstance, **P]:
-    """Configured kernels with one configuration type and one signature, one per class of hardware."""
+class Family[**P]:
+    """Kernels with one signature, one per class of hardware."""
 
     name: str
-    portable: FamilyKernel[S, P]
-    variants: dict[str, tuple[Rule, FamilyKernel[S, P]]] = field(default_factory=dict)
+    portable: Kernel[P, None]
+    variants: dict[str, tuple[Rule, Kernel[P, None]]] = field(default_factory=dict)
 
     def variant(
         self, *vendors: type[Target], arch: Iterable[str] = (), requires: Iterable[Feature] = ()
-    ) -> Callable[[Callable[Concatenate[S, P], None]], FamilyKernel[S, P]]:
+    ) -> Callable[[Callable[P, None]], Kernel[P, None]]:
         """Register a specialized implementation. Its signature must be the portable kernel's."""
         rule = Rule(vendors, frozenset(arch), frozenset(requires))
 
-        def register(fn: Callable[Concatenate[S, P], None]) -> FamilyKernel[S, P]:
-            kernel = _family_kernel(fn)
+        def register(fn: Callable[P, None]) -> Kernel[P, None]:
+            kernel = Kernel(fn)
             self.variants[kernel.name] = (rule, kernel)
             return kernel
 
         return register
 
-    def select(self, target: Target, settings: Settings | None = None) -> Selection[S, P]:
+    def select(self, target: Target, settings: Settings | None = None) -> Selection[P]:
         settings = settings or current_settings()
         if pinned := settings.run.variants.get(self.name):
             return self._pinned(pinned, target)
@@ -97,7 +86,7 @@ class Family[S: DataclassInstance, **P]:
         name, kernel = winners[0]
         return Selection(kernel, name, f"most specific rule for {target.arch}")
 
-    def _pinned(self, name: str, target: Target) -> Selection[S, P]:
+    def _pinned(self, name: str, target: Target) -> Selection[P]:
         """A pin is checked like an automatic choice: its name must exist and its rule must apply to the target."""
         if name == "portable":
             return Selection(self.portable, name, "pinned by run.variants")
@@ -128,12 +117,6 @@ class Family[S: DataclassInstance, **P]:
         self.select(device.target).kernel(*args, launch=launch, **kwargs)
 
     @retained
-    def __getitem__(self, spec: S) -> Placed[P, None]:
-        """Launch the variant selected for the device of the calling thread or task, configured as for a template."""
-        device = Device.current()
-        return self.select(device.target).kernel[spec]
-
-    @retained
     def explain(self, *args: HostArgument, launch: Geometry | None = None) -> Explanation:
         """The explanation of the variant these arguments launch, labelled with the choice that picked it. A refused
         placement is explained with no variant chosen."""
@@ -146,7 +129,7 @@ class Family[S: DataclassInstance, **P]:
         )
 
 
-def family[S: DataclassInstance, **P](fn: Callable[Concatenate[S, P], None]) -> Family[S, P]:
+def family[**P](fn: Callable[P, None]) -> Family[P]:
     """Declare a family from its portable template kernel."""
-    portable = _family_kernel(fn)
+    portable = Kernel(fn)
     return Family(portable.name, portable)

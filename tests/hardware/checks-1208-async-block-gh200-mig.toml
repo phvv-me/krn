@@ -1,0 +1,18 @@
+# tests/hardware/async_block.py on a quarter GH200's GPU: M1_async_copy_pipeline's timed kernel at 1, 1,000 and
+# 100,000 rows with a tile block of 128 threads (the default), 64 and 32 (the lanes its 8 by 8 tile is held by), on
+# the stack with once-a-run. Board 14 measured the kernel 3 to 15 times slower than Triton on a whole node, most at
+# the large sizes, where 96 idle threads of each block take the place of working ones. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-check-1208-async-block-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-async-block-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/async-block-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/async-block-gh200-mig && s=${LOCALDIR:-/tmp}/krn-async-block && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree wide-grid once-a-run > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:. && for threads in 128 64 32; do timeout -k 10 300 python $r/tests/hardware/async_block.py $threads 1 1000 100000 >> $p/block.log 2>&1; echo "$threads exit $?" >> $p/block.log; done; grep "a call\|exit\|Error" $p/block.log' '''

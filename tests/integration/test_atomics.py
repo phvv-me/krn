@@ -38,17 +38,19 @@ def take_lock(lock: Vector[T.i32], winners: Vector[T.i32]) -> None:
 def test_a_histogram_counts_every_value_exactly_on_every_device() -> None:
     values = np.random.default_rng(0).integers(0, 16, 1000).astype(np.int32)
     for device in krn.devices():
-        bins = np.zeros(16, np.int32)
-        histogram[device](values, bins, launch=Items(values.size))
-        np.testing.assert_array_equal(bins, np.bincount(values, minlength=16))
+        with device:
+            bins = np.zeros(16, np.int32)
+            histogram(values, bins, launch=Items(values.size))
+            np.testing.assert_array_equal(bins, np.bincount(values, minlength=16))
 
 
 def test_a_running_maximum_equals_the_maximum_of_its_inputs_on_every_device() -> None:
     x = np.random.default_rng(1).standard_normal(500).astype(np.float32)
     for device in krn.devices():
-        best = np.full(1, -np.inf, np.float32)
-        running_max[device](x, best, launch=Items(x.size))
-        assert best[0] == x.max(), (best[0], x.max())
+        with device:
+            best = np.full(1, -np.inf, np.float32)
+            running_max(x, best, launch=Items(x.size))
+            assert best[0] == x.max(), (best[0], x.max())
 
 
 def test_a_running_maximum_drops_a_nan_contribution_as_numpy_fmax_does_on_every_device() -> None:
@@ -57,24 +59,27 @@ def test_a_running_maximum_drops_a_nan_contribution_as_numpy_fmax_does_on_every_
     x = np.array([1.0, np.nan, 3.0, -2.0, 0.5, 7.0], np.float32)
     want = np.fmax.reduce(x, keepdims=True)
     for device in krn.devices():
-        best = np.full(1, -np.inf, np.float32)
-        running_max[device](x, best, launch=Items(x.size))
-        np.testing.assert_array_equal(best, want, err_msg=f"running maximum with a NaN on {device}")
+        with device:
+            best = np.full(1, -np.inf, np.float32)
+            running_max(x, best, launch=Items(x.size))
+            np.testing.assert_array_equal(best, want, err_msg=f"running maximum with a NaN on {device}")
 
 
 def test_tickets_from_a_limited_counter_cover_each_value_evenly_on_every_device() -> None:
     for device in krn.devices():
-        counter, mine = np.zeros(1, np.uint32), np.zeros(300, np.uint32)
-        tickets[device](3, counter, mine, launch=Items(mine.size))
-        assert sorted(mine.tolist()) == sorted(i % 4 for i in range(300)), mine.tolist()
-        assert counter[0] == 300 % 4
+        with device:
+            counter, mine = np.zeros(1, np.uint32), np.zeros(300, np.uint32)
+            tickets(3, counter, mine, launch=Items(mine.size))
+            assert sorted(mine.tolist()) == sorted(i % 4 for i in range(300)), mine.tolist()
+            assert counter[0] == 300 % 4
 
 
 def test_a_compare_and_swap_lock_admits_exactly_one_winner_on_every_device() -> None:
     for device in krn.devices():
-        lock, winners = np.zeros(1, np.int32), np.zeros(1, np.int32)
-        take_lock[device](lock, winners, launch=Items(300))
-        assert winners[0] == 1, winners[0]
+        with device:
+            lock, winners = np.zeros(1, np.int32), np.zeros(1, np.int32)
+            take_lock(lock, winners, launch=Items(300))
+            assert winners[0] == 1, winners[0]
 
 
 @kernel
@@ -98,9 +103,10 @@ def test_a_block_scope_atomic_on_shared_memory_counts_each_block_on_every_device
     values = rng.integers(0, 64, blocks * threads).astype(np.int32)
     expected = np.stack([np.bincount(row % 4, minlength=4) for row in values.reshape(blocks, threads)]).reshape(-1)
     for device in krn.devices():
-        out = np.zeros(blocks * 4, np.int32)
-        block_histogram[device](values, out, launch=Blocks(blocks, threads=threads))
-        np.testing.assert_array_equal(out, expected.astype(np.int32), err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros(blocks * 4, np.int32)
+            block_histogram(values, out, launch=Blocks(blocks, threads=threads))
+            np.testing.assert_array_equal(out, expected.astype(np.int32), err_msg=str(device.target.arch))
 
 
 @kernel
@@ -153,22 +159,23 @@ def test_every_block_scope_atomic_row_updates_shared_bins_as_its_operation_on_ev
         "xor": np.bitwise_xor.reduce(per_block, axis=1),
     }
     for device in krn.devices():
-        out = np.zeros(blocks * 10, np.int32)
-        tally = np.zeros(blocks * 2, np.uint32)
-        block_scope_ops[device](values, out, tally, launch=Blocks(blocks, threads=threads))
-        bins = out.reshape(blocks, 10)
-        arch = str(device.target.arch)
-        np.testing.assert_array_equal(bins[:, 0], threads, err_msg=f"add on {arch}")
-        np.testing.assert_array_equal(bins[:, 1], -threads, err_msg=f"sub on {arch}")
-        np.testing.assert_array_equal(bins[:, 2], reduced["max"], err_msg=f"max on {arch}")
-        np.testing.assert_array_equal(bins[:, 3], reduced["min"], err_msg=f"min on {arch}")
-        np.testing.assert_array_equal(bins[:, 4], reduced["and"], err_msg=f"and on {arch}")
-        np.testing.assert_array_equal(bins[:, 5], reduced["or"], err_msg=f"or on {arch}")
-        np.testing.assert_array_equal(bins[:, 6], reduced["xor"], err_msg=f"xor on {arch}")
-        for block_index in range(blocks):
-            assert bins[block_index, 7] in per_block[block_index], f"exch on {arch}"
-        np.testing.assert_array_equal(bins[:, 8], 1, err_msg=f"cas on {arch}")
-        np.testing.assert_array_equal(bins[:, 9], 1, err_msg=f"cas winners on {arch}")
-        tally = tally.reshape(blocks, 2)
-        np.testing.assert_array_equal(tally[:, 0], threads, err_msg=f"inc on {arch}")
-        np.testing.assert_array_equal(tally[:, 1], 1000 - (threads - 1), err_msg=f"dec on {arch}")
+        with device:
+            out = np.zeros(blocks * 10, np.int32)
+            tally = np.zeros(blocks * 2, np.uint32)
+            block_scope_ops(values, out, tally, launch=Blocks(blocks, threads=threads))
+            bins = out.reshape(blocks, 10)
+            arch = str(device.target.arch)
+            np.testing.assert_array_equal(bins[:, 0], threads, err_msg=f"add on {arch}")
+            np.testing.assert_array_equal(bins[:, 1], -threads, err_msg=f"sub on {arch}")
+            np.testing.assert_array_equal(bins[:, 2], reduced["max"], err_msg=f"max on {arch}")
+            np.testing.assert_array_equal(bins[:, 3], reduced["min"], err_msg=f"min on {arch}")
+            np.testing.assert_array_equal(bins[:, 4], reduced["and"], err_msg=f"and on {arch}")
+            np.testing.assert_array_equal(bins[:, 5], reduced["or"], err_msg=f"or on {arch}")
+            np.testing.assert_array_equal(bins[:, 6], reduced["xor"], err_msg=f"xor on {arch}")
+            for block_index in range(blocks):
+                assert bins[block_index, 7] in per_block[block_index], f"exch on {arch}"
+            np.testing.assert_array_equal(bins[:, 8], 1, err_msg=f"cas on {arch}")
+            np.testing.assert_array_equal(bins[:, 9], 1, err_msg=f"cas winners on {arch}")
+            tally = tally.reshape(blocks, 2)
+            np.testing.assert_array_equal(tally[:, 0], threads, err_msg=f"inc on {arch}")
+            np.testing.assert_array_equal(tally[:, 1], 1000 - (threads - 1), err_msg=f"dec on {arch}")

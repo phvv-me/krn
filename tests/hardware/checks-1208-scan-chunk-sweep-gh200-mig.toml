@@ -1,0 +1,21 @@
+# The least steps a chunk of a cut row should hold in the library's scan, on the Hopper and on Grace. PBS 4426756
+# found that with 128 lanes a block a row is better whole while rows fill the device (1,000 rows of 10,000: 128 us
+# whole, 177 cut) and better cut when rows are few and long (one row of 100,000: 118 us whole, 5 cut), and that on
+# Grace two chunks cost more than a whole row. tests/hardware/scan-plan.diff cuts a row only into `SCAN_FEWEST` or
+# more chunks of `SCAN_CHUNK` steps or more; tests/hardware/scan_plan_sweep.py times the reverse cumsum in that tree
+# for `SCAN_CHUNK` of 1, 4, 8 and 16 over rows of 1,000 to 1,000,000 values, few and many. The stack's 112 lines
+# with `scan-plan` on a quarter GH200. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-15.
+name = "krn-check-1208-scan-chunk-sweep-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-scan-chunk-sweep-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/scan-chunk-sweep-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/scan-chunk-sweep-gh200-mig && s=${LOCALDIR:-/tmp}/krn-scan-chunk && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all scan-plan > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=src:. && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; timeout -k 10 1000 python $r/tests/hardware/scan_plan_sweep.py gpu SCAN_CHUNK=1,4,8,16 1,4000 100,4000 1,10000 100,10000 1000,10000 1,100000 10,100000 100,100000 1000,100000 1,1000000 1000,1000 10000,10000 > $o/gpu.log 2>&1; echo "gpu exit $?"; grep -E " us a call" $o/gpu.log | cut -c1-230; timeout -k 10 500 python $r/tests/hardware/scan_plan_sweep.py cpu SCAN_CHUNK=1,4,8,16 1,10000 100,10000 1,100000 10,100000 100,100000 1,1000000 1000,1000 > $o/cpu.log 2>&1; echo "cpu exit $?"; grep -E " us a call" $o/cpu.log | cut -c1-230' '''

@@ -56,25 +56,25 @@ AXIS = AXIS[~((AXIS != 0) & (np.abs(AXIS) < F32_TINY))]
 
 @kernel
 def i0_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.i0(x[i])
 
 
 @kernel
 def i0e_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.i0e(x[i])
 
 
 @kernel
 def i1_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.i1(x[i])
 
 
 @kernel
 def i1e_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.i1e(x[i])
 
 
@@ -105,17 +105,20 @@ def _check(kern, reference, bound: float, name: str, axis: np.ndarray = AXIS) ->
     """Run the kernel on every device over the grid, in float32 against the bound and in float64 against the relative
     gate where the device has it; a device without 64-bit floats must refuse float64 by name."""
     for device in krn.devices():
-        out = np.zeros(axis.size, np.float32)
-        kern[device](axis, out, launch=Items(out.size))
-        expected = _float32_reference(reference(axis.astype(np.float64)))
-        _assert_within_ulps(out, expected, bound, f"{name} on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                kern[device](axis.astype(np.float64), np.zeros(axis.size, np.float64), launch=Items(axis.size))
-            continue
-        out64 = np.zeros(axis.size, np.float64)
-        kern[device](axis.astype(np.float64), out64, launch=Items(axis.size))
-        _assert_within_relative(out64, reference(axis.astype(np.float64)), f"{name} float64 on {device.target.arch}")
+        with device:
+            out = np.zeros(axis.size, np.float32)
+            kern(axis, out, launch=Items(out.size))
+            expected = _float32_reference(reference(axis.astype(np.float64)))
+            _assert_within_ulps(out, expected, bound, f"{name} on {device.target.arch}")
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    kern(axis.astype(np.float64), np.zeros(axis.size, np.float64), launch=Items(axis.size))
+                continue
+            out64 = np.zeros(axis.size, np.float64)
+            kern(axis.astype(np.float64), out64, launch=Items(axis.size))
+            _assert_within_relative(
+                out64, reference(axis.astype(np.float64)), f"{name} float64 on {device.target.arch}"
+            )
 
 
 def test_modified_bessel_orders_zero_and_one_match_scipy_on_every_device() -> None:
@@ -134,25 +137,25 @@ J_AXIS = np.unique(
 
 @kernel
 def j0_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.j0(x[i])
 
 
 @kernel
 def j1_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.j1(x[i])
 
 
 @kernel
 def y0_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.y0(x[i])
 
 
 @kernel
 def y1_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.y1(x[i])
 
 
@@ -187,20 +190,21 @@ def _check_j(kern, reference, name: str) -> None:
     1e-11 absolute (1e-9 beyond 1000) where the device has 64-bit floats, and a refusal by name where it has none."""
     expected64 = reference(J_AXIS.astype(np.float64))
     for device in krn.devices():
-        out = np.zeros(J_AXIS.size, np.float32)
-        kern[device](J_AXIS, out, launch=Items(out.size))
-        _assert_within_absolute(out, _float32_reference(expected64), J_AXIS, f"{name} on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                kern[device](J_AXIS.astype(np.float64), np.zeros(J_AXIS.size, np.float64), launch=Items(J_AXIS.size))
-            continue
-        out64 = np.zeros(J_AXIS.size, np.float64)
-        kern[device](J_AXIS.astype(np.float64), out64, launch=Items(J_AXIS.size))
-        gate = np.where(np.abs(J_AXIS) <= 1000.0, 1e-11, 1e-9)
-        with np.errstate(invalid="ignore"):
-            close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
-        exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
-        assert (exact | close).all(), (f"{name} float64 on {device.target.arch}", J_AXIS[~(exact | close)][:8])
+        with device:
+            out = np.zeros(J_AXIS.size, np.float32)
+            kern(J_AXIS, out, launch=Items(out.size))
+            _assert_within_absolute(out, _float32_reference(expected64), J_AXIS, f"{name} on {device.target.arch}")
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    kern(J_AXIS.astype(np.float64), np.zeros(J_AXIS.size, np.float64), launch=Items(J_AXIS.size))
+                continue
+            out64 = np.zeros(J_AXIS.size, np.float64)
+            kern(J_AXIS.astype(np.float64), out64, launch=Items(J_AXIS.size))
+            gate = np.where(np.abs(J_AXIS) <= 1000.0, 1e-11, 1e-9)
+            with np.errstate(invalid="ignore"):
+                close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
+            exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
+            assert (exact | close).all(), (f"{name} float64 on {device.target.arch}", J_AXIS[~(exact | close)][:8])
 
 
 def test_bessel_j_orders_zero_and_one_match_scipy_on_every_device() -> None:
@@ -221,20 +225,21 @@ def _check_y(kern, reference, name: str) -> None:
     none."""
     expected64 = reference(Y_AXIS.astype(np.float64))
     for device in krn.devices():
-        out = np.zeros(Y_AXIS.size, np.float32)
-        kern[device](Y_AXIS, out, launch=Items(out.size))
-        _assert_within_mixed(out, expected64, Y_FLOOR, f"{name} on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                kern[device](Y_AXIS.astype(np.float64), np.zeros(Y_AXIS.size, np.float64), launch=Items(Y_AXIS.size))
-            continue
-        out64 = np.zeros(Y_AXIS.size, np.float64)
-        kern[device](Y_AXIS.astype(np.float64), out64, launch=Items(Y_AXIS.size))
-        exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
-        with np.errstate(invalid="ignore"):
-            gate = np.maximum(1e-11, 1e-11 * np.abs(expected64))
-            close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
-        assert (exact | close).all(), (f"{name} float64 on {device.target.arch}", Y_AXIS[~(exact | close)][:8])
+        with device:
+            out = np.zeros(Y_AXIS.size, np.float32)
+            kern(Y_AXIS, out, launch=Items(out.size))
+            _assert_within_mixed(out, expected64, Y_FLOOR, f"{name} on {device.target.arch}")
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    kern(Y_AXIS.astype(np.float64), np.zeros(Y_AXIS.size, np.float64), launch=Items(Y_AXIS.size))
+                continue
+            out64 = np.zeros(Y_AXIS.size, np.float64)
+            kern(Y_AXIS.astype(np.float64), out64, launch=Items(Y_AXIS.size))
+            exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
+            with np.errstate(invalid="ignore"):
+                gate = np.maximum(1e-11, 1e-11 * np.abs(expected64))
+                close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
+            assert (exact | close).all(), (f"{name} float64 on {device.target.arch}", Y_AXIS[~(exact | close)][:8])
 
 
 def test_bessel_y_orders_zero_and_one_match_scipy_on_every_device() -> None:
@@ -246,13 +251,13 @@ def test_bessel_y_orders_zero_and_one_match_scipy_on_every_device() -> None:
 
 @kernel
 def k0_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.k0(x[i])
 
 
 @kernel
 def k1_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.k1(x[i])
 
 
@@ -297,21 +302,22 @@ KN_MPMATH = (
 
 @kernel
 def kn_each[F: T.fp](n: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.kn(n[i], x[i])
 
 
 @kernel
 def yn_each[F: T.fp](n: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.yn(n[i], x[i])
 
 
 def _order_run(kern, device, dtype) -> np.ndarray:
     """The kernel over the order grid in the given float dtype on one device."""
-    out = np.zeros(ORDER_N.size, dtype)
-    kern[device](ORDER_N.astype(dtype), ORDER_XG.astype(dtype), out, launch=Items(out.size))
-    return out
+    with device:
+        out = np.zeros(ORDER_N.size, dtype)
+        kern(ORDER_N.astype(dtype), ORDER_XG.astype(dtype), out, launch=Items(out.size))
+        return out
 
 
 def _check_orders(kern, reference, name: str, ulps: float, floor: float | None = None, overrides=()) -> None:
@@ -322,26 +328,27 @@ def _check_orders(kern, reference, name: str, ulps: float, floor: float | None =
     for n, x, value in overrides:
         expected64[(n == ORDER_N) & (x == ORDER_XG)] = value
     for device in krn.devices():
-        out = np.zeros(ORDER_N.size, np.float32)
-        kern[device](ORDER_N, ORDER_XG, out, launch=Items(out.size))
-        if floor is None:
-            _assert_within_ulps(out, _float32_reference(expected64), ulps, f"{name} on {device.target.arch}")
-        else:
-            expected32 = _float32_reference(expected64).astype(np.float64)
-            _assert_within_mixed(out, expected32, floor, f"{name} on {device.target.arch}", ulps)
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                _order_run(kern, device, np.float64)
-            continue
-        out64 = _order_run(kern, device, np.float64)
-        if floor is None:
-            _assert_within_relative(out64, expected64, f"{name} float64 on {device.target.arch}")
-        else:
-            with np.errstate(invalid="ignore"):
-                gate = np.maximum(1e-11, 1e-11 * np.abs(expected64))
-                close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
-            exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
-            assert (exact | close).all(), (f"{name} float64 on {device.target.arch}", ORDER_N[~(exact | close)][:8])
+        with device:
+            out = np.zeros(ORDER_N.size, np.float32)
+            kern(ORDER_N, ORDER_XG, out, launch=Items(out.size))
+            if floor is None:
+                _assert_within_ulps(out, _float32_reference(expected64), ulps, f"{name} on {device.target.arch}")
+            else:
+                expected32 = _float32_reference(expected64).astype(np.float64)
+                _assert_within_mixed(out, expected32, floor, f"{name} on {device.target.arch}", ulps)
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    _order_run(kern, device, np.float64)
+                continue
+            out64 = _order_run(kern, device, np.float64)
+            if floor is None:
+                _assert_within_relative(out64, expected64, f"{name} float64 on {device.target.arch}")
+            else:
+                with np.errstate(invalid="ignore"):
+                    gate = np.maximum(1e-11, 1e-11 * np.abs(expected64))
+                    close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
+                exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
+                assert (exact | close).all(), (f"{name} float64 on {device.target.arch}", ORDER_N[~(exact | close)][:8])
 
 
 def test_bessel_integer_orders_kn_and_yn_match_scipy_on_every_device() -> None:
@@ -355,7 +362,7 @@ def test_bessel_integer_orders_kn_and_yn_match_scipy_on_every_device() -> None:
 
 @kernel
 def jn_each[F: T.fp](n: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.jn(n[i], x[i])
 
 
@@ -389,23 +396,24 @@ def _check_jn_pairs(n: np.ndarray, x: np.ndarray, floor: float, name: str) -> No
     expected32 = _float32_reference(expected64).astype(np.float64)
     underflow = (np.abs(expected32) < F32_TINY) & ((expected32 != 0) | (x != 0))
     for device in krn.devices():
-        out = np.zeros(n.size, np.float32)
-        jn_each[device](n, x, out, launch=Items(out.size))
-        got = np.where(underflow & (np.abs(out) < F32_TINY), expected32, out)
-        _assert_within_mixed(got, expected32, floor, f"{name} on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                jn_each[device](
-                    n.astype(np.float64), x.astype(np.float64), np.zeros(n.size, np.float64), launch=Items(n.size)
-                )
-            continue
-        out64 = np.zeros(n.size, np.float64)
-        jn_each[device](n.astype(np.float64), x.astype(np.float64), out64, launch=Items(out64.size))
-        with np.errstate(invalid="ignore"):
-            gate = np.maximum(1e-11, 1e-11 * np.abs(expected64))
-            close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
-        exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
-        assert (exact | close).all(), (f"{name} float64 on {device.target.arch}", x[~(exact | close)][:8])
+        with device:
+            out = np.zeros(n.size, np.float32)
+            jn_each(n, x, out, launch=Items(out.size))
+            got = np.where(underflow & (np.abs(out) < F32_TINY), expected32, out)
+            _assert_within_mixed(got, expected32, floor, f"{name} on {device.target.arch}")
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    jn_each(
+                        n.astype(np.float64), x.astype(np.float64), np.zeros(n.size, np.float64), launch=Items(n.size)
+                    )
+                continue
+            out64 = np.zeros(n.size, np.float64)
+            jn_each(n.astype(np.float64), x.astype(np.float64), out64, launch=Items(out64.size))
+            with np.errstate(invalid="ignore"):
+                gate = np.maximum(1e-11, 1e-11 * np.abs(expected64))
+                close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
+            exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
+            assert (exact | close).all(), (f"{name} float64 on {device.target.arch}", x[~(exact | close)][:8])
 
 
 def test_bessel_jn_integer_orders_match_scipy_on_every_device() -> None:
@@ -438,7 +446,7 @@ KV_MPMATH = (
 
 @kernel
 def kv_each[F: T.fp](v: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(v.shape[0]):
+    for i in items(v):
         out[i] = math.kv(v[i], x[i])
 
 
@@ -454,22 +462,25 @@ def _check_kv(overrides=KV_MPMATH) -> None:
     above100 = KV_XG > 100
     middle = ~(below2 | above100)
     for device in krn.devices():
-        out = np.zeros(KV_N.size, np.float32)
-        kv_each[device](KV_N, KV_XG, out, launch=Items(out.size))
-        for mask, bound in ((below2, 16.0), (middle, 48.0), (above100, 16.0)):
-            _assert_within_ulps(out[mask], expected32[mask].astype(np.float32), bound, f"kv on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                kv_each[device](
-                    KV_N.astype(np.float64),
-                    KV_XG.astype(np.float64),
-                    np.zeros(KV_N.size, np.float64),
-                    launch=Items(KV_N.size),
+        with device:
+            out = np.zeros(KV_N.size, np.float32)
+            kv_each(KV_N, KV_XG, out, launch=Items(out.size))
+            for mask, bound in ((below2, 16.0), (middle, 48.0), (above100, 16.0)):
+                _assert_within_ulps(
+                    out[mask], expected32[mask].astype(np.float32), bound, f"kv on {device.target.arch}"
                 )
-            continue
-        out64 = np.zeros(KV_N.size, np.float64)
-        kv_each[device](KV_N.astype(np.float64), KV_XG.astype(np.float64), out64, launch=Items(out64.size))
-        _assert_within_relative(out64, expected64, f"kv float64 on {device.target.arch}")
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    kv_each(
+                        KV_N.astype(np.float64),
+                        KV_XG.astype(np.float64),
+                        np.zeros(KV_N.size, np.float64),
+                        launch=Items(KV_N.size),
+                    )
+                continue
+            out64 = np.zeros(KV_N.size, np.float64)
+            kv_each(KV_N.astype(np.float64), KV_XG.astype(np.float64), out64, launch=Items(out64.size))
+            _assert_within_relative(out64, expected64, f"kv float64 on {device.target.arch}")
 
 
 def test_bessel_kv_real_order_matches_scipy_on_every_device() -> None:
@@ -524,7 +535,7 @@ IV_MPMATH = ((-255.5, 11.546218872070312, -1.6883450899075595e308),)
 
 @kernel
 def iv_each[F: T.fp](v: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(v.shape[0]):
+    for i in items(v):
         out[i] = math.iv(v[i], x[i])
 
 
@@ -542,30 +553,33 @@ def _check_iv() -> None:
     middle = (magnitude >= 2) & (magnitude <= 100)
     above = magnitude > 100
     for device in krn.devices():
-        out = np.zeros(IV_N.size, np.float32)
-        iv_each[device](IV_N, IV_XG, out, launch=Items(out.size))
-        for mask, bound in ((below2, 24.0), (middle, 40.0), (above, 20.0)):
-            _assert_within_ulps(out[mask], expected32[mask].astype(np.float32), bound, f"iv on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                iv_each[device](
-                    IV_N.astype(np.float64),
-                    IV_XG.astype(np.float64),
-                    np.zeros(IV_N.size, np.float64),
-                    launch=Items(IV_N.size),
+        with device:
+            out = np.zeros(IV_N.size, np.float32)
+            iv_each(IV_N, IV_XG, out, launch=Items(out.size))
+            for mask, bound in ((below2, 24.0), (middle, 40.0), (above, 20.0)):
+                _assert_within_ulps(
+                    out[mask], expected32[mask].astype(np.float32), bound, f"iv on {device.target.arch}"
                 )
-            continue
-        out64 = np.zeros(IV_N.size, np.float64)
-        iv_each[device](IV_N.astype(np.float64), IV_XG.astype(np.float64), out64, launch=Items(out64.size))
-        exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
-        with np.errstate(invalid="ignore"):
-            gate = np.maximum(F64_RELATIVE * np.abs(expected64), 1e-300)
-            close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
-        assert (exact | close).all(), (
-            f"iv float64 on {device.target.arch}",
-            IV_N[~(exact | close)][:8],
-            IV_XG[~(exact | close)][:8],
-        )
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    iv_each(
+                        IV_N.astype(np.float64),
+                        IV_XG.astype(np.float64),
+                        np.zeros(IV_N.size, np.float64),
+                        launch=Items(IV_N.size),
+                    )
+                continue
+            out64 = np.zeros(IV_N.size, np.float64)
+            iv_each(IV_N.astype(np.float64), IV_XG.astype(np.float64), out64, launch=Items(out64.size))
+            exact = (out64 == expected64) | (np.isnan(out64) & np.isnan(expected64))
+            with np.errstate(invalid="ignore"):
+                gate = np.maximum(F64_RELATIVE * np.abs(expected64), 1e-300)
+                close = np.isfinite(expected64) & (np.abs(out64 - expected64) <= gate)
+            assert (exact | close).all(), (
+                f"iv float64 on {device.target.arch}",
+                IV_N[~(exact | close)][:8],
+                IV_XG[~(exact | close)][:8],
+            )
 
 
 def test_bessel_iv_real_order_matches_scipy_on_every_device() -> None:
@@ -587,29 +601,30 @@ def test_bessel_modified_beyond_300_on_every_device() -> None:
     expected_i = sp.iv(LARGE_N, LARGE_XG)
     expected_k = sp.kv(LARGE_N, LARGE_XG)
     for device in krn.devices():
-        if device.target.no_float64:
-            n32 = LARGE_N.astype(np.float32)
-            x32 = LARGE_XG.astype(np.float32)
-            out_i = np.zeros(n32.size, np.float32)
-            out_k = np.zeros(n32.size, np.float32)
-            iv_each[device](n32, x32, out_i, launch=Items(out_i.size))
-            kv_each[device](n32, x32, out_k, launch=Items(out_k.size))
-            assert np.array_equal(out_i.astype(np.float64), _float32_reference(expected_i).astype(np.float64))
-            assert np.all(np.abs(out_k.astype(np.float64) - expected_k) <= F32_TINY), device.target.arch
-            with pytest.raises(TargetError, match="64-bit"):
-                iv_each[device](LARGE_N, LARGE_XG, np.zeros(LARGE_N.size, np.float64), launch=Items(LARGE_N.size))
-            continue
-        out_i = np.zeros(LARGE_N.size, np.float64)
-        out_k = np.zeros(LARGE_N.size, np.float64)
-        iv_each[device](LARGE_N, LARGE_XG, out_i, launch=Items(out_i.size))
-        kv_each[device](LARGE_N, LARGE_XG, out_k, launch=Items(out_k.size))
-        for got, expected, name in ((out_i, expected_i, "iv"), (out_k, expected_k, "kv")):
-            exact = (got == expected) | (np.isnan(got) & np.isnan(expected))
-            with np.errstate(invalid="ignore"):
-                gate = np.maximum(F64_RELATIVE * np.abs(expected), 1e-300)
-                close = np.isfinite(expected) & (np.abs(got - expected) <= gate)
-            assert (exact | close).all(), (
-                f"{name} float64 beyond 300 on {device.target.arch}",
-                LARGE_N[~(exact | close)][:8],
-                LARGE_XG[~(exact | close)][:8],
-            )
+        with device:
+            if device.target.no_float64:
+                n32 = LARGE_N.astype(np.float32)
+                x32 = LARGE_XG.astype(np.float32)
+                out_i = np.zeros(n32.size, np.float32)
+                out_k = np.zeros(n32.size, np.float32)
+                iv_each(n32, x32, out_i, launch=Items(out_i.size))
+                kv_each(n32, x32, out_k, launch=Items(out_k.size))
+                assert np.array_equal(out_i.astype(np.float64), _float32_reference(expected_i).astype(np.float64))
+                assert np.all(np.abs(out_k.astype(np.float64) - expected_k) <= F32_TINY), device.target.arch
+                with pytest.raises(TargetError, match="64-bit"):
+                    iv_each(LARGE_N, LARGE_XG, np.zeros(LARGE_N.size, np.float64), launch=Items(LARGE_N.size))
+                continue
+            out_i = np.zeros(LARGE_N.size, np.float64)
+            out_k = np.zeros(LARGE_N.size, np.float64)
+            iv_each(LARGE_N, LARGE_XG, out_i, launch=Items(out_i.size))
+            kv_each(LARGE_N, LARGE_XG, out_k, launch=Items(out_k.size))
+            for got, expected, name in ((out_i, expected_i, "iv"), (out_k, expected_k, "kv")):
+                exact = (got == expected) | (np.isnan(got) & np.isnan(expected))
+                with np.errstate(invalid="ignore"):
+                    gate = np.maximum(F64_RELATIVE * np.abs(expected), 1e-300)
+                    close = np.isfinite(expected) & (np.abs(got - expected) <= gate)
+                assert (exact | close).all(), (
+                    f"{name} float64 beyond 300 on {device.target.arch}",
+                    LARGE_N[~(exact | close)][:8],
+                    LARGE_XG[~(exact | close)][:8],
+                )

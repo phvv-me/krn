@@ -25,18 +25,18 @@ LITERAL = [[0, 1, 4, 9], [16, 25, 36, 49]]
 
 
 @kernel
-def sqrt_whole(x: T.vf32) -> None:
+def sqrt_whole(x) -> None:
     x.sqrt_()
 
 
 @kernel
-def square_root(x: T.mf32, out: T.mf32) -> None:
+def square_root(x, out) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     out[rows, cols] = x[rows, cols].sqrt()
 
 
 @kernel
-def square_root_inplace(x: T.mf32) -> None:
+def square_root_inplace(x) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     tile = x[rows, cols]
     tile.sqrt_()
@@ -51,15 +51,18 @@ def main() -> None:
 
     literal = np.array(LITERAL, np.float32)
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        x = krn.tensor(literal, device=device)
-        out = krn.empty((2, 4), dtype=T.f32, device=device)
-        square_root[device](x, out)
-        np.testing.assert_array_equal(out.numpy(), [[0, 1, 2, 3], [4, 5, 6, 7]])
-        np.testing.assert_array_equal(x.numpy(), literal)
-        square_root_inplace[device](x)
-        np.testing.assert_array_equal(x.numpy(), [[0, 1, 2, 3], [4, 5, 6, 7]])
-        log.info("%s separate output [[0, 1, 2, 3], [4, 5, 6, 7]]; the input is unchanged until its tile store", level)
+        with device:
+            level = f"[device {device.target.arch}]"
+            x = krn.tensor(literal)
+            out = krn.empty((2, 4), dtype=T.f32)
+            square_root(x, out)
+            np.testing.assert_array_equal(out.numpy(), [[0, 1, 2, 3], [4, 5, 6, 7]])
+            np.testing.assert_array_equal(x.numpy(), literal)
+            square_root_inplace(x)
+            np.testing.assert_array_equal(x.numpy(), [[0, 1, 2, 3], [4, 5, 6, 7]])
+            log.info(
+                "%s separate output [[0, 1, 2, 3], [4, 5, 6, 7]]; the input is unchanged until its tile store", level
+            )
 
     alias = np.array(LITERAL, np.float32)
     try:

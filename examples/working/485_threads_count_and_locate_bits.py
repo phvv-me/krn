@@ -16,8 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel, math
-from krn import types as T
+from krn import Items, items, kernel, math
 from krn.errors import TargetError
 from krn.lang import nv
 
@@ -25,10 +24,8 @@ log = logging.getLogger("485_threads_count_and_locate_bits")
 
 
 @kernel
-def bit_tricks(
-    x: Vector[T.u32], count: Vector[T.u32], lead: Vector[T.u32], low: Vector[T.u32], flip: Vector[T.u32]
-) -> None:
-    for i in items(x.shape[0]):
+def bit_tricks(x, count, lead, low, flip) -> None:
+    for i in items(x):
         count[i] = math.popc(x[i])
         lead[i] = math.clz(x[i])
         low[i] = math.ffs(x[i])
@@ -36,8 +33,8 @@ def bit_tricks(
 
 
 @kernel
-def add_saturating_lanes(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+def add_saturating_lanes(a, b, out) -> None:
+    for i in items(a):
         out[i] = nv.vaddss4(a[i], b[i])
 
 
@@ -71,23 +68,28 @@ def main() -> None:
     a = rng.integers(0, 2**32, words.size, dtype=np.uint64).astype(np.uint32)
     b = rng.integers(0, 2**32, words.size, dtype=np.uint64).astype(np.uint32)
     for device in krn.devices():
-        arch = device.target.arch
-        count, lead, low, flip = (np.zeros_like(words) for _ in range(4))
-        bit_tricks[device](words, count, lead, low, flip, launch=Items(words.size))
-        got = list(zip(count.tolist(), lead.tolist(), low.tolist(), flip.tolist(), strict=True))
-        disagreeing = sum(g != w for g, w in zip(got, want, strict=True))
-        assert got == want, f"{arch}: bit tricks disagree with Python ints on {disagreeing} words"
-        log.info("[device %s] popc, clz, ffs and brev of %d words equal the Python ints", arch, words.size)
-        try:
-            out = np.zeros_like(a)
-            add_saturating_lanes[device](a, b, out, launch=Items(a.size))
-        except TargetError as refusal:
-            assert "nv.vaddss4" in str(refusal) or "vaddss4" in str(refusal), f"{arch}: refused without naming vaddss4"
-            log.info("[device %s] vaddss4 refused by name: %s", arch, str(refusal).splitlines()[0])
-            continue
-        lanes = [expected_saturating_sum(int(x), int(y)) for x, y in zip(a, b, strict=True)]
-        assert out.tolist() == lanes, f"{arch}: vaddss4 disagrees with the lane-by-lane saturating sum"
-        log.info("[device %s] vaddss4 on %d pairs of packed words equals the lane-by-lane saturating sum", arch, a.size)
+        with device:
+            arch = device.target.arch
+            count, lead, low, flip = (np.zeros_like(words) for _ in range(4))
+            bit_tricks(words, count, lead, low, flip, launch=Items(words.size))
+            got = list(zip(count.tolist(), lead.tolist(), low.tolist(), flip.tolist(), strict=True))
+            disagreeing = sum(g != w for g, w in zip(got, want, strict=True))
+            assert got == want, f"{arch}: bit tricks disagree with Python ints on {disagreeing} words"
+            log.info("[device %s] popc, clz, ffs and brev of %d words equal the Python ints", arch, words.size)
+            try:
+                out = np.zeros_like(a)
+                add_saturating_lanes(a, b, out, launch=Items(a.size))
+            except TargetError as refusal:
+                assert "nv.vaddss4" in str(refusal) or "vaddss4" in str(refusal), (
+                    f"{arch}: refused without naming vaddss4"
+                )
+                log.info("[device %s] vaddss4 refused by name: %s", arch, str(refusal).splitlines()[0])
+                continue
+            lanes = [expected_saturating_sum(int(x), int(y)) for x, y in zip(a, b, strict=True)]
+            assert out.tolist() == lanes, f"{arch}: vaddss4 disagrees with the lane-by-lane saturating sum"
+            log.info(
+                "[device %s] vaddss4 on %d pairs of packed words equals the lane-by-lane saturating sum", arch, a.size
+            )
 
 
 if __name__ == "__main__":

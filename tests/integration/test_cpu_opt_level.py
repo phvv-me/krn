@@ -32,11 +32,12 @@ def instructions(assembly: str) -> int:
 def test_every_level_computes_the_same_values_on_every_cpu_device() -> None:
     x = np.arange(16, dtype=np.int32) * 7 - 40
     for device in cpu_devices():
-        for level in ("0", "1", "2", "3"):
-            out = krn.empty(16, dtype=T.i32, device=device)
-            with krn.configure(**{"compile.cpu.opt": level}):
-                add_one[device](krn.tensor(x, device=device), out)
-            np.testing.assert_array_equal(out.numpy(), x + 1, err_msg=f"level {level} on {device}")
+        with device:
+            for level in ("0", "1", "2", "3"):
+                out = krn.empty(16, dtype=T.i32, device=device)
+                with krn.configure(**{"compile.cpu.opt": level}):
+                    add_one(krn.tensor(x, device=device), out)
+                np.testing.assert_array_equal(out.numpy(), x + 1, err_msg=f"level {level} on {device}")
 
 
 def test_level_3_leaves_fewer_instructions_than_level_0_on_every_cpu_device(tmp_path: Path) -> None:
@@ -57,9 +58,10 @@ def test_level_3_leaves_fewer_instructions_than_level_0_on_every_cpu_device(tmp_
 def test_size_and_fast_compile_are_refused_by_name_on_every_cpu_device() -> None:
     x = np.arange(4, dtype=np.int32)
     for device in cpu_devices():
-        for level in ("s", "fast-compile"):
-            with (
-                krn.configure(**{"compile.cpu.opt": level}),
-                pytest.raises(TargetError, match=rf"compile\.cpu\.opt='{level}'"),
-            ):
-                add_one[device](krn.tensor(x, device=device), krn.empty(4, dtype=T.i32, device=device))
+        with device:
+            for level in ("s", "fast-compile"):
+                with (
+                    krn.configure(**{"compile.cpu.opt": level}),
+                    pytest.raises(TargetError, match=rf"compile\.cpu\.opt='{level}'"),
+                ):
+                    add_one(krn.tensor(x, device=device), krn.empty(4, dtype=T.i32, device=device))

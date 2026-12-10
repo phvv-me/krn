@@ -15,11 +15,12 @@ from functools import lru_cache
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
-from ..._internals.metal_guards import metal_stream, metal_tensor
+from ..._internals.metal_guards import metal_stream, metal_tensor, product_stream
 from ...facts.targets import Apple
 from ...frontend.memory import Matrix
 from ...lib.candidates import Declined, LayoutDeclined
-from ...runtime.api import Stream, current_stream
+from ...runtime.api import Stream
+from ...runtime.launcher import record_launch_device
 from ...types.numbers.floating import FloatingPoint, f16, f32
 
 if TYPE_CHECKING:
@@ -115,13 +116,17 @@ def prepare(
 def _plan(a: Matrix, b: Matrix, out: Matrix | None, first: int, stream: Stream | None) -> Callable[[], Matrix]:
     """The queueing of the product of `a` by `b` rows `first` on, as a call that holds what it built: the kernel and the
     three matrices over the buffers."""
-    stream = stream or current_stream.get() or a.device.default_stream
+    stream = product_stream(a, b, out, stream)
+    if not 0 <= first <= a.shape[0]:
+        raise ValueError(f"first product row must be between 0 and {a.shape[0]}, got {first}")
     if (queue := metal_stream(stream)) is None:
         raise Declined(f"MPS encodes on a Metal command queue, and a {type(stream).__name__} has none")
     if out is None:
         out = a.device._empty(a.dtype, a.shape[0], b.shape[1])
     if reason := refusal(a, b, out):
         raise Declined(reason)
+    if first == a.shape[0]:
+        return lambda: out
     (a_buffer, a_offset, a_row, a_transposed), b_held, (out_buffer, out_offset, out_row, out_transposed) = (
         _held(a),
         _held(b),
@@ -143,6 +148,7 @@ def _plan(a: Matrix, b: Matrix, out: Matrix | None, first: int, stream: Stream |
         queue.encode_open(
             lambda command: kernel.encodeToCommandBuffer_leftMatrix_rightMatrix_resultMatrix_(command, *matrices)
         )
+        record_launch_device(stream.device)
         stream.produced((result,))
         stream.keep(a, b, result)
         return result

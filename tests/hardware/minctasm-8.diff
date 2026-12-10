@@ -1,0 +1,11 @@
+--- a/src/krn/_internals/nvvm/module.py
++++ b/src/krn/_internals/nvvm/module.py
+@@ -361,7 +361,7 @@
+         first = self._metadata.next_number
+         bodies = [
+             f'!{{ptr @{llvm_name(kernel.name)}, !"maxntidx", i32 {self._threads}, '
+-            f'!"maxntidy", i32 1, !"maxntidz", i32 1}}'
++            f'!"maxntidy", i32 1, !"maxntidz", i32 1, !"minctasm", i32 8}}'
+             for kernel in self._kernels
+         ]
+         references = [f"!{first + index}" for index in range(len(bodies))]

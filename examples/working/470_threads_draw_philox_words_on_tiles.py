@@ -1,7 +1,7 @@
 """Philox-4x32-10 words drawn on whole tiles of a ragged matrix, every word checked bit for bit
 
-`rng.philox4x32` takes tiles as well as scalars, so one call draws a word for every element of a tile. The kernel loads
-the four counter words and the two key words as tiles, draws the four words of each block and stores them as four
+`rng.philox4x32_block` takes tiles as well as scalars, so one call draws four words per tile element. The kernel
+loads the four counter words and the two key words as tiles, draws each block and stores its words as four
 matrices. The matrices are 100 by 70, so the 32 by 32 tiles leave ragged edges, and every element of every word equals
 the Python-integer oracle of the Random123 definition.
 
@@ -15,8 +15,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, block, kernel, rng
-from krn import types as T
+from krn import block, kernel, rng
 
 log = logging.getLogger("470_threads_draw_philox_words_on_tiles")
 ROWS, COLS = 100, 70
@@ -25,25 +24,26 @@ MASK = 0xFFFFFFFF
 
 @kernel
 def draw_tiles(
-    c0: Matrix[T.u32],
-    c1: Matrix[T.u32],
-    c2: Matrix[T.u32],
-    c3: Matrix[T.u32],
-    k0: Matrix[T.u32],
-    k1: Matrix[T.u32],
-    w0: Matrix[T.u32],
-    w1: Matrix[T.u32],
-    w2: Matrix[T.u32],
-    w3: Matrix[T.u32],
+    c0,
+    c1,
+    c2,
+    c3,
+    k0,
+    k1,
+    w0,
+    w1,
+    w2,
+    w3,
 ) -> None:
     rows, cols = block.tile(32, 32)
     a, b = c0[rows, cols], c1[rows, cols]
     e, f = c2[rows, cols], c3[rows, cols]
     g, h = k0[rows, cols], k1[rows, cols]
-    w0[rows, cols] = rng.philox4x32(a, b, e, f, g, h, 0)
-    w1[rows, cols] = rng.philox4x32(a, b, e, f, g, h, 1)
-    w2[rows, cols] = rng.philox4x32(a, b, e, f, g, h, 2)
-    w3[rows, cols] = rng.philox4x32(a, b, e, f, g, h, 3)
+    a0, a1, a2, a3 = rng.philox4x32_block(a, b, e, f, g, h)
+    w0[rows, cols] = a0
+    w1[rows, cols] = a1
+    w2[rows, cols] = a2
+    w3[rows, cols] = a3
 
 
 def oracle(counter: list[int], key: list[int]) -> list[int]:
@@ -64,7 +64,7 @@ def main() -> None:
     counters = [rng_host.integers(0, 2**32, (ROWS, COLS), dtype=np.uint32) for _ in range(4)]
     keys = [rng_host.integers(0, 2**32, (ROWS, COLS), dtype=np.uint32) for _ in range(2)]
     outputs = [np.zeros((ROWS, COLS), np.uint32) for _ in range(4)]
-    draw_tiles[device](*counters, *keys, *outputs)
+    draw_tiles(*counters, *keys, *outputs)
     for word, out in enumerate(outputs):
         want = np.zeros((ROWS, COLS), np.uint32)
         for r in range(ROWS):

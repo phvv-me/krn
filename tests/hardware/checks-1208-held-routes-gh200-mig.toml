@@ -1,0 +1,20 @@
+# Why a held `lib.attention` kept the slower `products` route in two bfloat16 cells on a quarter GH200 (PBS 4426307:
+# its first call timed `attended` held by itself at 456 us where a call of it takes 59). tests/hardware/held_routes.py
+# in the stack's 110 lines with `held-attention`: for each body of `attended`, what the outer call's recordings read,
+# whether its replays answer, the steady time and the device's own time of a call, then the same for the body held by
+# itself on the operands the outer call gave it. Cells: flash_decode at 1,000 keys and flash_prefill at 100 queries
+# and keys in bfloat16, flash_decode at 1,000 keys in float32. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-15.
+name = "krn-check-1208-held-routes-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-held-routes-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/held-routes-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/held-routes-gh200-mig && s=${LOCALDIR:-/tmp}/krn-held-routes && rm -rf $s && mkdir -p $o $s/home && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/held all held-attention > $o/stack-held.log 2>&1 && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && cd $s/held && for c in "set:keys=1000 flash_decode bfloat16" "set:queries=100,keys=100 flash_prefill bfloat16" "set:keys=1000 flash_decode -"; do set -- $c; timeout -k 10 240 python $r/tests/hardware/held_routes.py krn.lib.attention:attended krn.lib.attention:attention tests/bench/flash_attention/_krn.py $1 $3 gpu 300 $2 > $o/routes-$2-$1-$3.log 2>&1; echo "$2 $1 $3 exit $?"; grep -A5 "^routes" $o/routes-$2-$1-$3.log | cut -c1-260; done' '''

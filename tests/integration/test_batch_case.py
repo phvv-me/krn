@@ -47,37 +47,40 @@ def test_a_row_keeps_its_bits_in_a_batch_of_eight_on_every_device() -> None:
         batch = np.random.default_rng(columns).standard_normal((8, columns)).astype(np.float32)
         alone = batch[3:4].copy()
         for device in krn.devices():
-            with configure(invariance=Invariance.BATCH):
-                max_alone, max_batch = np.zeros(1, np.float32), np.zeros(8, np.float32)
-                row_max[device](alone, max_alone)
-                row_max[device](batch, max_batch)
-                add_alone, add_batch = np.zeros((1, columns), np.float32), np.zeros((8, columns), np.float32)
-                plus_one[device](alone, add_alone, launch=Tiles(alone.shape, (1, 32)))
-                plus_one[device](batch, add_batch, launch=Tiles(batch.shape, (1, 32)))
-            label = f"{device.target.arch} {columns} columns"
-            np.testing.assert_array_equal(max_alone.view(np.uint32), max_batch[3:4].view(np.uint32), err_msg=label)
-            np.testing.assert_array_equal(max_batch[3], batch[3].max(), err_msg=label)
-            np.testing.assert_array_equal(add_alone.view(np.uint32), add_batch[3:4].view(np.uint32), err_msg=label)
-            np.testing.assert_array_equal(add_batch, batch + np.float32(1.0), err_msg=label)
+            with device:
+                with configure(invariance=Invariance.BATCH):
+                    max_alone, max_batch = np.zeros(1, np.float32), np.zeros(8, np.float32)
+                    row_max(alone, max_alone)
+                    row_max(batch, max_batch)
+                    add_alone, add_batch = np.zeros((1, columns), np.float32), np.zeros((8, columns), np.float32)
+                    plus_one(alone, add_alone, launch=Tiles(alone.shape, (1, 32)))
+                    plus_one(batch, add_batch, launch=Tiles(batch.shape, (1, 32)))
+                label = f"{device.target.arch} {columns} columns"
+                np.testing.assert_array_equal(max_alone.view(np.uint32), max_batch[3:4].view(np.uint32), err_msg=label)
+                np.testing.assert_array_equal(max_batch[3], batch[3].max(), err_msg=label)
+                np.testing.assert_array_equal(add_alone.view(np.uint32), add_batch[3:4].view(np.uint32), err_msg=label)
+                np.testing.assert_array_equal(add_batch, batch + np.float32(1.0), err_msg=label)
 
 
 def test_a_row_max_over_a_row_cut_by_one_column_is_a_different_problem_on_every_device() -> None:
     row = np.full((1, 11), -5.0, np.float32)
     row[0, -1] = 9.0
     for device in krn.devices():
-        full, cut = np.zeros(1, np.float32), np.zeros(1, np.float32)
-        row_max[device](row, full)
-        row_max[device](row[:, :-1].copy(), cut)
-        assert full[0] == 9.0 and cut[0] == -5.0, (device.target.arch, full, cut)
+        with device:
+            full, cut = np.zeros(1, np.float32), np.zeros(1, np.float32)
+            row_max(row, full)
+            row_max(row[:, :-1].copy(), cut)
+            assert full[0] == 9.0 and cut[0] == -5.0, (device.target.arch, full, cut)
 
 
 def test_a_sum_a_mean_and_a_product_are_refused_under_batch_by_name_on_every_device() -> None:
     refusals = [(row_sum, "sum"), (row_prod, "prod"), (row_mean, "sum")]
     x = np.ones((8, 32), np.float32)
     for device in krn.devices():
-        for kernel_fn, name in refusals:
-            with (
-                configure(invariance=Invariance.BATCH),
-                pytest.raises(TargetError, match=re.escape(f"{name} under invariance=batch is not available on")),
-            ):
-                kernel_fn[device](x, np.zeros((8, 1), np.float32), launch=Tiles(x.shape, (1, 32)))
+        with device:
+            for kernel_fn, name in refusals:
+                with (
+                    configure(invariance=Invariance.BATCH),
+                    pytest.raises(TargetError, match=re.escape(f"{name} under invariance=batch is not available on")),
+                ):
+                    kernel_fn(x, np.zeros((8, 1), np.float32), launch=Tiles(x.shape, (1, 32)))

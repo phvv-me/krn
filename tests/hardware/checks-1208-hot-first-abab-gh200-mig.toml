@@ -1,0 +1,38 @@
+# A/B of hot-first.diff on a quarter GH200: the stack's 113 lines against the same with the diff. A kernel's hot
+# launches are asked in order, and one that takes a call of other tensors stayed where it was, so a bench cell that
+# reused the hot launch an earlier type's cell made paid a refusal for every newer one, on every call
+# (tests/hardware/launch_paths.py, PBS 4427185: 32,232 refusals for 10,742 calls in L1_089's mxfp8 cell). The diff
+# puts such a hot launch first. Every integration test, then kbench sessions in turn, twice a side: three folders of
+# the float32 gap a job on the Hopper, and two on Grace. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-16.
+name = "krn-check-1208-hot-first-abab-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-hot-first-tests-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/hot-first-tests-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/hot-first-tests-gh200-mig && s=${LOCALDIR:-/tmp}/krn-tests-hot-first && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/after all hot-first > $o/stack-after.log 2>&1 && { hostname; nvidia-smi -L; nproc; } > $o/node.log 2>&1; cat $o/node.log; cd $s/after && KRN_HARDWARE=1 timeout -k 10 1620 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 tests/integration > $o/integration.log 2>&1; echo "integration exit $?" | tee $o/integration.exit; tail -3 $o/integration.log | cut -c1-300' '''
+
+[[jobs]]
+name = "krn-check-1208-hot-first-abab-gpu-a-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/hot-first-abab-gpu-a-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/hot-first-abab-gpu-a-gh200-mig && s=${LOCALDIR:-/tmp}/krn-abab-hot-first-gpu-a && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/before all > $o/stack-before.log 2>&1 && sh tests/hardware/stack.sh $s/after all hot-first > $o/stack-after.log 2>&1 && { hostname; nvidia-smi -L; nproc; } > $o/node.log 2>&1; cat $o/node.log; for round in 1 2; do for side in before after; do cd $s/$side && mkdir -p $o/$side$round && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 400 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_089_cumsum tests/bench/L1_040_layernorm tests/bench/GM_07_transpose --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 120 --bench-json $o/$side$round/ --bench-session abab:$side:$round:0 > $o/$side$round.log 2>&1; echo "$side $round exit $?"; tail -1 $o/$side$round.log | cut -c1-200; done; done' '''
+
+[[jobs]]
+name = "krn-check-1208-hot-first-abab-gpu-b-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/hot-first-abab-gpu-b-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/hot-first-abab-gpu-b-gh200-mig && s=${LOCALDIR:-/tmp}/krn-abab-hot-first-gpu-b && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/before all > $o/stack-before.log 2>&1 && sh tests/hardware/stack.sh $s/after all hot-first > $o/stack-after.log 2>&1 && { hostname; nvidia-smi -L; nproc; } > $o/node.log 2>&1; cat $o/node.log; for round in 1 2; do for side in before after; do cd $s/$side && mkdir -p $o/$side$round && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 400 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/GM_05_reduction tests/bench/GM_06_conv1d tests/bench/L1_047_sum_over_a_dimension --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 120 --bench-json $o/$side$round/ --bench-session abab:$side:$round:0 > $o/$side$round.log 2>&1; echo "$side $round exit $?"; tail -1 $o/$side$round.log | cut -c1-200; done; done' '''
+
+[[jobs]]
+name = "krn-check-1208-hot-first-abab-neon-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/hot-first-abab-neon-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/hot-first-abab-neon-gh200-mig && s=${LOCALDIR:-/tmp}/krn-abab-hot-first-neon && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/before all > $o/stack-before.log 2>&1 && sh tests/hardware/stack.sh $s/after all hot-first > $o/stack-after.log 2>&1 && { hostname; nproc; } > $o/node.log 2>&1; cat $o/node.log; for round in 1 2; do for side in before after; do cd $s/$side && mkdir -p $o/$side$round && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 400 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_089_cumsum tests/bench/GM_05_reduction --bench-places neon --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 120 --bench-json $o/$side$round/ --bench-session abab:$side:$round:0 > $o/$side$round.log 2>&1; echo "$side $round exit $?"; tail -1 $o/$side$round.log | cut -c1-200; done; done' '''

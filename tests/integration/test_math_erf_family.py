@@ -11,31 +11,32 @@ from krn.types import fp
 
 @kernel
 def erfinv_each[F: fp](y: Vector[F], out: Vector[F]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         out[i] = math.erfinv(y[i])
 
 
 @kernel
 def erfcinv_each[F: fp](y: Vector[F], out: Vector[F]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         out[i] = math.erfcinv(y[i])
 
 
 @kernel
 def erfcx_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.erfcx(x[i])
 
 
 def launched(device, kernel_fn, name: str, *arrays: np.ndarray) -> bool:
     """Launch over the first array. True when it ran; False when the target refuses `name` by name, which is checked to
     name the feature and its way out. No numeric result is claimed for a refused name."""
-    try:
-        kernel_fn[device](*arrays, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return False
-    return True
+    with device:
+        try:
+            kernel_fn(*arrays, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return False
+        return True
 
 
 def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float) -> None:
@@ -100,22 +101,23 @@ def test_special_values_match_scipy_on_every_device() -> None:
 @pytest.mark.parametrize("kernel_fn", [erfinv_each, erfcinv_each, erfcx_each])
 def test_float64_is_refused_by_name_where_the_target_lacks_it(kernel_fn) -> None:
     for device in krn.devices():
-        if Feature.FLOAT64 in device.target.features:
-            continue
-        with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
-            kernel_fn[device](np.full(4, 0.5, np.float64), np.zeros(4, np.float64), launch=Items(4))
-        assert "Instead:" in str(refused.value), str(refused.value)
+        with device:
+            if Feature.FLOAT64 in device.target.features:
+                continue
+            with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
+                kernel_fn(np.full(4, 0.5, np.float64), np.zeros(4, np.float64), launch=Items(4))
+            assert "Instead:" in str(refused.value), str(refused.value)
 
 
 @kernel
 def dawsn_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.dawsn(x[i])
 
 
 @kernel
 def erfi_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.erfi(x[i])
 
 

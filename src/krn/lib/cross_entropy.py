@@ -61,7 +61,7 @@ def cross_entropy(
     losses = device._empty(T.f32, rows)
     counted = device._empty(T.i32, rows)
     invalid = device._empty(T.i32, rows)
-    xent_rows[device](logits, targets, ignore_index, losses, counted, invalid, launch=Items(rows))
+    xent_rows(logits, targets, ignore_index, losses, counted, invalid, launch=Items(rows))
     bad = int(invalid.sum().numpy())
     if bad:
         raise ValueError(f"cross_entropy has {bad} target(s) outside the {logits.shape[1]} classes and not ignored")

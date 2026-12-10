@@ -23,18 +23,20 @@ def byte_pairs() -> tuple[np.ndarray, np.ndarray]:
 
 def computed_bytes(device: krn.host.Device, first: np.ndarray, second: np.ndarray) -> tuple[np.ndarray, ...]:
     """The results of `callers.computed_in_a_byte` on a device, as uint8 arrays."""
-    out, turned = np.zeros(4 * first.size, NIBBLES), np.zeros(2 * first.size, NIBBLES)
-    size, same = np.zeros(first.size, ml_dtypes.float4_e2m1fn), np.zeros(first.size, np.bool_)
-    callers.computed_in_a_byte[device](first, second, out, turned, size, same)
-    return out["nibbles"].reshape(4, -1), turned["nibbles"].reshape(2, -1), size.view(np.uint8), same
+    with device:
+        out, turned = np.zeros(4 * first.size, NIBBLES), np.zeros(2 * first.size, NIBBLES)
+        size, same = np.zeros(first.size, ml_dtypes.float4_e2m1fn), np.zeros(first.size, np.bool_)
+        callers.computed_in_a_byte(first, second, out, turned, size, same)
+        return out["nibbles"].reshape(4, -1), turned["nibbles"].reshape(2, -1), size.view(np.uint8), same
 
 
 def computed_pairs(device: krn.host.Device, first: np.ndarray, second: np.ndarray) -> tuple[np.ndarray, ...]:
     """The results of `callers.computed_in_2_bytes` on a device."""
-    out, turned = np.zeros(4 * first.size, PAIRED), np.zeros(2 * first.size, PAIRED)
-    size, same = np.zeros(first.size, ml_dtypes.float8_e4m3fn), np.zeros(first.size, np.bool_)
-    callers.computed_in_2_bytes[device](first, second, out, turned, size, same)
-    return out.reshape(4, -1), turned.reshape(2, -1), size.view(np.uint8), same
+    with device:
+        out, turned = np.zeros(4 * first.size, PAIRED), np.zeros(2 * first.size, PAIRED)
+        size, same = np.zeros(first.size, ml_dtypes.float8_e4m3fn), np.zeros(first.size, np.bool_)
+        callers.computed_in_2_bytes(first, second, out, turned, size, same)
+        return out.reshape(4, -1), turned.reshape(2, -1), size.view(np.uint8), same
 
 
 def drawn_pairs(seed: int, count: int) -> tuple[np.ndarray, np.ndarray]:

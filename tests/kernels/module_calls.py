@@ -4,7 +4,7 @@ from krn import types as T
 
 @kernel
 def split(x: Vector[T.f32], mantissa: Vector[T.f32], exponent: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         a, b = math.frexp(x[i])
         mantissa[i] = a
         exponent[i] = b

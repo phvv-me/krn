@@ -12,6 +12,17 @@ Reproduce CPU tile-barrier staleness, struct/import duplication, cooperative lau
 
 #### [~] Cache eviction {#runtime-eviction}
 
+CPU graph replay retains the compiled kernels and their bound allocations. Each replay calls
+one native entry and runs complete grids in order on the calling thread. Ordinary CPU launches
+use the process's available cores. The graph case covers changed inputs, strided storage, empty
+outputs and failure reporting across stream events. Run G2 on Grace, whole Hopper and both MIG
+profiles when Miyabi is available. [Hardware evidence](../../docs/leaderboard-bugs.md#bugs-and-verification)
+
+The fast gate passes. The separate architecture check still flags the recorder's dependency
+on private CPU/JIT types, package dependency direction, class count and member order.
+Consolidate the native ABI boundary when cleaning up that module and replay G2 on Arm and
+x86 after moving it. [Rule findings](../../evidence/bench/leaderboard/cpu-graph-replay/architecture-check.log)
+
 ### [~] Retain launch arguments {#async-lifetime}
 
 #### [x] Callback cases {#async-callbacks}

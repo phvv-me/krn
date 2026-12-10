@@ -4,151 +4,151 @@ from krn import types as T
 
 @kernel
 def exp_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp(x[i])
 
 
 @kernel
 def log_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log(x[i])
 
 
 @kernel
 def sqrt_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i])
 
 
 @kernel
 def sin_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sin(x[i])
 
 
 @kernel
 def cos_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cos(x[i])
 
 
 @kernel
 def exp2_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp2(x[i])
 
 
 @kernel
 def exp10_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp10(x[i])
 
 
 @kernel
 def expm1_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.expm1(x[i])
 
 
 @kernel
 def log2_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log2(x[i])
 
 
 @kernel
 def log10_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log10(x[i])
 
 
 @kernel
 def log1p_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log1p(x[i])
 
 
 @kernel
 def tan_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.tan(x[i])
 
 
 @kernel
 def tanh_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.tanh(x[i])
 
 
 @kernel
 def asin_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.asin(x[i])
 
 
 @kernel
 def acos_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.acos(x[i])
 
 
 @kernel
 def atan_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.atan(x[i])
 
 
 @kernel
 def sinh_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sinh(x[i])
 
 
 @kernel
 def cosh_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cosh(x[i])
 
 
 @kernel
 def asinh_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.asinh(x[i])
 
 
 @kernel
 def acosh_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.acosh(x[i])
 
 
 @kernel
 def atanh_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.atanh(x[i])
 
 
 @kernel
 def cbrt_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cbrt(x[i])
 
 
 @kernel
 def rsqrt_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.rsqrt(x[i])
 
 
 @kernel
 def recip_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.recip(x[i])
 
 
 @kernel
 def erf_each[X: T.ℂ, R: T.ℂ](x: Vector[X], out: Vector[R]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.erf(x[i])
 
 

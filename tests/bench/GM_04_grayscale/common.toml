@@ -1,6 +1,8 @@
+operation = "Grayscale conversion"
 # GPU MODE problem 4, Grayscale: the luma of n RGB pixels, gray = 0.299 r + 0.587 g + 0.114 b, of float32 values in
 # [0, 1) laid out as n rows of three channels. kb is 2^22 pixels, mid 2^19, small 37 (ragged).
 # kernelbench_level = 0 means "not a KernelBench level": GPU MODE problems carry it so the layout and harness stay the same.
+decade_axes = ["n"]
 title = "RGB to grayscale"
 kernelbench_level = 0
 kernelbench_id = 4
@@ -37,6 +39,15 @@ atol = 0.000001
 unit = "FLOP"
 ops = "5 * n"
 bytes = "16 * n"
+
+[types]
+names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn"]
+
+[provenance.krn]
+source = "One item reads the three channels of an interleaved RGB pixel and computes luma in FP32."
+strictness = "Plain output has the input dtype. Scaled input is one contiguous stream of RGB channels. Packed codes and their block scales are decoded on device inside the timed call and the output is FP32."
 
 [provenance.torch]
 source = "written for this folder: rgb @ weights, a matrix-vector product with the BT.601 weights (0.299, 0.587, 0.114) built in float32 on the device once, outside the timed call; the folder's own definition of GPU MODE problem 4 (common.toml and the float64 reference in common.py)"

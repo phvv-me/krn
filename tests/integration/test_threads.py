@@ -66,9 +66,10 @@ def test_a_block_sum_through_shared_memory_stays_within_the_float32_bound_on_eve
     exact = padded.reshape(3, SUM_THREADS).sum(1)
     bound = 8 * 2**-24 * np.abs(padded).reshape(3, SUM_THREADS).sum(1)
     for device in krn.devices():
-        sums = np.zeros(3, np.float32)
-        block_sum[device](x, sums, launch=SUM_LAUNCH)
-        assert (np.abs(sums - exact) <= bound).all(), (sums, exact, bound)
+        with device:
+            sums = np.zeros(3, np.float32)
+            block_sum(x, sums, launch=SUM_LAUNCH)
+            assert (np.abs(sums - exact) <= bound).all(), (sums, exact, bound)
 
 
 def test_block_votes_count_and_test_their_positive_lanes_on_every_device() -> None:
@@ -77,14 +78,15 @@ def test_block_votes_count_and_test_their_positive_lanes_on_every_device() -> No
     per_block = [int(np.count_nonzero(rows > 0)) for rows in np.split(marks, [256, 512])]
     entry = catalog.BY_NAME["block.count"]
     for device in krn.devices():
-        counts, anyone = np.zeros(3, np.uint32), np.zeros(3, np.int32)
-        if entry.available_on(device.target):
-            block_votes[device](marks, counts, anyone, launch=SUM_LAUNCH)
-            assert counts.tolist() == per_block
-            assert anyone.tolist() == [int(n > 0) for n in per_block]
-        else:
-            with pytest.raises(TargetError, match=r"block\.count is not available on"):
-                block_votes[device](marks, counts, anyone, launch=SUM_LAUNCH)
+        with device:
+            counts, anyone = np.zeros(3, np.uint32), np.zeros(3, np.int32)
+            if entry.available_on(device.target):
+                block_votes(marks, counts, anyone, launch=SUM_LAUNCH)
+                assert counts.tolist() == per_block
+                assert anyone.tolist() == [int(n > 0) for n in per_block]
+            else:
+                with pytest.raises(TargetError, match=r"block\.count is not available on"):
+                    block_votes(marks, counts, anyone, launch=SUM_LAUNCH)
 
 
 def test_cooperative_tile_sums_add_each_group_of_eight_lanes_on_every_device() -> None:
@@ -92,13 +94,14 @@ def test_cooperative_tile_sums_add_each_group_of_eight_lanes_on_every_device() -
     padded = np.zeros(320, np.int32)
     padded[: values.size] = values
     for device in krn.devices():
-        out = np.zeros_like(values)
-        if device.target.warp_size >= 8:
-            tile_sums[device](values, out, launch=GROUP_LAUNCH)
-            np.testing.assert_array_equal(out, np.repeat(padded.reshape(-1, 8).sum(1), 8)[: values.size])
-        else:
-            with pytest.raises(CaptureError, match="power of two up to the target warp size"):
-                tile_sums[device](values, out, launch=GROUP_LAUNCH)
+        with device:
+            out = np.zeros_like(values)
+            if device.target.warp_size >= 8:
+                tile_sums(values, out, launch=GROUP_LAUNCH)
+                np.testing.assert_array_equal(out, np.repeat(padded.reshape(-1, 8).sum(1), 8)[: values.size])
+            else:
+                with pytest.raises(CaptureError, match="power of two up to the target warp size"):
+                    tile_sums(values, out, launch=GROUP_LAUNCH)
 
 
 def test_a_cooperative_inclusive_scan_over_each_block_matches_numpy_on_every_device() -> None:
@@ -106,6 +109,7 @@ def test_a_cooperative_inclusive_scan_over_each_block_matches_numpy_on_every_dev
     padded = np.zeros(320, np.int32)
     padded[: values.size] = values
     for device in krn.devices():
-        out = np.zeros_like(values)
-        block_scan[device](values, out, launch=GROUP_LAUNCH)
-        np.testing.assert_array_equal(out, np.cumsum(padded.reshape(5, 64), axis=1).reshape(-1)[: values.size])
+        with device:
+            out = np.zeros_like(values)
+            block_scan(values, out, launch=GROUP_LAUNCH)
+            np.testing.assert_array_equal(out, np.cumsum(padded.reshape(5, 64), axis=1).reshape(-1)[: values.size])

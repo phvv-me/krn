@@ -80,6 +80,13 @@ _WHOLE = {"sum": _sum, "mean": math.mean, "max": math.amax, "min": math.amin}
 _POSITIONS = {"argmax": argmax_middle, "argmin": argmin_middle}
 
 
+def axis_index(axis: int, rank: int) -> int:
+    """The nonnegative index of an existing tensor axis."""
+    if not -rank <= axis < rank:
+        raise IndexError(f"axis {axis} is out of range for a tensor of rank {rank}")
+    return axis % rank
+
+
 def reduce(source: Tensor, op: Reduction, axis: int | None, keepdims: bool) -> Tensor:
     """The `op` of a device tensor over `axis`, or over every axis when it is None, in a new device tensor of the
     operand's type. Each reduced axis stays at extent one with `keepdims` and is dropped without it."""
@@ -92,15 +99,15 @@ def reduce(source: Tensor, op: Reduction, axis: int | None, keepdims: bool) -> T
     rank = len(source.shape)
     if not 1 <= rank <= 3:
         raise TypeError(f"reduce takes a tensor of rank 1 to 3, and this tensor has rank {rank}")
+    if axis is not None:
+        axis = axis_index(axis, rank)
     if op in ARGUMENTS:
         return _arg(source, op, axis, keepdims)
-    if axis is not None and not -rank <= axis < rank:
-        raise IndexError(f"axis {axis} is out of range for a tensor of rank {rank}")
     if axis is None or rank == 1:
         out = source.device._empty(source.dtype, 1)
         fold_all(_flat(source), out, op=_WHOLE[op])
         return out._reshape((1,) * rank if keepdims else ())
-    return _along(source, op, axis % rank, keepdims, out=element)
+    return _along(source, op, axis, keepdims, out=element)
 
 
 def _dense(source: Tensor) -> bool:
@@ -134,9 +141,7 @@ def _arg(source: Tensor, op: Reduction, axis: int | None, keepdims: bool) -> Ten
             count *= extent
         found = _along(source._reshape((count,)), op, 0, keepdims=False, out=I32)
         return found._reshape((1,) * rank) if keepdims else found
-    if not -rank <= axis < rank:
-        raise IndexError(f"axis {axis} is out of range for a tensor of rank {rank}")
-    return _along(source, op, axis % rank, keepdims, out=I32)
+    return _along(source, op, axis, keepdims, out=I32)
 
 
 @General

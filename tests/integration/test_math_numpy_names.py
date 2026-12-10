@@ -53,109 +53,109 @@ def grid(device, dtype) -> np.ndarray:
 
 @kernel
 def sign_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sign(x[i])
 
 
 @kernel
 def sign_int_each(x: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sign(x[i])
 
 
 @kernel
 def square_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.square(x[i])
 
 
 @kernel
 def conjugate_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.conjugate(x[i])
 
 
 @kernel
 def fabs_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.fabs(x[i])
 
 
 @kernel
 def rint_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.rint(x[i])
 
 
 @kernel
 def isinf_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.where(math.isinf(x[i]), 1.0, 0.0)
 
 
 @kernel
 def signbit_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.where(math.signbit(x[i]), 1.0, 0.0)
 
 
 @kernel
 def spacing_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.spacing(x[i])
 
 
 @kernel
 def heaviside_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.heaviside(x[i], 0.5)
 
 
 @kernel
 def degrees_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.degrees(x[i])
 
 
 @kernel
 def radians_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.radians(x[i])
 
 
 @kernel
 def logaddexp_each[F: fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.logaddexp(x[i], y[i])
 
 
 @kernel
 def logaddexp2_each[F: fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.logaddexp2(x[i], y[i])
 
 
 @kernel
 def float_power_each[F: fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.float_power(x[i], y[i])
 
 
 @kernel
 def fmax_each[F: fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.fmax(x[i], y[i])
 
 
 @kernel
 def fmin_each[F: fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.fmin(x[i], y[i])
 
 
 @kernel
 def frexp_each[F: fp](x: Vector[F], mantissa: Vector[F], exponent: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         m, e = frexp(x[i])
         mantissa[i] = m
         exponent[i] = e
@@ -163,7 +163,7 @@ def frexp_each[F: fp](x: Vector[F], mantissa: Vector[F], exponent: Vector[T.i32]
 
 @kernel
 def modf_each[F: fp](x: Vector[F], fraction: Vector[F], whole: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         f, w = modf(x[i])
         fraction[i] = f
         whole[i] = w
@@ -171,7 +171,7 @@ def modf_each[F: fp](x: Vector[F], fraction: Vector[F], whole: Vector[F]) -> Non
 
 @kernel
 def sincos_each[F: fp](x: Vector[F], sine: Vector[F], cosine: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         s, c = sincos(x[i])
         sine[i] = s
         cosine[i] = c
@@ -179,25 +179,26 @@ def sincos_each[F: fp](x: Vector[F], sine: Vector[F], cosine: Vector[F]) -> None
 
 @kernel
 def gcd_each(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.gcd(a[i], b[i])
 
 
 @kernel
 def lcm_each(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.lcm(a[i], b[i])
 
 
 def launched(device, kernel_fn, name: str, *arrays: np.ndarray) -> bool:
     """Launch over the first array. True when it ran; False when the target refuses `name` by name, which is checked to
     name the feature and its way out. No numeric result is claimed for a refused name."""
-    try:
-        kernel_fn[device](*arrays, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return False
-    return True
+    with device:
+        try:
+            kernel_fn(*arrays, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return False
+        return True
 
 
 def _exact(actual: np.ndarray, expected: np.ndarray, label: str) -> None:
@@ -378,19 +379,20 @@ def test_float64_is_refused_by_name_where_the_target_lacks_it(name: str) -> None
     }
     fn, outputs = kernels[name]
     for device in krn.devices():
-        if Feature.FLOAT64 in device.target.features:
-            continue
-        x = np.ones(4, np.float64)
-        inputs = [x] * (2 if name in ("logaddexp", "fmax") else 1)
-        outs = [np.zeros(4, np.int32 if name == "frexp" and i == 1 else np.float64) for i in range(outputs)]
-        with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
-            fn[device](*inputs, *outs, launch=Items(4))
-        assert "Instead:" in str(refused.value), str(refused.value)
+        with device:
+            if Feature.FLOAT64 in device.target.features:
+                continue
+            x = np.ones(4, np.float64)
+            inputs = [x] * (2 if name in ("logaddexp", "fmax") else 1)
+            outs = [np.zeros(4, np.int32 if name == "frexp" and i == 1 else np.float64) for i in range(outputs)]
+            with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
+                fn(*inputs, *outs, launch=Items(4))
+            assert "Instead:" in str(refused.value), str(refused.value)
 
 
 @kernel
 def isfinite_each[F: fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.where(math.isfinite(x[i]), 1.0, 0.0)
 
 

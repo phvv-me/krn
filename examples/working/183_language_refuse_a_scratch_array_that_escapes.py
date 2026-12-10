@@ -23,21 +23,21 @@ log = logging.getLogger("183_language_refuse_a_scratch_array_that_escapes")
 
 
 @kernel
-def scaled(x: T.vf32) -> T.vf32:
+def scaled(x) -> T.vf32:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * 3
     return out
 
 
 @kernel
-def returns_shared(x: T.vf32) -> T.vf32:
+def returns_shared(x) -> T.vf32:
     scratch = shared_array(T.f32, 8)
     return scratch
 
 
 @kernel
-def returns_register(x: T.vf32) -> T.vf32:
+def returns_register(x) -> T.vf32:
     lane = zeros(T.f32, 4)
     return lane
 
@@ -45,9 +45,10 @@ def returns_register(x: T.vf32) -> T.vf32:
 def main() -> None:
     source = np.arange(1003, dtype=np.float32)
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        np.testing.assert_array_equal(scaled[device](krn.tensor(source, device=device)).numpy(), source * 3)
-        log.info("%s one output allocation per launch: 1003 floats, agrees with numpy", level)
+        with device:
+            level = f"[device {device.target.arch}]"
+            np.testing.assert_array_equal(scaled(krn.tensor(source)).numpy(), source * 3)
+            log.info("%s one output allocation per launch: 1003 floats, agrees with numpy", level)
 
     for label, scratch_kernel in (("shared", returns_shared), ("register", returns_register)):
         try:

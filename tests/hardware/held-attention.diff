@@ -1,0 +1,38 @@
+# `krn.lib.attention` ran its whole Python body on every call: the checks of Q, K and V, the output and its
+# placeholder, the General's choice of a body, the fused route's arithmetic and its views, then one launch. A
+# profile of flash_decode at one key on the Hopper (tests/hardware/profile_cell.py,
+# checks-1208-decode-call-profile-gh200-mig.toml, PBS 4426275) reads 43.3 us a call with one kernel and 1.9 us of
+# device time: 41 us of host work, where Triton's whole call takes 20. The library's other functions (matmul, the
+# reductions, the scans, the line functions) are held (`krn.lib.held`), so a repeat of the same views and values
+# replays its allocations, views and launches without the body. Now attention is held too.
+# On a quarter GH200, alternating with the stack's 110 lines in one job (PBS 4426307, us a call): float32
+# flash_decode 43.4 to 22.4 at 1 key, 43.1 to 22.3 at 10, 58.5 to 41.2 at 100, 59.4 to 47.3 at 1,000; flash_prefill
+# 41.9 to 23.2 at 1 query and key, 43.6 to 20.8 at 10, 81.6 to 82.0 at 100; bfloat16 decode 41.6 to 23.0, 43.4 to
+# 22.9 and 63.4 to 52.4; prefill 41.6 to 22.8 and 46.7 to 23.5; projected_prefill at 1 token 103.4 to 95.2 and
+# L1_097 at seq=1 51.3 to 26.9. On the M4 Pro: GPU decode 35.5 to 16.9, 36.5 to 18.7 and 61.2 to 51.7, prefill 35.3
+# to 17.2 and 34.6 to 17.4; CPU decode 30.1 to 13.0, 33.0 to 14.8 and 59.5 to 35.5, prefill 30.0 to 13.2 and 54.7
+# to 36.9. tests/integration/test_attention.py passes on the GH200 and the M4 Pro's integration folder keeps its one
+# known failure (the kept receipts' replay in another process).
+# It follows `contest-collector` in the stack: a held call replays the General's contest too, and without that diff
+# two bfloat16 cells (decode at 1,000 keys, prefill at 100 by 100) kept `products` at 300 to 380 us in most
+# processes, since a full collection fell in the one round their contest takes. With both, `attended` is kept in
+# every process at 59 and 80 us (PBS 4426643). Written on December 8, 2026.
+diff -ruN a/src/krn/lib/attention.py b/src/krn/lib/attention.py
+--- a/src/krn/lib/attention.py	2026-12-08 06:29:31
++++ b/src/krn/lib/attention.py	2026-12-08 06:30:13
+@@ -12,6 +12,7 @@
+ from . import lib
+ from .candidates import Declined
+ from .general import General
++from .held import held
+ from .tensor_copy import contiguous, copy_into
+ from .tensor_scan import softmax_rows
+ from .tiles import coordinates, launches
+@@ -118,6 +119,7 @@
+         out[b, h, row, :] = (weighted / total).to(out.dtype)
+ 
+ 
++@held
+ def attention(q: Tensor, k: Tensor, v: Tensor, *, causal: bool = False) -> Tensor:
+     """Forward scaled dot-product attention for BHSD tensors of one floating dtype.
+ 

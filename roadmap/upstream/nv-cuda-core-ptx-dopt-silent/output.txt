@@ -1,0 +1,5 @@
+default                                    9926 bytes cc0d2d6f42f5 warnings=[]
+device_code_optimize=False                 9926 bytes cc0d2d6f42f5 warnings=[]
+debug=True                                88892 bytes 92b2876fc361 warnings=[]
+debug=True, device_code_optimize=True     88892 bytes 92b2876fc361 warnings=[]
+numba_debug=True                           9926 bytes cc0d2d6f42f5 warnings=["numba_debug is ignored for code_type='ptx', which is process"]

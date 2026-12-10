@@ -49,18 +49,19 @@ def test_a_transposed_view_agrees_bitwise_with_its_dense_copy_under_portable_on_
     other = rng.integers(-4, 5, size=(5, 7)).astype(np.int32)
     base_values = rng.integers(-4, 5, size=(7, 5)).astype(np.int32)
     for device in krn.devices():
-        portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
-        with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
-            base = krn.tensor(base_values, device=device)
-            view, dense = base.T, base.T.copy()
-            out_view, out_dense = (
-                krn.empty((5, 7), dtype=T.i32, device=device),
-                krn.empty((5, 7), dtype=T.i32, device=device),
-            )
-            add_same_i32[device](krn.tensor(other, device=device), view, out_view)
-            add_same_i32[device](krn.tensor(other, device=device), dense, out_dense)
-        np.testing.assert_array_equal(out_view.numpy(), out_dense.numpy(), err_msg=f"portable on {device}")
-        np.testing.assert_array_equal(out_view.numpy(), other + base_values.T, err_msg=f"expected on {device}")
+        with device:
+            portable = Portable(targets=(device.target.arch,), dtypes=(T.f32,))
+            with configure(reproducibility=Reproducibility.PORTABLE, portable=portable):
+                base = krn.tensor(base_values, device=device)
+                view, dense = base.T, base.T.copy()
+                out_view, out_dense = (
+                    krn.empty((5, 7), dtype=T.i32, device=device),
+                    krn.empty((5, 7), dtype=T.i32, device=device),
+                )
+                add_same_i32(krn.tensor(other, device=device), view, out_view)
+                add_same_i32(krn.tensor(other, device=device), dense, out_dense)
+            np.testing.assert_array_equal(out_view.numpy(), out_dense.numpy(), err_msg=f"portable on {device}")
+            np.testing.assert_array_equal(out_view.numpy(), other + base_values.T, err_msg=f"expected on {device}")
 
 
 def test_a_transposed_view_is_exact_under_native_on_every_device() -> None:
@@ -68,11 +69,12 @@ def test_a_transposed_view_is_exact_under_native_on_every_device() -> None:
     other = rng.integers(-4, 5, size=(5, 7)).astype(np.float32)
     base_values = rng.integers(-4, 5, size=(7, 5)).astype(np.float32)
     for device in krn.devices():
-        with configure(reproducibility=Reproducibility.NATIVE):
-            base = krn.tensor(base_values, device=device)
-            out = krn.empty((5, 7), dtype=T.f32, device=device)
-            add_same_f32[device](krn.tensor(other, device=device), base.T, out)
-        np.testing.assert_array_equal(out.numpy(), other + base_values.T, err_msg=f"native on {device}")
+        with device:
+            with configure(reproducibility=Reproducibility.NATIVE):
+                base = krn.tensor(base_values, device=device)
+                out = krn.empty((5, 7), dtype=T.f32, device=device)
+                add_same_f32(krn.tensor(other, device=device), base.T, out)
+            np.testing.assert_array_equal(out.numpy(), other + base_values.T, err_msg=f"native on {device}")
 
 
 def test_explain_records_the_byte_strides_each_view_is_read_with_on_every_device() -> None:
@@ -92,6 +94,7 @@ def test_a_launch_writes_through_a_transposed_view_into_the_base_storage_on_ever
     rng = np.random.default_rng(11)
     src_values = rng.integers(-9, 10, size=(5, 7)).astype(np.int32)
     for device in krn.devices():
-        base = krn.tensor(np.zeros((7, 5), np.int32), device=device)
-        copy_into[device](krn.tensor(src_values, device=device), base.T)
-        np.testing.assert_array_equal(base.numpy(), src_values.T, err_msg=f"write-through on {device}")
+        with device:
+            base = krn.tensor(np.zeros((7, 5), np.int32), device=device)
+            copy_into(krn.tensor(src_values, device=device), base.T)
+            np.testing.assert_array_equal(base.numpy(), src_values.T, err_msg=f"write-through on {device}")

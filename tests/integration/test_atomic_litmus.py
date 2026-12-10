@@ -122,32 +122,36 @@ def observe(device: Device, outcomes: Callable[[Device], Counter]) -> Counter | 
 
 
 def message_passing_outcomes(device: Device) -> Counter:
-    data, flag = np.zeros(TRIALS, np.uint32), np.zeros(TRIALS, np.uint32)
-    arrivals, outcome = np.zeros(TRIALS, np.uint32), np.full(TRIALS, SENTINEL, np.uint32)
-    message_passing[device](data, flag, arrivals, outcome, launch=Blocks(2 * TRIALS, threads=THREADS))
-    return Counter(outcome.tolist())
+    with device:
+        data, flag = np.zeros(TRIALS, np.uint32), np.zeros(TRIALS, np.uint32)
+        arrivals, outcome = np.zeros(TRIALS, np.uint32), np.full(TRIALS, SENTINEL, np.uint32)
+        message_passing(data, flag, arrivals, outcome, launch=Blocks(2 * TRIALS, threads=THREADS))
+        return Counter(outcome.tolist())
 
 
 def store_buffering_outcomes(device: Device) -> Counter:
-    x, y = np.zeros(TRIALS, np.uint32), np.zeros(TRIALS, np.uint32)
-    arrivals = np.zeros(TRIALS, np.uint32)
-    seen_x, seen_y = np.full(TRIALS, SENTINEL, np.uint32), np.full(TRIALS, SENTINEL, np.uint32)
-    store_buffering[device](x, y, arrivals, seen_x, seen_y, launch=Blocks(2 * TRIALS, threads=THREADS))
-    return Counter(zip(seen_y.tolist(), seen_x.tolist(), strict=True))
+    with device:
+        x, y = np.zeros(TRIALS, np.uint32), np.zeros(TRIALS, np.uint32)
+        arrivals = np.zeros(TRIALS, np.uint32)
+        seen_x, seen_y = np.full(TRIALS, SENTINEL, np.uint32), np.full(TRIALS, SENTINEL, np.uint32)
+        store_buffering(x, y, arrivals, seen_x, seen_y, launch=Blocks(2 * TRIALS, threads=THREADS))
+        return Counter(zip(seen_y.tolist(), seen_x.tolist(), strict=True))
 
 
 def read_read_outcomes(device: Device) -> Counter:
-    x, arrivals = np.zeros(TRIALS, np.uint32), np.zeros(TRIALS, np.uint32)
-    first, second = np.full(TRIALS, SENTINEL, np.uint32), np.full(TRIALS, SENTINEL, np.uint32)
-    read_read[device](x, arrivals, first, second, launch=Blocks(2 * TRIALS, threads=THREADS))
-    return Counter(zip(first.tolist(), second.tolist(), strict=True))
+    with device:
+        x, arrivals = np.zeros(TRIALS, np.uint32), np.zeros(TRIALS, np.uint32)
+        first, second = np.full(TRIALS, SENTINEL, np.uint32), np.full(TRIALS, SENTINEL, np.uint32)
+        read_read(x, arrivals, first, second, launch=Blocks(2 * TRIALS, threads=THREADS))
+        return Counter(zip(first.tolist(), second.tolist(), strict=True))
 
 
 def two_readers_outcomes(device: Device) -> Counter:
-    x, arrivals = np.zeros(TRIALS, np.uint32), np.zeros(TRIALS, np.uint32)
-    reader_a, reader_b = np.full(TRIALS, SENTINEL, np.uint32), np.full(TRIALS, SENTINEL, np.uint32)
-    two_readers[device](x, arrivals, reader_a, reader_b, launch=Blocks(4 * TRIALS, threads=THREADS))
-    return Counter(zip(reader_a.tolist(), reader_b.tolist(), strict=True))
+    with device:
+        x, arrivals = np.zeros(TRIALS, np.uint32), np.zeros(TRIALS, np.uint32)
+        reader_a, reader_b = np.full(TRIALS, SENTINEL, np.uint32), np.full(TRIALS, SENTINEL, np.uint32)
+        two_readers(x, arrivals, reader_a, reader_b, launch=Blocks(4 * TRIALS, threads=THREADS))
+        return Counter(zip(reader_a.tolist(), reader_b.tolist(), strict=True))
 
 
 def assert_only_allowed(counts: Counter, allowed: frozenset, device: Device, shape: str) -> None:

@@ -1,8 +1,12 @@
+operation = "Floating-point behavior"
+native_only = true
+fixed_size = "small"
 # Correctness folder N2: the rounding functions to an integer value, against exact rationals, over every float16 pattern
 # (65536 codes, the whole input space, from kbench's `codes` distribution). Each row is one pattern and the columns are
 # floor (round toward minus infinity, rd), ceil (toward plus infinity, ru), trunc (toward zero, rz), round (to nearest,
 # ties to even, rn) and round_away (to nearest, ties away from zero). Directed rounding of arithmetic is not a general
 # function yet (M1-ADD-14), so this folder covers the functions krn has.
+decade_axes = ["codes"]
 title = "Rounding to an integer value, every float16 pattern, against exact rationals"
 topics = ["rounding modes", "ties", "exhaustive", "directed rounding"]
 seed = 20261113
@@ -43,7 +47,7 @@ bytes = "22 * codes"
 source = "written for krn: each pattern widened with .to(T.f32), then floor, ceil, trunc, round and round_away"
 
 [provenance.numpy]
-source = "numpy float16 view widened to float64, np.floor, np.ceil, np.trunc, np.round (ties to even) and a half-away form"
+source = "NumPy widens the float16 view to float32 and returns five float32 results using floor, ceil, trunc, round to even and copysign for ties away."
 
 [provenance.torch]
 source = "written for this folder: torch.floor, torch.ceil, torch.trunc, torch.round (ties to even) and, since torch has no round-half-away, copysign(floor(|x| + 1/2), x), exact for float16 values (torch 2.15)"

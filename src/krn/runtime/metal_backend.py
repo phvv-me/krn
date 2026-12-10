@@ -863,7 +863,7 @@ def _refused(program: Program, what: str, error: NSError | None) -> CompileFailu
         f"the Metal {what} of kernel {program.name}",
         program.kernel.arch,
         f"Metal refused it: {first_message(log)}",
-        "fix the construct the log names in the printed AIR, which KRN_DEBUG_KEEP=source saves",
+        "fix the construct the log names in the printed AIR, which debug.keep saves when it includes source",
         log,
     )
 

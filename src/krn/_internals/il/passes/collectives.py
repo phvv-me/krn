@@ -318,13 +318,13 @@ def spells_nothing(op: Op) -> bool:
     return False
 
 
+@node
 class CollectivesPass(Pass):
     """Lowers every block-scope reduction, scan and vote of a portable kernel to group-scope operations, except a block
     vote the target spells in one instruction (a barrier that counts its threads' predicates), which stays one planned
     operation: a collective with a legal row is never expanded."""
 
-    def __init__(self, spells: Spells = spells_nothing) -> None:
-        self.spells = spells
+    spells: Spells = spells_nothing
 
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE

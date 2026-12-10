@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from krn import Const, atomic, block, empty, empty_like, full, grid, items, kernel, pipelined, struct
+from krn import atomic, block, empty, empty_like, full, grid, items, kernel, pipelined, struct
 from krn import types as T
 
 memory = SimpleNamespace(empty=empty)
@@ -8,8 +8,8 @@ memory = SimpleNamespace(empty=empty)
 
 @struct
 class Tiles:
-    rows: Const[int] = 4
-    cols: Const[int] = 8
+    rows: int = 4
+    cols: int = 8
 
 
 @kernel

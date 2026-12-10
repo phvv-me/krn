@@ -1,6 +1,10 @@
+operation = "Packing and decoding"
+native_only = true
+fixed_size = "small"
 # Correctness folder F7 (packed float words): the 65536 words of F7_packed_pairs, copied through f16x2 and bf16x2 items.
 # A copy is exact: the output word equals the input word, bit for bit, NaN payloads included. Each copy is one column.
-title = "Copy every packed f16x2 and bf16x2 word bit for bit"
+decade_axes = ["codes"]
+title = "Bitwise copy of packed FP16 and BF16 pairs"
 topics = ["packed words", "float lanes", "copies", "exhaustive per lane"]
 seed = 20261113
 

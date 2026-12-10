@@ -2,20 +2,18 @@ import math as host_math
 from collections.abc import Callable
 from functools import lru_cache
 
-from ... import Blocks, Const, Matrix, Tensor, block, kernel, math, struct
+from ... import Blocks, Matrix, Tensor, block, kernel, math, struct
 from ... import types as T
 from ...runtime.factories import empty
 from .constants import SHAPES_KEPT, TILE_DEFAULT, TILE_SHAPES
-
-TILE_LIMIT = 8192
 
 
 @struct
 class Lines:
     """The register tile of short lines: its rows and its columns."""
 
-    rows: Const[int]
-    cols: Const[int]
+    rows: int
+    cols: int
 
 
 @kernel
@@ -46,10 +44,13 @@ def per_line[E: T.Scalar](
     long: Callable[[Tensor, Tensor], None],
 ) -> Tensor[E]:
     """The lines of `source` in a new tensor, written by `short` when a tile holds a line, else by `long`."""
+    if 0 in source.shape:
+        return empty(source.shape, dtype=source.dtype, device=source.device)
     flat = len(source.shape) == 2 and axes == 1
     lines = source if flat else source.reshape(-1, host_math.prod(source.shape[len(source.shape) - axes :]))
     out = empty(lines.shape, dtype=lines.dtype, device=lines.device)
-    if lines.shape[1] <= TILE_LIMIT:
+    padded = 1 << (lines.shape[1] - 1).bit_length()
+    if padded <= TILE_SHAPES.get(lines.device.target.vendor, TILE_DEFAULT).longest:
         limits = lines.device.adapter.limits.max_grid
         short(lines, out, *_tile(*lines.shape, lines.device.target.vendor, None if limits is None else limits[1]))
     else:

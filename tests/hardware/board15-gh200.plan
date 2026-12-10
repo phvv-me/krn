@@ -1,0 +1,23 @@
+# Board 15 on Miyabi-G: the folders `tail-block` and `bounded-unroll` reach, on the stack through those two lines
+# (the 107th and 108th). The first rewrites every fold of more than 64 rounds a thread on every device, and the
+# second every NVIDIA kernel whose nests of loops over a thread's elements it no longer unrolls whole: normalization,
+# softmax, the sums, the reductions and scans, and the losses. One place a job, the GPU's first and by the cells
+# board 14 lost, since the held line runs one job at a time. Grace's parts (the labels ending in `n`) are measured
+# through `tail-group` and `cpu-row-chunks`, which rewrite what a CPU does with a fold and with a long row, so they
+# add attention's and the products' folders, whose kernels hold such rows. One job a line: the label, the exports,
+# then the pytest selection; tests/hardware/board_batch.py writes the batch.
+127g		tests/bench/L1_normalization --bench-places sm_90a
+100g		tests/bench/L1_016_matmul_with_transposed_a tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_026_gelu tests/bench/L1_086_conv_depthwise_separable2d --bench-places sm_90a
+9g		tests/bench/L1_040_layernorm tests/bench/L1_047_sum_over_a_dimension --bench-places sm_90a
+129g		tests/bench/L1_reduction tests/bench/L1_scan tests/bench/M1_async_copy_pipeline --bench-places sm_90a
+119g		tests/bench/L1_loss --bench-places sm_90a
+9n		tests/bench/L1_040_layernorm tests/bench/L1_047_sum_over_a_dimension --bench-places neon
+129n		tests/bench/L1_reduction tests/bench/L1_scan tests/bench/M1_async_copy_pipeline --bench-places neon
+127n		tests/bench/L1_normalization --bench-places neon
+100n		tests/bench/L1_016_matmul_with_transposed_a tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_026_gelu tests/bench/L1_086_conv_depthwise_separable2d --bench-places neon
+119n		tests/bench/L1_loss --bench-places neon
+101g		tests/bench/L1_087_conv_pointwise2d tests/bench/L1_088_mingpt_new_gelu tests/bench/L1_089_cumsum tests/bench/L1_097_scaled_dot_product_attention --bench-places sm_90a
+7g		tests/bench/GM_05_reduction tests/bench/GM_06_conv1d tests/bench/GM_07_transpose tests/bench/H1_hash_murmur3_xxh32 tests/bench/H2_hash --bench-places sm_90a
+7n		tests/bench/GM_05_reduction tests/bench/GM_06_conv1d tests/bench/GM_07_transpose tests/bench/H1_hash_murmur3_xxh32 tests/bench/H2_hash --bench-places neon
+97n		tests/bench/L1_097_scaled_dot_product_attention tests/bench/flash_attention tests/bench/attention_block --bench-places neon
+1n		tests/bench/L1_matmul tests/bench/L1_001_square_matmul --bench-places neon

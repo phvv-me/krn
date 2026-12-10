@@ -1,0 +1,62 @@
+--- a/tests/bench/L1_016_matmul_with_transposed_a/_krn.py
++++ b/tests/bench/L1_016_matmul_with_transposed_a/_krn.py
+@@ -1,8 +1,9 @@
+-"""KernelBench level 1, problem 16 in krn: `A.T @ B` as the host call `lib.matmul` on the transposed view of A, which
+-shares A's storage and copies nothing.
++"""KernelBench level 1, problem 16 in krn: `A.T @ B` as the plan `lib.plan_matmul` makes of the transposed view of A,
++which shares A's storage and copies nothing.
+ 
+ The dispatcher picks the route, as a user's call does: the vendor's library where the device has one (cuBLASLt on an
+-NVIDIA card, which reads the view by its transpose flag), krn's own kernels elsewhere.
++NVIDIA card, which reads the view by its transpose flag), krn's own kernels elsewhere. The plan holds that choice and
++what the route builds on every call, as L1_001's version does, so the timed call runs the product and nothing else.
+ """
+ 
+ from kbench import setup
+@@ -12,14 +13,10 @@
+ from tests.bench.common.py.block_products import check_product
+ 
+ 
+-def matmul_at_b(a, b):
+-    return lib.matmul(a.T, b)
+-
+-
+ @setup
+ def check(data, bench, device):
+     if data.encoded:
+         check_product(data, bench, device, transpose_a=True)
+         return
+-    a, b = data.inputs
+-    data.check(bench(matmul_at_b)(krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy())
++    a, b = (krn.tensor(x, device=device) for x in data.inputs)
++    data.check(bench(lib.plan_matmul(a.T, b))().numpy())
+--- a/tests/bench/L1_016_matmul_with_transposed_a/common.toml
++++ b/tests/bench/L1_016_matmul_with_transposed_a/common.toml
+@@ -69,7 +69,7 @@
+ source = "KernelBench level1/16_Matmul_with_transposed_A.py, Model.forward: torch.matmul(A.T, B)"
+ 
+ [provenance.krn]
+-source = "lib.matmul(a.T, b): the transposed view of A is a view over its storage, with no copy"
++source = "lib.plan_matmul(a.T, b), the timed call its plan: the transposed view of A is a view over its storage, with no copy"
+ 
+ [provenance.triton]
+ source = "https://github.com/triton-lang/triton"
+--- a/tests/bench/M1_matmul_f64/_krn.py
++++ b/tests/bench/M1_matmul_f64/_krn.py
+@@ -15,4 +15,4 @@
+     else:
+         raise NamedRefusal(f"unsupported on {target.arch}: {target.no_float64}")
+     a, b = (krn.tensor(x, device=device) for x in data.inputs)
+-    data.check(bench(lib.matmul)(a, b, precision=precision).numpy())
++    data.check(bench(lib.plan_matmul(a, b, precision=precision))().numpy())
+--- a/tests/bench/M1_matmul_f64/common.toml
++++ b/tests/bench/M1_matmul_f64/common.toml
+@@ -68,7 +68,7 @@
+ adapted = "torch.matmul on float64 CUDA tensors, one call, timed with its synchronization"
+ 
+ [provenance.krn]
+-source = "lib.matmul on float64 device tensors, using the target's fixed-point emulation capability or native FP64. Targets with neither capability report the hardware reason."
++source = "lib.plan_matmul on float64 device tensors, the timed call its plan, using the target's fixed-point emulation capability or native FP64. Targets with neither capability report the hardware reason."
+ 
+ [provenance.nvmath]
+ source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://docs.nvidia.com/cuda/nvmath-python/"

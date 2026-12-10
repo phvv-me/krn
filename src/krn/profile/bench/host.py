@@ -5,7 +5,8 @@ from functools import cache, cached_property
 from pathlib import Path
 
 from kbench.callee import Callee
-from kbench.host import NV, Host, Machine, cpu_name, gpu_name
+from kbench.capacity import CPUAllocation
+from kbench.host import NV, Host, Machine, gpu_name, host_memory_budget, local_cpu_name
 from kbench.languages import Clock, get
 from kbench.placement import Call, Probe, RanOn
 from kbench.profile import Capture, Kernel, Window
@@ -13,7 +14,7 @@ from kbench.profile import Capture, Kernel, Window
 from ...errors import ProbeError
 from ...frontend.tensor import Tensor
 from ...hw.enums import DeviceKind, Vendor
-from ...hw.host import CPU
+from ...hw.host import Limits
 from ...runtime.api import Device
 from ...runtime.api import device as default_device
 from ...runtime.launcher import take_launch_device
@@ -39,15 +40,22 @@ class KrnHost(Host):
     @cached_property
     def machine(self) -> Machine:
         kind, name = self._device.kind, self._device.adapter.name
+        limits = Limits.detect() if kind is DeviceKind.CPU else None
         vendor = self._device.adapter.vendor.name.lower()
-        cpu = CPU.detect()
         return Machine(
             arch=self._device.target.arch,
-            cpu=cpu_name(cpu.name, cpu.logical_cores),
+            cpu=local_cpu_name(),
             gpu=gpu_name(vendor, name) if kind is DeviceKind.GPU else None,
             index=(self._device.ordinal or 0) if kind is DeviceKind.GPU else None,
             kind=str(kind),
-            memory_bytes=_memory_bytes(self._device),
+            memory_bytes=_memory_bytes(self._device, limits),
+            cpu_allocation=CPUAllocation(
+                usable_cpus=limits.usable_cpus,
+                affinity=tuple(sorted(limits.cpu_affinity)) if limits.cpu_affinity is not None else None,
+                quota=limits.cpu_quota,
+            )
+            if limits is not None
+            else None,
             name=name,
             vendor=vendor,
             hardware_id=self._device.adapter.token,
@@ -130,14 +138,16 @@ def _tensor_device(tensor: Tensor) -> Device | None:
     return None
 
 
-def _memory_bytes(device: Device) -> int:
+def _memory_bytes(device: Device, limits: Limits | None) -> int:
     """The memory the size rule budgets against: the physical RAM on Apple, where the GPU shares it, else the device's
     own total, which the probe reads from the card."""
     if device.adapter.vendor == Vendor.APPLE:
-        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        return host_memory_budget(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"))
     if (total := device.adapter.memory.total) is None:
         raise ProbeError(
             f"{device.adapter.name} reports no memory total for the size rule",
             "Instead: make its driver and management library readable by this process",
         )
+    if limits is not None:
+        return host_memory_budget(min(limits.memory_bytes or total, total))
     return total

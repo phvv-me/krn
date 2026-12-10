@@ -16,7 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Blocks, Const, Matrix, kernel, struct
+from krn import Blocks, Matrix, kernel
 from krn import types as T
 from krn.debug import capture
 from krn.errors import CaptureError
@@ -24,15 +24,9 @@ from krn.errors import CaptureError
 log = logging.getLogger("510_tiles_convolve_with_pad_and_conv")
 
 
-@struct
-class Image:
-    rows: Const[int] = 8
-    cols: Const[int] = 256
-
-
 @kernel
-def conv_same(t: Image, x: Matrix[T.f32], w: Matrix[T.f32], y: Matrix[T.f32]) -> None:
-    y[0 : t.rows, 0 : t.cols] = x[0 : t.rows, 0 : t.cols].pad[1, 1](0.0).conv[3, 3](w[0:3, 0:3])
+def conv_same(x, w, y) -> None:
+    y[:, :] = x[:, :].pad[1, 1](0.0).conv[3, 3](w[:, :])
 
 
 @kernel
@@ -53,7 +47,7 @@ def main() -> None:
     small = np.arange(16, dtype=np.float32).reshape(4, 4)
     w_small = np.array([[0, 1, 0], [0, 0, 0], [0, 0, -1]], np.float32)  # out[0, 0] is -x[1, 1] = -5 by hand
     y = np.zeros((4, 4), np.float32)
-    conv_same[device](Image(rows=4, cols=4), small, w_small, y, launch=Blocks(1))
+    conv_same(small, w_small, y, launch=Blocks(1))
     np.testing.assert_allclose(y, correlate_same(small, w_small), rtol=0, atol=1e-6)
     log.info("%s 4x4 image, same-size correlation: %s", level, y.tolist())
 
@@ -61,7 +55,7 @@ def main() -> None:
     image = rng.standard_normal((8, 256)).astype(np.float32)
     weights = rng.standard_normal((3, 3)).astype(np.float32)
     y = np.zeros((8, 256), np.float32)
-    conv_same[device](Image(), image, weights, y, launch=Blocks(1))
+    conv_same(image, weights, y, launch=Blocks(1))
     tolerance = 9 * np.finfo(np.float32).eps * np.abs(image).max() * np.abs(weights).max()  # 9 products per output
     error = np.abs(y - correlate_same(image, weights)).max()
     assert error <= tolerance, f"max abs error {error:.3g} > {tolerance:.3g}"

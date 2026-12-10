@@ -80,6 +80,15 @@ def problems(path: Path, stems: set[str]) -> list[str]:
     return found
 
 
+def _command(example: Path, config: pytest.Config) -> list[str]:
+    target = config.getoption("krn_target")
+    if example.suffix == ".py" and target is None:
+        return [sys.executable, str(example)]
+    runner = "example_launch" if example.suffix == ".py" else "notebook_run"
+    command = [sys.executable, "-m", f"tests.helpers.{runner}", str(example), "--hardware"]
+    return [*command, "--target", target] if target else command
+
+
 def test_every_example_states_its_header_and_its_number() -> None:
     """The device-free row: the names, headers, needs and numbers of the working and planned examples."""
     files = [
@@ -99,13 +108,9 @@ def test_every_example_states_its_header_and_its_number() -> None:
 @pytest.mark.requires(backend="cuda")
 @pytest.mark.timeout(TIMEOUT + 60)
 @pytest.mark.parametrize("example", RUNNABLE, ids=lambda path: path.name)
-def test_the_example_runs_on_a_card(example: Path, tmp_path: Path) -> None:
+def test_the_example_runs_on_a_card(example: Path, tmp_path: Path, pytestconfig: pytest.Config) -> None:
     """Run one example as a user does, from an empty directory, and read the device its report names."""
-    command = (
-        [sys.executable, str(example)]
-        if example.suffix == ".py"
-        else [sys.executable, "-m", "tests.helpers.notebook_run", str(example)]
-    )
+    command = _command(example, pytestconfig)
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     environment.pop(
         "PYTHONBREAKPOINT", None
@@ -138,7 +143,7 @@ def test_the_capstone_runs_on_this_machine(example: Path, request: pytest.Fixtur
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     environment.pop("PYTHONBREAKPOINT", None)
     done = subprocess.run(
-        [sys.executable, str(example)],
+        _command(example, request.config),
         cwd=tmp_path,
         capture_output=True,
         text=True,

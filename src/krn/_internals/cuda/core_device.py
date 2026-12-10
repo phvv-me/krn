@@ -1,7 +1,8 @@
 import threading
 
+import numpy as np
 from cuda.bindings import driver as cu
-from cuda.core import Buffer, GraphMemoryResource
+from cuda.core import Buffer, DeviceMemoryResource, GraphMemoryResource
 from cuda.core import Device as Core
 from cuda.core._utils.cuda_utils import CUDAError as CoreError
 
@@ -30,10 +31,10 @@ class CoreBuffer(NativeBuffer):
 
 
 class ForeignBuffer(NativeBuffer):
-    """Device memory another exporter allocated: addressed without freeing it, and kept alive by the lease on the
-    exporter's tensor, whose deleter frees the memory when krn releases the buffer."""
+    """Memory another exporter allocated: addressed without freeing it, and kept alive by its owner, the lease on the
+    exporter's tensor (whose deleter frees the memory when krn releases the buffer) or a host array read in place."""
 
-    def __init__(self, address: int, nbytes: int, owner: Lease) -> None:
+    def __init__(self, address: int, nbytes: int, owner: Lease | np.ndarray) -> None:
         self.core = Buffer.from_handle(address, nbytes, owner=owner)
 
     @property
@@ -92,12 +93,22 @@ class CoreDevice(NativeDevice):
                 raise
             raise MemoryError(f"the device has no {nbytes} free bytes: {error}") from error
 
+    def release(self) -> None:
+        """cuda.core raises the default pool's release threshold, so a pool keeps every byte it ever reserved until it
+        is trimmed. A device without memory pools allocates through a resource that keeps nothing."""
+        if isinstance(resource := self.core.memory_resource, DeviceMemoryResource):
+            resource.trim()
+
+    def return_freed(self) -> None:
+        if isinstance(resource := self.core.memory_resource, DeviceMemoryResource):
+            resource.attributes.release_threshold = 0
+
     def allocate_graph(self, nbytes: int, stream: NativeStream) -> NativeBuffer:
         if not isinstance(stream, CoreStream):
             raise TypeError(f"a graph allocates on a cuda.core stream, not {type(stream).__name__}")
         return CoreBuffer(self.graph_memory.allocate(nbytes, stream=stream.core))
 
-    def adopt(self, address: int, nbytes: int, owner: Lease) -> NativeBuffer:
+    def adopt(self, address: int, nbytes: int, owner: Lease | np.ndarray) -> NativeBuffer:
         return ForeignBuffer(address, nbytes, owner)
 
     def pinned(self, nbytes: int) -> int:

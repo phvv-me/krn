@@ -18,10 +18,12 @@ def values_with_nulls(seed: int, rows: int) -> list[int | None]:
 
 
 def launch_on(device: Device):
-    def launch(name: str, rows: int, args: list) -> None:
-        getattr(C, name)[device](*args, launch=Items(rows))
+    with device:
 
-    return launch
+        def launch(name: str, rows: int, args: list) -> None:
+            getattr(C, name)(*args, launch=Items(rows))
+
+        return launch
 
 
 def test_apply_boolean_mask_keeps_the_valid_nonzero_rows_in_order_with_their_nulls_on_every_device() -> None:

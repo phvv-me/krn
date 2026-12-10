@@ -49,9 +49,9 @@ class Cuts:
 
 
 @kernel
-def count(spans: Spans, cuts: Cuts, counts: Vector[T.u32]) -> None:
+def count(spans: Spans, cuts: Cuts, counts) -> None:
     """A thread to a span: how many tiles it needs."""
-    for document in items(counts.shape[0]):
+    for document in items(counts):
         counts[document] = cuts.needed(spans, T.u32(document))
 
 
@@ -71,9 +71,9 @@ def split(spans: Spans, cuts: Cuts) -> None:
 
 
 @kernel
-def place(cuts: Cuts, offsets: Vector[T.u32], stride: T.u32, limit: T.u32, out: Vector[T.u32]) -> None:
+def place(cuts: Cuts, offsets, stride: T.u32, limit: T.u32, out) -> None:
     """Where each span's first tile slot begins in the output, kept within `limit`."""
-    for document in items(out.shape[0]):
+    for document in items(out):
         where = offsets[cuts.bases[document] * stride]
         out[document] = where if where < limit else limit
 
@@ -111,16 +111,16 @@ def main() -> None:
         T.u32(tile_bytes),
     )
 
-    count[device](spans, cuts, counts)
+    count(spans, cuts, counts)
     np.testing.assert_array_equal(counts, counts_want)
 
-    split[device](spans, cuts, launch=Items(n * device.target.warp_size))
+    split(spans, cuts, launch=Items(n * device.target.warp_size))
     for name, want in (("starts", starts_want), ("ends", ends_want), ("documents", documents_want)):
         np.testing.assert_array_equal(getattr(cuts, name).numpy(), want, err_msg=name)
 
     offsets_host = np.arange(slots * 3 + 1, dtype=np.uint32) * 5
     out = np.zeros(n, np.uint32)
-    place[device](cuts, offsets_host, 3, 300, out)
+    place(cuts, offsets_host, 3, 300, out)
     np.testing.assert_array_equal(out, np.minimum(offsets_host[bases_want[:-1] * 3], 300))
     log.info(
         "%s %d spans cut into %d tiles of %d bytes; the device agrees with numpy tile for tile",

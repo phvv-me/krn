@@ -33,18 +33,20 @@ def test_a_helper_takes_a_python_literal_as_its_typed_neighbours_type_on_every_d
     x = np.array([1.0, 2.0, 3.0, -4.5], np.float32)
     expected = (x * np.float32(2.0) + np.float32(1.0) + np.float32(100.0)).astype(np.float32)
     for device in krn.devices():
-        for label, entry in (("imported", callers.entry_imported), ("same module", callers.entry_same_module)):
-            out = np.zeros(x.size, np.float32)
-            entry[device](x, out, launch=Items(x.size))
-            np.testing.assert_allclose(out, expected, rtol=1e-6, err_msg=f"{label} on {device.target.arch}")
+        with device:
+            for label, entry in (("imported", callers.entry_imported), ("same module", callers.entry_same_module)):
+                out = np.zeros(x.size, np.float32)
+                entry(x, out, launch=Items(x.size))
+                np.testing.assert_allclose(out, expected, rtol=1e-6, err_msg=f"{label} on {device.target.arch}")
 
 
 def test_a_helper_whose_arguments_are_only_float_literals_takes_its_use_type_on_every_device() -> None:
     x = np.array([1.0, 2.0, -4.5, 0.25], np.float32)
     for device in krn.devices():
-        summed = np.zeros(x.size, np.float32)
-        literal_only_sum[device](x, summed, launch=Items(x.size))
-        np.testing.assert_array_equal(summed, x + np.float32(6.0), err_msg=device.target.arch)
-        stored = np.zeros(x.size, np.float32)
-        literal_only_store[device](stored, launch=Items(x.size))
-        np.testing.assert_array_equal(stored, np.full(x.size, 6.0, np.float32), err_msg=device.target.arch)
+        with device:
+            summed = np.zeros(x.size, np.float32)
+            literal_only_sum(x, summed, launch=Items(x.size))
+            np.testing.assert_array_equal(summed, x + np.float32(6.0), err_msg=device.target.arch)
+            stored = np.zeros(x.size, np.float32)
+            literal_only_store(stored, launch=Items(x.size))
+            np.testing.assert_array_equal(stored, np.full(x.size, 6.0, np.float32), err_msg=device.target.arch)

@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-from .. import Blocks, Const, Matrix, Tensor, Tiles, block, cg, kernel, math, pipelined, struct, zeros
+from .. import Blocks, Matrix, Tensor, Tiles, block, cg, kernel, math, pipelined, struct, zeros
 from .. import types as T
 from ..compiler.dtypes import F32, Dtype, from_sketch, to_sketch
 from ..facts.targets import NV, Apple
@@ -12,6 +12,7 @@ from ..types.numbers.integer import u1
 from ..types.numbers.scalar import Ordered
 from .candidates import Declined
 from .general import General
+from .tensor_reduce import axis_index
 
 ROW_LANES = 512
 SCAN_STEP = 4  # the values a lane keeps in registers a step, which `_four` reads once (8 measured slower)
@@ -53,7 +54,7 @@ def softmax_middle[E: T.Scalar, A: fp](
 
 
 @kernel
-def peak_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], chunk: Const[int], lanes: Const[int]) -> None:
+def peak_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], chunk: int, lanes: int) -> None:
     group = cg.this_thread_block()
     r, part, lane = block.index().y, block.index().x, block.thread_rank()
     peak, total = -math.inf, 0.0
@@ -70,9 +71,7 @@ def peak_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], chunk: Const[in
 
 
 @kernel
-def softmax_chunks[E: T.Scalar](
-    x: Matrix[E], parts: Matrix[T.f32], y: Matrix[E], chunk: Const[int], lanes: Const[int]
-) -> None:
+def softmax_chunks[E: T.Scalar](x: Matrix[E], parts: Matrix[T.f32], y: Matrix[E], chunk: int, lanes: int) -> None:
     group = cg.this_thread_block()
     r, part, lane = block.index().y, block.index().x, block.thread_rank()
     peak, total = -math.inf, 0.0
@@ -142,12 +141,12 @@ class Scan:
     multiplies or adds, keeps for each element the fold of those before it, runs from the right, and reads a mask
     that drops elements."""
 
-    chunk: Const[int]
-    lanes: Const[int]
-    product: Const[bool] = False
-    exclusive: Const[bool] = False
-    reverse: Const[bool] = False
-    masked: Const[bool] = False
+    chunk: int
+    lanes: int
+    product: bool = False
+    exclusive: bool = False
+    reverse: bool = False
+    masked: bool = False
 
 
 @kernel
@@ -434,9 +433,7 @@ def _scanned(source: Tensor, axis: int) -> tuple[Tensor, tuple[int, ...], Tiles]
     rank = len(source.shape)
     if not 1 <= rank <= 3:
         raise TypeError(f"scan takes a tensor of rank 1 to 3, and this tensor has rank {rank}")
-    if not -rank <= axis < rank:
-        raise IndexError(f"axis {axis} is out of range for a tensor of rank {rank}")
-    axis %= rank
+    axis = axis_index(axis, rank)
     kept = [a for a in range(rank) if a != axis]
     order = (*kept[:1], axis, *kept[1:])
     view = source.transpose(*order)

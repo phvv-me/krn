@@ -22,13 +22,13 @@ log = logging.getLogger("128_language_name_vectors_and_matrices_in_signatures")
 
 
 @kernel
-def add_vectors(x: T.vf32, y: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def add_vectors(x, y, out) -> None:
+    for i in items(x):
         out[i] = x[i] + y[i]
 
 
 @kernel
-def square_root(x: T.mf32, out: T.mf32) -> None:
+def square_root(x, out) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     out[rows, cols] = x[rows, cols].sqrt()
 
@@ -38,13 +38,13 @@ def main() -> None:
     level = f"[device {device.target.arch}]"
     rng = np.random.default_rng(0)
     x, y = rng.random(257, dtype=np.float32), rng.random(257, dtype=np.float32)
-    total = krn.empty(257, dtype=T.f32, device=device)
-    add_vectors(krn.tensor(x, device=device), krn.tensor(y, device=device), total)
+    total = krn.empty(257, dtype=T.f32)
+    add_vectors(krn.tensor(x), krn.tensor(y), total)
     np.testing.assert_array_equal(total.numpy(), x + y)
 
     source = np.arange(300 * 6, dtype=np.float32).reshape(300, 6)
-    roots = krn.empty((300, 6), dtype=T.f32, device=device)
-    square_root(krn.tensor(source, device=device), roots)
+    roots = krn.empty((300, 6), dtype=T.f32)
+    square_root(krn.tensor(source), roots)
     np.testing.assert_allclose(roots.numpy()[:, :4], np.sqrt(source[:, :4]), rtol=1e-6)
     log.info("%s add_vectors and square_root agree with numpy on 257 and 300 by 6 elements", level)
 

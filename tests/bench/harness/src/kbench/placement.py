@@ -144,7 +144,7 @@ class WarpProbe(FrameworkProbe):
 
 
 class CudaArrayProbe(Probe):
-    """An array in NVIDIA card memory, as numba-cuda and CuPy return it: it exposes `__cuda_array_interface__`."""
+    """An array in NVIDIA card memory, as Numba-CUDA-MLIR and CuPy return it: it exposes `__cuda_array_interface__`."""
 
     def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
         return RanOn.GPU if hasattr(call.output, "__cuda_array_interface__") else RanOn.UNKNOWN
@@ -154,7 +154,8 @@ class NumpyProbe(Probe):
     """A NumPy array is host memory, so the call that returned one ran on the CPU."""
 
     def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
-        return RanOn.CPU if isinstance(call.output, np.ndarray) else RanOn.UNKNOWN
+        outputs = call.output if isinstance(call.output, tuple | list) else (call.output,)
+        return RanOn.CPU if outputs and all(isinstance(value, np.ndarray) for value in outputs) else RanOn.UNKNOWN
 
 
 CUDA_ARRAY = CudaArrayProbe()

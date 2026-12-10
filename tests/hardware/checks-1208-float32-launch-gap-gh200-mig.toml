@@ -1,0 +1,20 @@
+# Why one launch of a declared kernel costs 4 to 6.6 us more in float32 than in float16 at the smallest size on the
+# Hopper: boards 14 and 15 read L1_048_mean_reduction at 11.7 against 5.8 us, L1_089_cumsum 11.1 against 6.0,
+# GM_07_transpose 9.8 against 5.1 and GM_05_reduction 9.3 against 5.0, in 19 folders of krn's own kernels, and the M4
+# Pro reads the two types the same on its GPU and its CPU (4.3 against 4.5 us, 2.6 against 2.6). A host profile of
+# each cell in both types (tests/hardware/profile_cell.py, 2,000 calls, 16 lines), then the first and the last in
+# bfloat16, on a quarter GH200 with the stack's 113 lines. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-16.
+name = "krn-check-1208-float32-launch-gap-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-float32-launch-gap-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/float32-launch-gap-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/float32-launch-gap-gh200-mig && s=${LOCALDIR:-/tmp}/krn-f32-gap && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home LINES=16 && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for c in "L1_reduction batch=1,dim1=1,dim2=1 L1_048_mean_reduction" "L1_089_cumsum batch=1,length=1 -" "GM_07_transpose m=1,n=1 -" "GM_05_reduction n=1 -"; do for t in - float16 bfloat16; do set -- $c; q=$3; [ $q = - ] && q=; timeout -k 10 100 python $r/tests/hardware/profile_cell.py tests/bench/$1/_krn.py set:$2 $t gpu 2000 $q > $o/$1-$t.log 2>&1; echo "$1 $t exit $?"; grep -A 17 -E "us a call" $o/$1-$t.log | cut -c1-200; done; done' '''

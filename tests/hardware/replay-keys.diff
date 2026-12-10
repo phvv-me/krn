@@ -1,0 +1,197 @@
+--- a/src/krn/_internals/il/regions.py
++++ b/src/krn/_internals/il/regions.py
+@@ -98,7 +98,19 @@
+                 return function
+         raise KeyError(f"{self.name} has no IL function {name!r}; it has {[f.name for f in self.functions]}")
+ 
++    def written(self, span: Span | None) -> str:
++        """The key a receipt gives the tree of a reduction written at `span`.
+ 
++        Its line counts from the kernel's own where both are in one file, so an edit above the kernel keeps every
++        key. Receipts kept on December 1 named file lines, and one line added above `layer_norm` a day later failed
++        all of them."""
++        if span is None:
++            return ""
++        if self.origin is not None and span.file == self.origin.span.file:
++            return f"+{span.line - self.origin.span.line}:{span.col}"
++        return f"{span.line}:{span.col}"
++
++
+ def walk(region: Region) -> Iterator[Op]:
+     """Every operation of a region in order, each region operation before the operations of its own regions."""
+     for op in region.ops:
+--- a/src/krn/_internals/launch/il_path.py
++++ b/src/krn/_internals/launch/il_path.py
+@@ -78,7 +78,7 @@
+         if self.planned is None:
+             return ()
+         return tuple(
+-            (each.what, "" if each.span is None else f"{each.span.line}:{each.span.col}", str(each.tree))
++            (each.what, self.planned.written(each.span), str(each.tree))
+             for each in self.planned.decisions
+             if each.tree is not None
+         )
+--- a/src/krn/_internals/il/passes/tiles.py
++++ b/src/krn/_internals/il/passes/tiles.py
+@@ -297,6 +297,7 @@
+     ) -> None:
+         self.machine = machine
+         self.pins = {(what, where): tree for what, where, tree in pins}
++        self.written = kernel.written
+         stepped = dict(units)
+         self.units = {param.id: stepped[param.name] for param in kernel.params if param.name in stepped}
+         self.staged_bytes = 0
+@@ -515,8 +516,7 @@
+         """The tree a replay pins the reduction `op` to, None where it pins none."""
+         if not self.pins or not isinstance(op, ops.TileReduce):
+             return None
+-        where = "" if op.span is None else f"{op.span.line}:{op.span.col}"
+-        return self.pins.get((fold_name(op.op, f"axis {op.axis}", _tile(op.x).shape), where))
++        return self.pins.get((fold_name(op.op, f"axis {op.axis}", _tile(op.x).shape), self.written(op.span)))
+ 
+     def space(self, view: Value) -> Space:
+         """The memory space of the tensor a view looks at."""
+--- a/tests/integration/receipts/apple_m4-a-layer-norm.receipt
++++ b/tests/integration/receipts/apple_m4-a-layer-norm.receipt
+@@ -5,27 +5,17 @@
+    "kernel": "layer_norm",
+    "source": "41797cf68484e925661ca23243fc897eacd25c2083fc514fbe6755ff99be5d61",
+    "target": "apple_m4",
+-   "key": "1f243817a4131597",
++   "key": "6d16924ff1f647ad",
+    "geometry": "Blocks(x=1, y=2, z=1, threads=None, cluster=None)",
+    "trees": [
+     [
+-     "count along axis 1 of [4, 256]",
+-     "29:29",
+-     "strides(32, chain(8), halving(32))"
+-    ],
+-    [
+      "add along axis 1 of [4, 256]",
+-     "29:29",
++     "+3:29",
+      "blocks(4, halving(4), strides(32, halving(2), halving(32)))"
+     ],
+     [
+-     "count along axis 1 of [4, 256]",
+-     "30:57",
+-     "strides(32, chain(8), halving(32))"
+-    ],
+-    [
+      "add along axis 1 of [4, 256]",
+-     "30:57",
++     "+4:57",
+      "strides(32, halving(8), halving(32))"
+     ]
+    ],
+--- a/tests/integration/receipts/apple_m4-a-row-maximum.receipt
++++ b/tests/integration/receipts/apple_m4-a-row-maximum.receipt
+@@ -5,17 +5,12 @@
+    "kernel": "row_maxima",
+    "source": "d41bb596b9769a5a95c94f1ffc2707a686822fb69331a4c74e800467913d174f",
+    "target": "apple_m4",
+-   "key": "26a090103421e5bb",
++   "key": "19965d004818c63e",
+    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
+    "trees": [
+     [
+-     "count along axis 1 of [4, 4096]",
+-     "22:36",
+-     "strides(128, chain(32), blocks(32, halving(32), chain(4)))"
+-    ],
+-    [
+      "max along axis 1 of [4, 4096]",
+-     "22:36",
++     "+2:36",
+      "blocks(4, halving(4), strides(128, halving(8), blocks(32, halving(32), chain(4))))"
+     ]
+    ],
+--- a/tests/integration/receipts/apple_m4-a-row-sum.receipt
++++ b/tests/integration/receipts/apple_m4-a-row-sum.receipt
+@@ -5,12 +5,12 @@
+    "kernel": "row_sums",
+    "source": "4a53d08e570a32b1073ac5d1c427063f2c1a7d4bc6d9b9bcf80fb97c5ee201ab",
+    "target": "apple_m4",
+-   "key": "26a090103421e5bb",
++   "key": "19965d004818c63e",
+    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
+    "trees": [
+     [
+      "add along axis 1 of [4, 4096]",
+-     "16:36",
++     "+2:36",
+      "blocks(4, halving(4), strides(128, halving(8), blocks(32, halving(32), chain(4))))"
+     ]
+    ],
+--- a/tests/integration/receipts/neon-a-layer-norm.receipt
++++ b/tests/integration/receipts/neon-a-layer-norm.receipt
+@@ -5,27 +5,17 @@
+    "kernel": "layer_norm",
+    "source": "41797cf68484e925661ca23243fc897eacd25c2083fc514fbe6755ff99be5d61",
+    "target": "neon",
+-   "key": "503581ae675d738b",
++   "key": "a745d7e8973beb64",
+    "geometry": "Blocks(x=1, y=2, z=1, threads=None, cluster=None)",
+    "trees": [
+     [
+-     "count along axis 1 of [4, 256]",
+-     "29:29",
+-     "chain(256)"
+-    ],
+-    [
+      "add along axis 1 of [4, 256]",
+-     "29:29",
++     "+3:29",
+      "blocks(64, halving(64), chain(4))"
+     ],
+     [
+-     "count along axis 1 of [4, 256]",
+-     "30:57",
+-     "chain(256)"
+-    ],
+-    [
+      "add along axis 1 of [4, 256]",
+-     "30:57",
++     "+4:57",
+      "blocks(64, halving(64), chain(4))"
+     ]
+    ],
+--- a/tests/integration/receipts/neon-a-row-maximum.receipt
++++ b/tests/integration/receipts/neon-a-row-maximum.receipt
+@@ -5,17 +5,12 @@
+    "kernel": "row_maxima",
+    "source": "d41bb596b9769a5a95c94f1ffc2707a686822fb69331a4c74e800467913d174f",
+    "target": "neon",
+-   "key": "af5ff2ef197d01aa",
++   "key": "87b88d3c38e15645",
+    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
+    "trees": [
+     [
+-     "count along axis 1 of [4, 4096]",
+-     "22:36",
+-     "chain(4096)"
+-    ],
+-    [
+      "max along axis 1 of [4, 4096]",
+-     "22:36",
++     "+2:36",
+      "chain(4096)"
+     ]
+    ],
+--- a/tests/integration/receipts/neon-a-row-sum.receipt
++++ b/tests/integration/receipts/neon-a-row-sum.receipt
+@@ -5,12 +5,12 @@
+    "kernel": "row_sums",
+    "source": "4a53d08e570a32b1073ac5d1c427063f2c1a7d4bc6d9b9bcf80fb97c5ee201ab",
+    "target": "neon",
+-   "key": "af5ff2ef197d01aa",
++   "key": "87b88d3c38e15645",
+    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
+    "trees": [
+     [
+      "add along axis 1 of [4, 4096]",
+-     "16:36",
++     "+2:36",
+      "blocks(64, halving(64), chain(64))"
+     ]
+    ],

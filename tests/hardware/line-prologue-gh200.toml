@@ -1,0 +1,23 @@
+# The chunked line kernels on GH200 before and after their prologue is rebuilt (a/: the tree with the patch chain,
+# lib-call.diff, product-plans.diff, trip-runs.diff and waves.diff; b/: line-totals.diff and line-grid.diff on top).
+# line-totals gathers a line's totals from its chunks' partials in one pass, so a layer norm write block folds three
+# totals where it folded four, with 6 barriers and 41 global loads in its listing where it had 8 and 80; line-grid
+# launches the lines by the pieces by the rows, so no block divides by a runtime count and neither kernel carries an
+# error buffer. L1_040 at every decade and L1_033's batch normalization (the lines across a kept run), both sides in
+# turn twice, each side in a home of its own, then each side's per-kernel device times and host times of the 100 to
+# the fourth layer norm (`tests/hardware/line-prologue/line_probe.py`; anatomy.md, layer norm).
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-line-prologue"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-line-prologue"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/line-prologue"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/line-prologue && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && chain="held-form rows-grid line-tiles hot-views serial-scan between-replicates default-replay planned-contest rules-cleanup tile-cells max-extremum tensor-rank softmax-exact fold-in-place wide-lines line-offset gb10-clusters c2-scan c3-columns m3-host-words c4-flip staged-valid broadcast-view register-run affine-markstein fallback-warning lib-call product-plans trip-runs waves" && for side in a b; do k=$s/krn-lp-$side && rm -rf $k && mkdir -p $k/home && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && cd $k && for d in $chain; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done && if [ $side = b ]; then for d in line-totals line-grid; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done; fi; cd - > /dev/null; done && for round in 1 2; do for side in a b; do k=$s/krn-lp-$side && cd $k && mkdir -p $o/$side-$round && HOME=$k/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 330 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_040_layernorm tests/bench/L1_normalization -k "L1_040 or L1_033" --bench-languages krn --bench-places sm_90a --bench-size decades --bench-run-seconds 3 --timeout 300 -q -W ignore --bench-json $o/$side-$round/ > $o/$side-$round/pytest.log 2>&1; echo "$side $round pytest_exit=$?"; cd - > /dev/null; done; done && for side in a b; do k=$s/krn-lp-$side && cd $k && for t in float32 bfloat16; do HOME=$k/home PYTHONPATH=src timeout -k 10 150 python tests/hardware/line-prologue/line_probe.py $t > $o/$side-probe-$t.log 2>&1; echo "$side probe $t exit=$?"; done; cd - > /dev/null; done' '''

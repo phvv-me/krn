@@ -65,7 +65,7 @@ def main() -> None:
 
     order = np.zeros(N, np.uint32)
     sorted_keys = np.zeros(N, np.uint32)
-    bitonic_order[device](keys, sorted_keys, order, 0, launch=Blocks(1, threads=BLOCK))
+    bitonic_order(keys, sorted_keys, order, 0, launch=Blocks(1, threads=BLOCK))
 
     numpy_order = np.argsort(keys, kind="stable").astype(np.uint32)
     assert np.array_equal(order, numpy_order), "krn and numpy disagree"
@@ -87,7 +87,7 @@ def main() -> None:
 
     top = np.zeros(N, np.uint32)
     top_sorted = np.zeros(N, np.uint32)
-    bitonic_order[device](keys, top_sorted, top, 1, launch=Blocks(1, threads=BLOCK))
+    bitonic_order(keys, top_sorted, top, 1, launch=Blocks(1, threads=BLOCK))
     torch_descending = torch_indices(keys, descending=True)
     if torch_descending is not None:
         assert np.array_equal(top[:K], torch_descending[:K]), "the top-k of the descending order"

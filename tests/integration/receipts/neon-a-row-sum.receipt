@@ -5,7 +5,7 @@
    "kernel": "row_sums",
    "source": "4a53d08e570a32b1073ac5d1c427063f2c1a7d4bc6d9b9bcf80fb97c5ee201ab",
    "target": "neon",
-   "key": "f407c6738a033576",
+   "key": "af5ff2ef197d01aa",
    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
    "trees": [
     [

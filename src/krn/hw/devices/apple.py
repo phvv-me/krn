@@ -10,8 +10,10 @@ if TYPE_CHECKING:
     from Metal import MTLDevice
 
 try:
+    import Foundation
     import Metal
 except ImportError:
+    Foundation = None
     Metal = None
 
 try:
@@ -20,18 +22,21 @@ except ImportError:
     mlx = None
 
 from ..apple import GPUActivity, GPUCounters, native
+from ..apple.registry import registry_int
 from ..enums import Vendor
 from ..libraries import LibraryNotFound
 from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingAdapter, Sensors, availability, positive
 
 _OFF = "the GPU was powered off for the whole window, so it ran at no clock"
+_SHADERS = "/System/Library/CoreServices/default.metallib"
+_SHADER_KERNEL = "planarToInterleaved"
 
 
 def _reading() -> Sensors:
     reading = Sensors(
         temperature_c=native.gpu_temperature(),
-        memory_used_bytes=native.registry_int("PerformanceStatistics", "In use system memory"),
-        utilization_percent=native.registry_int("PerformanceStatistics", "Device Utilization %"),
+        memory_used_bytes=registry_int("AGXAccelerator", "PerformanceStatistics", "In use system memory"),
+        utilization_percent=registry_int("AGXAccelerator", "PerformanceStatistics", "Device Utilization %"),
     ).attributed("iokit")
     return replace(
         reading, sources={**reading.sources, **({"temperature_c": "smc"} if reading.temperature_c is not None else {})}
@@ -90,50 +95,20 @@ class AppleAdapter(ReadingAdapter):
 
 
 class AppleProbe(Probe[ReadingAdapter]):
-    def available(self) -> Availability:
-        if Metal is None:
-            return Availability(available=False, reason="Metal: import unavailable")
-        return availability("Metal", Metal.MTLCreateSystemDefaultDevice)
+    @staticmethod
+    def _simd_width(device: MTLDevice) -> int | None:
+        """The threads of a SIMD group, which Metal gives only as a pipeline's `threadExecutionWidth`.
 
-    def discover(self) -> tuple[ReadingAdapter, ...]:
-        if Metal is None:
-            return ()
-        default = Metal.MTLCreateSystemDefaultDevice()
-        devices = tuple(Metal.MTLCopyAllDevices())
-        if not devices and default is not None:
-            devices = (default,)
-        return tuple(self._device(device, index) for index, device in enumerate(devices))
-
-    def _device(self, device: MTLDevice, index: int) -> ReadingAdapter:
-        brand = device.name()
-        vendor = next(
-            (
-                vendor
-                for prefix, vendor in (
-                    ("Apple", Vendor.APPLE),
-                    ("AMD", Vendor.AMD),
-                    ("Intel", Vendor.INTEL),
-                    ("NVIDIA", Vendor.NV),
-                )
-                if brand.startswith(prefix)
-            ),
-            Vendor.UNKNOWN,
-        )
-        if vendor != Vendor.APPLE:
-            return ReadingAdapter(
-                vendor=vendor,
-                index=index,
-                name=brand,
-                registry_id=device.registryID(),
-                source="metal",
-                integrated=device.hasUnifiedMemory(),
-                memory_facts=DeviceMemory(total=device.recommendedMaxWorkingSetSize()),
-                limit_facts=DeviceLimits(
-                    max_threads_per_block=device.maxThreadsPerThreadgroup().width,
-                    shared_memory_per_block=device.maxThreadgroupMemoryLength(),
-                ),
-            )
-        return self._apple(device, index)
+        The pipeline is built from a kernel of macOS's own shader library, so no shader source is written; that takes
+        about 20 ms. None where the library or the kernel is not there."""
+        if Foundation is None:
+            return None
+        library, _ = device.newLibraryWithURL_error_(Foundation.NSURL.fileURLWithPath_(_SHADERS), None)
+        function = None if library is None else library.newFunctionWithName_(_SHADER_KERNEL)
+        if function is None:
+            return None
+        pipeline, _ = device.newComputePipelineStateWithFunction_error_(function, None)
+        return None if pipeline is None else pipeline.threadExecutionWidth()
 
     def _apple(self, device: MTLDevice, index: int) -> AppleAdapter:
         family = max((family for family in range(7, 12) if device.supportsFamily_(1000 + family)), default=0)
@@ -160,12 +135,59 @@ class AppleProbe(Probe[ReadingAdapter]):
             ),
             limit_facts=DeviceLimits(
                 compute_units=native.gpu_core_count(),
+                subgroup_size=self._simd_width(device),
                 max_threads_per_block=device.maxThreadsPerThreadgroup().width,
                 shared_memory_per_block=device.maxThreadgroupMemoryLength(),
             ),
             capabilities=frozenset({f"apple-family-{family}"} if family else set()) | {"fp16"},
             telemetry_reader=_reading,
         )
+
+    def _device(self, device: MTLDevice, index: int) -> ReadingAdapter:
+        brand = device.name()
+        vendor = next(
+            (
+                vendor
+                for prefix, vendor in (
+                    ("Apple", Vendor.APPLE),
+                    ("AMD", Vendor.AMD),
+                    ("Intel", Vendor.INTEL),
+                    ("NVIDIA", Vendor.NV),
+                )
+                if brand.startswith(prefix)
+            ),
+            Vendor.UNKNOWN,
+        )
+        if vendor != Vendor.APPLE:
+            return ReadingAdapter(
+                vendor=vendor,
+                index=index,
+                name=brand,
+                registry_id=device.registryID(),
+                source="metal",
+                integrated=device.hasUnifiedMemory(),
+                coherence_facts=device.hasUnifiedMemory(),
+                memory_facts=DeviceMemory(total=device.recommendedMaxWorkingSetSize()),
+                limit_facts=DeviceLimits(
+                    max_threads_per_block=device.maxThreadsPerThreadgroup().width,
+                    shared_memory_per_block=device.maxThreadgroupMemoryLength(),
+                ),
+            )
+        return self._apple(device, index)
+
+    def available(self) -> Availability:
+        if Metal is None:
+            return Availability(available=False, reason="Metal: import unavailable")
+        return availability("Metal", Metal.MTLCreateSystemDefaultDevice)
+
+    def discover(self) -> tuple[ReadingAdapter, ...]:
+        if Metal is None:
+            return ()
+        default = Metal.MTLCreateSystemDefaultDevice()
+        devices = tuple(Metal.MTLCopyAllDevices())
+        if not devices and default is not None:
+            devices = (default,)
+        return tuple(self._device(device, index) for index, device in enumerate(devices))
 
 
 def _integer(value: str | int | None) -> int | None:

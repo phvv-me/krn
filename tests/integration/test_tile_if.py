@@ -62,14 +62,15 @@ def test_an_if_on_a_tile_gives_each_element_the_value_of_its_own_arm_on_every_de
     values = np.random.default_rng(1).uniform(-4, 4, (8, 8)).astype(np.float32)
     values[0, :3] = [np.nan, 0.0, -0.0]
     for device in krn.devices():
-        one, many = np.zeros_like(values), np.zeros_like(values)
-        folded_each[device](values, one)
-        folded_tile[device](values, many)
-        assert np.array_equal(one, many, equal_nan=True), device.target.arch
-        np.testing.assert_allclose(many, expected(values), rtol=1e-6, err_msg=device.target.arch)
+        with device:
+            one, many = np.zeros_like(values), np.zeros_like(values)
+            folded_each(values, one)
+            folded_tile(values, many)
+            assert np.array_equal(one, many, equal_nan=True), device.target.arch
+            np.testing.assert_allclose(many, expected(values), rtol=1e-6, err_msg=device.target.arch)
 
 
 def test_a_store_in_an_arm_of_an_if_on_a_tile_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(CaptureError, match="an `if` on a tile selects values"):
-            stored_in_an_arm[device](np.zeros((8, 8), np.float32), np.zeros((8, 8), np.float32))
+        with device, pytest.raises(CaptureError, match="an `if` on a tile selects values"):
+            stored_in_an_arm(np.zeros((8, 8), np.float32), np.zeros((8, 8), np.float32))

@@ -25,187 +25,187 @@ FLT_MAX = float(np.finfo(np.float32).max)
 
 @kernel
 def fast_sqrt(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.sqrt(x[i])
 
 
 @kernel
 def fast_rsqrt(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.rsqrt(x[i])
 
 
 @kernel
 def fast_recip(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.recip(x[i])
 
 
 @kernel
 def fast_div(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.div(x[i], y[i])
 
 
 @kernel
 def fast_exp(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.exp(x[i])
 
 
 @kernel
 def fast_exp2(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.exp2(x[i])
 
 
 @kernel
 def fast_exp10(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.exp10(x[i])
 
 
 @kernel
 def fast_log(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.log(x[i])
 
 
 @kernel
 def fast_log2(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.log2(x[i])
 
 
 @kernel
 def fast_log10(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.log10(x[i])
 
 
 @kernel
 def fast_sin(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.sin(x[i])
 
 
 @kernel
 def fast_cos(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.cos(x[i])
 
 
 @kernel
 def fast_tan(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.tan(x[i])
 
 
 @kernel
 def fast_tanh(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.tanh(x[i])
 
 
 @kernel
 def fast_pow(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fast.pow(x[i], y[i])
 
 
 @kernel
 def strict_sqrt(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.sqrt(x[i])
 
 
 @kernel
 def strict_rsqrt(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.rsqrt(x[i])
 
 
 @kernel
 def strict_recip(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.recip(x[i])
 
 
 @kernel
 def strict_div(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.div(x[i], y[i])
 
 
 @kernel
 def strict_exp(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.exp(x[i], method="precise")
 
 
 @kernel
 def strict_exp2(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.exp2(x[i])
 
 
 @kernel
 def strict_exp10(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.exp10(x[i])
 
 
 @kernel
 def strict_log(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.log(x[i], method="precise")
 
 
 @kernel
 def strict_log2(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.log2(x[i])
 
 
 @kernel
 def strict_log10(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.log10(x[i])
 
 
 @kernel
 def strict_sin(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.sin(x[i], method="precise")
 
 
 @kernel
 def strict_cos(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.cos(x[i])
 
 
 @kernel
 def strict_tan(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.tan(x[i])
 
 
 @kernel
 def strict_tanh(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.tanh(x[i], method="precise")
 
 
 @kernel
 def strict_pow(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.pow(x[i], y[i])
 
 
 @kernel
 def strict_erf(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = kmath.erf(x[i], method="precise")
 
 
@@ -322,13 +322,14 @@ def same_bits(a: np.ndarray, b: np.ndarray) -> bool:
 def run_or_refuse(kern, device, name: str, *arrays: np.ndarray) -> np.ndarray | None:
     """The float32 result of `kern` on `device`, or None where the target refuses `name` by name, which is asserted to
     name the function and to give its way out."""
-    out = np.zeros_like(arrays[0])
-    try:
-        kern[device](*arrays, out, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return None
-    return out
+    with device:
+        out = np.zeros_like(arrays[0])
+        try:
+            kern(*arrays, out, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return None
+        return out
 
 
 def stated_ulp(name: str, device) -> float | None:

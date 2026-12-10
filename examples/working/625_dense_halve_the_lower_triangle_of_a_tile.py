@@ -17,7 +17,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, Matrix, block, empty_like, kernel
+from krn import Matrix, block, empty_like, kernel
 from krn import types as T
 from krn.la import tril_half_diagonal
 
@@ -25,7 +25,7 @@ log = logging.getLogger("625_dense_halve_the_lower_triangle_of_a_tile")
 
 
 @kernel
-def halve_lower(a: Matrix[T.f32], size: Const[int]) -> Matrix[T.f32]:
+def halve_lower(a, size: int) -> Matrix[T.f32]:
     y = empty_like(a)
     rows, cols = block.tile(size, size)
     y[rows, cols] = tril_half_diagonal(a[rows, cols])

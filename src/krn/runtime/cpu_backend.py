@@ -26,6 +26,7 @@ from ..types.numbers.scalar import Scalar
 from .api import Device, Event, HostArgument, Stream, current_stream, require_byte_range
 from .arguments import CARD_NUMPY, host_element, host_view, numpy_dtype, packed_image, refuse_sub_byte, require_dims
 from .completion import Completion, Joined
+from .cpu_graph import active, refuse_capture
 from .interop import ArrayExport, HostMemory, host_export
 from .permission import Permission, instead_of_sharing, share_reason
 from .storage import TensorStorage
@@ -102,6 +103,11 @@ class CPUStream(Stream):
     def device(self) -> CPUDevice:
         return self._device
 
+    @property
+    def capturing(self) -> bool:
+        recording = active.get()
+        return recording is not None and recording.stream is self
+
     def keep_launch(self, name: str, arguments: tuple[HostArgument, ...], nbytes: int = 0) -> None:
         """Nothing to hold: the launch has read its arguments when it returned."""
 
@@ -121,12 +127,14 @@ class CPUStream(Stream):
                 argument.producer = self
 
     def record(self) -> Event:
+        refuse_capture(self.device, "a marker")
         return CPUEvent(partial(self._expected.settle, self._expected.cover()))
 
     def launched(self) -> Event:
         return self.record()
 
     def wait(self, event: Event) -> None:
+        refuse_capture(self.device, "a wait on an event")
         event.wait()
 
 
@@ -180,6 +188,7 @@ class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage
 
     def _host_export(self) -> ArrayExport:
         """The span this tensor views, after the launch that wrote it has settled, so a view reads the settled bytes."""
+        refuse_capture(self.device, "a host export")
         refuse_sub_byte(self._element, self.device.target.arch, "export")
         if self.producer is not None:
             self.producer.record().wait()
@@ -191,6 +200,7 @@ class CPUTensor[T: Scalar, R: Rank = Rank](HostMemory, HostTensor[T, R, _Storage
     def numpy(self) -> np.ndarray:
         """A copy as a new numpy array in the view's strides, after the launch that wrote the tensor has settled. A
         failure of that launch raises here."""
+        refuse_capture(self.device, "a sync")
         refuse_sub_byte(self._element, self._device.target.arch, "read back")
         if self.producer is not None:
             self.producer.record().wait()
@@ -284,6 +294,7 @@ class CPUDevice(Device):
     ) -> CPUTensor[E, R]:
         """A copy of the span of `array`, which keeps the array's strides, made at once on the host. A sub-byte integer
         or packed float array is copied packed, in its logical order."""
+        refuse_capture(self, "a host upload")
         self.require_current()
         element = host_element(array, self.target.arch, packed)
         if element.sub_byte:
@@ -326,6 +337,7 @@ class CPUDevice(Device):
             return CPUTensor(self, storage, dtype, view)
         if not copy or write:
             raise TargetError("from_dlpack", arch, reason, instead_of_sharing(write))
+        refuse_capture(self, "a copy from DLPack")
         snapshot = np.empty(max(view.span_bytes, 1), np.uint8)
         snapshot[: view.span_bytes] = _span_of(array, view.span_bytes)
         allocation = Allocation(provider=Provider.HOST, pool=self.token, route=Route.DLPACK)
@@ -338,6 +350,7 @@ class CPUDevice(Device):
         """The first `nbytes` bytes of `source` written into `destination` at `destination_offset`, after `after`."""
         if not isinstance(destination, CPUTensor) or not isinstance(source, CPUTensor):
             raise TypeError("a byte copy on the CPU device takes two CPU tensors")
+        refuse_capture(self, "a byte copy")
         require_byte_range(destination.nbytes, source.nbytes, nbytes, destination_offset)
         after.wait()
         destination.storage[destination_offset : destination_offset + nbytes] = source.storage[:nbytes]
@@ -345,6 +358,7 @@ class CPUDevice(Device):
 
     def copy_out(self, destination: np.ndarray, source: Tensor) -> Event:
         """The span of `source` written back over the array `_upload` copied it from, after its producer settles."""
+        refuse_capture(self, "a copy back to host memory")
         self.require_current()
         if not isinstance(source, CPUTensor) or source.device is not self:
             raise TypeError(f"a copy back to host memory takes a CPU tensor, not {type(source).__name__}")

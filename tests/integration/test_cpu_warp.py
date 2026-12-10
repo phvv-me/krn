@@ -39,28 +39,30 @@ def _per_warp(values: np.ndarray, width: int) -> np.ndarray:
 
 def test_xor_one_swaps_each_warps_neighbouring_lanes_on_every_device() -> None:
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = width * 2
-        x = np.arange(BLOCKS * threads, dtype=np.float32)
-        out = np.zeros_like(x)
-        xor_partner[device](x, out, launch=Blocks(BLOCKS, threads=threads))
-        rows = _per_warp(x, width)
-        source = np.arange(width) ^ 1
-        source = np.where(source < width, source, np.arange(width))
-        np.testing.assert_array_equal(out, rows[:, source].reshape(-1), err_msg=str(device.target.arch))
+        with device:
+            width = device.target.warp_size
+            threads = width * 2
+            x = np.arange(BLOCKS * threads, dtype=np.float32)
+            out = np.zeros_like(x)
+            xor_partner(x, out, launch=Blocks(BLOCKS, threads=threads))
+            rows = _per_warp(x, width)
+            source = np.arange(width) ^ 1
+            source = np.where(source < width, source, np.arange(width))
+            np.testing.assert_array_equal(out, rows[:, source].reshape(-1), err_msg=str(device.target.arch))
 
 
 def test_shfl_down_reads_the_next_lane_and_keeps_the_last_lane_on_every_device() -> None:
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = width * 2
-        x = np.arange(BLOCKS * threads, dtype=np.float32)
-        out = np.zeros_like(x)
-        down_by_one[device](x, out, launch=Blocks(BLOCKS, threads=threads))
-        rows = _per_warp(x, width)
-        expected = rows.copy()
-        expected[:, :-1] = rows[:, 1:]
-        np.testing.assert_array_equal(out, expected.reshape(-1), err_msg=str(device.target.arch))
+        with device:
+            width = device.target.warp_size
+            threads = width * 2
+            x = np.arange(BLOCKS * threads, dtype=np.float32)
+            out = np.zeros_like(x)
+            down_by_one(x, out, launch=Blocks(BLOCKS, threads=threads))
+            rows = _per_warp(x, width)
+            expected = rows.copy()
+            expected[:, :-1] = rows[:, 1:]
+            np.testing.assert_array_equal(out, expected.reshape(-1), err_msg=str(device.target.arch))
 
 
 def test_a_warp_sum_gives_each_lane_the_warps_total_on_every_device() -> None:
@@ -68,32 +70,34 @@ def test_a_warp_sum_gives_each_lane_the_warps_total_on_every_device() -> None:
     of 32 lanes to give, and the value each lane would return is its own, which is not the sum of the other targets."""
     rng = np.random.default_rng(9)
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = width * 2
-        x = rng.integers(-1000, 1000, BLOCKS * threads).astype(np.int32)
-        out = np.zeros_like(x)
-        if width == 1:
-            with pytest.raises(TargetError, match=r"warp\.sum") as refused:
-                warp_total[device](x, out, launch=Blocks(BLOCKS, threads=threads))
-            assert "Instead" in str(refused.value), str(refused.value)
-            continue
-        warp_total[device](x, out, launch=Blocks(BLOCKS, threads=threads))
-        totals = _per_warp(x, width).sum(axis=1, dtype=np.int32)
-        expected = np.repeat(totals, width)
-        np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
+        with device:
+            width = device.target.warp_size
+            threads = width * 2
+            x = rng.integers(-1000, 1000, BLOCKS * threads).astype(np.int32)
+            out = np.zeros_like(x)
+            if width == 1:
+                with pytest.raises(TargetError, match=r"warp\.sum") as refused:
+                    warp_total(x, out, launch=Blocks(BLOCKS, threads=threads))
+                assert "Instead" in str(refused.value), str(refused.value)
+                continue
+            warp_total(x, out, launch=Blocks(BLOCKS, threads=threads))
+            totals = _per_warp(x, width).sum(axis=1, dtype=np.int32)
+            expected = np.repeat(totals, width)
+            np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
 
 
 def test_a_warp_vote_reports_any_positive_lane_to_every_lane_on_every_device() -> None:
     for device in krn.devices():
-        width = device.target.warp_size
-        threads = width * 2
-        x = np.full(BLOCKS * threads, -1, np.int32)
-        x[3 * width] = 5
-        out = np.zeros(x.size, np.bool_)
-        any_positive[device](x, out, launch=Blocks(BLOCKS, threads=threads))
-        expected = np.zeros(x.size, np.bool_)
-        expected[3 * width : 4 * width] = True
-        np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
+        with device:
+            width = device.target.warp_size
+            threads = width * 2
+            x = np.full(BLOCKS * threads, -1, np.int32)
+            x[3 * width] = 5
+            out = np.zeros(x.size, np.bool_)
+            any_positive(x, out, launch=Blocks(BLOCKS, threads=threads))
+            expected = np.zeros(x.size, np.bool_)
+            expected[3 * width : 4 * width] = True
+            np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
 
 
 @kernel
@@ -110,6 +114,6 @@ def test_a_vote_under_an_explicit_member_mask_is_refused_by_name_on_a_one_lane_w
     if not cpu:
         pytest.skip("no listed device has a one-lane warp")
     x = np.arange(16, dtype=np.int32) - 4
-    with pytest.raises(TargetError, match="partial member mask") as refused:
-        vote_under_member_mask[cpu[0]](x, np.zeros(x.size, np.bool_), launch=Blocks(1, threads=x.size))
+    with cpu[0], pytest.raises(TargetError, match="partial member mask") as refused:
+        vote_under_member_mask(x, np.zeros(x.size, np.bool_), launch=Blocks(1, threads=x.size))
     assert "Instead" in str(refused.value), str(refused.value)

@@ -1,9 +1,13 @@
+operation = "Thread cooperation"
+native_only = true
+fixed_size = "small"
 # Correctness folder C1 (segments): the warp shuffles inside every sub-warp segment of 2, 4, 8, 16 and 32 lanes, over 2048
 # threads (64 warps). Each thread's input is its own code from kbench's `codes` distribution (0 to 2047, distinct), so a
 # misrouted lane returns another thread's code and the check sees it. Per width: the source read (lane from the thread's
 # value), then the xor masks, the up deltas and the down deltas 0 to 31, against the closed form in common.py.
 # A per-lane lane mask is NOT here (its wrong result is an integration case, tests/integration/test_segment_lane_masks.py).
-title = "Warp shuffles inside every sub-warp segment, every mask and delta, against the closed form"
+decade_axes = ["threads"]
+title = "Segmented warp shuffles"
 topics = ["collectives", "partial masks", "segments", "shuffles", "exhaustive"]
 seed = 20261113
 

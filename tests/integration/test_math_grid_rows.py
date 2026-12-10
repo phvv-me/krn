@@ -33,7 +33,7 @@ NO_FLOAT64 = "64-bit float"
 @kernel
 def directed[F: T.fp](a: Vector[F], b: Vector[F], c: Vector[F], out: Matrix[F]) -> None:
     """Row k of `out` is the function `DIRECTED[k]` of the operands."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[0, i] = math.add(a[i], b[i], T.rd)
         out[1, i] = math.add(a[i], b[i], T.ru)
         out[2, i] = math.add(a[i], b[i], T.rz)
@@ -59,26 +59,26 @@ def directed[F: T.fp](a: Vector[F], b: Vector[F], c: Vector[F], out: Matrix[F]) 
 
 @kernel
 def neighbors[H: T.fp](x: Vector[H], y: Vector[H], after: Vector[H], gap: Vector[H]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         after[i] = math.nextafter(x[i], y[i])
         gap[i] = math.spacing(x[i])
 
 
 @kernel
 def fused[H: T.fp](a: Vector[H], b: Vector[H], c: Vector[H], out: Vector[H]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fma(a[i], b[i], c[i])
 
 
 @kernel
 def scaled[H: T.fp](x: Vector[H], n: Vector[T.i32], out: Vector[H]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.ldexp(x[i], n[i])
 
 
 @kernel
 def ten(x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp10(x[i])
 
 
@@ -177,16 +177,17 @@ def test_a_directed_result_is_the_grid_value_on_its_side_of_the_exact_one(name: 
     first, second, third = operands(grid, 150)
     wants = [wanted(name, *row) for row in zip(first, second, third, strict=True)]
     for device in krn.devices():
-        out = np.zeros((len(DIRECTED), first.size), grid)
-        if Feature.FLOAT64 not in device.target.features:
-            with pytest.raises(TargetError, match=NO_FLOAT64):
-                directed[device](first, second, third, out)
-            continue
-        directed[device](first, second, third, out)
-        got = out[DIRECTED.index(name)]
-        wrong = mismatches(device, got, wants, count=first.size)
-        shown = [(first[i], second[i], third[i], got[i], wants[i]) for i in wrong[:3]]
-        assert not wrong, (device.target.arch, name, shown)
+        with device:
+            out = np.zeros((len(DIRECTED), first.size), grid)
+            if Feature.FLOAT64 not in device.target.features:
+                with pytest.raises(TargetError, match=NO_FLOAT64):
+                    directed(first, second, third, out)
+                continue
+            directed(first, second, third, out)
+            got = out[DIRECTED.index(name)]
+            wrong = mismatches(device, got, wants, count=first.size)
+            shown = [(first[i], second[i], third[i], got[i], wants[i]) for i in wrong[:3]]
+            assert not wrong, (device.target.arch, name, shown)
 
 
 @pytest.mark.parametrize("grid", HALVES, ids=["f16", "bf16"])
@@ -194,12 +195,13 @@ def test_a_directed_operation_of_halves_is_the_grid_value_on_its_side_on_every_d
     first, second, third = operands(grid, 60)
     wants = {name: [wanted(name, *row) for row in zip(first, second, third, strict=True)] for name in DIRECTED}
     for device in krn.devices():
-        out = np.zeros((len(DIRECTED), first.size), grid)
-        directed[device](first, second, third, out)
-        for row, name in enumerate(DIRECTED):
-            wrong = mismatches(device, out[row], wants[name], count=first.size)
-            shown = [(first[i], second[i], third[i], out[row][i], wants[name][i]) for i in wrong[:3]]
-            assert not wrong, (device.target.arch, name, shown)
+        with device:
+            out = np.zeros((len(DIRECTED), first.size), grid)
+            directed(first, second, third, out)
+            for row, name in enumerate(DIRECTED):
+                wrong = mismatches(device, out[row], wants[name], count=first.size)
+                shown = [(first[i], second[i], third[i], out[row][i], wants[name][i]) for i in wrong[:3]]
+                assert not wrong, (device.target.arch, name, shown)
 
 
 @pytest.mark.parametrize("grid", HALVES, ids=["f16", "bf16"])
@@ -214,11 +216,16 @@ def test_the_next_value_and_the_spacing_of_a_half_are_on_its_own_grid_on_every_d
         wants = {"nextafter": [following(*pair) for pair in zip(here, there, strict=True)]}
         wants["spacing"] = [gap_of(value) for value in here]
     for device in krn.devices():
-        got = {"nextafter": np.zeros_like(here), "spacing": np.zeros_like(here)}
-        neighbors[device](here, there, got["nextafter"], got["spacing"])
-        for name, values in wants.items():
-            wrong = mismatches(device, got[name], values)
-            assert not wrong, (device.target.arch, name, [(here[i], there[i], got[name][i], values[i]) for i in wrong])
+        with device:
+            got = {"nextafter": np.zeros_like(here), "spacing": np.zeros_like(here)}
+            neighbors(here, there, got["nextafter"], got["spacing"])
+            for name, values in wants.items():
+                wrong = mismatches(device, got[name], values)
+                assert not wrong, (
+                    device.target.arch,
+                    name,
+                    [(here[i], there[i], got[name][i], values[i]) for i in wrong],
+                )
 
 
 @pytest.mark.parametrize("grid", HALVES, ids=["f16", "bf16"])
@@ -237,10 +244,11 @@ def test_a_fused_product_of_halves_rounds_the_exact_value_once_or_is_refused_by_
         exact = Fraction(x) * Fraction(y) + Fraction(z)
         wants.append(placed(zero_of((x * y, z), "up"), grid) if exact == 0 else nearest(exact, grid))
     for device in krn.devices():
-        out = np.zeros_like(first)
-        fused[device](first, second, third, out)
-        wrong = mismatches(device, out, wants)
-        assert not wrong, (device.target.arch, [(first[i], second[i], third[i], out[i], wants[i]) for i in wrong])
+        with device:
+            out = np.zeros_like(first)
+            fused(first, second, third, out)
+            wrong = mismatches(device, out, wants)
+            assert not wrong, (device.target.arch, [(first[i], second[i], third[i], out[i], wants[i]) for i in wrong])
 
 
 @pytest.mark.parametrize("grid", HALVES, ids=["f16", "bf16"])
@@ -254,10 +262,11 @@ def test_a_half_scaled_by_a_power_of_two_rounds_once_on_every_device(grid: Grid)
         for value, power in zip(values, powers, strict=True)
     ]
     for device in krn.devices():
-        out = np.zeros_like(values)
-        scaled[device](values, powers, out)
-        wrong = mismatches(device, out, wants)
-        assert not wrong, (device.target.arch, [(values[i], powers[i], out[i], wants[i]) for i in wrong])
+        with device:
+            out = np.zeros_like(values)
+            scaled(values, powers, out)
+            wrong = mismatches(device, out, wants)
+            assert not wrong, (device.target.arch, [(values[i], powers[i], out[i], wants[i]) for i in wrong])
 
 
 def test_the_float64_power_of_ten_is_within_two_last_places_where_the_target_has_one() -> None:
@@ -267,11 +276,16 @@ def test_the_float64_power_of_ten_is_within_two_last_places_where_the_target_has
         [float(Fraction(10) ** int(e)) if exact else 10.0**e for e, exact in zip(exponents, whole, strict=True)]
     )
     for device in krn.devices():
-        out = np.zeros_like(exponents)
-        if Feature.FLOAT64 not in device.target.features:
-            with pytest.raises(TargetError, match=NO_FLOAT64):
-                ten[device](exponents, out)
-            continue
-        ten[device](exponents, out)
-        worst = int(np.argmax(np.abs(out - want) / np.spacing(want)))
-        assert (np.abs(out - want) <= 2 * np.spacing(want)).all(), (device.target.arch, exponents[worst], out[worst])
+        with device:
+            out = np.zeros_like(exponents)
+            if Feature.FLOAT64 not in device.target.features:
+                with pytest.raises(TargetError, match=NO_FLOAT64):
+                    ten(exponents, out)
+                continue
+            ten(exponents, out)
+            worst = int(np.argmax(np.abs(out - want) / np.spacing(want)))
+            assert (np.abs(out - want) <= 2 * np.spacing(want)).all(), (
+                device.target.arch,
+                exponents[worst],
+                out[worst],
+            )

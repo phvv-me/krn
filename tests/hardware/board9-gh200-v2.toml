@@ -1,0 +1,731 @@
+# Board 9's second part on the whole GH200: the folders the first part left unfinished, one resumable session a
+# job, so a job resubmitted with --only continues (roadmap/05-profiling/board-campaigns.md#board-9).
+name = "krn-board9-gh200-v2"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-100"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_016_matmul_with_transposed_a tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_026_gelu tests/bench/L1_086_conv_depthwise_separable2d --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:100' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-101"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_087_conv_pointwise2d tests/bench/L1_088_mingpt_new_gelu tests/bench/L1_089_cumsum tests/bench/L1_097_scaled_dot_product_attention --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:101' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-102"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_054_conv3d_square_input_square_kernel) or (L1_055_conv2d_asymmetric_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:102' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-103"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_056_conv2d_asymmetric_input_asymmetric_kernel) or (L1_057_conv_transpose2d_square_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:103' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-104"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_058_conv_transpose3d_asymmetric_input_asymmetric_kernel) or (L1_059_conv3d_asymmetric_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:104' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-105"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_060_conv3d_square_input_asymmetric_kernel) or (L1_061_conv_transpose3d_square_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:105' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-106"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_062_conv2d_square_input_asymmetric_kernel) or (L1_063_conv2d_square_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:106' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-107"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_064_conv_transpose1d) or (L1_065_conv_transpose2d_square_input_asymmetric_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:107' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-108"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_066_conv3d_asymmetric_input_asymmetric_kernel) or (L1_067_conv1d)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:108' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-109"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_068_conv_transpose3d_square_input_asymmetric_kernel) or (L1_069_conv_transpose2d_asymmetric_input_asymmetric_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:109' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-110"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_070_conv_transpose3d_asymmetric_input_square_kernel) or (L1_071_conv_transpose2d_asymmetric_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:110' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-111"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_074_conv_transpose1d_dilated) or (L1_078_conv_transpose2d_asymmetric_input_asymmetric_kernel_padded)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:111' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-112"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_080_conv2d_square_input_asymmetric_kernel_dilated_padded) or (L1_050_conv2d_square_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:112' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-113"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped) or (L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:113' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-114"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated) or (L1_076_conv1d_dilated_strided)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:114' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-115"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided) or (L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:115' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-116"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided) or (L1_082_conv_depthwise2d_square_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:116' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-117"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_083_conv_depthwise2d_square_input_asymmetric_kernel) or (L1_084_conv_depthwise2d_asymmetric_input_square_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:117' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-118"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution -k "(L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:118' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-119"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_loss --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:119' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-120"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "(L1_002_standard_matmul) or (L1_003_batched_matmul)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:120' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-121"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "(L1_004_matrix_vector_matmul) or (L1_005_matrix_scalar)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:121' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-122"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "(L1_006_matmul_large_k) or (L1_007_matmul_small_k)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:122' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-123"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "(L1_008_matmul_irregular_shapes) or (L1_009_tall_skinny_matmul)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:123' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-124"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "(L1_010_3d_tensor_matrix_matmul) or (L1_011_4d_tensor_matrix_matmul)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:124' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-125"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "(L1_012_matmul_with_diagonal) or (L1_013_matmul_symmetric)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:125' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-126"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul -k "(L1_014_matmul_upper_triangular) or (L1_015_matmul_lower_triangular)" --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:126' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-127"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:127' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-128"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_pooling --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:128' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-129"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_reduction tests/bench/L1_scan tests/bench/M1_async_copy_pipeline --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:129' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-130"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/S3_matmul_2_4 tests/bench/U1_utf8_two_byte_rows --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:130' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-131"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/attention_block --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:131' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-132"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/axis_operations --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:132' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-133"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/flash_attention --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:133' '''
+
+# N3 again in the first part's session 13, whose 10**5 and 10**6 rows failed on grid y before the grid fold.
+[[jobs]]
+name = "krn-board9-gh200-v2-krn-n3"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-krn"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-krn && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/N3_reduction_repeatability --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json evidence/bench/board9/gh200-krn/ --bench-session board9:krn:1:13' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-134"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_001_square_matmul --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:134' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-135"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_016_matmul_with_transposed_a --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:135' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-136"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/E_functions -k "(E1_acos) or (E1_asin) or (E1_atan) or (E1_cos and not E1_cosh)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:136' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-137"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/E_functions -k "(E1_cosh) or (E1_erf) or (E1_exp and not E1_exp2 and not E1_expm1) or (E1_exp2)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:137' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-138"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/E_functions -k "(E1_expm1) or (E1_floor) or (E1_log and not E1_log1p and not E1_log2) or (E1_log1p)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:138' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-139"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/E_functions -k "(E1_log2) or (E1_sin and not E1_sinh) or (E1_sinh) or (E1_sqrt)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:139' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-140"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/E_functions -k "(E1_tan) or (E2_digamma) or (E2_erfc) or (E2_erfinv)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:140' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-141"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/E_functions -k "(E2_expit) or (E2_gamma and not E2_gammaln) or (E2_gammaln) or (E2_i0 and not E2_i0e)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:141' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-142"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/E_functions -k "(E2_i0e) or (E2_i1) or (E2_j0) or (E2_j1)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:142' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-143"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/E_functions -k "(E2_ndtr)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:143' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-144"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_activations -k "(L1_019_relu) or (L1_020_leaky_relu) or (L1_021_sigmoid) or (L1_022_tanh)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:144' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-145"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_activations -k "(L1_025_swish) or (L1_027_selu) or (L1_028_hard_sigmoid) or (L1_029_softplus)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:145' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-146"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_activations -k "(L1_030_softsign) or (L1_031_elu) or (L1_032_hardtanh)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:146' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-147"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_reduction -k "(L1_048_mean_reduction) or (L1_049_max_reduction_over_a_dimension) or (L1_051_argmax_over_a_dimension) or (L1_052_argmin_over_a_dimension)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:147' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-148"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_reduction -k "(L1_053_min_reduction_over_a_dimension)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:148' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-149"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_normalization -k "(L1_033_batch_norm) or (L1_034_instance_norm)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:149' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-150"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_normalization -k "(L1_035_group_norm) or (L1_036_rms_norm)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:150' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-151"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_normalization -k "(L1_037_frobenius_norm) or (L1_038_l1_norm)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:151' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-152"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_normalization -k "(L1_039_l2_norm)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:152' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-153"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_002_standard_matmul)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:153' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-154"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_003_batched_matmul)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:154' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-155"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_004_matrix_vector_matmul)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:155' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-156"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_005_matrix_scalar)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:156' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-157"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_006_matmul_large_k)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:157' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-158"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_007_matmul_small_k)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:158' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-159"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_008_matmul_irregular_shapes)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:159' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-160"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_009_tall_skinny_matmul)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:160' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-161"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_010_3d_tensor_matrix_matmul)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:161' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-162"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_011_4d_tensor_matrix_matmul)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:162' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-163"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_012_matmul_with_diagonal)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:163' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-164"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_013_matmul_symmetric)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:164' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-165"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_014_matmul_upper_triangular)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:165' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-166"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_matmul -k "(L1_015_matmul_lower_triangular)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:166' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-167"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_scan --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:167' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-168"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/flash_attention -k "(flash_prefill)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:168' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-169"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/flash_attention -k "(flash_decode)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:169' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-170"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_097_scaled_dot_product_attention tests/bench/L1_024_log_softmax --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:170' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-171"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_086_conv_depthwise_separable2d --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:171' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-172"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_087_conv_pointwise2d --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:172' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-173"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_054_conv3d_square_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:173' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-174"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_055_conv2d_asymmetric_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:174' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-175"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_056_conv2d_asymmetric_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:175' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-176"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_057_conv_transpose2d_square_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:176' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-177"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_058_conv_transpose3d_asymmetric_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:177' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-178"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_059_conv3d_asymmetric_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:178' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-179"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_060_conv3d_square_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:179' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-180"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_061_conv_transpose3d_square_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:180' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-181"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_062_conv2d_square_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:181' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-182"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_063_conv2d_square_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:182' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-183"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_064_conv_transpose1d)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:183' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-184"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_065_conv_transpose2d_square_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:184' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-185"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_066_conv3d_asymmetric_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:185' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-186"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_067_conv1d)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:186' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-187"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_068_conv_transpose3d_square_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:187' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-188"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_069_conv_transpose2d_asymmetric_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:188' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-189"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_070_conv_transpose3d_asymmetric_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:189' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-190"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_071_conv_transpose2d_asymmetric_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:190' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-191"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_074_conv_transpose1d_dilated)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:191' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-192"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_078_conv_transpose2d_asymmetric_input_asymmetric_kernel_padded)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:192' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-193"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_080_conv2d_square_input_asymmetric_kernel_dilated_padded)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:193' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-194"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_050_conv2d_square_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:194' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-195"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:195' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-196"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:196' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-197"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:197' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-198"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_076_conv1d_dilated_strided)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:198' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-199"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:199' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-200"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:200' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-201"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:201' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-202"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_082_conv_depthwise2d_square_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:202' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-203"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_083_conv_depthwise2d_square_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:203' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-204"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_084_conv_depthwise2d_asymmetric_input_square_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:204' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-205"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_convolution -k "(L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:205' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-206"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_loss -k "(L1_094_mse_loss) or (L1_095_cross_entropy_loss) or (L1_096_huber_loss) or (L1_098_kl_div_loss)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:206' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-207"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_loss -k "(L1_099_triplet_margin_loss) or (L1_100_hinge_loss)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:207' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-208"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_pooling -k "(L1_041_max_pooling_1d) or (L1_042_max_pooling_2d)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:208' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-209"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_pooling -k "(L1_043_max_pooling_3d) or (L1_044_average_pooling_1d)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:209' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-210"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_pooling -k "(L1_045_average_pooling_2d) or (L1_046_average_pooling_3d)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:210' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-211"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/U1_utf8_two_byte_rows --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:211' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-212"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/attention_block -k "(projected_prefill)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:212' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-213"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/attention_block -k "(projected_causal_prefill)" --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:213' '''
+
+# axis_operations has no competitor version, so its bench shards (214 to 216) collected nothing and are gone: 215 exited
+# 5, 214 and 216 were cancelled in the queue.
+
+# The tuning cells part 1 left at `timeout` and Pallas's fixed layer norm, with this part's first-call bound, or
+# 1,200 s for Triton's 120 configurations a key.
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-300"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_089_cumsum --bench-languages triton_autotune,helion_autotune --timeout 1500 -q -W ignore --bench-resume --bench-compile-seconds 1200 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:300' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-301"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_040_layernorm tests/bench/C3_grid_sync --bench-languages pallas,helion,helion_autotune --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:301' '''
+
+# The languages two part-1 shards never reached before their limit: Torch, torch.compile and Triton in H2_hash,
+# and Warp in L1_089_cumsum.
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-302"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/H2_hash --bench-languages torch,torch_compile,triton --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:302' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-303"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_089_cumsum --bench-languages warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:303' '''

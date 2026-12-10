@@ -15,6 +15,7 @@ Gate: One portable host surface: devices, memory, launches and returned arrays b
 10. [Examples](examples-m-runtime.md)
 11. [Milestone review](#review-m-runtime)
 12. [Launch overhead: the host path of one launch](launch-overhead.md)
+13. [Grace Hopper capabilities and offloaded workloads](superchip.md)
 
 ## [ ] Milestone review {#review-m-runtime .review}
 Gate: Verify correctness and compilation first; optional basic timing is not profiler-backed optimization evidence, which is qualified separately in M3.

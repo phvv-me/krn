@@ -29,7 +29,7 @@ BOUND = COLS - 1  # float32 spacings, the textbook bound for an 11-term recursiv
 
 
 @kernel
-def row_sum(x: T.mf32, out: T.mf32) -> None:
+def row_sum(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -37,7 +37,7 @@ def row_sum(x: T.mf32, out: T.mf32) -> None:
 
 
 @kernel
-def row_mean(x: T.mf32, out: T.mf32) -> None:
+def row_mean(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].mean(axis=1, keepdims=True)
@@ -70,18 +70,19 @@ def main() -> None:
 
 
 def check(device: krn.host.Device, x: np.ndarray, sums: list[Fraction], means: list[Fraction]) -> None:
-    level = f"[device {device.target.arch}]"
-    total = np.zeros((ROWS, 1), np.float32)
-    row_sum[device](x, total)
-    worst_sum = max(ulps(total.ravel(), sums))
-    assert worst_sum <= BOUND, f"row sum is {worst_sum:.2f} spacings from exact, above {BOUND}"
-    log.info("%s row sums: worst %.2f float32 spacings from the exact sum, bound %d", level, worst_sum, BOUND)
+    with device:
+        level = f"[device {device.target.arch}]"
+        total = np.zeros((ROWS, 1), np.float32)
+        row_sum(x, total)
+        worst_sum = max(ulps(total.ravel(), sums))
+        assert worst_sum <= BOUND, f"row sum is {worst_sum:.2f} spacings from exact, above {BOUND}"
+        log.info("%s row sums: worst %.2f float32 spacings from the exact sum, bound %d", level, worst_sum, BOUND)
 
-    mean = np.zeros((ROWS, 1), np.float32)
-    row_mean[device](x, mean)
-    worst_mean = max(ulps(mean.ravel(), means))
-    assert worst_mean <= BOUND, f"row mean is {worst_mean:.2f} spacings from exact, above {BOUND}"
-    log.info("%s row means: worst %.2f float32 spacings from the exact mean, bound %d", level, worst_mean, BOUND)
+        mean = np.zeros((ROWS, 1), np.float32)
+        row_mean(x, mean)
+        worst_mean = max(ulps(mean.ravel(), means))
+        assert worst_mean <= BOUND, f"row mean is {worst_mean:.2f} spacings from exact, above {BOUND}"
+        log.info("%s row means: worst %.2f float32 spacings from the exact mean, bound %d", level, worst_mean, BOUND)
 
 
 if __name__ == "__main__":

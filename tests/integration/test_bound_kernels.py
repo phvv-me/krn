@@ -10,7 +10,7 @@ class Scale:
 
     @kernel
     def apply(self, x: Vector[T.f32], out: Vector[T.f32]) -> None:
-        for i in items(out.shape[0]):
+        for i in items(out):
             out[i] = x[i] * self.factor
 
 

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Const, Feature, Matrix, Vector, block, empty, kernel
+from krn import Feature, Matrix, Vector, block, empty, kernel
 from krn import types as T
 from krn.errors import TargetError
 from krn.la import matmul, matvec, vecdot, vecmat
@@ -12,7 +12,7 @@ SHAPES = ((5, 7, 6), (16, 9, 24))
 
 
 @kernel
-def matmul_each(a: Matrix[T.f32], b: Matrix[T.f32], m: Const[int], n: Const[int], k: Const[int]) -> Matrix[T.f32]:
+def matmul_each(a: Matrix[T.f32], b: Matrix[T.f32], m: int, n: int, k: int) -> Matrix[T.f32]:
     c = empty((a.shape[0], b.shape[1]), dtype=a.dtype)
     rows, cols = block.tile(m, n)
     c[rows, cols] = matmul(a[rows, slice(0, k)], b[slice(0, k), cols])
@@ -20,7 +20,7 @@ def matmul_each(a: Matrix[T.f32], b: Matrix[T.f32], m: Const[int], n: Const[int]
 
 
 @kernel
-def matvec_each[F: fp](a: Matrix[F], x: Vector[F], m: Const[int], n: Const[int]) -> Vector[F]:
+def matvec_each[F: fp](a: Matrix[F], x: Vector[F], m: int, n: int) -> Vector[F]:
     y = empty((a.shape[0],), dtype=a.dtype)
     rows, cols = block.tile(m, n)
     y[rows] = matvec(a[rows, cols], x[cols])
@@ -28,7 +28,7 @@ def matvec_each[F: fp](a: Matrix[F], x: Vector[F], m: Const[int], n: Const[int])
 
 
 @kernel
-def vecmat_each[F: fp](x: Vector[F], a: Matrix[F], m: Const[int], n: Const[int]) -> Vector[F]:
+def vecmat_each[F: fp](x: Vector[F], a: Matrix[F], m: int, n: int) -> Vector[F]:
     y = empty((a.shape[1],), dtype=a.dtype)
     cols = block.tile(n)
     y[cols] = vecmat(x[slice(0, m)], a[slice(0, m), cols])
@@ -36,7 +36,7 @@ def vecmat_each[F: fp](x: Vector[F], a: Matrix[F], m: Const[int], n: Const[int])
 
 
 @kernel
-def vecdot_each[F: fp](a: Matrix[F], b: Matrix[F], m: Const[int], n: Const[int]) -> Vector[F]:
+def vecdot_each[F: fp](a: Matrix[F], b: Matrix[F], m: int, n: int) -> Vector[F]:
     y = empty((a.shape[0],), dtype=a.dtype)
     rows, cols = block.tile(m, n)
     y[rows] = vecdot(a[rows, cols], b[rows, cols])
@@ -46,11 +46,12 @@ def vecdot_each[F: fp](a: Matrix[F], b: Matrix[F], m: Const[int], n: Const[int])
 def run(device, kernel_fn, name: str, *args) -> np.ndarray | None:
     """The kernel's result on the device, or None when the target refuses `name` by name, which is checked to name the
     feature and its way out. No numeric result is claimed for a refused name."""
-    try:
-        return kernel_fn[device](*args).numpy()
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return None
+    with device:
+        try:
+            return kernel_fn(*args).numpy()
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return None
 
 
 def within_dot(actual: np.ndarray, reference: np.ndarray, absolute: np.ndarray, inner: int, dtype, label: str) -> None:
@@ -122,9 +123,10 @@ def test_float64_is_refused_by_name_where_the_target_lacks_it() -> None:
         (vecdot_each, (square, square, 4, 4)),
     )
     for device in krn.devices():
-        if Feature.FLOAT64 in device.target.features:
-            continue
-        for kernel_fn, args in cases:
-            with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
-                kernel_fn[device](*args)
-            assert "Instead:" in str(refused.value), str(refused.value)
+        with device:
+            if Feature.FLOAT64 in device.target.features:
+                continue
+            for kernel_fn, args in cases:
+                with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
+                    kernel_fn(*args)
+                assert "Instead:" in str(refused.value), str(refused.value)

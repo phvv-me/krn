@@ -1,5 +1,6 @@
 from ....compiler.dtypes import Dtype, Kind
 from ....errors import Span
+from ...dataclass import node
 from ...nvvm.dialect import Dialect
 from ...nvvm.llvm_type import ScalarType
 from ...nvvm.memory import GLOBAL_SPACE, SHARED_SPACE
@@ -10,11 +11,11 @@ SIMDGROUP_BLOCK = "apple.simdgroup_matrix"
 BLOCK_ELEMENTS = 64
 
 
+@node
 class Types:
     """The LLVM spelling of the IL's types on one dialect."""
 
-    def __init__(self, dialect: Dialect) -> None:
-        self.dialect = dialect
+    dialect: Dialect
 
     def space(self, space: Space) -> int:
         """The address space number of a memory space: the dialect numbers its own local and constant memory."""

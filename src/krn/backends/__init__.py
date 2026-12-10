@@ -55,7 +55,7 @@ class Route:
         return frozenset(target.dialect for target in self.backend.targets())
 
     def admits(self, target: Target) -> bool:
-        return self.backend.may_admit(target) and target in self.backend.targets()
+        return self.backend.admits(target)
 
     def available(self) -> bool:
         """Whether this machine can run the route's backend now, which `choose` does not ask."""

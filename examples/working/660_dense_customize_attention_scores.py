@@ -59,13 +59,13 @@ def same_document(row: T.i64, key: T.i64, documents):
 
 @kernel
 def attention(
-    q: Matrix[T.f32],
-    k: Matrix[T.f32],
-    v: Matrix[T.f32],
+    q,
+    k,
+    v,
     scale: T.f32,
     score_mod: Kernel[[T.f32, T.i64, T.i64], T.f32],
     mask_mod: Kernel[[T.i64, T.i64], T.u1],
-    out: Matrix[T.f32],
+    out,
 ) -> None:
     dims = T.i64(q.shape[1])
     for row in items(q.shape[0]):

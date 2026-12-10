@@ -10,25 +10,25 @@ from krn.facts.targets import AMD, CPU, NV, Apple, Intel, Target, all_targets
 
 @kernel
 def exp_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp(x[i])
 
 
 @kernel
 def sqrt_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i])
 
 
 @kernel
 def sqrt_f64(x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i])
 
 
 @kernel
 def fma_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.fma(x[i], x[i], x[i])
 
 

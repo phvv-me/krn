@@ -9,55 +9,55 @@ MASK32 = 0xFFFFFFFF
 
 @kernel
 def hadd_each(x: Vector[T.i32], y: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.hadd(x[i], y[i])
 
 
 @kernel
 def uhadd_each(x: Vector[T.u32], y: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.uhadd(x[i], y[i])
 
 
 @kernel
 def mul24_each(x: Vector[T.i32], y: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.mul24(x[i], y[i])
 
 
 @kernel
 def mulhi_each(x: Vector[T.i32], y: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.mulhi(x[i], y[i])
 
 
 @kernel
 def umulhi_each(x: Vector[T.u32], y: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.umulhi(x[i], y[i])
 
 
 @kernel
 def mul64hi_each(x: Vector[T.i64], y: Vector[T.i64], out: Vector[T.i64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.mul64hi(x[i], y[i])
 
 
 @kernel
 def umul64hi_each(x: Vector[T.u64], y: Vector[T.u64], out: Vector[T.u64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.umul64hi(x[i], y[i])
 
 
 @kernel
 def vsads_each(a: Vector[T.i32], b: Vector[T.i32], c: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.vsads(a[i], b[i], c[i])
 
 
 @kernel
 def vsadu_each(a: Vector[T.u32], b: Vector[T.u32], c: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.vsadu(a[i], b[i], c[i])
 
 
@@ -97,12 +97,13 @@ def test_halving_adds_match_exact_integers_on_every_device() -> None:
     want_signed = np.array([(int(a) + int(b)) >> 1 for a, b in zip(x, y, strict=True)], np.int64).astype(np.int32)
     want_unsigned = np.array([(int(a) + int(b)) >> 1 for a, b in zip(ux, uy, strict=True)], np.int64).astype(np.uint32)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        hadd_each[device](x, y, out, launch=Items(x.size))
-        assert np.array_equal(out, want_signed), ("hadd", device)
-        out = np.zeros_like(ux)
-        uhadd_each[device](ux, uy, out, launch=Items(ux.size))
-        assert np.array_equal(out, want_unsigned), ("uhadd", device)
+        with device:
+            out = np.zeros_like(x)
+            hadd_each(x, y, out, launch=Items(x.size))
+            assert np.array_equal(out, want_signed), ("hadd", device)
+            out = np.zeros_like(ux)
+            uhadd_each(ux, uy, out, launch=Items(ux.size))
+            assert np.array_equal(out, want_unsigned), ("uhadd", device)
 
 
 def test_low_and_high_products_match_exact_integers_on_every_device() -> None:
@@ -123,21 +124,22 @@ def test_low_and_high_products_match_exact_integers_on_every_device() -> None:
     want_mul64hi = np.array([(int(a) * int(b)) >> 64 for a, b in zip(x64, y64, strict=True)], np.int64)
     want_umul64hi = np.array([(int(a) * int(b)) >> 64 for a, b in zip(ux64, uy64, strict=True)], np.uint64)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        mul24_each[device](x, y, out, launch=Items(x.size))
-        assert np.array_equal(out, want_mul24), ("mul24", device)
-        out = np.zeros_like(x)
-        mulhi_each[device](x, y, out, launch=Items(x.size))
-        assert np.array_equal(out, want_mulhi), ("mulhi", device)
-        out = np.zeros_like(ux)
-        umulhi_each[device](ux, uy, out, launch=Items(ux.size))
-        assert np.array_equal(out, want_umulhi), ("umulhi", device)
-        out = np.zeros_like(x64)
-        mul64hi_each[device](x64, y64, out, launch=Items(x64.size))
-        assert np.array_equal(out, want_mul64hi), ("mul64hi", device)
-        out = np.zeros_like(ux64)
-        umul64hi_each[device](ux64, uy64, out, launch=Items(ux64.size))
-        assert np.array_equal(out, want_umul64hi), ("umul64hi", device)
+        with device:
+            out = np.zeros_like(x)
+            mul24_each(x, y, out, launch=Items(x.size))
+            assert np.array_equal(out, want_mul24), ("mul24", device)
+            out = np.zeros_like(x)
+            mulhi_each(x, y, out, launch=Items(x.size))
+            assert np.array_equal(out, want_mulhi), ("mulhi", device)
+            out = np.zeros_like(ux)
+            umulhi_each(ux, uy, out, launch=Items(ux.size))
+            assert np.array_equal(out, want_umulhi), ("umulhi", device)
+            out = np.zeros_like(x64)
+            mul64hi_each(x64, y64, out, launch=Items(x64.size))
+            assert np.array_equal(out, want_mul64hi), ("mul64hi", device)
+            out = np.zeros_like(ux64)
+            umul64hi_each(ux64, uy64, out, launch=Items(ux64.size))
+            assert np.array_equal(out, want_umul64hi), ("umul64hi", device)
 
 
 def test_byte_absolute_difference_sums_match_exact_integers_on_every_device() -> None:
@@ -164,9 +166,10 @@ def test_byte_absolute_difference_sums_match_exact_integers_on_every_device() ->
         np.uint32,
     )
     for device in krn.devices():
-        out = np.zeros_like(a)
-        vsads_each[device](a, b, c, out, launch=Items(a.size))
-        assert np.array_equal(out, want_s), ("vsads", device)
-        out = np.zeros_like(ua)
-        vsadu_each[device](ua, ub, uc, out, launch=Items(ua.size))
-        assert np.array_equal(out, want_u), ("vsadu", device)
+        with device:
+            out = np.zeros_like(a)
+            vsads_each(a, b, c, out, launch=Items(a.size))
+            assert np.array_equal(out, want_s), ("vsads", device)
+            out = np.zeros_like(ua)
+            vsadu_each(ua, ub, uc, out, launch=Items(ua.size))
+            assert np.array_equal(out, want_u), ("vsadu", device)

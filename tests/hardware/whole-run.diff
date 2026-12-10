@@ -1,0 +1,21 @@
+# Candidate A for the chunks of a large launch on a CPU (2026-12-08, unmeasured, not listed): the run of a thread
+# is rounded up, so a launch has at most 4 blocks a worker and each is a chunk. Measured against near-chunks.diff by
+# checks-1208-chunk-rounding-gh200-mig.toml; roadmap/05-profiling/board-campaigns.md#board-19.
+diff -ruN a/src/krn/compiler/plan.py b/src/krn/compiler/plan.py
+--- a/src/krn/compiler/plan.py	2026-12-08 16:16:12
++++ b/src/krn/compiler/plan.py	2026-12-08 16:16:20
+@@ -88,10 +88,11 @@
+ 
+     A run walks at least `SHORTEST_RUN` elements, so an item that walks many has runs down to one item. A kernel that
+     can fail keeps 256 threads a block: a floor of 16 items a thread made its block 4,096 items, and 10,000 items of
+-    100 elements each 3 blocks on any number of cores (2026-12-08). The threads of a block are fixed when the kernel
+-    compiles and the run is planned at each launch."""
++    100 elements each 3 blocks on any number of cores (2026-12-08). The run is rounded up, so the blocks are at most 4
++    a worker: rounded down they were a few more, which the launch then stepped 2 a chunk, about 2 chunks a worker
++    (2026-12-08). The threads of a block are fixed when the kernel compiles and the run is planned at each launch."""
+     blocks = 4 * CPU_WORKERS
+-    return max(ceildiv(SHORTEST_RUN, walked), min(longest, count // (threads * blocks)))
++    return max(ceildiv(SHORTEST_RUN, walked), min(longest, ceildiv(count, threads * blocks)))
+ 
+ 
+ def _threads(kernel: Kernel, target: Target, tile_threads: int | None, settings: Settings) -> tuple[int, str]:

@@ -1,0 +1,23 @@
+# Board 10's krn jobs whose session ended early, again in the same sessions with --bench-resume, so only the cells
+# without a row run: krn-12 (M1_matmul_f64 on Grace's neon at 10000^3 overran, PBS 4413552) and krn-133
+# (flash_attention's mxfp8 prefill at queries=keys=1000000 stuck in native code past its timeout, PBS 4413680).
+name = "krn-board10-gh200-resume1"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board10-gh200-krn-12-resume1"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board10/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board10/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board10 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/12.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/M1_matmul_f64 tests/bench/M2_mbarrier_phases tests/bench/M3_bulk_copy_tma tests/bench/N2_directed_arithmetic tests/bench/N2_rounding_modes --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board10:krn:1:10' '''
+
+[[jobs]]
+name = "krn-board10-gh200-krn-133-resume1"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board10/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board10/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board10 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/logs/133.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/flash_attention --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board10:krn:1:42' '''
+

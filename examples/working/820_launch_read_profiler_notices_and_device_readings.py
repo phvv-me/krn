@@ -19,7 +19,7 @@ import warnings
 import numpy as np
 
 import krn
-from krn import Vector, items, kernel
+from krn import items, kernel
 from krn import types as T
 from krn.errors import TargetError
 from krn.profile import FeatureUnavailable, Profiler
@@ -28,8 +28,8 @@ log = logging.getLogger("820_launch_read_profiler_notices_and_device_readings")
 
 
 @kernel
-def scale(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def scale(x, out) -> None:
+    for i in items(x):
         out[i] = 2 * x[i]
 
 
@@ -37,7 +37,7 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
     source = np.arange(4096, dtype=np.float32)
-    x, out = krn.tensor(source, device=device), krn.empty(source.size, dtype=T.f32, device=device)
+    x, out = krn.tensor(source), krn.empty(source.size, dtype=T.f32)
     launch = device.launcher(scale)
     launch(x, out)  # the first call compiles, outside the profiled session
     device.sync()

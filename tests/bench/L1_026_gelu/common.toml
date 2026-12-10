@@ -1,4 +1,6 @@
+operation = "Activation functions"
 # KernelBench level 1, problem 26: the exact GELU, x * Phi(x) with erf, on float32 input of 4096 x 393216 uniform values.
+decade_axes = ["batch", "dim"]
 title = "GELU with the exact erf form"
 kernelbench_level = 1
 kernelbench_id = 26
@@ -154,7 +156,7 @@ adapted = "the elementwise form of vadd.jl behind the backend shim; on CUDA erf 
 strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
 
 [unsupported]
-taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
 cutile = "unsupported: cuTile has no erf (its math is exp, tanh and the like), so the exact erf GELU cannot be written in it"
 pallas = "unsupported: JAX 0.12.0.1's Pallas Triton lowering has no rule for erf (NotImplementedError: Unimplemented primitive in Pallas Triton lowering: erf), so the exact erf GELU cannot compile on a CUDA card"
 
@@ -194,5 +196,7 @@ dim = [256, 4096, 65536, 1048576]
 # The number types this example also runs at, beside its inputs' own, and the languages whose version is written
 # once for every one of them.
 [types]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "krn_library", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
+languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]

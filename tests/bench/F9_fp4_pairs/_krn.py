@@ -25,7 +25,7 @@ def e2m1_value(code: T.u32) -> T.f32:
 
 @kernel
 def decode_pairs(codes: Vector[T.u8], low: Vector[T.f32], high: Vector[T.f32]) -> None:
-    for i in items(codes.shape[0]):
+    for i in items(codes):
         byte = codes[i].to(T.u32)
         low[i] = e2m1_value(byte & 15)
         high[i] = e2m1_value((byte >> 4) & 15)
@@ -33,10 +33,11 @@ def decode_pairs(codes: Vector[T.u8], low: Vector[T.f32], high: Vector[T.f32]) -
 
 @setup
 def check(data, bench, device):
-    (codes,) = data.inputs
-    x = krn.tensor(codes, device=device)
-    low, high = krn.empty(codes.size, dtype=T.f32, device=device), krn.empty(codes.size, dtype=T.f32, device=device)
-    bench(decode_pairs[device])(x, low, high)
-    out = np.stack([low.numpy(), high.numpy()], axis=1).astype(np.float64)
-    np.testing.assert_array_equal(np.signbit(out), np.signbit(data.expected), err_msg=f"zero signs on {device}")
-    data.check(out)
+    with device:
+        (codes,) = data.inputs
+        x = krn.tensor(codes, device=device)
+        low, high = krn.empty(codes.size, dtype=T.f32, device=device), krn.empty(codes.size, dtype=T.f32, device=device)
+        bench(decode_pairs)(x, low, high)
+        out = np.stack([low.numpy(), high.numpy()], axis=1).astype(np.float64)
+        np.testing.assert_array_equal(np.signbit(out), np.signbit(data.expected), err_msg=f"zero signs on {device}")
+        data.check(out)

@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Tensor, Vector, empty_like, fp, items, kernel, math
 from ._pcf_bounds import _pcf_bounds
 from ._pcf_point import _pcf_point
@@ -9,7 +10,7 @@ from ._pcf_point import _pcf_point
 def _pbvv_nodes[F: fp](index: Vector[F], v: F, x_switch: F, x_max: F, v_min: F, v_max: F, sine_min: F):
     value_out = empty_like(index)
     slope_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         x = index[i]
         direct, direct_slope = _pcf_point(v, x, x_switch)
         mirror, mirror_slope = _pcf_point(v, -x, x_switch)
@@ -30,10 +31,9 @@ def _pbvv_nodes[F: fp](index: Vector[F], v: F, x_switch: F, x_max: F, v_min: F, 
 
 def pbvv(v: float, x, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:
     """V_v(x) and V_v'(x) at each x of an array, as scipy.special.pbvv(v, x), for real v."""
-    values = np.asarray(x, dtype=dtype)
-    order = dtype(v)
-    switch, x_max, v_min, v_max = _pcf_bounds(dtype)
-    sine_min = dtype(0.05)
-    if device is None:
+    with device or Device.current():
+        values = np.asarray(x, dtype=dtype)
+        order = dtype(v)
+        switch, x_max, v_min, v_max = _pcf_bounds(dtype)
+        sine_min = dtype(0.05)
         return _pbvv_nodes(values, order, switch, x_max, v_min, v_max, sine_min)
-    return _pbvv_nodes[device](values, order, switch, x_max, v_min, v_max, sine_min)

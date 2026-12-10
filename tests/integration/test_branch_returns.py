@@ -28,7 +28,7 @@ def capped[F: T.fp](x: F) -> F:
 
 @kernel
 def each[F: T.fp](x: Vector[F], sizes: Vector[F], caps: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         sizes[i] = size(x[i])
         caps[i] = capped(x[i])
 
@@ -43,7 +43,7 @@ def first_above(x: T.f32) -> T.f32:
 
 @kernel
 def looped(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = first_above(x[i])
 
 
@@ -53,14 +53,15 @@ def test_a_function_returns_from_the_arms_of_its_ifs_on_every_device() -> None:
     with np.errstate(invalid="ignore"):
         caps = np.where(x > 1.0, x - np.float32(1.0), np.where(twice > 1.0, twice - np.float32(1.0), twice))
     for device in krn.devices():
-        sizes, got = np.zeros_like(x), np.zeros_like(x)
-        each[device](x, sizes, got)
-        np.testing.assert_array_equal(sizes, np.abs(x), err_msg=device.target.arch)
-        np.testing.assert_array_equal(got, caps, err_msg=device.target.arch)
+        with device:
+            sizes, got = np.zeros_like(x), np.zeros_like(x)
+            each(x, sizes, got)
+            np.testing.assert_array_equal(sizes, np.abs(x), err_msg=device.target.arch)
+            np.testing.assert_array_equal(got, caps, err_msg=device.target.arch)
 
 
 def test_a_return_inside_a_loop_is_refused_by_name_on_every_device() -> None:
     x = np.ones(4, np.float32)
     for device in krn.devices():
-        with pytest.raises(CaptureError, match="`return` must be the last statement"):
-            looped[device](x, np.zeros_like(x))
+        with device, pytest.raises(CaptureError, match="`return` must be the last statement"):
+            looped(x, np.zeros_like(x))

@@ -1,6 +1,8 @@
+operation = "Loss functions"
 # KernelBench level 1, the losses: one float32 number from two or three (batch, dim) inputs, the mean of a term
 # that `params.loss` names. The mean is over the elements (mse, huber, hinge) or over the rows (cross entropy, whose
 # second input draws each row's class; KL divergence, whose inputs are scaled to distributions; triplet margin).
+decade_axes = ["batch"]
 kernelbench_level = 1
 seed = 20261111
 
@@ -10,8 +12,18 @@ batch = 3
 [tolerance]
 rtol = 0.001
 
+[check]
+batch = "batch"
+mean = true
+
 [work]
 unit = "FLOP"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 
 [problems.L1_094_mse_loss]
 title = "Mean squared error loss"
@@ -28,10 +40,6 @@ dim = 32768
 
 [problems.L1_094_mse_loss.sizes.small]
 dim = 70
-
-[problems.L1_094_mse_loss.check]
-batch = "batch"
-mean = true
 
 [problems.L1_094_mse_loss.inputs.predictions]
 dtype = "float32"
@@ -123,10 +131,6 @@ dim = 32768
 [problems.L1_096_huber_loss.sizes.small]
 dim = 70
 
-[problems.L1_096_huber_loss.check]
-batch = "batch"
-mean = true
-
 [problems.L1_096_huber_loss.inputs.predictions]
 dtype = "float32"
 shape = ["batch", "dim"]
@@ -158,6 +162,7 @@ loss = "huber"
 
 [problems.L1_098_kl_div_loss]
 title = "Kullback-Leibler divergence"
+input_revision = 2
 kernelbench_id = 98
 topics = ["losses", "reduction", "atomics"]
 
@@ -176,14 +181,14 @@ dim = 70
 dtype = "float32"
 shape = ["batch", "dim"]
 distribution = "uniform"
-low = 0.01
+low = 0.125
 high = 1.0
 
 [problems.L1_098_kl_div_loss.inputs.targets]
 dtype = "float32"
 shape = ["batch", "dim"]
 distribution = "uniform"
-low = 0.01
+low = 0.125
 high = 1.0
 
 [problems.L1_098_kl_div_loss.tolerance]
@@ -265,10 +270,6 @@ dim = 32768
 [problems.L1_100_hinge_loss.sizes.small]
 dim = 70
 
-[problems.L1_100_hinge_loss.check]
-batch = "batch"
-mean = true
-
 [problems.L1_100_hinge_loss.inputs.predictions]
 dtype = "float32"
 shape = ["batch", "dim"]
@@ -297,3 +298,7 @@ languages = ["krn", "torch", "torch_compile"]
 [problems.L1_100_hinge_loss.params]
 loss = "hinge"
 
+[sources]
+"_krn.py" = [
+    "../../../src/krn/lib/losses.py",
+]

@@ -1,6 +1,8 @@
+operation = "Elementwise math"
 # Correctness folder N4: the approximate reciprocal square root, fast.rsqrt, over float32 values in [0.5, 1000]. Each device
 # that prints an approximate form must stay within the ULP bound that the form states for itself (Approximation.ulp in the
 # krn source). A target with no approximate form refuses fast.rsqrt by name: that item is skipped as unsupported.
+decade_axes = ["n"]
 title = "Approximate reciprocal square root: within the bound its form states, per device; refused where no form exists"
 topics = ["fast math", "accuracy", "ulp", "approximate forms"]
 seed = 20261113
@@ -61,3 +63,8 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input, torch.rsqrt as the body, which Helion lowers to libdevice's __nv_rsqrtf; a fixed Config of 512-element tiles and 8 warps (E1_exp's); no autotuning"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32"
+
+[types]
+names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn"]

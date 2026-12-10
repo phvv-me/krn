@@ -10,43 +10,43 @@ from krn.profile import error_report
 
 @kernel
 def comb_each(n: Vector[T.f32], k: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.comb(n[i], k[i])
 
 
 @kernel
 def comb_repeat_each(n: Vector[T.f32], k: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.comb(n[i], k[i], repetition=True)
 
 
 @kernel
 def perm_each(n: Vector[T.f32], k: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.perm(n[i], k[i])
 
 
 @kernel
 def factorial_each(n: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.factorial(n[i])
 
 
 @kernel
 def factorial2_each(n: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.factorial2(n[i])
 
 
 @kernel
 def factorialk_each(n: Vector[T.f32], k: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.factorialk(n[i], k[i])
 
 
 @kernel
 def eval_legendre_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.legendre(n[i], x[i])
 
 
@@ -54,19 +54,20 @@ def eval_legendre_each(n: Vector[T.i32], x: Vector[T.f32], out: Vector[T.f32]) -
 def eval_sh_jacobi_each(
     n: Vector[T.i32], p: Vector[T.f32], q: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]
 ) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.sh_jacobi(n[i], p[i], q[i], x[i])
 
 
 def run(device, kernel_fn, name: str, *arrays: np.ndarray) -> np.ndarray | None:
     """The kernel's result on the device, or None when the target refuses `name` by name, which is checked."""
-    out = np.zeros(arrays[0].shape, np.float32)
-    try:
-        kernel_fn[device](*arrays, out, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return None
-    return out
+    with device:
+        out = np.zeros(arrays[0].shape, np.float32)
+        try:
+            kernel_fn(*arrays, out, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return None
+        return out
 
 
 def pairs(seed: int, ns: np.ndarray, ks: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

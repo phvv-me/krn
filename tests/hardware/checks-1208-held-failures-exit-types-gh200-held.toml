@@ -1,0 +1,24 @@
+# held-failures-exit.diff on a whole GH200. Board 16's part 97g, and on December 8 the second pass of board 18's
+# `g2` (the held job h6b17a5017b87a4), ended with three `Exception ignored while calling deallocator
+# HeldFailures.__del__` (`'NoneType' object has no attribute 'give'`): a pinned launch of a kernel that can fail
+# gives its quiet error buffers back to the mapped pool when it is collected, and at interpreter exit that ran after
+# the pool's module had lost its globals. The diff gives them back from a finalizer, which runs at exit before the
+# modules go. Both times the session had just overrun projected_causal_prefill at 100,000 tokens under kbench's own
+# run bound (a failed test after a warm call of 36 to 46 s) and then ended as pytest ends, so this runs that cell in
+# float16, bfloat16 and mxfp8 with the default bound, in the stack's lines and in the same with the diff: the count
+# of `Exception ignored` in each session's output. The float32 cell alone read none in either tree
+# (checks-1208-held-failures-exit-gh200-held.toml, 17:40 JST), and `g2` had three such lines after four overruns, one
+# a type. Written on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-18.
+name = "krn-check-1208-held-failures-exit-types-gh200-held"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+mem_gb = 100
+walltime = "00:22:00"
+
+[[jobs]]
+name = "krn-check-1208-held-failures-exit-types-gh200-held"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/held-failures-exit-types-gh200-held"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/held-failures-exit-types-gh200-held && s=${LOCALDIR:-/tmp}/krn-held-failures-exit-types && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/before all > $o/stack-before.log 2>&1 && sh tests/hardware/stack.sh $s/after all held-failures-exit > $o/stack-after.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for side in before after; do cd $s/$side && mkdir -p $o/$side && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 570 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/attention_block --bench-problem projected_causal_prefill --bench-set tokens=100000 --bench-places sm_90a --bench-languages krn -k "float16 or bfloat16 or mxfp8" --timeout 600 -q -W ignore --bench-compile-seconds 300 --bench-json $o/$side/ --bench-session exit:$side:1:0 > $o/$side.log 2>&1; echo "$side exit $?"; echo "$side ignored: $(grep -c "Exception ignored" $o/$side.log)"; grep -h -o "\"status\": \"[a-z]*\"" $o/$side/*.json | sort | uniq -c; grep -A5 "Exception ignored" $o/$side.log | head -7 | cut -c1-200; tail -2 $o/$side.log | cut -c1-200; done' '''

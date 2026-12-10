@@ -26,21 +26,21 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
 
-    keys = krn.tensor(np.array([5, 9, 5, 2], np.uint32), device=device)
+    keys = krn.tensor(np.array([5, 9, 5, 2], np.uint32))
     table = Set(8)
     report = table.add(keys)
     assert report == Inserted(inserted=3, existing=1, failed=0), report
     assert len(table) == 3
-    probe = table.contains(krn.tensor(np.array([9, 3], np.uint32), device=device))
+    probe = table.contains(krn.tensor(np.array([9, 3], np.uint32)))
     assert set(table.keys().numpy().tolist()) == {2, 5, 9}
     assert probe.numpy().tolist() == [True, False]
     members = sorted(table.keys().numpy().tolist())
     log.info("%s set holds %s; contains [9, 3] is %s", level, members, probe.numpy().tolist())
 
     mapping = Map(8)
-    values = krn.tensor(np.array([50, 90, 51, 20], np.uint32), device=device)
+    values = krn.tensor(np.array([50, 90, 51, 20], np.uint32))
     assert mapping.update(keys, values) == report
-    found = mapping.get(krn.tensor(np.array([9, 3], np.uint32), device=device), 7)
+    found = mapping.get(krn.tensor(np.array([9, 3], np.uint32)), 7)
     map_keys, map_values = mapping.items()
     assert found.numpy().tolist() == [90, 7], found.numpy()
     pairs = sorted(zip(map_keys.numpy().tolist(), map_values.numpy().tolist(), strict=True))
@@ -50,14 +50,14 @@ def main() -> None:
     rng = np.random.default_rng(0)
     batch = rng.integers(0, 200, 300, dtype=np.uint32)
     wide = Set(512)
-    bulk = wide.add(krn.tensor(batch, device=device))
+    bulk = wide.add(krn.tensor(batch))
     unique = len(set(batch.tolist()))
     assert bulk == Inserted(inserted=unique, existing=300 - unique, failed=0), bulk
     assert set(wide.keys().numpy().tolist()) == set(batch.tolist())
     log.info("%s 300 keys in one batch: %d inserted, the other %d were repeats", level, unique, 300 - unique)
 
     small = Set(1)
-    overflow = small.add(krn.tensor(np.array([5, 9, 2], np.uint32), device=device))
+    overflow = small.add(krn.tensor(np.array([5, 9, 2], np.uint32)))
     assert overflow.failed == 1, overflow
     try:
         overflow.check()

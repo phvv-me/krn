@@ -1,0 +1,20 @@
+# What a kbench session does that makes L1_089_cumsum's float32 cell launch at 11.5 to 12.6 us on the Hopper where
+# the cell alone launches at 6.0: the order of the folder's types alone does not (PBS 4427023: 6.0 to 6.2 us after
+# mxfp8, after float16 and after all three). tests/hardware/profile_cell.py with the session's other habits, one at a
+# time and together: the earlier cells timed 3,000 calls each (`BEFORE_CALLS`), their tensors alive (`BEFORE_KEPT`),
+# the profile inside `with device:` (`INSIDE`); then the folder under kbench itself at that size, for the gap on this
+# slice. A quarter GH200, the stack's 113 lines. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-16.
+name = "krn-check-1208-float32-session-knobs-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-float32-session-knobs-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/float32-session-knobs-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/float32-session-knobs-gh200-mig && s=${LOCALDIR:-/tmp}/krn-f32-knobs && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home LINES=20 && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; n=0; for k in "INSIDE=1" "BEFORE=mxfp8 BEFORE_CALLS=3000" "BEFORE=mxfp8 BEFORE_CALLS=3000 BEFORE_KEPT=1" "BEFORE=mxfp8 BEFORE_CALLS=3000 BEFORE_KEPT=1 INSIDE=1" "BEFORE=mxfp8,float16,bfloat16 BEFORE_CALLS=3000 BEFORE_KEPT=1 INSIDE=1"; do n=$((n + 1)); env $k timeout -k 10 120 python $r/tests/hardware/profile_cell.py tests/bench/L1_089_cumsum/_krn.py set:batch=1,length=1 - gpu 2000 > $o/knobs-$n.log 2>&1; echo "$k exit $?"; grep -A 21 -E "us a call, the best" $o/knobs-$n.log | cut -c1-200; done; mkdir -p $o/kbench && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 200 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_089_cumsum --bench-set batch=1,length=1 --bench-places sm_90a --bench-languages krn --timeout 120 -q -W ignore --bench-json $o/kbench/ --bench-session knobs:kbench:1:0 > $o/kbench.log 2>&1; echo "kbench exit $?"; grep -o -E "\"(dtype|steady_median_ns|first_call_ns)\": [^,]*" $o/kbench/*.json | cut -d: -f2- | paste - - - | cut -c1-200' '''

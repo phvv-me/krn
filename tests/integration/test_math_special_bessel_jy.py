@@ -61,16 +61,17 @@ FLOAT32_EXCLUDED = MPMATH_SIGN_CASE | ((V == -40.1) & (X == 3.0))
 
 @kernel
 def jy_each[F: T.fp](v: Vector[F], x: Vector[F], j_out: Vector[F], y_out: Vector[F]) -> None:
-    for i in items(v.shape[0]):
+    for i in items(v):
         j_out[i] = math.jv(v[i], x[i])
         y_out[i] = math.yv(v[i], x[i])
 
 
 def _run(device, v: np.ndarray, x: np.ndarray, dtype) -> tuple[np.ndarray, np.ndarray]:
-    j = np.zeros(v.size, dtype)
-    y = np.zeros(v.size, dtype)
-    jy_each[device](v.astype(dtype), x.astype(dtype), j, y, launch=Items(v.size))
-    return j, y
+    with device:
+        j = np.zeros(v.size, dtype)
+        y = np.zeros(v.size, dtype)
+        jy_each(v.astype(dtype), x.astype(dtype), j, y, launch=Items(v.size))
+        return j, y
 
 
 def _rounded_to_float32(w: np.ndarray) -> np.ndarray:

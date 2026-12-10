@@ -27,170 +27,171 @@ def _wrap(value: int, bits: int, signed: bool) -> int:
 
 
 def _run(kernel_fn: Kernel[..., None], device: Device, arrays: list[np.ndarray], out_dtype: type) -> list[int]:
-    out = np.zeros(arrays[0].size, out_dtype)
-    kernel_fn[device](*arrays, out, launch=Items(out.size))
-    return [int(v) for v in out]
+    with device:
+        out = np.zeros(arrays[0].size, out_dtype)
+        kernel_fn(*arrays, out, launch=Items(out.size))
+        return [int(v) for v in out]
 
 
 @kernel
 def sat_add_i32(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.saturating_add(a[i], b[i])
 
 
 @kernel
 def sat_add_u32(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.saturating_add(a[i], b[i])
 
 
 @kernel
 def sat_sub_i32(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.saturating_sub(a[i], b[i])
 
 
 @kernel
 def sat_sub_u32(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.saturating_sub(a[i], b[i])
 
 
 @kernel
 def abs_diff_i32(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.abs_diff(a[i], b[i])
 
 
 @kernel
 def abs_diff_u32(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.abs_diff(a[i], b[i])
 
 
 @kernel
 def abs_diff_i8(a: Vector[T.i8], b: Vector[T.i8], out: Vector[T.u8]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.abs_diff(a[i], b[i])
 
 
 @kernel
 def abs_diff_i16(a: Vector[T.i16], b: Vector[T.i16], out: Vector[T.u16]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.abs_diff(a[i], b[i])
 
 
 @kernel
 def abs_diff_i64(a: Vector[T.i64], b: Vector[T.i64], out: Vector[T.u64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.abs_diff(a[i], b[i])
 
 
 @kernel
 def avg_i32(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.avg(a[i], b[i])
 
 
 @kernel
 def avg_u32(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.avg(a[i], b[i])
 
 
 @kernel
 def cdiv_i32(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.cdiv(a[i], b[i])
 
 
 @kernel
 def cdiv_u32(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.cdiv(a[i], b[i])
 
 
 @kernel
 def add_u64(a: Vector[T.u64], b: Vector[T.u64], out: Vector[T.u64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = a[i] + b[i]
 
 
 @kernel
 def sub_i64(a: Vector[T.i64], b: Vector[T.i64], out: Vector[T.i64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = a[i] - b[i]
 
 
 @kernel
 def mul_u64(a: Vector[T.u64], b: Vector[T.u64], out: Vector[T.u64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = a[i] * b[i]
 
 
 @kernel
 def neg_i32(a: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = -a[i]
 
 
 @kernel
 def shl_u64(a: Vector[T.u64], count, out: Vector[T.u64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = a[i] << count[i]
 
 
 @kernel
 def cast_u64_u8(a: Vector[T.u64], out: Vector[T.u8]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = T.u8(a[i])
 
 
 @kernel
 def cast_i32_u16(a: Vector[T.i32], out: Vector[T.u16]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = T.u16(a[i])
 
 
 @kernel
 def max3_i32(a: Vector[T.i32], b: Vector[T.i32], c: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.max(a[i], b[i], c[i])
 
 
 @kernel
 def builtin_min_i32(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = min(a[i], b[i])
 
 
 @kernel
 def min_u64(a: Vector[T.u64], b: Vector[T.u64], out: Vector[T.u64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.min(a[i], b[i])
 
 
 @kernel
 def max_u8x4(a: Vector[T.u8x4], b: Vector[T.u8x4], out: Vector[T.u8x4]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.max(a[i], b[i])
 
 
 @kernel
 def sat_add_i8x4(a: Vector[T.i8x4], b: Vector[T.i8x4], out: Vector[T.i8x4]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.saturating_add(a[i], b[i])
 
 
 @kernel
 def pack_u8x4(a: Vector[T.u8], b: Vector[T.u8], c: Vector[T.u8], d: Vector[T.u8], out: Vector[T.u8x4]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.pack(a[i], b[i], c[i], d[i])
 
 
 @kernel
 def unpack_u8x4(x: Vector[T.u8x4], o0: Vector[T.u8], o1: Vector[T.u8], o2: Vector[T.u8], o3: Vector[T.u8]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         lo, second, third, top = math.unpack(x[i])
         o0[i] = lo
         o1[i] = second
@@ -200,31 +201,31 @@ def unpack_u8x4(x: Vector[T.u8x4], o0: Vector[T.u8], o1: Vector[T.u8], o2: Vecto
 
 @kernel
 def popc_u32(a: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.popc(a[i])
 
 
 @kernel
 def brev_u32(a: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.brev(a[i])
 
 
 @kernel
 def clz_u32(a: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.clz(a[i])
 
 
 @kernel
 def ffs_u64(a: Vector[T.u64], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.ffs(a[i])
 
 
 @kernel
 def sleep_then_copy(a: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         krn.sleep(a[i])
         out[i] = a[i]
 
@@ -385,13 +386,14 @@ def test_pack_and_unpack_read_the_lanes_back_on_every_device() -> None:
     a, b, c, d = (np.resize(np.roll(lane_values, shift), 36) for shift in (0, 1, 2, 3))
     expected = [int(w) | (int(x) << 8) | (int(y) << 16) | (int(z) << 24) for w, x, y, z in zip(a, b, c, d, strict=True)]
     for device in krn.devices():
-        words = np.zeros(a.size, np.uint32)
-        pack_u8x4[device](a, b, c, d, words, launch=Items(words.size))
-        assert words.tolist() == expected, device.target.arch
-        outs = [np.zeros(words.size, np.uint8) for _ in range(4)]
-        unpack_u8x4[device](words, *outs, launch=Items(words.size))
-        for lane, out in enumerate(outs):
-            assert out.tolist() == [(int(w) >> (8 * lane)) & 0xFF for w in words], (device.target.arch, lane)
+        with device:
+            words = np.zeros(a.size, np.uint32)
+            pack_u8x4(a, b, c, d, words, launch=Items(words.size))
+            assert words.tolist() == expected, device.target.arch
+            outs = [np.zeros(words.size, np.uint8) for _ in range(4)]
+            unpack_u8x4(words, *outs, launch=Items(words.size))
+            for lane, out in enumerate(outs):
+                assert out.tolist() == [(int(w) >> (8 * lane)) & 0xFF for w in words], (device.target.arch, lane)
 
 
 def test_popc_brev_clz_and_ffs_on_every_device() -> None:

@@ -1,0 +1,40 @@
+# register-bound relinks a kernel a block more a multiprocessor at a time up to the blocks of half its threads, not up
+# to the most it holds: past half, fewer registers cost more than the warps hide. On GH200 at 10,000 squared the float32
+# transpose's blocks of 128 took 233 us at 9 blocks and 56 registers and 254 to 258 us at 12 to 16 blocks of 40 and 32,
+# the regression register-bound brought it, while the log softmax still goes from one block of 512 to two (326 to
+# 233 us) and every kernel of the sweep was within 2% of its best unspilled time by half (blocks_sweep.py,
+# krn-check-1206-blocks-sweep, PBS 4411270, 2026-12-06).
+--- a/src/krn/_internals/cuda/core_compiler.py
++++ b/src/krn/_internals/cuda/core_compiler.py
+@@ -83,12 +83,16 @@
+         `.minnctapersm` asks ptxas for the blocks, since it fills the registers the block bound leaves it: the log
+         softmax's 512 threads took 76 on GH200, one block a multiprocessor, where 64 for two took it from 325 to 233 µs
+         at 10,000 squared. A relink that spills is refused, since the layer norm's spills at three blocks cost it 240
+-        to 260 µs. `shared` is the dynamic shared bytes of a block."""
++        to 260 µs. The relinks stop at the blocks of half its threads, past which fewer registers cost more than the
++        warps hide: the float32 transpose's blocks of 128 took 233 µs at 9 blocks and 56 registers and 254 µs at 13
++        and 32, while every kernel of the sweep was within 2% of its best unspilled time by half
++        (tests/hardware/occupancy/blocks_sweep.py, krn-check-1206-blocks-sweep). `shared` is the dynamic shared bytes
++        of a block."""
+         bound = BOUND.search(linked.build.ptx)
+         if self.multiprocessor is None or bound is None or not linked.registers:
+             return linked
+         threads, smem = int(bound[1]), shared + linked.shared
+-        ceiling = self.multiprocessor.full(threads, smem)
++        ceiling = self.multiprocessor.half(threads, smem)
+         fullest = linked
+         while (blocks := self.multiprocessor.resident(threads, smem, fullest.registers)) < ceiling:
+             ptx = BOUND.sub(rf"\g<0>\n.minnctapersm {blocks + 1}", linked.build.ptx)
+--- a/src/krn/_internals/cuda/multiprocessor.py
++++ b/src/krn/_internals/cuda/multiprocessor.py
+@@ -20,6 +20,10 @@
+         """The most blocks of `threads` and `shared` bytes it holds at once, whatever registers they take."""
+         return min(self.blocks, self.threads // threads, self.shared // shared if shared else self.blocks)
+ 
++    def half(self, threads: int, shared: int) -> int:
++        """The most blocks of `threads` and `shared` bytes it holds within half its threads, at least one."""
++        return max(1, min(self.full(threads, shared), self.threads // 2 // threads))
++
+     def resident(self, threads: int, shared: int, registers: int) -> int:
+         """The blocks of `threads` and `shared` bytes it holds at once with `registers` a thread."""
+         warps = -(-threads // self.warp)

@@ -12,7 +12,6 @@ Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging
-import os
 import socket
 
 import numpy as np
@@ -25,8 +24,8 @@ log = logging.getLogger("003_baseline_identify_devices_by_alias_and_token")
 
 
 @kernel
-def add_two(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def add_two(x, out) -> None:
+    for i in items(x):
         out[i] = x[i] + 2
 
 
@@ -38,8 +37,8 @@ def main() -> None:
     by_alias = {device.alias: device for device in devices}
     cpu, gpu = by_alias[0], krn.device()
     assert cpu.kind == "cpu" and cpu.alias == 0, cpu
-    expected = cpu if os.environ.get("KRN_TARGET") == cpu.target.arch else by_alias[1]  # KRN_TARGET names the default
-    assert gpu.token == expected.token, (cpu, gpu)
+    if krn.config.run.device is None and krn.config.run.target is None:
+        assert gpu is by_alias.get(1, cpu), (cpu, gpu)
     log.info("[inspect] aliases %s; default %s", sorted(by_alias), gpu.token)
 
     host_name = socket.gethostname().split(".")[0]
@@ -53,12 +52,13 @@ def main() -> None:
     log.info("[inspect] each token looks up its own device, and two lookups return one Device object")
 
     for device in devices:
-        level = f"[device {device.target.arch}]"
-        source = np.arange(300, dtype=np.float32)
-        out = krn.empty((300,), dtype=T.f32, device=device)
-        add_two[device](krn.tensor(source, device=device), out)
-        np.testing.assert_array_equal(out.numpy(), source + 2)
-        log.info("%s alias %d, token %s: add_two agrees with numpy", level, device.alias, device.token)
+        with device:
+            level = f"[device {device.target.arch}]"
+            source = np.arange(300, dtype=np.float32)
+            out = krn.empty((300,), dtype=T.f32)
+            add_two(krn.tensor(source), out)
+            np.testing.assert_array_equal(out.numpy(), source + 2)
+            log.info("%s alias %d, token %s: add_two agrees with numpy", level, device.alias, device.token)
 
 
 if __name__ == "__main__":

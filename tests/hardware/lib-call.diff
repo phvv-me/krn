@@ -1,0 +1,151 @@
+--- a/src/krn/_internals/layout/view.py
++++ b/src/krn/_internals/layout/view.py
+@@ -212,14 +212,7 @@
+ 
+     def transpose(self, axes: Sequence[int] | None = None) -> ViewDescriptor:
+         """Permute the axes, reversed by default. Only metadata changes, so a transpose never copies."""
+-        order = tuple(range(len(self.shape)))[::-1] if axes is None else tuple(axes)
+-        if sorted(order) != list(range(len(self.shape))):
+-            raise LayoutError(f"axes {order} are not a permutation of the {len(self.shape)} axes of {self.shape}")
+-        return replace(
+-            self,
+-            shape=tuple(self.shape[a] for a in order),
+-            byte_strides=tuple(self.byte_strides[a] for a in order),
+-        )
++        return _transposed(self, tuple(range(len(self.shape)))[::-1] if axes is None else tuple(axes))
+ 
+     def reshape(self, shape: tuple[int, ...], *, copy_owner: str | None = None) -> ViewDescriptor:
+         """The same elements in `shape`. Metadata-only when the strides can express it."""
+@@ -289,6 +282,17 @@
+             byte_strides=tuple(stride * flat_stride for stride in element_strides),
+             byte_offset=self.byte_offset + element_offset * flat_stride,
+         )
++
++
++@lru_cache(maxsize=VIEWS)
++def _transposed(view: ViewDescriptor, order: tuple[int, ...]) -> ViewDescriptor:
++    """`view` with its axes in `order`, built and validated once for each view and order: a transpose in a loop of
++    library calls (`a.T @ b`) then costs a lookup."""
++    if sorted(order) != list(range(len(view.shape))):
++        raise LayoutError(f"axes {order} are not a permutation of the {len(view.shape)} axes of {view.shape}")
++    return replace(
++        view, shape=tuple(view.shape[a] for a in order), byte_strides=tuple(view.byte_strides[a] for a in order)
++    )
+ 
+ 
+ @lru_cache(maxsize=VIEWS)
+--- a/src/krn/compiler/resolve.py
++++ b/src/krn/compiler/resolve.py
+@@ -1,6 +1,6 @@
+ import json
+ from dataclasses import asdict, field, replace
+-from functools import lru_cache
++from functools import cached_property, lru_cache
+ 
+ from .._internals.dataclass import value
+ from ..errors import SettingError
+@@ -31,9 +31,10 @@
+     envelope: Envelope | None = None
+     effective: ArithmeticSpec | None = None
+ 
+-    @property
++    @cached_property
+     def contract(self) -> NumericContract:
+-        """The contract the guarantee and invariance name, with the reduction order that keeps them."""
++        """The contract the guarantee and invariance name, with the reduction order that keeps them; `resolve` keeps
++        its realized values, so a dispatch reads each contract built once."""
+         return NumericContract.of(Numerics(reproducibility=self.guarantee, invariance=self.invariance))
+ 
+     def to_json(self) -> str:
+--- a/src/krn/lib/general.py
++++ b/src/krn/lib/general.py
+@@ -83,13 +83,17 @@
+     Every body has a label (`on(condition, label=...)`, the function's name by default; `own` for the portable one). A
+     `pin` that names a label limits the call to that body, `"vendor"` to the bodies of the devices, and any other name
+     leaves the call to the portable body, which refuses what it does not know. A call under graph capture runs the
+-    portable body, since nothing is timed or run twice while a graph records."""
++    portable body, since nothing is timed or run twice while a graph records.
+ 
++    A call runs on the device its tensors live on, as a launch is placed (`place`), unless `device` names it from the
++    arguments: a library call that placed its operands already passes the one their result lives on."""
++
+     portable: Callable[P, R]
+     key: Callable[P, Hashable] | None = None
+     pin: Callable[[], str | None] | None = None
+     own: str = "ours"
+     prepare: Callable[P, Callable[[], R]] | None = None
++    device: Callable[P, Device] | None = None
+     nodes: list[tuple[Condition, Callable[P, R]]] = field(default_factory=list)
+     labels: dict[Callable[P, R], str] = field(default_factory=dict)
+     plans: dict[Callable[P, R], Callable[P, Callable[[], R]]] = field(default_factory=dict)
+@@ -117,10 +121,14 @@
+     def _site(self, *args: P.args, **kwargs: P.kwargs) -> tuple[Device, tuple[str, Hashable, str | None]]:
+         """The device the call's tensors live on, a struct of tensors counted as for a launch, and the problem the
+         call is there."""
+-        device = place(
+-            value
+-            for value in (*args, *kwargs.values())
+-            if isinstance(value, Tensor) or (is_dataclass(value) and not isinstance(value, type))
++        device = (
++            self.device(*args, **kwargs)
++            if self.device is not None
++            else place(
++                value
++                for value in (*args, *kwargs.values())
++                if isinstance(value, Tensor) or (is_dataclass(value) and not isinstance(value, type))
++            )
+         )
+         pinned = self.pin() if self.pin is not None else None
+         return device, (device.target.arch, (self.key or size_classes)(*args, **kwargs), pinned)
+--- a/src/krn/lib/lib.py
++++ b/src/krn/lib/lib.py
+@@ -133,6 +133,7 @@
+     declined: dict[tuple[type[Candidate], Problem], dict[str, str]] = field(default_factory=dict)
+     scope: NumericContract = field(default_factory=NumericContract)
+     streams: weakref.WeakSet[Stream] = field(default_factory=weakref.WeakSet)
++    resolutions: dict[Problem, Problem] = field(default_factory=dict)
+ 
+     def launch[O: OperationOperands](
+         self, kind: type[Candidate[O]], problem: Problem, operands: O, stream: Stream
+@@ -176,13 +177,23 @@
+ 
+     def resolved(self, problem: Problem) -> Problem:
+         """The problem whose requirement is what the scope and that requirement realize together, so every candidate,
+-        cache key and adapter reads one contract."""
++        cache key and adapter reads one contract. The scope is the dispatcher's for good, so each problem is resolved
++        once and read back on a repeated call; a problem resolved already, as `launch` gets one from a library call,
++        resolves to itself."""
++        if (kept := self.resolutions.get(problem)) is not None:
++            return kept
+         realized = resolve(self.scope, problem.requirement)
+         request = problem.requirement or OperationRequirement()
+-        return replace(
+-            problem,
+-            requirement=replace(request, reproducibility=realized.guarantee, invariance=realized.invariance),
++        same = (request.reproducibility, request.invariance) == (realized.guarantee, realized.invariance)
++        resolved = (
++            problem
++            if same
++            else replace(
++                problem,
++                requirement=replace(request, reproducibility=realized.guarantee, invariance=realized.invariance),
++            )
+         )
++        return self.resolutions.setdefault(problem, resolved)
+ 
+     def realized(self, kind: type[Candidate], problem: Problem) -> Realized:
+         """What `choose` would run for the problem and what it guarantees, planned without enqueuing anything. A launch
+@@ -644,7 +655,12 @@
+     return partial(dispatch.launch, MatmulCandidate, problem, operands, stream)
+ 
+ 
+-@partial(General, key=_class_of, pin=_pinned, prepare=_prepared_portable)
++def _placed(operands: Operands, problem: Problem, stream: Stream | None) -> Device:
++    """The device `matmul` placed the product on, where it made or took the result."""
++    return operands.out.device
++
++
++@partial(General, key=_class_of, pin=_pinned, prepare=_prepared_portable, device=_placed)
+ def multiplied(operands: Operands, problem: Problem, stream: Stream | None) -> None:
+     """The product of `operands`, queued on `stream`: the library's candidates for the target, krn's own kernel and
+     the vendor's (`dispatcher`), or on a device with a matrix engine of its own the body that is fastest for the

@@ -1,0 +1,15 @@
+# The GB10 (sm_121a) keeps float32 subnormals through every op the portability test runs, as the other measured NVIDIA
+# cards do: gold's December 7 run of tests/integration/test_portability.py printed "sm_121a is unmeasured; it flushes
+# set()". Listing it among the measured cards gives it the empty flush table, which also lets an f32 add under a
+# portable request naming sm_121a emit (test_portable_requests.py), both failing before on gold.
+--- a/src/krn/facts/targets.py
++++ b/src/krn/facts/targets.py
+@@ -608,7 +608,7 @@
+             "sm_107a": (327, datacenter, _RUBIN, mx, _NARROW_FP8),
+         }
+         opaque = frozenset({Opaque.MMA_SYNC, Opaque.CUBLAS_TF32, Opaque.CUBLAS_BF16X9, Opaque.CUBLAS_FP8_FAST})
+-        measured_denormals = {"sm_89", "sm_90a", "sm_120a"}
++        measured_denormals = {"sm_89", "sm_90a", "sm_120a", "sm_121a"}
+         return {
+             arch: cls(
+                 arch,

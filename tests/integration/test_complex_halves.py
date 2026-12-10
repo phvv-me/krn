@@ -14,7 +14,7 @@ SIDE = 8
 
 @kernel
 def arithmetic(z: Vector[T.c32], w: Vector[T.c32], out: Matrix[T.c32]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[0, i] = z[i] + w[i]
         out[1, i] = z[i] - w[i]
         out[2, i] = z[i] * w[i]
@@ -23,7 +23,7 @@ def arithmetic(z: Vector[T.c32], w: Vector[T.c32], out: Matrix[T.c32]) -> None:
 
 @kernel
 def functions(z: Vector[T.c32], w: Vector[T.c32], out: Matrix[T.c32], size: Vector[T.f16]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[0, i] = z[i] / w[i]
         wide = z[i].to(T.c64)
         out[1, i] = math.exp(wide).to(T.c32)
@@ -35,7 +35,7 @@ def functions(z: Vector[T.c32], w: Vector[T.c32], out: Matrix[T.c32], size: Vect
 
 @kernel
 def converted(z: Vector[T.c32], x: Vector[T.f16], v: Vector[T.c64], wide: Vector[T.c64], back: Matrix[T.c32]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         wide[i] = z[i].to(T.c64)
         back[0, i] = v[i].to(T.c32)
         back[1, i] = x[i].to(T.c32)
@@ -50,13 +50,13 @@ def tiles(a: Matrix[T.c32], b: Matrix[T.c32], out: Matrix[T.c32], size: Matrix[T
 
 @kernel
 def cosines(z: Vector[T.c32], out: Vector[T.c32]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.cos(z[i])
 
 
 @kernel
 def past_the_type(out: Vector[T.c32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = T.c32(1.0e6, 0.0)
 
 
@@ -98,9 +98,10 @@ def test_a_sum_a_difference_and_a_product_of_c32_values_are_half_arithmetic_of_t
     want["real"][:3], want["imag"][:3] = (a + c, a - c, a * c - b * d), (b + d, b - d, a * d + b * c)
     want["real"][3], want["imag"][3] = -a + half(0.5), b + half(-2.0)
     for device in krn.devices():
-        out = np.zeros((4, 256), HALF_COMPLEX)
-        arithmetic[device](z, w, out)
-        assert np.array_equal(out, want), (device.target.arch, np.flatnonzero(out != want)[:4])
+        with device:
+            out = np.zeros((4, 256), HALF_COMPLEX)
+            arithmetic(z, w, out)
+            assert np.array_equal(out, want), (device.target.arch, np.flatnonzero(out != want)[:4])
 
 
 def test_a_function_with_no_c32_form_computes_in_c64_and_rounds_each_part_once_on_every_device() -> None:
@@ -109,9 +110,10 @@ def test_a_function_with_no_c32_form_computes_in_c64_and_rounds_each_part_once_o
     larger = np.maximum(np.abs(want.real), np.abs(want.imag))
     kept = (larger > 0.5) & (larger < 8000.0)
     for device in krn.devices():
-        out = np.zeros(256, HALF_COMPLEX)
-        cosines[device](z, out)
-        assert units(out[kept], want[kept]).max() <= ROUNDED_ONCE, device.target.arch
+        with device:
+            out = np.zeros(256, HALF_COMPLEX)
+            cosines(z, out)
+            assert units(out[kept], want[kept]).max() <= ROUNDED_ONCE, device.target.arch
 
 
 def test_a_function_of_a_c32_value_converted_to_c64_is_rounded_once_on_every_device() -> None:
@@ -121,14 +123,15 @@ def test_a_function_of_a_c32_value_converted_to_c64_is_rounded_once_on_every_dev
     with np.errstate(all="ignore"):
         wants = (wide / other, np.exp(wide), np.sqrt(wide), np.log(wide), wide**other)
     for device in krn.devices():
-        out, size = np.zeros((5, 256), HALF_COMPLEX), np.zeros(256, np.float16)
-        functions[device](z, w, out, size)
-        for row, want, bound in zip(out, wants, (QUOTIENT, *[ROUNDED_ONCE] * 4), strict=True):
-            larger = np.maximum(np.abs(want.real), np.abs(want.imag))
-            kept = (larger > 0.5) & (larger < 8000.0)
-            assert units(row[kept], want[kept]).max() <= bound, device.target.arch
-        assert np.array_equal(size, np.abs(wide).astype(np.float16)), device.target.arch
-        assert out[2][:2].tolist() == [(0.0, 2.0), (0.0, -2.0)], (device.target.arch, out[2][:2])
+        with device:
+            out, size = np.zeros((5, 256), HALF_COMPLEX), np.zeros(256, np.float16)
+            functions(z, w, out, size)
+            for row, want, bound in zip(out, wants, (QUOTIENT, *[ROUNDED_ONCE] * 4), strict=True):
+                larger = np.maximum(np.abs(want.real), np.abs(want.imag))
+                kept = (larger > 0.5) & (larger < 8000.0)
+                assert units(row[kept], want[kept]).max() <= bound, device.target.arch
+            assert np.array_equal(size, np.abs(wide).astype(np.float16)), device.target.arch
+            assert out[2][:2].tolist() == [(0.0, 2.0), (0.0, -2.0)], (device.target.arch, out[2][:2])
 
 
 def test_a_c32_value_widens_exactly_and_a_wider_value_rounds_each_part_once_on_every_device() -> None:
@@ -139,12 +142,13 @@ def test_a_c32_value_widens_exactly_and_a_wider_value_rounds_each_part_once_on_e
     with np.errstate(over="ignore"):
         narrowed = halves(v)
     for device in krn.devices():
-        wide, back = np.zeros(64, np.complex64), np.zeros((2, 64), HALF_COMPLEX)
-        converted[device](z, x, v, wide, back)
-        assert np.array_equal(wide, exact(z).astype(np.complex64)), device.target.arch
-        assert np.array_equal(back[0]["real"], narrowed["real"], equal_nan=True), device.target.arch
-        assert np.array_equal(back[0]["imag"], narrowed["imag"], equal_nan=True), device.target.arch
-        assert np.array_equal(back[1]["real"], x) and not back[1]["imag"].any(), device.target.arch
+        with device:
+            wide, back = np.zeros(64, np.complex64), np.zeros((2, 64), HALF_COMPLEX)
+            converted(z, x, v, wide, back)
+            assert np.array_equal(wide, exact(z).astype(np.complex64)), device.target.arch
+            assert np.array_equal(back[0]["real"], narrowed["real"], equal_nan=True), device.target.arch
+            assert np.array_equal(back[0]["imag"], narrowed["imag"], equal_nan=True), device.target.arch
+            assert np.array_equal(back[1]["real"], x) and not back[1]["imag"].any(), device.target.arch
 
 
 def test_a_function_of_a_c32_tile_is_the_function_of_each_element_on_every_device() -> None:
@@ -153,14 +157,15 @@ def test_a_function_of_a_c32_tile_is_the_function_of_each_element_on_every_devic
     wide = exact(a)
     want = np.exp(wide) * exact(b) + np.sqrt(wide)
     for device in krn.devices():
-        out, size = np.zeros((SIDE, SIDE), HALF_COMPLEX), np.zeros((SIDE, SIDE), np.float16)
-        tiles[device](a, b, out, size)
-        bound = 3e-3 * (np.abs(np.exp(wide) * exact(b)) + 2)
-        assert np.allclose(exact(out), want, rtol=0, atol=bound), device.target.arch
-        assert np.array_equal(size, np.abs(wide).astype(np.float16)), device.target.arch
+        with device:
+            out, size = np.zeros((SIDE, SIDE), HALF_COMPLEX), np.zeros((SIDE, SIDE), np.float16)
+            tiles(a, b, out, size)
+            bound = 3e-3 * (np.abs(np.exp(wide) * exact(b)) + 2)
+            assert np.allclose(exact(out), want, rtol=0, atol=bound), device.target.arch
+            assert np.array_equal(size, np.abs(wide).astype(np.float16)), device.target.arch
 
 
 def test_a_literal_that_a_half_does_not_hold_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(ConstantOverflowError, match="f16"):
-            past_the_type[device](np.zeros(4, HALF_COMPLEX))
+        with device, pytest.raises(ConstantOverflowError, match="f16"):
+            past_the_type(np.zeros(4, HALF_COMPLEX))

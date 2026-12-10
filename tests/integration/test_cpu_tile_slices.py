@@ -39,19 +39,21 @@ def _backed(values: np.ndarray) -> np.ndarray:
 def test_a_tile_slice_past_the_edge_stores_only_its_valid_lanes_on_every_cpu_device() -> None:
     values = np.arange(1, 31, dtype=np.float32).reshape(5, 6)
     for device in _cpu_devices():
-        out_flat = _backed(np.zeros((5, 6), np.float32))
-        out = out_flat[:30].reshape(5, 6)
-        tile_copy[device](values, out, launch=Tiles(out.shape, (4, 8)))
-        np.testing.assert_array_equal(out, values)
-        np.testing.assert_array_equal(out_flat[30:], np.full(TAIL, SENTINEL, np.float32))
+        with device:
+            out_flat = _backed(np.zeros((5, 6), np.float32))
+            out = out_flat[:30].reshape(5, 6)
+            tile_copy(values, out, launch=Tiles(out.shape, (4, 8)))
+            np.testing.assert_array_equal(out, values)
+            np.testing.assert_array_equal(out_flat[30:], np.full(TAIL, SENTINEL, np.float32))
 
 
 def test_a_tile_slice_past_the_edge_reads_zero_for_its_lanes_beyond_the_extent_on_every_cpu_device() -> None:
     values = np.arange(1, 31, dtype=np.float32).reshape(5, 6)
     for device in _cpu_devices():
-        buf = _backed(values)
-        x = buf[:30].reshape(5, 6)
-        sums = np.zeros((5, 1), np.float32)
-        tile_row_sums[device](x, sums, launch=Tiles(x.shape, (4, 8)))
-        np.testing.assert_array_equal(sums[:, 0], values.sum(axis=1))
-        np.testing.assert_array_equal(buf[30:], np.full(TAIL, SENTINEL, np.float32))
+        with device:
+            buf = _backed(values)
+            x = buf[:30].reshape(5, 6)
+            sums = np.zeros((5, 1), np.float32)
+            tile_row_sums(x, sums, launch=Tiles(x.shape, (4, 8)))
+            np.testing.assert_array_equal(sums[:, 0], values.sum(axis=1))
+            np.testing.assert_array_equal(buf[30:], np.full(TAIL, SENTINEL, np.float32))

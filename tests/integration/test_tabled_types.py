@@ -75,11 +75,12 @@ def test_a_function_of_2_narrow_floats_is_its_exact_value_rounded_to_the_type(la
     first, second = (operand[chosen] for operand in grid.pairs())
     wants = grid.expected(Grid.BINARY, first, second)
     for device in krn.devices():
-        out = np.zeros((len(Grid.BINARY), first.size), grid.dtype)
-        callers.pairs[device](first, second, out)
-        for row, name in enumerate(Grid.BINARY):
-            wrong = differing(out[row], wants[name])
-            assert not wrong, (device.target.arch, label, name, len(wrong), wrong[:4])
+        with device:
+            out = np.zeros((len(Grid.BINARY), first.size), grid.dtype)
+            callers.pairs(first, second, out)
+            for row, name in enumerate(Grid.BINARY):
+                wrong = differing(out[row], wants[name])
+                assert not wrong, (device.target.arch, label, name, len(wrong), wrong[:4])
 
 
 @pytest.mark.parametrize("label", list(Grid.DTYPES))
@@ -87,35 +88,38 @@ def test_a_tile_of_narrow_floats_computes_each_element_as_a_scalar_does_on_every
     grid = Grid(label)
     first, second = grid.drawn(17, (2, 8, 64))
     for device in krn.devices():
-        total, root, less = np.zeros_like(first), np.zeros_like(first), np.zeros(first.shape, np.bool_)
-        callers.tiled[device](first, second, total, root, less)
-        out, _, order = grid.operated(device, first.ravel(), second.ravel())
-        roots = grid.functioned(device, first.ravel())[0]
-        assert not differing(total.ravel(), out[0].view(np.uint8)), (device.target.arch, label, "sum")
-        assert not differing(root.ravel(), roots[0].view(np.uint8)), (device.target.arch, label, "sqrt")
-        assert np.array_equal(less.ravel(), order[0]), (device.target.arch, label, "order")
+        with device:
+            total, root, less = np.zeros_like(first), np.zeros_like(first), np.zeros(first.shape, np.bool_)
+            callers.tiled(first, second, total, root, less)
+            out, _, order = grid.operated(device, first.ravel(), second.ravel())
+            roots = grid.functioned(device, first.ravel())[0]
+            assert not differing(total.ravel(), out[0].view(np.uint8)), (device.target.arch, label, "sum")
+            assert not differing(root.ravel(), roots[0].view(np.uint8)), (device.target.arch, label, "sqrt")
+            assert np.array_equal(less.ravel(), order[0]), (device.target.arch, label, "order")
 
 
 def test_an_element_of_a_vector_packed_2_codes_to_a_byte_computes_as_an_f4e2m1_on_every_device() -> None:
     grid = Grid("f4e2m1")
     first, second = grid.pairs()
     for device in krn.devices():
-        total, root = np.zeros_like(first), np.zeros_like(first)
-        callers.unpacked[device](first, second, total, root)
-        out = grid.operated(device, first, second)[0]
-        roots = grid.functioned(device, first)[0]
-        assert not differing(total, out[0].view(np.uint8)), (device.target.arch, "packed sum")
-        assert not differing(root, roots[0].view(np.uint8)), (device.target.arch, "packed sqrt")
+        with device:
+            total, root = np.zeros_like(first), np.zeros_like(first)
+            callers.unpacked(first, second, total, root)
+            out = grid.operated(device, first, second)[0]
+            roots = grid.functioned(device, first)[0]
+            assert not differing(total, out[0].view(np.uint8)), (device.target.arch, "packed sum")
+            assert not differing(root, roots[0].view(np.uint8)), (device.target.arch, "packed sqrt")
 
 
 def test_a_function_with_no_table_computes_through_float32_and_warns_on_every_device() -> None:
     codes = np.ones(4, ml_dtypes.float8_e4m3fn)
     for device in krn.devices():
-        for probe, want in ((callers.unlisted, 0.75), (callers.fused, 2.0)):
-            out = np.zeros_like(codes)
-            with pytest.warns(PerformanceWarning, match="no f8e4m3fn form"):
-                probe[device](codes, out)
-            assert out.astype(np.float64).tolist() == [want] * 4, (device.target.arch, want, out)
+        with device:
+            for probe, want in ((callers.unlisted, 0.75), (callers.fused, 2.0)):
+                out = np.zeros_like(codes)
+                with pytest.warns(PerformanceWarning, match="no f8e4m3fn form"):
+                    probe(codes, out)
+                assert out.astype(np.float64).tolist() == [want] * 4, (device.target.arch, want, out)
 
 
 @pytest.mark.parametrize(
@@ -131,10 +135,11 @@ def test_a_function_with_no_table_of_an_fnuz_float_or_a_block_scale_computes_thr
     with np.errstate(all="ignore"):
         want = special.j0(codes.astype(np.float64)).astype(np.float32).astype(kind)
     for device in krn.devices():
-        out = np.zeros_like(codes)
-        with pytest.warns(PerformanceWarning, match="form on"):
-            callers.unlisted_of_any[device](codes, out)
-        assert np.array_equal(out.view(np.uint8), want.view(np.uint8)), device.target.arch
+        with device:
+            out = np.zeros_like(codes)
+            with pytest.warns(PerformanceWarning, match="form on"):
+                callers.unlisted_of_any(codes, out)
+            assert np.array_equal(out.view(np.uint8), want.view(np.uint8)), device.target.arch
 
 
 @pytest.mark.parametrize("label", ["f4e2m1", "f6e2m3", "f6e3m2"])
@@ -143,10 +148,11 @@ def test_a_fused_product_of_narrow_floats_of_6_bits_or_fewer_rounds_the_exact_va
     first, second, third = grid.drawn(31, (3, 4096))
     wants = grid.expected(("fma",), first, second, third)["fma"]
     for device in krn.devices():
-        out = np.zeros_like(first)
-        callers.fused3[device](first, second, third, out)
-        wrong = differing(out, wants)
-        assert not wrong, (device.target.arch, label, len(wrong), wrong[:4])
+        with device:
+            out = np.zeros_like(first)
+            callers.fused3(first, second, third, out)
+            wrong = differing(out, wants)
+            assert not wrong, (device.target.arch, label, len(wrong), wrong[:4])
 
 
 @pytest.mark.parametrize("label", list(Grid.DTYPES))
@@ -158,9 +164,10 @@ def test_clip_and_replace_of_narrow_floats_select_by_the_order_of_their_values_o
         limited = np.where(value < low, codes[1], np.where(value > high, codes[2], codes[0]))
         replaced = np.where(value < low, codes[2], codes[0])
     for device in krn.devices():
-        out = np.zeros((2, 4096), grid.dtype)
-        callers.limited[device](*codes.view(grid.dtype), out)
-        assert np.array_equal(out.view(np.uint8), np.stack([limited, replaced])), (device.target.arch, label)
+        with device:
+            out = np.zeros((2, 4096), grid.dtype)
+            callers.limited(*codes.view(grid.dtype), out)
+            assert np.array_equal(out.view(np.uint8), np.stack([limited, replaced])), (device.target.arch, label)
 
 
 def test_2_block_scales_multiply_divide_add_and_subtract_as_powers_of_two_on_every_device() -> None:
@@ -204,15 +211,16 @@ def test_a_function_of_a_c8_is_its_table_or_computes_in_c64_or_is_refused_by_nam
     held = every_byte()
     roots = root_codes(Grid("f4e2m1"), (held["nibbles"] & 15).tolist(), (held["nibbles"] >> 4).tolist())
     for device in krn.devices():
-        out = np.zeros_like(held)
-        callers.root_in_a_byte[device](held, out)
-        assert out["nibbles"].tolist() == [low | high << 4 for low, high in roots], device.target.arch
-        out, twin = np.zeros_like(held), np.zeros_like(held)
-        with pytest.warns(PerformanceWarning, match="no c8 form"):
-            callers.unlisted_in_a_byte[device](held, out, twin)
-        assert out["nibbles"].tolist() == twin["nibbles"].tolist(), device.target.arch
-        with pytest.raises(TargetError, match="erf has no table for c8"):
-            callers.formless_in_a_byte[device](held, np.zeros_like(held))
+        with device:
+            out = np.zeros_like(held)
+            callers.root_in_a_byte(held, out)
+            assert out["nibbles"].tolist() == [low | high << 4 for low, high in roots], device.target.arch
+            out, twin = np.zeros_like(held), np.zeros_like(held)
+            with pytest.warns(PerformanceWarning, match="no c8 form"):
+                callers.unlisted_in_a_byte(held, out, twin)
+            assert out["nibbles"].tolist() == twin["nibbles"].tolist(), device.target.arch
+            with pytest.raises(TargetError, match="erf has no table for c8"):
+                callers.formless_in_a_byte(held, np.zeros_like(held))
 
 
 @pytest.mark.parametrize("operation", Grid.OPERATORS)
@@ -248,14 +256,17 @@ def test_a_function_of_a_conjugate_is_the_conjugate_of_the_function_for_c8_and_c
         mirror = values.copy()
         mirror[:, -1] ^= 0x80
         for device in krn.devices():
-            out, twin = (np.zeros((5, len(values), values.shape[1]), np.uint8) for _ in range(2))
-            dtype = every_byte().dtype if values.shape[1] == 1 else drawn_pairs(31, 1)[0].dtype
-            callers.five_of_a_complex[device](values.copy().view(dtype).ravel(), out.view(dtype)[..., 0])
-            callers.five_of_a_complex[device](mirror.view(dtype).ravel(), twin.view(dtype)[..., 0])
-            twin[..., -1] ^= 0x80
-            settled = ~((out & 0x7F) == 0x7F).any(axis=2) if values.shape[1] == 2 else np.ones(out.shape[:2], np.bool_)
-            wrong = np.argwhere((out != twin).any(axis=2) & settled)
-            assert not len(wrong), (device.target.arch, values.shape[1], len(wrong), wrong[:4].tolist())
+            with device:
+                out, twin = (np.zeros((5, len(values), values.shape[1]), np.uint8) for _ in range(2))
+                dtype = every_byte().dtype if values.shape[1] == 1 else drawn_pairs(31, 1)[0].dtype
+                callers.five_of_a_complex(values.copy().view(dtype).ravel(), out.view(dtype)[..., 0])
+                callers.five_of_a_complex(mirror.view(dtype).ravel(), twin.view(dtype)[..., 0])
+                twin[..., -1] ^= 0x80
+                settled = (
+                    ~((out & 0x7F) == 0x7F).any(axis=2) if values.shape[1] == 2 else np.ones(out.shape[:2], np.bool_)
+                )
+                wrong = np.argwhere((out != twin).any(axis=2) & settled)
+                assert not len(wrong), (device.target.arch, values.shape[1], len(wrong), wrong[:4].tolist())
 
 
 def test_a_function_of_a_c16_is_2_tables_or_computes_in_c64_or_is_refused_by_name_on_every_device() -> None:
@@ -263,12 +274,13 @@ def test_a_function_of_a_c16_is_2_tables_or_computes_in_c64_or_is_refused_by_nam
     codes = held.view(np.uint8).reshape(-1, 2)
     roots = root_codes(Grid("f8e4m3fn"), codes[:, 0].tolist(), codes[:, 1].tolist())
     for device in krn.devices():
-        out = np.zeros_like(held)
-        callers.root_in_2_bytes[device](held, out)
-        assert out.view(np.uint8).reshape(-1, 2).tolist() == [list(pair) for pair in roots], device.target.arch
-        out, twin = np.zeros_like(held), np.zeros_like(held)
-        with pytest.warns(PerformanceWarning, match="no c16 form"):
-            callers.unlisted_in_2_bytes[device](held, out, twin)
-        assert np.array_equal(out.view(np.uint8), twin.view(np.uint8)), device.target.arch
-        with pytest.raises(TargetError, match="erf has no table for c16"):
-            callers.formless_in_2_bytes[device](held, np.zeros_like(held))
+        with device:
+            out = np.zeros_like(held)
+            callers.root_in_2_bytes(held, out)
+            assert out.view(np.uint8).reshape(-1, 2).tolist() == [list(pair) for pair in roots], device.target.arch
+            out, twin = np.zeros_like(held), np.zeros_like(held)
+            with pytest.warns(PerformanceWarning, match="no c16 form"):
+                callers.unlisted_in_2_bytes(held, out, twin)
+            assert np.array_equal(out.view(np.uint8), twin.view(np.uint8)), device.target.arch
+            with pytest.raises(TargetError, match="erf has no table for c16"):
+                callers.formless_in_2_bytes(held, np.zeros_like(held))

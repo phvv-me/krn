@@ -67,3 +67,9 @@ REFERENCES = {
 
 def reference(*inputs: np.ndarray, loss: str) -> np.ndarray:
     return REFERENCES[loss](*inputs)
+
+
+def prepare(dtype, inputs, *, loss):
+    from tests.bench.common.py.block_operands import prepare_decoded
+
+    return prepare_decoded(dtype, inputs, 1)

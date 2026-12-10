@@ -2,8 +2,17 @@
 
 ### [ ] Dense building blocks {#la-basic}
 
-#### [ ] Batched products {#la-basic-gemm}
+#### [~] Batched products {#la-basic-gemm}
 Depends: #la-shapes
+
+`lib.matmul` and batched `ein` share one tiled product. On the M4 Pro, FP16, BF16 and
+FP32 products passed on the CPU and Metal, including transposed matrices, empty dimensions
+and FP32 destinations. The same 16 tests passed on the Linux GB10 CPU. On the M4 Pro, all six
+small leaderboard cells matched the oracle. The final run flagged timing drift in every cell.
+NVIDIA also has a strided cuBLAS candidate for these types and FP64. The portable kernel built
+six SM90a binaries covering both same-type and FP32 destinations.
+Replay on Grace, whole Hopper and each MIG profile, including FP64 where supported.
+[Regression and Hopper builds](../../evidence/bench/leaderboard/stacked-products/)
 
 #### [ ] Stable norms {#la-basic-norm}
 Depends: #la-shapes

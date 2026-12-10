@@ -32,79 +32,79 @@ def _grid(*axes: np.ndarray) -> tuple[np.ndarray, ...]:
 
 @kernel
 def bdtr_each[F: T.fp](k: Vector[F], n: Vector[F], p: Vector[F], out: Vector[F]) -> None:
-    for i in items(k.shape[0]):
+    for i in items(k):
         out[i] = math.bdtr(k[i], n[i], p[i])
 
 
 @kernel
 def bdtrc_each[F: T.fp](k: Vector[F], n: Vector[F], p: Vector[F], out: Vector[F]) -> None:
-    for i in items(k.shape[0]):
+    for i in items(k):
         out[i] = math.bdtrc(k[i], n[i], p[i])
 
 
 @kernel
 def chdtr_each[F: T.fp](v: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(v.shape[0]):
+    for i in items(v):
         out[i] = math.chdtr(v[i], x[i])
 
 
 @kernel
 def chdtrc_each[F: T.fp](v: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(v.shape[0]):
+    for i in items(v):
         out[i] = math.chdtrc(v[i], x[i])
 
 
 @kernel
 def fdtr_each[F: T.fp](a: Vector[F], b: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fdtr(a[i], b[i], x[i])
 
 
 @kernel
 def fdtrc_each[F: T.fp](a: Vector[F], b: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fdtrc(a[i], b[i], x[i])
 
 
 @kernel
 def gdtr_each[F: T.fp](a: Vector[F], b: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.gdtr(a[i], b[i], x[i])
 
 
 @kernel
 def gdtrc_each[F: T.fp](a: Vector[F], b: Vector[F], x: Vector[F], out: Vector[F]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.gdtrc(a[i], b[i], x[i])
 
 
 @kernel
 def nbdtr_each[F: T.fp](k: Vector[F], n: Vector[F], p: Vector[F], out: Vector[F]) -> None:
-    for i in items(k.shape[0]):
+    for i in items(k):
         out[i] = math.nbdtr(k[i], n[i], p[i])
 
 
 @kernel
 def nbdtrc_each[F: T.fp](k: Vector[F], n: Vector[F], p: Vector[F], out: Vector[F]) -> None:
-    for i in items(k.shape[0]):
+    for i in items(k):
         out[i] = math.nbdtrc(k[i], n[i], p[i])
 
 
 @kernel
 def pdtr_each[F: T.fp](k: Vector[F], m: Vector[F], out: Vector[F]) -> None:
-    for i in items(k.shape[0]):
+    for i in items(k):
         out[i] = math.pdtr(k[i], m[i])
 
 
 @kernel
 def pdtrc_each[F: T.fp](k: Vector[F], m: Vector[F], out: Vector[F]) -> None:
-    for i in items(k.shape[0]):
+    for i in items(k):
         out[i] = math.pdtrc(k[i], m[i])
 
 
 @kernel
 def stdtr_each[F: T.fp](df: Vector[F], t: Vector[F], out: Vector[F]) -> None:
-    for i in items(df.shape[0]):
+    for i in items(df):
         out[i] = math.stdtr(df[i], t[i])
 
 
@@ -137,20 +137,21 @@ def _check(kern, reference, arrays: tuple[np.ndarray, ...], bound: float, name: 
     """Run the kernel on every device over the arrays in float32 against the bound, and in float64 against the relative
     gate where the device has it; a device without 64-bit floats must refuse float64 by name."""
     for device in krn.devices():
-        out = np.zeros(arrays[0].size, np.float32)
-        kern[device](*arrays, out, launch=Items(out.size))
-        expected = reference(*(a.astype(np.float64) for a in arrays)).astype(np.float32)
-        _assert_within_ulps(out, expected, bound, f"{name} on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                kern[device](
-                    *(a.astype(np.float64) for a in arrays), np.zeros(out.size, np.float64), launch=Items(out.size)
-                )
-            continue
-        out64 = np.zeros(out.size, np.float64)
-        arrays64 = tuple(a.astype(np.float64) for a in arrays)
-        kern[device](*arrays64, out64, launch=Items(out.size))
-        _assert_within_relative(out64, reference(*arrays64), f"{name} float64 on {device.target.arch}")
+        with device:
+            out = np.zeros(arrays[0].size, np.float32)
+            kern(*arrays, out, launch=Items(out.size))
+            expected = reference(*(a.astype(np.float64) for a in arrays)).astype(np.float32)
+            _assert_within_ulps(out, expected, bound, f"{name} on {device.target.arch}")
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    kern(
+                        *(a.astype(np.float64) for a in arrays), np.zeros(out.size, np.float64), launch=Items(out.size)
+                    )
+                continue
+            out64 = np.zeros(out.size, np.float64)
+            arrays64 = tuple(a.astype(np.float64) for a in arrays)
+            kern(*arrays64, out64, launch=Items(out.size))
+            _assert_within_relative(out64, reference(*arrays64), f"{name} float64 on {device.target.arch}")
 
 
 def test_distribution_functions_match_scipy_on_every_device() -> None:

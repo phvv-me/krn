@@ -1,7 +1,11 @@
+operation = "Integer arithmetic"
+native_only = true
+fixed_size = "small"
 # Correctness folder F5: wrapping add, subtract and multiply over every pair of int8 values. The input is the 65536 uint16
 # patterns of kbench's `codes` distribution: the high byte is the first operand and the low byte the second, read as
 # int8, so the input space is every pair of int8 values. Plain operators wrap (CONTRIBUTING rule 12).
 # Division is not in this folder: its zero divisor is a checked refusal by name, a case of its own.
+decade_axes = ["codes"]
 title = "Wrapping int8 add, subtract and multiply over every pair"
 topics = ["integer overflow", "wrapping arithmetic", "exhaustive"]
 seed = 20261113

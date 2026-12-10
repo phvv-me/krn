@@ -21,7 +21,7 @@ OVERFLOW_LANES = 100_000
 
 @kernel
 def report(x: Vector[T.f32], n: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         print("lane", i, "value", x[i], n[i], x[i] > 0.0)
         out[i] = x[i]
 

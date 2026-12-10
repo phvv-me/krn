@@ -1,4 +1,8 @@
+from dataclasses import is_dataclass
+from functools import singledispatch
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from .api import Device, Launch
 
@@ -6,24 +10,36 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 
-type Bracketed = Device | Launch | DataclassInstance | int | float | str | tuple[Bracketed, ...] | None
+type Bracketed = (
+    Device | Launch | DataclassInstance | int | np.integer | float | str | slice | tuple[Bracketed, ...] | None
+)
 
 
+@singledispatch
 def bracket_refusal(item: Bracketed) -> TypeError:
-    """The refusal of a bracket item that is no device, launch geometry or declared record."""
-    match item:
-        case tuple():
-            return TypeError(
-                "brackets take one device, one launch geometry or one configuration, not a tuple; "
-                "pass the rest in the call"
-            )
-        case int():
-            return TypeError(
-                f"a bare integer names no device; select one with krn.device({item}), or pass a `Const` value "
-                "by its parameter name in the call"
-            )
-        case _:
-            return TypeError(
-                f"brackets take a device from krn.device(id), a launch geometry (Items or Blocks) or a declared "
-                f"configuration record, not {type(item).__name__}"
-            )
+    """The refusal of a bracket item that is neither a launch geometry nor a tile size."""
+    if isinstance(item, bool):
+        return TypeError(f"brackets take tile sizes as ints, not the bool {item}; pass a bool by its name")
+    if is_dataclass(item):
+        return TypeError(
+            f"brackets take no struct ({type(item).__name__}); pass it as an argument of the call, and tile sizes as "
+            "ints in the brackets"
+        )
+    return TypeError(
+        f"brackets take a launch geometry (Items or Blocks) and tile sizes as ints, not {type(item).__name__}"
+    )
+
+
+@bracket_refusal.register
+def _(item: Device) -> TypeError:
+    return TypeError(
+        f"a call runs where its tensors live, and host arrays run on the current device, so {item} is no bracket item; "
+        f"scope the call with `with device:`, or pass tensors made on {item}"
+    )
+
+
+@bracket_refusal.register
+def _(item: slice | tuple) -> TypeError:
+    return TypeError(
+        f"{item!r} in brackets would be a search space of tile sizes, which waits for autotuning; name one size an int"
+    )

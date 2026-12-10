@@ -24,7 +24,7 @@ log = logging.getLogger("197_language_read_packed_int4")
 
 @kernel
 def widen(x: T.vi4, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i].to(T.f32)
 
 

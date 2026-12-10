@@ -16,10 +16,10 @@ class CPUTimer(Timer):
 
     def __init__(self) -> None:
         self._nbytes = _FLUSH_BYTES
-        self._array = np.ones(_FLUSH_BYTES, dtype=np.uint8)
+        self._array = np.ones(_FLUSH_BYTES // np.dtype(np.uint64).itemsize, dtype=np.uint64)
 
     def flush(self) -> None:
-        self._array.sum(dtype=np.uint64)
+        self._array.sum()
 
     def synchronize(self) -> None:
         """A CPU call returns when it has finished, so there is nothing to wait for."""

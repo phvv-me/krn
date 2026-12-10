@@ -5,7 +5,7 @@ from krn import types as T
 @kernel
 def operators[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], by_float32: Matrix[F], order: Matrix[T.u1]) -> None:
     """The 4 operators and the 6 comparisons of 2 vectors of narrow floats."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[0, i] = a[i] + b[i]
         out[1, i] = a[i] - b[i]
         out[2, i] = a[i] * b[i]
@@ -26,7 +26,7 @@ def operators[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], by_float32: M
 @kernel
 def in_type[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], order: Matrix[T.u1]) -> None:
     """The 4 operators and the 6 comparisons of 2 vectors, with no conversion."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[0, i] = a[i] + b[i]
         out[1, i] = a[i] - b[i]
         out[2, i] = a[i] * b[i]
@@ -42,7 +42,7 @@ def in_type[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F], order: Matrix[T
 @kernel
 def functions[F: T.fp](x: Vector[F], out: Matrix[F], negated: Vector[F]) -> None:
     """Row k of `out` is the k-th function of one value of each operand, and `negated` is its negation."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = math.sqrt(x[i])
         out[1, i] = math.cbrt(x[i])
         out[2, i] = math.square(x[i])
@@ -82,7 +82,7 @@ def functions[F: T.fp](x: Vector[F], out: Matrix[F], negated: Vector[F]) -> None
 @kernel
 def pairs[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
     """Row k of `out` is the k-th function of 2 values of the operands."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[0, i] = math.pow(a[i], b[i])
         out[1, i] = math.atan2(a[i], b[i])
         out[2, i] = math.hypot(a[i], b[i])
@@ -104,7 +104,7 @@ def tiled[F: T.fp](a: Matrix[F], b: Matrix[F], total: Matrix[F], root: Matrix[F]
 @kernel
 def unpacked(a: Vector[T.f4e2m1x2], b: Vector[T.f4e2m1x2], total: Vector[T.f4e2m1], root: Vector[T.f4e2m1]) -> None:
     """The sum and the root of the elements of vectors packed 2 codes to a byte, which load as `f4e2m1`."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         first, second = a[i].to(T.f4e2m1), b[i].to(T.f4e2m1)
         total[i] = first + second
         root[i] = math.sqrt(first)
@@ -112,14 +112,14 @@ def unpacked(a: Vector[T.f4e2m1x2], b: Vector[T.f4e2m1x2], total: Vector[T.f4e2m
 
 @kernel
 def fused3[F: T.fp](a: Vector[F], b: Vector[F], c: Vector[F], out: Vector[F]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.fma(a[i], b[i], c[i])
 
 
 @kernel
 def limited[F: T.fp](x: Vector[F], low: Vector[F], high: Vector[F], out: Matrix[F]) -> None:
     """Row 0 of `out` is x limited to [low, high], and row 1 is x with `high` in place of each value below `low`."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = math.clip(x[i], low[i], high[i])
         out[1, i] = math.replace_lt(x[i], low[i], high[i])
 
@@ -135,7 +135,7 @@ def scales(
     less: Vector[T.u1],
 ) -> None:
     """The arithmetic and the order of 2 vectors of block scales, each a power of two."""
-    for i in items(a.shape[0]):
+    for i in items(a):
         product[i] = a[i] * b[i]
         quotient[i] = a[i] / b[i]
         total[i] = a[i] + b[i]
@@ -145,20 +145,20 @@ def scales(
 
 @kernel
 def unlisted(x: Vector[T.f8e4m3fn], out: Vector[T.f8e4m3fn]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.j0(x[i])
 
 
 @kernel
 def unlisted_of_any[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
     """A function with no table for any float of 8 bits, of each element."""
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.j0(x[i])
 
 
 @kernel
 def fused(x: Vector[T.f8e4m3fn], out: Vector[T.f8e4m3fn]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.fma(x[i], x[i], x[i])
 
 
@@ -187,7 +187,7 @@ def computed_in_a_byte(
 @kernel
 def five_of_a_complex[C: T.cfp](z: Vector[C], out: Matrix[C]) -> None:
     """exp, log, sqrt, sin and tanh of each complex value of narrow parts, a row a function."""
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[0, i] = math.exp(z[i])
         out[1, i] = math.log(z[i])
         out[2, i] = math.sqrt(z[i])
@@ -197,21 +197,21 @@ def five_of_a_complex[C: T.cfp](z: Vector[C], out: Matrix[C]) -> None:
 
 @kernel
 def root_in_a_byte(z: Vector[T.c8], out: Vector[T.c8]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.sqrt(z[i])
 
 
 @kernel
 def unlisted_in_a_byte(z: Vector[T.c8], out: Vector[T.c8], twin: Vector[T.c8]) -> None:
     """A function with no table for the type, and the same function computed in `c64` by written conversions."""
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.atan(z[i])
         twin[i] = math.atan(z[i].to(T.c64)).to(T.c8)
 
 
 @kernel
 def formless_in_a_byte(z: Vector[T.c8], out: Vector[T.c8]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.erf(z[i])
 
 
@@ -239,19 +239,19 @@ def computed_in_2_bytes(
 
 @kernel
 def root_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.sqrt(z[i])
 
 
 @kernel
 def unlisted_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16], twin: Vector[T.c16]) -> None:
     """A function with no table for the type, and the same function computed in `c64` by written conversions."""
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.atan(z[i])
         twin[i] = math.atan(z[i].to(T.c64)).to(T.c16)
 
 
 @kernel
 def formless_in_2_bytes(z: Vector[T.c16], out: Vector[T.c16]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.erf(z[i])

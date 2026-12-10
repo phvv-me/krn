@@ -1,5 +1,11 @@
+from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
+from statistics import mean
+
+_CPU_ROOT = Path("/sys/devices/system/cpu")
+_MIDR_MODEL = 0xFF00FFF0
+"""The implementer and part number of an Arm core's MIDR_EL1, without its variant and revision."""
 
 
 def read_text(path: str | Path) -> str | None:
@@ -15,21 +21,54 @@ def read_int(path: str | Path) -> int | None:
     return None
 
 
-def cpu_caches(root: str | Path = "/sys/devices/system/cpu/cpu0/cache") -> tuple[tuple[str, int], ...]:
-    result = []
-    for path in paths(root, "index[0-9]*"):
-        level, kind, size = read_int(path / "level"), read_text(path / "type"), read_text(path / "size")
-        if level is None or kind is None or size is None:
-            continue
-        multiplier = {"K": 1024, "M": 1024**2}.get(size[-1:], 1)
-        number = size[:-1] if multiplier != 1 else size
-        if number.isdigit():
-            result.append((f"l{level}-{kind.lower()}", int(number) * multiplier))
-    return tuple(result)
+def cpu_list(text: str) -> frozenset[int]:
+    """The CPUs a kernel list names, such as `0-3,8`."""
+    return frozenset(
+        cpu
+        for part in text.split(",")
+        if part
+        for cpu in range(int(part.partition("-")[0]), int(part.rpartition("-")[2]) + 1)
+    )
+
+
+def _by_model(root: Path) -> dict[str, frozenset[int]]:
+    """Arm cores by MIDR model: the fastest model is `performance`, the others `efficiency`."""
+    models: dict[int, dict[int, int]] = {}
+    for path in paths(root, "cpu[0-9]*"):
+        midr, capacity = read_int(path / "regs/identification/midr_el1"), read_int(path / "cpu_capacity")
+        if midr is not None and capacity is not None:
+            models.setdefault(midr & _MIDR_MODEL, {})[int(path.name.removeprefix("cpu"))] = capacity
+    if len(models) < 2:
+        return {}
+    fastest = max(models, key=lambda model: mean(models[model].values()))
+    return {
+        "performance": frozenset(models[fastest]),
+        "efficiency": frozenset(cpu for model, cpus in models.items() if model != fastest for cpu in cpus),
+    }
+
+
+def core_classes(root: Path = _CPU_ROOT) -> dict[str, frozenset[int]]:
+    """The logical CPUs of the `performance` and `efficiency` cores; empty where every core is alike.
+
+    Intel's hybrid sysfs nodes and the Arm core models say which."""
+    big, small = (read_text(f"/sys/devices/{name}/cpus") for name in ("cpu_core", "cpu_atom"))
+    if big and small:
+        return {"performance": cpu_list(big), "efficiency": cpu_list(small)}
+    return _by_model(root)
+
+
+def physical_cores(cpus: Iterable[int], root: Path = _CPU_ROOT) -> int:
+    """How many cores `cpus` make up: CPUs that are SMT siblings of one another count once."""
+    return len({read_text(root / f"cpu{cpu}/topology/thread_siblings_list") or str(cpu) for cpu in cpus})
 
 
 def paths(root: str | Path, pattern: str) -> tuple[Path, ...]:
     return tuple(sorted(Path(root).glob(pattern)))
+
+
+def cache_directories() -> tuple[Path, ...]:
+    """The sysfs directory of each cache of each CPU, `cpuN/cache/indexM`."""
+    return paths(_CPU_ROOT, "cpu[0-9]*/cache/index[0-9]*")
 
 
 def pci_id(path: Path) -> str:

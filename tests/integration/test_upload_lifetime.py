@@ -9,18 +9,19 @@ from krn import types as T
 
 @kernel
 def copy_vector(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = x[i]
 
 
 def test_a_strided_view_uploaded_then_dropped_is_read_exactly_on_every_device() -> None:
     for device in krn.devices():
-        uploaded = krn.tensor(np.arange(16, dtype=np.float32)[::2], device=device)
-        gc.collect()
-        out = krn.zeros(8, dtype=T.f32, device=device)
-        copy_vector[device](uploaded, out, launch=Items(8))
-        device.sync()
-        np.testing.assert_array_equal(out.numpy(), np.arange(0, 16, 2, dtype=np.float32))
+        with device:
+            uploaded = krn.tensor(np.arange(16, dtype=np.float32)[::2], device=device)
+            gc.collect()
+            out = krn.zeros(8, dtype=T.f32, device=device)
+            copy_vector(uploaded, out, launch=Items(8))
+            device.sync()
+            np.testing.assert_array_equal(out.numpy(), np.arange(0, 16, 2, dtype=np.float32))
 
 
 def test_a_contiguous_upload_copied_on_a_second_stream_after_its_writer_holds_the_same_bytes_on_every_device() -> None:

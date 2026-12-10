@@ -83,10 +83,12 @@ def _duration(record: KernelTrace | MemcpyTrace | MemsetTrace, fit: ClockFit | N
 
 @value
 class TimedRecord:
-    """The fields every timed record shares: its clock domain, and the device, context, stream and call that issued
-    it."""
+    """The fields every timed record shares: its clock domain, its start and end on that clock, and the device,
+    context, stream and call that issued it."""
 
     clock: str = "device"
+    start_ns: int = 0
+    end_ns: int = 0
     device_id: int | None = None
     context_id: int | None = None
     stream_id: int | None = None
@@ -96,6 +98,10 @@ class TimedRecord:
     @property
     def calibration(self) -> CalibrationScope:
         return scope_of(self.clock)
+
+    @property
+    def duration_ns(self) -> int:
+        return self.end_ns - self.start_ns
 
 
 @value
@@ -114,8 +120,6 @@ class KernelTrace(DeviceTrace):
     """One GPU kernel execution in device-clock nanoseconds, with its CUPTI launch shape."""
 
     name: str = ""
-    start_ns: int = 0
-    end_ns: int = 0
     grid: str = ""
     block: str = ""
     static_shared_mem: int = 0
@@ -143,10 +147,6 @@ class KernelTrace(DeviceTrace):
             stream_id=getattr(act, "stream_id", None),
             clock="cupti",
         )
-
-    @property
-    def duration_ns(self) -> int:
-        return self.end_ns - self.start_ns
 
     @property
     def positioned(self) -> bool:
@@ -183,8 +183,6 @@ class MemcpyTrace(DeviceTrace):
     """One memory copy in device-clock nanoseconds, with its direction and bytes moved."""
 
     kind: str = "unknown"
-    start_ns: int = 0
-    end_ns: int = 0
     bytes_moved: int = 0
 
     @classmethod
@@ -206,18 +204,12 @@ class MemcpyTrace(DeviceTrace):
     def bandwidth_gbps(self) -> float:
         return self.bytes_moved / self.duration_ns if self.duration_ns > 0 else 0.0
 
-    @property
-    def duration_ns(self) -> int:
-        return self.end_ns - self.start_ns
-
 
 @value
 class MemsetTrace(DeviceTrace):
     """One device memset in device-clock nanoseconds, with the byte value written and the bytes it covered."""
 
     value: int = 0
-    start_ns: int = 0
-    end_ns: int = 0
     bytes_set: int = 0
 
     @classmethod
@@ -235,10 +227,6 @@ class MemsetTrace(DeviceTrace):
             clock="cupti",
         )
 
-    @property
-    def duration_ns(self) -> int:
-        return self.end_ns - self.start_ns
-
 
 @value
 class ActivityRecord(TimedRecord):
@@ -246,12 +234,6 @@ class ActivityRecord(TimedRecord):
 
     kind: str = ""
     name: str = ""
-    start_ns: int = 0
-    end_ns: int = 0
-
-    @property
-    def duration_ns(self) -> int:
-        return self.end_ns - self.start_ns
 
 
 @value
@@ -259,8 +241,6 @@ class RegionWindow(TimedRecord):
     """A span's window, used to attribute kernels by timestamp: host-clock for a host span, device-clock otherwise."""
 
     name: str
-    start_ns: int
-    end_ns: int
     wall_ns: int
     thread: int | None = None
 
@@ -274,8 +254,6 @@ class LaunchSpan(TimedRecord):
     stream: int = 0
     kind: SpanKind = SpanKind.KERNEL
     nbytes: int = 0
-    start_ns: int = 0
-    end_ns: int = 0
     internal: bool = False
     launch: str = ""
     region: str = ""

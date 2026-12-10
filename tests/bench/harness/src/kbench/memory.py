@@ -43,8 +43,8 @@ class NvidiaMemory(DeviceMemory):
         if CoreDevice is None or system is None:
             raise RuntimeError("the NVIDIA memory reader needs cuda-core")
         bus = _bus(CoreDevice(index).pci_bus_id)
-        devices = (system.Device(index=position) for position in range(system.Device.get_device_count()))
-        if (device := next((d for d in devices if _bus(d.pci_info.bus_id) == bus), None)) is None:
+        devices = (system.Device(index=position) for position in range(system.get_num_devices()))
+        if (device := next((d for d in devices if _bus(d.pci_bus_id) == bus), None)) is None:
             raise RuntimeError(f"NVML lists no card at PCI bus {bus}")
         self._device = device
 

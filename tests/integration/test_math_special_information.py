@@ -60,73 +60,73 @@ BOX_X_GRID, BOX_LMBDA_GRID = (a.ravel() for a in np.meshgrid(BOX_X, BOX_LMBDA, i
 
 @kernel
 def xlogy_each[F: T.fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.xlogy(x[i], y[i])
 
 
 @kernel
 def xlog1py_each[F: T.fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.xlog1py(x[i], y[i])
 
 
 @kernel
 def entr_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.entr(x[i])
 
 
 @kernel
 def exprel_each[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exprel(x[i])
 
 
 @kernel
 def rel_entr_each[F: T.fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.rel_entr(x[i], y[i])
 
 
 @kernel
 def kl_div_each[F: T.fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.kl_div(x[i], y[i])
 
 
 @kernel
 def huber_each[F: T.fp](delta: Vector[F], r: Vector[F], out: Vector[F]) -> None:
-    for i in items(delta.shape[0]):
+    for i in items(delta):
         out[i] = math.huber(delta[i], r[i])
 
 
 @kernel
 def pseudo_huber_each[F: T.fp](delta: Vector[F], r: Vector[F], out: Vector[F]) -> None:
-    for i in items(delta.shape[0]):
+    for i in items(delta):
         out[i] = math.pseudo_huber(delta[i], r[i])
 
 
 @kernel
 def boxcox_each[F: T.fp](x: Vector[F], lmbda: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.boxcox(x[i], lmbda[i])
 
 
 @kernel
 def boxcox1p_each[F: T.fp](x: Vector[F], lmbda: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.boxcox1p(x[i], lmbda[i])
 
 
 @kernel
 def inv_boxcox_each[F: T.fp](y: Vector[F], lmbda: Vector[F], out: Vector[F]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         out[i] = math.inv_boxcox(y[i], lmbda[i])
 
 
 @kernel
 def inv_boxcox1p_each[F: T.fp](y: Vector[F], lmbda: Vector[F], out: Vector[F]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         out[i] = math.inv_boxcox1p(y[i], lmbda[i])
 
 
@@ -167,19 +167,20 @@ def _check(
 ) -> None:
     """Run the float32 kernel on every device over the arrays and compare each result with the float64 reference."""
     for device in krn.devices():
-        out = np.zeros(arrays[0].size, np.float32)
-        kern[device](*arrays, out, launch=Items(out.size))
-        expected = reference(*(a.astype(np.float64) for a in arrays)).astype(np.float32)
-        _assert_within_ulps(out, expected, bound, f"{name} on {device.target.arch}")
-        arrays64 = tuple(a.astype(np.float64) for a in arrays)
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                kern[device](*arrays64, np.zeros(out.size, np.float64), launch=Items(out.size))
-            continue
-        out64 = np.zeros(out.size, np.float64)
-        kern[device](*arrays64, out64, launch=Items(out.size))
-        keep = slice(None) if f64_keep is None else f64_keep
-        _assert_within_relative(out64[keep], reference(*arrays64)[keep], f"{name} float64 on {device.target.arch}")
+        with device:
+            out = np.zeros(arrays[0].size, np.float32)
+            kern(*arrays, out, launch=Items(out.size))
+            expected = reference(*(a.astype(np.float64) for a in arrays)).astype(np.float32)
+            _assert_within_ulps(out, expected, bound, f"{name} on {device.target.arch}")
+            arrays64 = tuple(a.astype(np.float64) for a in arrays)
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    kern(*arrays64, np.zeros(out.size, np.float64), launch=Items(out.size))
+                continue
+            out64 = np.zeros(out.size, np.float64)
+            kern(*arrays64, out64, launch=Items(out.size))
+            keep = slice(None) if f64_keep is None else f64_keep
+            _assert_within_relative(out64[keep], reference(*arrays64)[keep], f"{name} float64 on {device.target.arch}")
 
 
 def test_information_functions_match_scipy_on_every_device() -> None:
@@ -254,13 +255,14 @@ def test_kl_div_near_equal_pairs_match_mpmath_on_every_device() -> None:
     ys = np.array([row[1] for row in KL_MPMATH], np.float64)
     refs = np.array([float(row[2]) for row in KL_MPMATH], np.float64)
     for device in krn.devices():
-        out32 = np.zeros(xs.size, np.float32)
-        kl_div_each[device](xs.astype(np.float32), ys.astype(np.float32), out32, launch=Items(out32.size))
-        _assert_within_ulps(out32, refs.astype(np.float32), 12, f"kl_div constants float32 on {device.target.arch}")
-        if device.target.no_float64:
-            with pytest.raises(TargetError, match="64-bit"):
-                kl_div_each[device](xs, ys, np.zeros(xs.size, np.float64), launch=Items(xs.size))
-            continue
-        out64 = np.zeros(xs.size, np.float64)
-        kl_div_each[device](xs, ys, out64, launch=Items(out64.size))
-        assert (np.abs(out64 - refs) <= 1e-12 * np.abs(refs)).all(), (device.target.arch, out64, refs)
+        with device:
+            out32 = np.zeros(xs.size, np.float32)
+            kl_div_each(xs.astype(np.float32), ys.astype(np.float32), out32, launch=Items(out32.size))
+            _assert_within_ulps(out32, refs.astype(np.float32), 12, f"kl_div constants float32 on {device.target.arch}")
+            if device.target.no_float64:
+                with pytest.raises(TargetError, match="64-bit"):
+                    kl_div_each(xs, ys, np.zeros(xs.size, np.float64), launch=Items(xs.size))
+                continue
+            out64 = np.zeros(xs.size, np.float64)
+            kl_div_each(xs, ys, out64, launch=Items(out64.size))
+            assert (np.abs(out64 - refs) <= 1e-12 * np.abs(refs)).all(), (device.target.arch, out64, refs)

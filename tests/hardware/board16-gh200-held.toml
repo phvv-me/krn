@@ -1,0 +1,23 @@
+# Board 16 on the held line: attention's folders on the GPU and on Grace, on the stack through its 112th line,
+# `held-attention` (tests/hardware/board16-gh200.plan), one half-hour job a part. Written by board_batch.py on
+# December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-15.
+name = "krn-board16-gh200-krn"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board16-gh200-krn-97g"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board16/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board16/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board16 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree held-attention > $o/logs/97g.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_097_scaled_dot_product_attention tests/bench/flash_attention tests/bench/attention_block --bench-places sm_90a --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board16:krn:1:0; c=$?; done; exit $c' '''
+
+[[jobs]]
+name = "krn-board16-gh200-krn-97n"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board16/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board16/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board16 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree held-attention > $o/logs/97n.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_097_scaled_dot_product_attention tests/bench/flash_attention tests/bench/attention_block --bench-places neon --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board16:krn:1:1; c=$?; done; exit $c' '''
+

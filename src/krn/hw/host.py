@@ -2,6 +2,7 @@ import os
 import platform
 import sys
 import sysconfig
+from functools import cached_property
 
 from .._internals.dataclass import value
 
@@ -19,9 +20,12 @@ from patos import value_dispatch
 
 from . import native
 from .apple import native as apple_native
+from .caches import CPUCache, caches
 from .enums import Vendor
 from .platforms import otherwise, system_key
-from .topology import detect_topology
+
+_VECTOR_FEATURES = ((512, "avx512f"), (256, "avx"), (128, "sse2"), (128, "asimd"), (128, "advsimd"))
+_SCALABLE_VECTORS = ("/proc/sys/abi/sve_default_vector_length", "/proc/sys/abi/sme_default_vector_length")
 
 
 @value_dispatch(kind="system")
@@ -80,6 +84,7 @@ def _linux_cpu() -> tuple[str, Vendor, frozenset[str], str | None, int | None]:
             "AuthenticAMD": Vendor.AMD,
             "Intel": Vendor.INTEL,
             "AMD": Vendor.AMD,
+            "ARM": Vendor.ARM,
         }.get(cpu.vendor, Vendor.UNKNOWN)
         return cpu.name, vendor, frozenset(cpu.features), cpu.name, cpu.generation
     except OSError, ValueError, RuntimeError:
@@ -89,7 +94,7 @@ def _linux_cpu() -> tuple[str, Vendor, frozenset[str], str | None, int | None]:
 @cpu_identity.register("Darwin")
 def _mac_cpu() -> tuple[str, Vendor, frozenset[str], str | None, int | None]:
     """The CPU names itself through sysctl, never through a GPU: an eGPU's vendor is not the CPU's."""
-    brand = apple_native.cpu_brand()
+    brand = apple_native.sysctl_text("machdep.cpu.brand_string")
     if brand is None:
         return cpu_identity()
     vendor = next(
@@ -100,7 +105,7 @@ def _mac_cpu() -> tuple[str, Vendor, frozenset[str], str | None, int | None]:
         ),
         Vendor.UNKNOWN,
     )
-    return brand, vendor, frozenset(), None, None
+    return brand, vendor, apple_native.cpu_features(), None, None
 
 
 @value_dispatch(kind="system")
@@ -110,10 +115,16 @@ def core_split() -> tuple[int | None, int | None]:
 
 @core_split.register("Darwin")
 def _mac_split() -> tuple[int | None, int | None]:
-    return apple_native.performance_cores()
+    return apple_native.sysctl_int("hw.perflevel0.physicalcpu"), apple_native.sysctl_int("hw.perflevel1.physicalcpu")
 
 
-otherwise(core_split, "Linux")
+@core_split.register("Linux")
+def _linux_split() -> tuple[int | None, int | None]:
+    classes = native.core_classes()
+    performance, efficiency = (
+        native.physical_cores(classes[name]) if name in classes else None for name in ("performance", "efficiency")
+    )
+    return performance, efficiency
 
 
 @value_dispatch(kind="system")
@@ -136,21 +147,33 @@ otherwise(frequency, "Darwin")
 
 
 @value_dispatch(kind="system")
-def caches() -> tuple[tuple[str, int], ...]:
-    return ()
+def scalable_vectors() -> tuple[int | None, int | None]:
+    """The lengths in bits of Arm's scalable vectors, SVE and the streaming mode of its matrix extension."""
+    return None, None
 
 
-@caches.register("Linux")
-def _linux_caches() -> tuple[tuple[str, int], ...]:
-    topology = detect_topology(system="Linux")
-    return topology.caches if topology.unavailable_reason is None else native.cpu_caches()
+@scalable_vectors.register("Linux")
+def _linux_vectors() -> tuple[int | None, int | None]:
+    vector, streaming = (native.read_int(path) for path in _SCALABLE_VECTORS)
+    return _bits(vector), _bits(streaming)
 
 
-otherwise(caches, "Darwin")
+@scalable_vectors.register("Darwin")
+def _mac_vectors() -> tuple[int | None, int | None]:
+    return None, _bits(apple_native.sysctl_int("hw.optional.arm.sme_max_svl_b"))
+
+
+def _bits(octets: int | None) -> int | None:
+    return octets * 8 if octets else None
 
 
 @value
 class CPU:
+    """The host CPU. Cache sizes are bytes and vector widths bits.
+
+    `vector_bits` is the widest SIMD register of the ordinary instructions (SSE, AVX, NEON or SVE at the vector length
+    the OS gives new processes) and `streaming_vector_bits` the vector length of Arm's streaming mode."""
+
     name: str
     vendor: Vendor = Vendor.UNKNOWN
     architecture: str
@@ -159,15 +182,24 @@ class CPU:
     performance_cores: int | None = None
     efficiency_cores: int | None = None
     features: frozenset[str] = frozenset()
-    caches: tuple[tuple[str, int], ...] = ()
+    caches: tuple[CPUCache, ...] = ()
+    vector_bits: int | None = None
+    streaming_vector_bits: int | None = None
     max_mhz: float | None = None
     microarchitecture: str | None = None
     generation: int | None = None
+
+    @cached_property
+    def cache_line_size(self) -> int | None:
+        """The cache line in bytes, the largest any cache uses; None where the OS did not report one."""
+        return max((cache.line_size for cache in self.caches if cache.line_size), default=None)
 
     @classmethod
     def detect(cls) -> CPU:
         name, vendor, features, microarchitecture, generation = cpu_identity(system=system_key())
         performance, efficiency = core_split(system=system_key())
+        scalable, streaming = scalable_vectors(system=system_key())
+        widths = (width for width, feature in _VECTOR_FEATURES if feature in features)
         return cls(
             name=name,
             vendor=vendor,
@@ -178,6 +210,8 @@ class CPU:
             efficiency_cores=efficiency,
             features=features,
             caches=caches(system=system_key()),
+            vector_bits=max((*widths, scalable or 0)) or None,
+            streaming_vector_bits=streaming,
             max_mhz=frequency(system=system_key()),
             microarchitecture=microarchitecture,
             generation=generation,
@@ -198,6 +232,11 @@ otherwise(cgroup_limits, "Darwin")
 
 
 def cpu_affinity() -> frozenset[int] | None:
+    if affinity := getattr(os, "sched_getaffinity", None):
+        try:
+            return frozenset(affinity(0))
+        except OSError:
+            pass
     if psutil is None:
         return None
     try:

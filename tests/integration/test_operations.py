@@ -68,12 +68,14 @@ def test_a_late_registration_reaches_an_already_launched_kernel() -> None:
     x = np.array([3.0], np.float32)
     devices = list(krn.devices())
     for device in devices:
-        out = np.zeros(1, np.float32)
-        callers.entry_scaled[device](x, out, launch=Items(1))
-        assert out[0] == np.float32(6.0), (device, out)
+        with device:
+            out = np.zeros(1, np.float32)
+            callers.entry_scaled(x, out, launch=Items(1))
+            assert out[0] == np.float32(6.0), (device, out)
     for vendor in (NV, Apple, AMD, CPU, Intel):
         operation.add_row(bodies.scale, vendor)(bodies.scaled_ten)
     for device in devices:
-        out = np.zeros(1, np.float32)
-        callers.entry_scaled[device](x, out, launch=Items(1))
-        assert out[0] == np.float32(30.0), (device, out)
+        with device:
+            out = np.zeros(1, np.float32)
+            callers.entry_scaled(x, out, launch=Items(1))
+            assert out[0] == np.float32(30.0), (device, out)

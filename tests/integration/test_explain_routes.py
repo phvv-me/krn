@@ -9,14 +9,15 @@ from krn.runtime.host import Device
 
 @kernel
 def three_calls(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp(x[i], method="native") + math.rsqrt(x[i]) + math.sqrt(x[i])
 
 
 def _routes(device: Device) -> list[tuple[str, str, str]]:
-    x = np.ones(8, np.float32)
-    explanation = three_calls[device].explain(x, np.zeros_like(x), launch=Items(x.size))
-    return [(value, reason, label) for label, value, reason in explanation.decisions if label.startswith("route ")]
+    with device:
+        x = np.ones(8, np.float32)
+        explanation = three_calls.explain(x, np.zeros_like(x), launch=Items(x.size))
+        return [(value, reason, label) for label, value, reason in explanation.decisions if label.startswith("route ")]
 
 
 def test_every_call_has_a_route_row_on_every_device() -> None:

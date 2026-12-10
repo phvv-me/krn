@@ -10,11 +10,11 @@ def fused_here(a, b, c):
 
 @kernel
 def entry_imported(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fused_plus(x[i], 2.0, 1.0)
 
 
 @kernel
 def entry_same_module(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = fused_here(x[i], 2.0, 1.0)

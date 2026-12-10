@@ -20,7 +20,6 @@ import numpy as np
 
 import krn
 from krn import Items, grid, kernel
-from krn import types as T
 from krn.compiler.dtypes import F32
 from krn.errors import TargetError
 from krn.facts.portability import PORTABLE
@@ -30,7 +29,7 @@ log = logging.getLogger("267_numerics_written_order_and_the_portable_table")
 
 
 @kernel
-def written_orders(a: T.vf64, b: T.vf64, c: T.vf64, out: T.vf64) -> None:
+def written_orders(a, b, c, out) -> None:
     if grid.thread_rank() == 0:
         out[0] = (a[0] + b[0]) + c[0]
         out[1] = a[0] + (b[0] + c[0])
@@ -43,21 +42,22 @@ def main() -> None:
 
 
 def check_order(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    a, b, c = (np.array([value], np.float64) for value in (1e16, -1e16, 1.0))
-    out = np.zeros(2, np.float64)
-    if device.target.arch == "apple_m4":
-        try:
-            written_orders[device](a, b, c, out, launch=Items(1))
-        except TargetError as error:
-            assert "f64" in str(error), str(error)
-            log.info("%s float64 is refused by name at launch: %s", level, error)
-        else:
-            raise AssertionError("float64 ran on the Apple GPU")
-        return
-    written_orders[device](a, b, c, out, launch=Items(1))
-    np.testing.assert_array_equal(out, np.array([1.0, 0.0]))
-    log.info("%s the written orders give %s: the order runs as written", level, out.tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        a, b, c = (np.array([value], np.float64) for value in (1e16, -1e16, 1.0))
+        out = np.zeros(2, np.float64)
+        if device.target.arch == "apple_m4":
+            try:
+                written_orders(a, b, c, out, launch=Items(1))
+            except TargetError as error:
+                assert "f64" in str(error), str(error)
+                log.info("%s float64 is refused by name at launch: %s", level, error)
+            else:
+                raise AssertionError("float64 ran on the Apple GPU")
+            return
+        written_orders(a, b, c, out, launch=Items(1))
+        np.testing.assert_array_equal(out, np.array([1.0, 0.0]))
+        log.info("%s the written orders give %s: the order runs as written", level, out.tolist())
 
 
 def check_table() -> None:

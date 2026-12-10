@@ -1,0 +1,18 @@
+# krn's C4 on GH200 as the tree's exchange through distributed shared memory (a/) and as c4-flip.diff's flip of host
+# words in tiles of 16-byte accesses (b/), the rows at every decade in turn twice, then the device times of both kernels
+# alone (tests/hardware/cluster/probe.py, tests/hardware/c4/flip.py) with the SASS kept (anatomy.md, GH200 second part).
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1205-c4"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:25:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-c4"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1205/c4"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1205/c4 && rm -rf $o/* && mkdir -p $o && for side in a b; do k=${LOCALDIR:-/tmp}/krn-c4-$side && rm -rf $k && mkdir -p $k && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && if [ $side = b ]; then (cd $k && patch -p1 -s < tests/hardware/c4-flip.diff); fi; done && for round in 1 2; do for side in a b; do cd ${LOCALDIR:-/tmp}/krn-c4-$side && mkdir -p $o/$side-$round && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 300 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/C4_cluster_dsmem -m "float32 or bfloat16" --bench-languages krn --bench-places sm_90a --bench-size decades --bench-run-seconds 3 --timeout 200 -q -W ignore --bench-json $o/$side-$round/ > $o/$side-$round/pytest.log 2>&1; echo "$side $round pytest_exit=$?"; cd - > /dev/null; done; done && cd ${LOCALDIR:-/tmp}/krn-c4-a && PYTHONPATH=src:. timeout -k 10 200 python -W ignore tests/hardware/cluster/probe.py 1000000 100000 1000 2 --keep $o/dump-cluster > $o/probe-cluster.log 2>&1; echo "probe cluster exit=$?"; PYTHONPATH=src:. timeout -k 10 200 python -W ignore tests/hardware/c4/flip.py 500000 50000 500 1 --keep $o/dump-flip > $o/probe-flip.log 2>&1; echo "probe flip exit=$?"' '''

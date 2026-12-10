@@ -1,0 +1,19 @@
+# register-half on a whole GH200: side a on the stack through cpu-lanes, side b adding register-half, which stops
+# register-bound's relink at the blocks of half a multiprocessor's threads. The sweep's own-choice mode
+# (tests/hardware/occupancy/blocks_sweep.py -1) runs in the order a, b, b, a: the float32 transpose expected back from
+# 13 blocks and 255 us to 9 and 233, the GELU in bfloat16 from 10 blocks and 131.5 us to 8 and about 134, the rest
+# unchanged. The transpose and GELU folders then run on the card on both sides for their verdicts and steady times.
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-register-half"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-register-half"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/register-half"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/register-half && rm -rf $o/* && mkdir -p $o/a $o/b && s=${LOCALDIR:-/tmp}/krn-rh && mkdir -p $s/home && export TMPDIR=$s && cd krn/krn.py && d="kbench-lock-tmpdir cpu-tile-loops conv-fitted-tile cpu-flat-pointers cpu-chunk-spread cudnn-capacity histogram-grid cpu-compute-units cpu-line-tiles check-rows helper-literals cpu-lanes" && sh tests/hardware/stack.sh $s/a all $d > $o/a/stack.log 2>&1 && sh tests/hardware/stack.sh $s/b all $d register-half > $o/b/stack.log 2>&1 && for side in a b b a; do cd $s/$side && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 150 python -W ignore tests/hardware/occupancy/blocks_sweep.py -1 >> $o/$side/sweep.log 2>&1; echo "exit=$?" >> $o/$side/sweep.log; done; for side in a b; do cd $s/$side && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 540 sh tests/hardware/rerun.sh 4 --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/GM_07_transpose tests/bench/L1_026_gelu --leaderboard --bench-languages krn,krn_library --bench-places sm_90a -k "not mxfp4 and not mxfp6 and not nvfp4" --bench-run-seconds 5 --bench-compile-seconds 120 --bench-resume --bench-json $o/$side/ -q -W ignore -o log_cli=true --log-cli-level=INFO --timeout 300 > $o/$side/pytest.log 2>&1; echo "pytest_exit=$?" >> $o/$side/pytest.log; done' '''

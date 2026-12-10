@@ -22,7 +22,6 @@ from pathlib import Path
 
 import krn
 from krn import (
-    Const,
     Kernel,
     Matrix,
     Vector,
@@ -86,10 +85,10 @@ def clustered_sum(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 
 @struct
 class GemmTiling:
-    bm: Const[int] = 128
-    bn: Const[int] = 128
-    bk: Const[int] = 32
-    stages: Const[int | None] = None
+    bm: int = 128
+    bn: int = 128
+    bk: int = 32
+    stages: int | None = None
 
 
 @kernel

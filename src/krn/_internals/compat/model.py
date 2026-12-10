@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, field
 from enum import StrEnum, auto
 from hashlib import sha256
+from pathlib import Path
 
 from ..artifacts import JsonValue
 from ..dataclass import value
@@ -10,6 +11,7 @@ from .requires import Requires
 
 SCHEMA = "krn.compat.matrix"
 VERSION = 5
+DEFAULT_MATRIX = Path(__file__).resolve().parents[5] / "krn.dev" / "data" / "compat" / "matrix.json"
 
 
 class Status(StrEnum):

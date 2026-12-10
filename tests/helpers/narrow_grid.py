@@ -226,9 +226,10 @@ class Grid:
 
         codes: the dtype of the type, shape (n,). The results are the functions of `UNARY`, shape (rows, n), and the
         negation, shape (n,), both of the dtype of the type."""
-        out, negated = np.zeros((len(self.UNARY), codes.size), self.dtype), np.zeros(codes.size, self.dtype)
-        callers.functions[device](codes, out, negated)
-        return out, negated
+        with device:
+            out, negated = np.zeros((len(self.UNARY), codes.size), self.dtype), np.zeros(codes.size, self.dtype)
+            callers.functions(codes, out, negated)
+            return out, negated
 
     def operated(self, device: krn.host.Device, first: np.ndarray, second: np.ndarray) -> tuple[np.ndarray, ...]:
         """The results of `callers.operators` on a device, each of shape (rows, n).
@@ -236,13 +237,14 @@ class Grid:
         first, second: the dtype of the type, shape (n,). The 3 results are the 4 operators in the type, the same by
         float32, both of the dtype of the type, and the 6 comparisons as bool. A type no device converts leaves the
         second result zero."""
-        out, by_float32 = np.zeros((4, first.size), self.dtype), np.zeros((4, first.size), self.dtype)
-        order = np.zeros((6, first.size), np.bool_)
-        if self.converted:
-            callers.operators[device](first, second, out, by_float32, order)
-        else:
-            callers.in_type[device](first, second, out, order)
-        return out, by_float32, order
+        with device:
+            out, by_float32 = np.zeros((4, first.size), self.dtype), np.zeros((4, first.size), self.dtype)
+            order = np.zeros((6, first.size), np.bool_)
+            if self.converted:
+                callers.operators(first, second, out, by_float32, order)
+            else:
+                callers.in_type(first, second, out, order)
+            return out, by_float32, order
 
     def pairs(self) -> tuple[np.ndarray, np.ndarray]:
         """Every pair of codes of the type: 2 arrays of its dtype and shape (4**bits,)."""
@@ -325,7 +327,8 @@ def scale_wants(first: np.ndarray, second: np.ndarray) -> dict[str, np.ndarray]:
 
 def scaled(device: krn.host.Device, first: np.ndarray, second: np.ndarray) -> dict[str, np.ndarray]:
     """The results of `callers.scales` on a device for 2 arrays of `e8m0` scales of shape (n,)."""
-    outs = {name: np.zeros(first.size, first.dtype) for name in ("product", "quotient", "total", "difference")}
-    less = np.zeros(first.size, np.bool_)
-    callers.scales[device](first, second, *outs.values(), less)
-    return {name: out.view(np.uint8) for name, out in outs.items()} | {"less": less}
+    with device:
+        outs = {name: np.zeros(first.size, first.dtype) for name in ("product", "quotient", "total", "difference")}
+        less = np.zeros(first.size, np.bool_)
+        callers.scales(first, second, *outs.values(), less)
+        return {name: out.view(np.uint8) for name, out in outs.items()} | {"less": less}

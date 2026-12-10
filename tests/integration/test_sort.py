@@ -66,11 +66,12 @@ def test_i32_values_sort_in_their_signed_order_through_the_key_map_on_every_devi
     widened = values.astype(np.int64)
     want_order = np.argsort(-widened if descending else widened, kind="stable").astype(np.uint32)
     for device in krn.devices():
-        keys = np.zeros(values.size, np.uint32)
-        signed_keys[device](values, keys, launch=Items(values.size))
-        assert np.array_equal(keys, values.view(np.uint32) ^ np.uint32(0x80000000)), device.target.arch
-        order, _ = sort_row(device, keys, descending=descending)
-        assert np.array_equal(order, want_order), (device.target.arch, descending)
+        with device:
+            keys = np.zeros(values.size, np.uint32)
+            signed_keys(values, keys, launch=Items(values.size))
+            assert np.array_equal(keys, values.view(np.uint32) ^ np.uint32(0x80000000)), device.target.arch
+            order, _ = sort_row(device, keys, descending=descending)
+            assert np.array_equal(order, want_order), (device.target.arch, descending)
 
 
 @pytest.mark.parametrize("descending", [False, True])

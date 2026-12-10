@@ -38,7 +38,7 @@ def philox(counter: tuple[np.ndarray, ...], key: tuple[np.ndarray, np.ndarray]) 
 
 
 @setup
-def check(data):
+def check(data, bench):
     (codes,) = data.inputs
     counter, key = blocks(codes)
-    data.check(np.stack(philox(counter, key), axis=1).astype(np.float64))
+    data.check(np.stack(bench(philox)(counter, key), axis=1).astype(np.float64))

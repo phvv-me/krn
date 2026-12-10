@@ -1,16 +1,11 @@
-"""Sum over the middle axis, kept as an axis of length one, in numba-cuda: one thread per output (sample, column). Each
+"""Sum over the middle axis, kept with length one, in Numba-CUDA-MLIR: one thread per output (sample, column). Each
 thread folds its column of the reduced axis in order, so the threads of a warp read neighboring columns and the loads
 coalesce. The per-thread dot product of numba-cuda's matmul doc test with the sum in place of the product."""
 
 import numpy as np
 import pytest
-
-try:
-    from numba_cuda_mlir import cuda
-except ImportError:
-    from numba import cuda
-
 from kbench import setup
+from numba_cuda_mlir import cuda
 
 THREADS = 256
 
@@ -35,6 +30,6 @@ def sum_dim1(x):
 @setup
 def check(data, bench):
     if not cuda.is_available():
-        pytest.skip("unsupported: numba-cuda needs a CUDA device here")
+        pytest.skip("unsupported: Numba-CUDA-MLIR needs a CUDA device here")
     (x,) = data.inputs
     data.check(bench(sum_dim1)(cuda.to_device(x)).copy_to_host())

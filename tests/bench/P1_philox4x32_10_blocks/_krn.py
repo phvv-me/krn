@@ -1,5 +1,7 @@
-"""Correctness folder P1 in krn: Philox-4x32-10 of each counter block, one item per block, with `krn.rng.philox4x32`
-giving each of the four words, checked on every block against the Python integers of common.py."""
+"""Each krn work item calls `krn.rng.philox4x32_block` once for its counter and key.
+
+Check all four output words of every block against the Python integer reference in common.py.
+"""
 
 import numpy as np
 from kbench import setup
@@ -24,23 +26,25 @@ def philox_words(
     w2: Vector[T.u32],
     w3: Vector[T.u32],
 ) -> None:
-    for i in items(c0.shape[0]):
-        w0[i] = rng.philox4x32(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i], 0)
-        w1[i] = rng.philox4x32(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i], 1)
-        w2[i] = rng.philox4x32(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i], 2)
-        w3[i] = rng.philox4x32(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i], 3)
+    for i in items(c0):
+        a0, a1, a2, a3 = rng.philox4x32_block(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i])
+        w0[i] = a0
+        w1[i] = a1
+        w2[i] = a2
+        w3[i] = a3
 
 
 @setup
 def check(data, bench, device):
-    (codes,) = data.inputs
-    k = codes.astype(np.uint32)
-    counter = [np.ascontiguousarray(k * np.uint32(a) + np.uint32(b)) for a, b in MAPS]
-    key = [
-        np.ascontiguousarray((k ^ np.uint32(0xA4093822)) * np.uint32(0x9E3779B1)),
-        np.ascontiguousarray((k + np.uint32(0x299F31D0)) * np.uint32(0x85EBCA77)),
-    ]
-    sources = [krn.tensor(a, device=device) for a in (*counter, *key)]
-    words = [krn.empty(codes.size, dtype=T.u32, device=device) for _ in range(4)]
-    bench(philox_words[device])(*sources, *words)
-    data.check(np.stack([word.numpy() for word in words], axis=1).astype(np.float64))
+    with device:
+        (codes,) = data.inputs
+        k = codes.astype(np.uint32)
+        counter = [np.ascontiguousarray(k * np.uint32(a) + np.uint32(b)) for a, b in MAPS]
+        key = [
+            np.ascontiguousarray((k ^ np.uint32(0xA4093822)) * np.uint32(0x9E3779B1)),
+            np.ascontiguousarray((k + np.uint32(0x299F31D0)) * np.uint32(0x85EBCA77)),
+        ]
+        sources = [krn.tensor(a, device=device) for a in (*counter, *key)]
+        words = [krn.empty(codes.size, dtype=T.u32, device=device) for _ in range(4)]
+        bench(philox_words)(*sources, *words)
+        data.check(np.stack([word.numpy() for word in words], axis=1).astype(np.float64))

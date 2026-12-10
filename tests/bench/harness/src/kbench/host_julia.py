@@ -8,11 +8,11 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .callee import JSON, Pipe
+from .child import Child
 from .common import Common
 from .data import Data
-from .foreign import Child, Run, Work, placement
-from .placement import Placement
+from .foreign import Run
+from .work import Work
 
 try:
     from juliapkg import executable as julia
@@ -47,16 +47,16 @@ def _instantiated_julia() -> str:
     return executable
 
 
-class JuliaRun(Run[JSON]):
-    """A Julia version on one size class: its child, which holds the version's job from its start."""
-
-    @classmethod
-    def missing(cls) -> str | None:
-        return None if julia is not None else "juliacall is not installed here, so Julia versions cannot run"
+class JuliaRun(Run):
+    """A Julia version on one size class, run by `drivers/child.jl`."""
 
     @classmethod
     def build(cls, version: Path) -> None:
         """Nothing: Julia compiles a version's kernels at its first call."""
+
+    @classmethod
+    def missing(cls) -> str | None:
+        return None if julia is not None else "juliacall is not installed here, so Julia versions cannot run"
 
     @classmethod
     def open(cls, version: Path, data: Data, host: Host) -> JuliaRun:
@@ -64,19 +64,6 @@ class JuliaRun(Run[JSON]):
 
     def __init__(self, version: Path, data: Data, host: Host) -> None:
         executable = _instantiated_julia()
-        super().__init__(Work(data, Common.load(version.parent)))
-        constants = [f"{key}={value}" for key, value in self.work.constants.items()]
-        command = [executable, f"--project={DRIVERS}", str(CHILD), str(version), str(self.work.path), *constants]
-        self._child = Child(command, host)
-
-    @property
-    def callee(self) -> Pipe:
-        return self._child
-
-    def _execute(self) -> Placement:
-        self._child.call(device=False)
-        return placement(self._child.outputs())
-
-    def close(self) -> None:
-        self._child.close()
-        self.work.close()
+        work = Work(data, Common.load(version.parent))
+        command = [executable, f"--project={DRIVERS}", str(CHILD), str(version), str(work.path), *work.arguments]
+        super().__init__(work, Child(command, host))

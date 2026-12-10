@@ -1,0 +1,254 @@
+--- a/src/krn/compiler/guarded.py
++++ b/src/krn/compiler/guarded.py
+@@ -3,7 +3,7 @@
+ from functools import cached_property
+ from math import gcd
+ 
+-from .dtypes import U1
++from .dtypes import I64, PY_INT, U1
+ from .ir import (
+     Assign,
+     Binary,
+@@ -46,29 +46,65 @@
+ 
+     Time `t` is the state before statement `t`. A variable is its last assignment among the statements, read where
+     that assignment stands, and two readings of one expression are one value when no statement between them assigns a
+-    variable it reads or, where it reads memory, does anything but assign scalars."""
++    variable it reads or, where it reads memory, does anything but assign scalars.
+ 
+-    def __init__(self, statements: Sequence[Stmt]) -> None:
++    `filled` names the entries the call keyed at 1 or more: an int argument or field by its path, and an array with no
++    empty axis by its own, whose every extent is then 1 or more."""
++
++    def __init__(self, statements: Sequence[Stmt], filled: frozenset[str]) -> None:
+         self.statements = statements
++        self.filled = filled
+ 
+     def impossible(self, condition: Expr) -> bool:
+         equal, false = self._known([(condition, len(self.statements), True)])
+         clash = any(a != b and self._same((x, at), (y, to)) for x, at, a in equal for y, to, b in equal)
+-        counted = any(number == 0 and self._positive((x, at)) for x, at, number in equal)
+-        return clash or counted or any(self._holds(reading, equal) for reading in false)
++        below = any(type(n) is int and (least := self._least((x, at))) is not None and n < least for x, at, n in equal)
++        return clash or below or any(self._holds(reading, equal) for reading in false)
+ 
+-    def _positive(self, reading: Reading) -> bool:
+-        """Whether a reading is a count a launch keeps at 1 or more: the threads of a block, the blocks of a cluster,
+-        an extent of the grid, or one of them widened."""
++    def _least(self, reading: Reading) -> int | None:
++        """The least value an integer reading takes, or None when nothing bounds it.
++
++        It is 1 for a count a launch keeps at 1 or more (the threads of a block, the blocks of a cluster, an extent of
++        the grid) and for an entry or an array extent the call keyed so, a constant's own value, and what sums,
++        products, differences by a constant and quotients by a positive constant of them give, with a count rounded up
++        to a multiple of another (`(n + 16 - 1) // 16`, `(n + high - 1) // high`) at least 1. Counts, and their
++        products, stay far from their type's end, as the extents of a tensor in memory do, so arithmetic on them does
++        not wrap."""
+         expr, at = reading
+         match expr:
++            case Binary(
++                op=Op.DIV,
++                lhs=Binary(
++                    op=Op.SUB | Op.WSUB, lhs=Binary(op=Op.ADD | Op.WADD, lhs=count, rhs=step), rhs=Const(value=1)
++                ),
++                rhs=by,
++            ) if step == by and min(self._least((count, at)) or 0, self._least((by, at)) or 0) >= 1:
++                return 1  # (count + by - 1) // by, a count rounded up to whole steps
+             case Var(name=name) if (found := self._assigned(name, at)) is not None:
+-                return self._positive(found)
+-            case Intrinsic(name=name, args=()):
+-                return name in POSITIVE or name.startswith(POSITIVE_AXES)
++                return self._least(found)
++            case Intrinsic(name=name, args=()) if name in POSITIVE or name.startswith(POSITIVE_AXES):
++                return 1
++            case Param(path=path) if ".".join(path) in self.filled:
++                return 1
++            case Dim(tensor=tensor) if ".".join(tensor.path) in self.filled:
++                return 1
++            case Const(value=int() as number) if not isinstance(number, bool):
++                return number
++            case Binary(op=Op.ADD | Op.WADD, lhs=lhs, rhs=rhs):
++                left, right = self._least((lhs, at)), self._least((rhs, at))
++                return None if left is None or right is None else left + right
++            case Binary(op=Op.MUL | Op.WMUL, lhs=lhs, rhs=rhs):
++                left, right = self._least((lhs, at)), self._least((rhs, at))
++                return None if left is None or right is None or min(left, right) < 0 else left * right
++            case Binary(op=Op.SUB | Op.WSUB, lhs=lhs, rhs=Const(value=int() as number)):
++                return None if (least := self._least((lhs, at))) is None else least - number
++            case Binary(op=Op.DIV, lhs=lhs, rhs=Const(value=int() as by)) if by > 0:
++                return None if (least := self._least((lhs, at))) is None or least < 0 else least // by
++            case Truncate(operand=operand) if operand.dtype == PY_INT and expr.dtype == I64:
++                return self._least((operand, at))  # a launch passes a Python int as the i64 it is
+             case Cast(operand=operand) if not isinstance(expr, Truncate):
+-                return self._positive((operand, at))
+-        return False
++                return self._least((operand, at))
++        return None
+ 
+     def _divisor(self, reading: Reading) -> int:
+         """A constant every value of an integer reading is a multiple of, 0 for the constant 0: the constant itself,
+--- a/src/krn/compiler/capture.py
++++ b/src/krn/compiler/capture.py
+@@ -1094,10 +1094,12 @@
+     type_arguments: Mapping[str, Dtype | Sketch] | None = None,
+     operations: Mapping[str, FunctionType] | None = None,
+     site: Location | None = None,
++    filled: frozenset[str] = frozenset(),
+ ) -> Kernel:
+     """The IR of the `@kernel` function `name` in the file at `path`, for `target`.
+ 
+     site: the file and the line a specialization body starts at, since the bodies of one kernel are all named `_`.
++    filled: the entries the call keyed at 1 or more (`Guarded`), whose divisions need no check of their divisor.
+     """
+     module = Module.read(Path(path))
+     builder, kernel = _captured(
+@@ -1117,6 +1119,7 @@
+             type_arguments=type_arguments or {},
+             operations=operations or {},
+             numbers=numbers or {},
++            filled=filled,
+         ),
+         site,
+     )
+@@ -1356,8 +1359,10 @@
+         type_arguments: Mapping[str, Dtype | Sketch],
+         operations: Mapping[str, FunctionType] | None = None,
+         numbers: Mapping[str, Dtype] | None = None,
++        filled: frozenset[str] = frozenset(),
+     ) -> None:
+         self.module, self.target, self.arith, self.consts = module, target, arithmetic, consts
++        self.filled = filled
+         self.dtypes = {path: as_dtype(element) for path, element in dtypes.items()}
+         self.type_arguments = {name: as_dtype(element) for name, element in type_arguments.items()}
+         self.ranks = ranks
+@@ -3013,7 +3018,7 @@
+         checks = Checks(result, explicit=explicit, whole=self.whole_tiles, opening=self.opening).conditions()
+         if checks:
+             held = self.held(result)
+-            guarded = Guarded(self.dominating())
++            guarded = Guarded(self.dominating(), self.filled)
+             for check in Checks(held, explicit=explicit, whole=self.whole_tiles, opening=self.opening).conditions():
+                 if check.cond.shape or not guarded.impossible(check.cond):
+                     self.out.append(self.failure(check, held.span))
+@@ -4098,7 +4103,7 @@
+         made of rules that out (a constant, a product with one)."""
+         remainder = Binary(PY_INT, Op.MOD, value, Const(PY_INT, BULK_ALIGNMENT, span=span), span=span)
+         cond = Binary(U1, Op.NE, remainder, Const(PY_INT, 0, span=span), span=span)
+-        if Guarded(self.dominating()).impossible(cond):
++        if Guarded(self.dominating(), self.filled).impossible(cond):
+             return
+         message = Message.of(
+             f"`{name}` {label} must be a multiple of {BULK_ALIGNMENT} bytes, got {{}}", [self.scalar_tag(value, span)]
+--- a/src/krn/compiler/composition.py
++++ b/src/krn/compiler/composition.py
+@@ -55,6 +55,7 @@
+     breakpoints: str | None
+     type_arguments: Mapping[str, Dtype]
+     site: Location | None = None
++    filled: frozenset[str] = frozenset()
+ 
+     @cached_property
+     def key(self) -> str:
+@@ -81,6 +82,7 @@
+                     self.breakpoints,
+                     _items(self.type_arguments),
+                     self.site,
++                    sorted(self.filled),
+                 )
+             ).encode()
+         ).hexdigest()
+@@ -103,6 +105,7 @@
+                 operations=self.operations,
+                 type_arguments=self.type_arguments,
+                 site=self.site,
++                filled=self.filled,
+             )
+ 
+ 
+--- a/src/krn/_internals/launch/capture.py
++++ b/src/krn/_internals/launch/capture.py
+@@ -1,7 +1,7 @@
+ import inspect
+ import os
+ import sys
+-from collections.abc import Mapping
++from collections.abc import Iterator, Mapping
+ from dataclasses import is_dataclass, replace
+ from functools import cache, partial
+ from pathlib import Path
+@@ -21,7 +21,16 @@
+ from ...frontend.memory import Tensor
+ from ...layout import layout_of
+ from ...runtime.api import HostArgument
+-from ...runtime.arguments import consts_of, dtypes_of, module_classes, numbers_of, ranks_of, scalars_of, structs_of
++from ...runtime.arguments import (
++    consts_of,
++    dtypes_of,
++    module_classes,
++    numbers_of,
++    ranks_of,
++    scalars_of,
++    struct_fields,
++    structs_of,
++)
+ from ...runtime.settings import current_settings
+ from .. import operation
+ from ..annotations import evaluated, signature
+@@ -256,4 +265,22 @@
+         breakpoints=os.environ.get("PYTHONBREAKPOINT"),
+         site=location_of(operation.function_of(function.fn)),
+         type_arguments={name: as_dtype(element) for name, element in {**type_arguments, **passed}.items()},
++        filled=frozenset(path for name, arg in zip(names, arguments, strict=True) for path in _filled(name, arg)),
+     )
++
++
++def _filled(path: str, argument: HostArgument) -> Iterator[str]:
++    """The entries under `path` that the launch signature keys at 1 or more.
++
++    They are a plain int above 0, an array with no empty axis, and those among a struct's fields."""
++    match argument:
++        case bool() | np.bool_():
++            return
++        case int() if argument > 0:
++            yield path
++        case np.ndarray() | Tensor() if 0 not in argument.shape:
++            yield path
++        case _ if is_dataclass(argument) and not isinstance(argument, type):
++            for name, folded in struct_fields(type(argument)):
++                if not folded:
++                    yield from _filled(f"{path}.{name}", getattr(argument, name))
+--- a/src/krn/runtime/launcher.py
++++ b/src/krn/runtime/launcher.py
+@@ -1117,15 +1117,18 @@
+ 
+ 
+ def _signature(argument: HostArgument, constant: bool, declared: type | None = None) -> Hashable:
+-    """What compiling depends on in one argument: an array's or a tensor's element type, rank and layout class, a
+-    struct's fields by name, a bool by its value, since the capture folds every bool, and a runtime number by its
+-    dtype, since the kernel reads it as data at launch."""
++    """What compiling depends on in one argument.
++
++    That is an array's or a tensor's element type, rank, layout class and whether an axis is empty, a struct's fields
++    by name, a bool by its value, since the capture folds every bool, and a runtime number by its dtype, since the
++    kernel reads it as data at launch, with a plain int's sign: a count of 1 or more, as an extent of an array with no
++    empty axis is, needs no check where it divides (`Guarded`)."""
+     if isinstance(argument, bool | np.bool_):
+         return bool, bool(argument)
+     if isinstance(argument, np.ndarray):
+-        return argument.dtype, argument.ndim, layout_of(argument).specialization
++        return argument.dtype, argument.ndim, layout_of(argument).specialization, 0 in argument.shape
+     if isinstance(argument, Tensor):
+-        return argument.dtype, len(argument.shape), layout_of(argument).specialization
++        return argument.dtype, len(argument.shape), layout_of(argument).specialization, 0 in argument.shape
+     if isinstance(argument, Form):
+         return Form, argument.function.__module__, argument.function.__qualname__
+     if is_dataclass(argument) and not isinstance(argument, type):
+@@ -1134,6 +1137,8 @@
+         )
+     if constant:
+         return _constant(argument, declared)
++    if isinstance(argument, int):
++        return int, argument > 0
+     return argument.dtype if isinstance(argument, Scalar) else type(argument)
+ 
+ 

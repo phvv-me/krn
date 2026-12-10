@@ -1,0 +1,180 @@
+# A kernel that can fail keeps a block of threads on a CPU (a failure ends its thread's run, and each item is a
+# lane), 256 of them unless a setting says otherwise, each a run of at least 16 items. A block is then 4,096 items
+# and a chunk no smaller, so a launch of 10,000 items is 3 blocks on any number of cores. On a quarter GH200 (18
+# Grace cores, tests/hardware/fail_blocks.py, PBS 4429395, twice) the argmax over a dimension at 100 cubed takes 357
+# and 362 us a call on those blocks, 109 and 112 with `schedule.element_threads` 64, 89 and 78 with 16, 66 and 68
+# with 4; at 300 cubed 2,071 against 1,825, 1,370 and 1,508; a gather of 1,000,000 items, whose grid is wide either
+# way, reads 158 to 161 on all of them.
+# Now a run walks at least 16 elements, not 16 items: the CPU backend hands the plan the elements an item walks
+# (`_cpu._walked`, the count `_step` already used; an item that reads a tile or runs a loop of its own, `space.loops`,
+# which `Program.looped` now calls), so 10,000 items of 100 elements each are 40 blocks. The run is planned at each
+# launch and the threads stay what the kernel compiled with. `explain()` plans without the tensors and still names
+# the run of 16 items: open.
+# Stack.txt's 120 lines against the same with the diff, sessions in turn twice. On the whole node's 72 Grace cores
+# (checks-1208-narrow-blocks-gh200-held.toml, the held job of 14:55, rows after it): the argmax and argmin at 100
+# cubed 356 to 44 us in float32, 407 to 48 in float16, 457 to 51 in bfloat16 and 420 to 102 in mxfp8; H2_hash's md5
+# rows 815 to 77 at 10,000 keys and 232 to 69 at 1,000, its sha256 rows 1,317 to 113, its xxh64 rows 79 to 24 and
+# its crc32 blocks at 1,000 keys 12,575 to 3,250 and 3,307; GM_06_conv1d (46 and 46, 30.5 and 30.8), GM_01, GM_03,
+# max pooling at batch 1 and the sum over a dimension level, no cell of 35 slower past 5%. On 18 cores
+# (checks-1208-narrow-blocks-probe-gh200-mig.toml, PBS 4430265): the argmax at 100 cubed 360 to 368 against 81 to
+# 84, at 300 cubed 2,093 and 2,200 against 1,699 and 1,707, the gather level at 10,000, 100,000 and 1,000,000
+# items. On the M4 Pro the argmax 152 to 127 and the gather of 10,000 items 8.0 to 8.2. The kernels it shortened in
+# those cells (tests/hardware/narrowed.py): the argmax and argmin, crc32_blocks, md5_rows, sha256_rows, xxh64_rows.
+# The whole integration folder: six quarter nodes (PBS 4430253 to 4430264) and the M4 Pro, one failure on each, the
+# kept receipts' replay, which fails without the diff too.
+# Three forms were dropped. Narrowing the threads by the launch's count: a kernel compiled at one count and launched
+# at another ran half its items, and a few items shared one lane (PBS 4429459, 4429462, 4429464; three integration
+# files failed). Shortening every run: an item with no loop pays for its thread, a gather of 10,000 items going from
+# 8.0 to 19.6 us on the M4 Pro. Shortening the run of every item that has a loop: on the whole node (the held job
+# of 14:32) the argmax and the hash rows gained as above, but GM_06_conv1d, whose loop is a few taps, went from 46
+# to 79 us at 10,000 values and from 30.5 to 44 at 100,000.
+diff -ruN a/src/krn/backends/_cpu.py b/src/krn/backends/_cpu.py
+--- a/src/krn/backends/_cpu.py	2026-12-08 14:07:11
++++ b/src/krn/backends/_cpu.py	2026-12-08 14:53:47
+@@ -16,14 +16,16 @@
+ from .._internals.passes import PASSES
+ from ..compiler import boundary
+ from ..compiler.admission import target_refusal
+-from ..compiler.ir import Binary, Breakpoint, For, Math, Select, Unary, slots
++from ..compiler.ir import Binary, Breakpoint, Math, Select, Unary, slots
+ from ..compiler.numerics import check as check_numerics
+ from ..compiler.numerics import expressions
+ from ..compiler.plan import CPU_WORKERS, plan
++from ..compiler.space import loops
+ from ..compiler.validity import walk
+ from ..errors import HardwareError, TargetError
+ from ..exceptions.program import PendingLaunch
+ from ..facts.targets import CPU, Target
++from ..frontend.geometry import Items
+ from ..hw.system import System
+ from ..runtime import cpu_graph
+ from ..runtime.compile_options import Opt
+@@ -106,8 +108,8 @@
+ 
+     @cached_property
+     def looped(self) -> bool:
+-        """Whether an item runs a `for` loop of its own, so it walks many elements."""
+-        return any(isinstance(found, For) for found in walk(self.kernel.body))
++        """Whether an item runs a loop of its own, so it walks many elements."""
++        return loops(self.kernel)
+ 
+     @cached_property
+     def weight(self) -> int:
+@@ -385,7 +387,8 @@
+         A call of the same arguments runs it again without planning its grid or reading its tensors' words anew."""
+         program = self._program(lowered)
+         kernel = program.kernel
+-        planned = plan(kernel, geometry, lowered.target)
++        walked = _walked(program, arguments, geometry.count) if isinstance(geometry, Items) else 1
++        planned = plan(kernel, geometry, lowered.target, walked=walked)
+         launched = (*planned.grid, planned.threads)
+         return Called(
+             program=program,
+@@ -510,10 +513,19 @@
+     spread = -(-blocks // (CPU_WORKERS * CHUNKS_PER_WORKER))
+     if not any(axis.strided for axis in program.kernel.space):
+         return spread
+-    elements = max((prod(each.view.shape) for each in arguments if isinstance(each, LaunchTensor)), default=0)
+-    wide = program.kernel.tiled or program.looped
+-    walked = threads * items * program.weight * (max(1, elements // (blocks * threads * items)) if wide else 1)
++    walked = threads * items * program.weight * _walked(program, arguments, blocks * threads * items)
+     return blocks if blocks * walked < fan_out().least * CHUNK_ITEMS else max(-(-CHUNK_ITEMS // walked), spread)
++
++
++def _walked(program: Program, arguments: Sequence[HostArgument], count: int) -> int:
++    """The elements one of the `count` items of a launch walks.
++
++    One, or where an item reads a tile or runs a loop of its own, the elements of the largest tensor among
++    `arguments` an item."""
++    if not (program.kernel.tiled or program.looped):
++        return 1
++    elements = max((prod(each.view.shape) for each in arguments if isinstance(each, LaunchTensor)), default=0)
++    return max(1, elements // max(1, count))
+ 
+ 
+ def _refuse_breakpoints(kernel: IrKernel, target: Target) -> None:
+diff -ruN a/src/krn/compiler/plan.py b/src/krn/compiler/plan.py
+--- a/src/krn/compiler/plan.py	2026-12-08 13:43:14
++++ b/src/krn/compiler/plan.py	2026-12-08 14:54:11
+@@ -11,6 +11,7 @@
+ from .space import joins
+ 
+ CPU_WORKERS = CPU.workers
++SHORTEST_RUN = 16
+ 
+ 
+ @value
+@@ -25,8 +26,10 @@
+     rows: tuple[tuple[str, str, str], ...]
+ 
+ 
+-def plan(kernel: Kernel, launch: Geometry, target: Target, *, tile_threads: int | None = None) -> Plan:
+-    """The grid and the threads per block of `launch` on `target`."""
++def plan(kernel: Kernel, launch: Geometry, target: Target, *, tile_threads: int | None = None, walked: int = 1) -> Plan:
++    """The grid and the threads per block of `launch` on `target`.
++
++    walked: the elements one item walks, where the caller holds the launch's tensors."""
+     settings = current_settings()
+     threads, threads_why = _threads(kernel, target, tile_threads, settings)
+     per_thread = settings.schedule.unroll or DEFAULTS.unroll
+@@ -36,7 +39,8 @@
+     match launch:
+         case Items(count=count):
+             if target.unroll and not settings.schedule.unroll and per_thread > 1:
+-                per_thread, per_thread_why = _run(count, threads, target.unroll), "a run that leaves each worker blocks"
++                per_thread = _run(count, threads, target.unroll, walked)
++                per_thread_why = "a run that leaves each worker blocks"
+             elif (
+                 (blocks := target.resident_blocks)
+                 and not settings.schedule.unroll
+@@ -79,10 +83,15 @@
+     )
+ 
+ 
+-def _run(count: int, threads: int, longest: int) -> int:
+-    """The items one thread of an `items` loop walks on a target whose threads walk runs, for a launch of `count`."""
++def _run(count: int, threads: int, longest: int, walked: int) -> int:
++    """The items one thread of an `items` loop walks on a target whose threads walk runs, for a launch of `count`.
++
++    A run walks at least `SHORTEST_RUN` elements, so an item that walks many has runs down to one item. A kernel that
++    can fail keeps 256 threads a block: a floor of 16 items a thread made its block 4,096 items, and 10,000 items of
++    100 elements each 3 blocks on any number of cores (2026-12-08). The threads of a block are fixed when the kernel
++    compiles and the run is planned at each launch."""
+     blocks = 4 * CPU_WORKERS
+-    return max(16, min(longest, count // (threads * blocks)))
++    return max(ceildiv(SHORTEST_RUN, walked), min(longest, count // (threads * blocks)))
+ 
+ 
+ def _threads(kernel: Kernel, target: Target, tile_threads: int | None, settings: Settings) -> tuple[int, str]:
+diff -ruN a/src/krn/compiler/space.py b/src/krn/compiler/space.py
+--- a/src/krn/compiler/space.py	2026-12-08 14:07:11
++++ b/src/krn/compiler/space.py	2026-12-08 14:10:05
+@@ -22,6 +22,7 @@
+     Const,
+     Dim,
+     Expr,
++    For,
+     If,
+     Intrinsic,
+     Kernel,
+@@ -233,6 +234,20 @@
+ def joins_value(expression: Expr) -> bool:
+     """Whether the expression, or one inside it, is a barrier or a collective."""
+     return any(isinstance(found, Intrinsic) and collective(found.name) for found in nested(expression))
++
++
++def loops(kernel: Kernel) -> bool:
++    """Whether an item of the kernel runs a loop of its own, so it walks many elements.
++
++    The run of an `items` loop is itself a `while` of the body, so what counts is a `for`, a `while` inside another,
++    or any loop of a function the kernel calls."""
++    own = list(walk(kernel.body))
++    called = (statement for function in kernel.functions for statement in walk(function.body))
++    return (
++        any(isinstance(statement, For) for statement in own)
++        or any(isinstance(inner, While) for outer in own if isinstance(outer, While) for inner in walk(outer.body))
++        or any(isinstance(statement, For | While) for statement in called)
++    )
+ 
+ 
+ def geometry(kernel: Kernel, values: Sequence[Operand], threads: int) -> Items | Blocks:

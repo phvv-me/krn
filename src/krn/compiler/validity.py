@@ -47,18 +47,24 @@ def walk(body: tuple[Stmt, ...]) -> Iterator[Stmt]:
     """Every statement of `body`, the nested ones too."""
     for statement in body:
         yield statement
-        match statement:
-            case For(body=inner) | While(body=inner):
-                yield from walk(inner)
-            case If(then=then, orelse=orelse):
-                yield from walk(then)
-                yield from walk(orelse)
-            case Try(body=body, handlers=handlers, orelse=orelse, final=final):
-                yield from walk(body)
-                for handler in handlers:
-                    yield from walk(handler.body)
-                yield from walk(orelse)
-                yield from walk(final)
+        if isinstance(statement, (For, While, If, Try)):
+            for region in bodies(statement):
+                yield from walk(region)
+
+
+def bodies(statement: Stmt) -> Iterator[tuple[Stmt, ...]]:
+    """The directly nested statement sequences, in source order."""
+    match statement:
+        case For(body=inner) | While(body=inner):
+            yield inner
+        case If(then=then, orelse=orelse):
+            yield then
+            yield orelse
+        case Try(body=body, handlers=handlers, orelse=orelse, final=final):
+            yield body
+            yield from (handler.body for handler in handlers)
+            yield orelse
+            yield final
 
 
 @cache

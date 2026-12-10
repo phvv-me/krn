@@ -225,25 +225,19 @@ def float128_refusal(target: Target, span: Span | None) -> TargetError:
 CORE = Path(__file__).resolve().parents[1] / "math" / "core"
 
 
-@cache
-def _composite_lines(path: Path) -> tuple[tuple[int, int], ...]:
+def _composite_lines(file: str) -> tuple[tuple[int, int], ...]:
     """The line ranges of the private functions of a file of `krn.math.core`: the composite bodies and the kernels they
     call, whose primitives are a composite's intermediates. A composite's call warns for its own operand instead
     (`capture`)."""
+    path = Path(file).resolve()
+    if path.parent != CORE or path.stem not in COMPOSITE_FILES:
+        return ()
     tree = ast.parse(path.read_text())
     return tuple(
         (node.lineno, node.end_lineno or node.lineno)
         for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name.startswith("_")
     )
-
-
-def composite_intermediate(span: Span) -> bool:
-    """Whether an operation sits in a composite's body, so its flush is covered by the composite's documented bound."""
-    path = Path(span.file).resolve()
-    if path.parent != CORE or path.stem not in COMPOSITE_FILES:
-        return False
-    return any(start <= span.line <= end for start, end in _composite_lines(path))
 
 
 def check(kernel: Kernel, target: Target) -> None:
@@ -254,8 +248,9 @@ def check(kernel: Kernel, target: Target) -> None:
     if settings.numerics.reproducibility is Reproducibility.PORTABLE:
         check_portable(kernel, settings.numerics.portable)
         return
+    lines = cache(_composite_lines)
     for operation, span in strict_operations(kernel):
-        if composite_intermediate(span):
+        if any(start <= span.line <= end for start, end in lines(span.file)):
             continue
         if target.denormal_flushes and operation in target.denormal_flushes and settings.warn.warn_denormal_flush:
             warn_once(

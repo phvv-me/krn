@@ -5,7 +5,7 @@ from krn import types as T
 @kernel
 def doubled(x: Vector[T.f32]) -> Vector[T.f32]:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = 2.0 * x[i]
     return out
 
@@ -21,7 +21,7 @@ def untyped_hash(x):
 @kernel
 def none_returns_array(x: Vector[T.f32]) -> None:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
     return out  # NONE-RETURN
 

@@ -1,0 +1,16 @@
+# The stack's newest diff (transposed-stage, which adds a launch fact and a transposed stage to the matrix pass that
+# every device runs, taken only on Apple's unit) on a quarter GH200 (2g.24gb) and its Grace share: the product, staged
+# tile, layout, library and attention integration files, so the pass is checked where it must change nothing.
+name = "krn-check-1207-transposed-stage"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:30:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-mig-transposed-stage"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/transposed-stage"
+command = '''sh -c 'set -e && o=$PWD/krn/krn.py/evidence/bench/checks-1207/transposed-stage && mkdir -p $o && rm -rf $o/* && s=${LOCALDIR:-/tmp}/krn-ts && mkdir -p $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/t all > $o/stack.log 2>&1 && cd $s/t && nvidia-smi -L > $o/gpu.txt && set +e && HOME=$s/home KRN_HARDWARE=1 timeout -k 10 1500 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -rs tests/integration/test_block_scaled_products.py tests/integration/test_leaderboard_products.py tests/integration/test_matmul_float16_routes.py tests/integration/test_matmul_precision.py tests/integration/test_matmul_stacks.py tests/integration/test_matmul_vendor.py tests/integration/test_matrix_engines.py tests/integration/test_matrix_route_taken.py tests/integration/test_scaled_tile_product.py tests/integration/test_staged_product.py tests/integration/test_staged_tile_loop.py tests/integration/test_tile_matmul_ragged.py tests/integration/test_tile_transpose.py tests/integration/test_transpose_views.py tests/integration/test_layouts_and_views.py tests/integration/test_layout_specialization.py tests/integration/test_general.py tests/integration/test_general_dispatch.py tests/integration/test_attention.py > $o/pytest.log 2>&1; echo "exit=$?" >> $o/pytest.log' '''

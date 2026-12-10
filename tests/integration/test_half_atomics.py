@@ -15,49 +15,49 @@ WALK_FACTOR = 6.0
 
 @kernel
 def add_f16(values: Vector[T.f16], totals: Vector[T.f16]) -> None:
-    for i in items(values.shape[0]):
+    for i in items(values):
         atomic.add(totals, i % 2, values[i])
 
 
 @kernel
 def sub_f16(values: Vector[T.f16], totals: Vector[T.f16]) -> None:
-    for i in items(values.shape[0]):
+    for i in items(values):
         atomic.sub(totals, i % 2, values[i])
 
 
 @kernel
 def max_f16(values: Vector[T.f16], totals: Vector[T.f16]) -> None:
-    for i in items(values.shape[0]):
+    for i in items(values):
         atomic.max(totals, i % 2, values[i])
 
 
 @kernel
 def min_f16(values: Vector[T.f16], totals: Vector[T.f16]) -> None:
-    for i in items(values.shape[0]):
+    for i in items(values):
         atomic.min(totals, i % 2, values[i])
 
 
 @kernel
 def add_bf16(values: Vector[T.bf16], totals: Vector[T.bf16]) -> None:
-    for i in items(values.shape[0]):
+    for i in items(values):
         atomic.add(totals, i % 2, values[i])
 
 
 @kernel
 def sub_bf16(values: Vector[T.bf16], totals: Vector[T.bf16]) -> None:
-    for i in items(values.shape[0]):
+    for i in items(values):
         atomic.sub(totals, i % 2, values[i])
 
 
 @kernel
 def max_bf16(values: Vector[T.bf16], totals: Vector[T.bf16]) -> None:
-    for i in items(values.shape[0]):
+    for i in items(values):
         atomic.max(totals, i % 2, values[i])
 
 
 @kernel
 def min_bf16(values: Vector[T.bf16], totals: Vector[T.bf16]) -> None:
-    for i in items(values.shape[0]):
+    for i in items(values):
         atomic.min(totals, i % 2, values[i])
 
 
@@ -75,9 +75,10 @@ KERNELS = {
 
 def launch(kernel_fn, device, values: np.ndarray, initial: list[float], host: type) -> np.ndarray:
     """Two totals, one per parity of the index, updated by every element of `values` concurrently."""
-    totals = np.array(initial, host)
-    kernel_fn[device](values.astype(host), totals, launch=Items(values.size))
-    return totals.astype(np.float64)
+    with device:
+        totals = np.array(initial, host)
+        kernel_fn(values.astype(host), totals, launch=Items(values.size))
+        return totals.astype(np.float64)
 
 
 def parity_sums(values: np.ndarray) -> np.ndarray:

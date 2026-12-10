@@ -1,0 +1,25 @@
+# The two GPU cells boards 9 to 12 failed by tolerance at batch 100 (L1_056's conv2d in float16 and L1_058's
+# transposed conv3d in bfloat16, while batch 1, 10 and 1,000 pass), on a quarter GH200:
+# tests/hardware/conv_half_ulps.py reports how far each half precision call stands from the float32 call of the same
+# values, names the algorithm cuDNN's plan chose at batch 10 and at batch 100, and runs the plan again under every
+# algorithm and math type cuDNN accepts, to say which round partial sums on the way. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-12.
+name = "krn-check-1208-conv-half-algorithms-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-conv-half-algorithms-056-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/conv-half-algorithms-gh200-mig/056"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/conv-half-algorithms-gh200-mig/056 && s=${LOCALDIR:-/tmp}/krn-conv-half-056 && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=src:. && for b in 10 100; do timeout -k 10 780 python $r/tests/hardware/conv_half_ulps.py gpu $b L1_056 float16 >> $p/ulps.log 2>&1; echo "batch $b exit $?" >> $p/exits.txt; done; grep "conv-half-ulps\|takes" $p/ulps.log | cut -c1-260; cat $p/exits.txt' '''
+
+[[jobs]]
+name = "krn-check-1208-conv-half-algorithms-058-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/conv-half-algorithms-gh200-mig/058"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/conv-half-algorithms-gh200-mig/058 && s=${LOCALDIR:-/tmp}/krn-conv-half-058 && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=src:. && for b in 10 100 1000; do timeout -k 10 520 python $r/tests/hardware/conv_half_ulps.py gpu $b L1_058 bfloat16 >> $p/ulps.log 2>&1; echo "batch $b exit $?" >> $p/exits.txt; done; grep "conv-half-ulps\|takes" $p/ulps.log | cut -c1-260; cat $p/exits.txt' '''

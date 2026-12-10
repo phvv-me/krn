@@ -1,0 +1,16 @@
+# Board 19 on Miyabi-G: the stack through `narrow-blocks` (the 122nd line), under which a run of an `items` loop
+# on a CPU walks at least 16 elements, not 16 items, so a kernel that can fail and walks many elements an item has
+# blocks of 256 items where it had 4,096. Grace only: the folders with such kernels in the whole-node A/B (the
+# argmax and argmin of L1_reduction, the rows and blocks of H2_hash) and their neighbors with kernels that can fail
+# (pooling, the murmur and xxh32 rows, the histogram, the losses, which gather). One job a line: its label, its
+# exports and its pytest selection, separated by tabs.
+r1		tests/bench/L1_reduction tests/bench/L1_pooling --bench-places neon
+r2		tests/bench/H1_hash_murmur3_xxh32 tests/bench/H2_hash tests/bench/GM_03_histogram tests/bench/GM_06_conv1d tests/bench/C3_grid_sync --bench-places neon
+r3		tests/bench/L1_loss --bench-places neon
+# The folders `tests/hardware/narrowed_reach.py` added (eight quarter-node jobs under `narrowed.py`, PBS 4430528 to
+# 4430537): a kernel of one thread a block has shorter runs too, so the attention kernels (`_attend`), the centered
+# norms, the sum over a dimension, the 2:4 sparse product and the fp8 decode are reached. L1_scan and
+# axis_operations ran out of the quarter node's memory before their lists were written, so they are measured.
+r4		tests/bench/L1_normalization --bench-places neon
+r5		tests/bench/L1_047_sum_over_a_dimension tests/bench/F8_fp8_decode tests/bench/S3_matmul_2_4 tests/bench/L1_scan --bench-places neon
+r6		tests/bench/attention_block tests/bench/flash_attention tests/bench/L1_097_scaled_dot_product_attention tests/bench/axis_operations --bench-places neon

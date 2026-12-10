@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from tests.bench.common.py.elementwise import prepare as prepare
+
 
 def reference(x: np.ndarray) -> np.ndarray:
     """The tanh form in float64, so the check compares against the true value up to the input's float32 rounding."""

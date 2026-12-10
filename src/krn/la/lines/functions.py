@@ -4,6 +4,7 @@ from math import prod
 
 from ... import Tensor, items, kernel, math
 from ... import types as T
+from ...lib.tensor_reduce import axis_index
 from ...runtime.factories import empty
 from . import chunks
 from .defaults import origin, unit
@@ -27,11 +28,20 @@ def normalize[E: T.Scalar](
 
     axes: the axes that make a line, or how many trailing axes do. Axes that are not the trailing ones are one run
         (features between the batch and the positions) or the two runs around one kept run (batch normalization).
-    center: a reduction of the line, `origin` (none) by default; a line longer than `TILE_LIMIT`, or one of two runs
+    center: a reduction of the line, `origin` (none) by default; a line longer than a tile holds, or one of two runs
         of axes, takes one of `CENTERS`.
     scale: a reduction of the moved line, `unit` (none) by default; such a line takes one of `SCALES`."""
     rank = len(source.shape)
-    chosen = {axis % rank for axis in ([*range(rank - axes, rank)] if isinstance(axes, int) else axes)}
+    if isinstance(axes, int):
+        if not 1 <= axes <= rank:
+            raise ValueError(f"normalize needs between 1 and {rank} trailing axes, got {axes}")
+        chosen = set(range(rank - axes, rank))
+    else:
+        chosen = {axis_index(axis, rank) for axis in axes}
+        if not chosen or len(chosen) != len(axes):
+            raise ValueError("normalize needs at least one axis and each axis must be distinct")
+    if 0 in source.shape:
+        return empty(source.shape, dtype=source.dtype, device=source.device)
     runs = [
         (inside, prod(source.shape[axis] for axis in run)) for inside, run in groupby(range(rank), chosen.__contains__)
     ]

@@ -1,94 +1,62 @@
 import ctypes
 import struct
+import subprocess
+from contextlib import suppress
 
 from ..libraries import Libraries, LibraryHandle, LibraryNotFound
+from .registry import registry_int
 
-
-def registry_int(property_name: str, child: str | None = None) -> int | None:
-    try:
-        return _registry_int(property_name, child)
-    except OSError, LibraryNotFound, AttributeError, ValueError, ctypes.ArgumentError:
-        return None
-
-
-def _registry_int(property_name: str, child: str | None) -> int | None:
-    """Read the AGXAccelerator core count, releasing every owned CF handle."""
-    io, cf = Libraries.load("iokit").handle, Libraries.load("corefoundation").handle
-    io.IOServiceMatching.restype = ctypes.c_void_p
-    io.IOServiceMatching.argtypes = [ctypes.c_char_p]
-    io.IOServiceGetMatchingService.restype = ctypes.c_uint32
-    io.IOServiceGetMatchingService.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
-    io.IORegistryEntryCreateCFProperty.restype = ctypes.c_void_p
-    io.IORegistryEntryCreateCFProperty.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
-    io.IOObjectRelease.argtypes = [ctypes.c_uint32]
-    cf.CFStringCreateWithCString.restype = ctypes.c_void_p
-    cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
-    cf.CFNumberGetValue.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
-    cf.CFNumberGetValue.restype = ctypes.c_bool
-    cf.CFGetTypeID.restype = ctypes.c_ulong
-    cf.CFGetTypeID.argtypes = [ctypes.c_void_p]
-    cf.CFNumberGetTypeID.restype = ctypes.c_ulong
-    cf.CFRelease.argtypes = [ctypes.c_void_p]
-    service = io.IOServiceGetMatchingService(0, io.IOServiceMatching(b"AGXAccelerator"))
-    if not service:
-        return None
-    key = cf.CFStringCreateWithCString(None, property_name.encode(), 0x08000100)
-    value = io.IORegistryEntryCreateCFProperty(service, key, None, 0)
-    child_key = None
-    try:
-        number = value
-        if child is not None and value:
-            cf.CFDictionaryGetTypeID.restype = ctypes.c_ulong
-            if cf.CFGetTypeID(value) != cf.CFDictionaryGetTypeID():
-                return None
-            cf.CFDictionaryGetValue.restype = ctypes.c_void_p
-            cf.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-            child_key = cf.CFStringCreateWithCString(None, child.encode(), 0x08000100)
-            number = cf.CFDictionaryGetValue(value, child_key)
-        if not number or cf.CFGetTypeID(number) != cf.CFNumberGetTypeID():
-            return None
-        result = ctypes.c_int64()
-        return result.value if cf.CFNumberGetValue(number, 4, ctypes.byref(result)) else None
-    finally:
-        if child_key:
-            cf.CFRelease(child_key)
-        if value:
-            cf.CFRelease(value)
-        cf.CFRelease(key)
-        io.IOObjectRelease(service)
+_UNANSWERED = (OSError, LibraryNotFound, AttributeError, ValueError)
 
 
 def gpu_core_count() -> int | None:
-    return registry_int("gpu-core-count")
+    return registry_int("AGXAccelerator", "gpu-core-count")
 
 
-def performance_cores() -> tuple[int | None, int | None]:
-    def read(name: bytes) -> int | None:
-        try:
-            call = Libraries.load("libsystem").handle.sysctlbyname
-            value, size = ctypes.c_uint64(), ctypes.c_size_t(8)
-            if call(name, ctypes.byref(value), ctypes.byref(size), None, 0):
-                return None
-            return value.value
-        except OSError, LibraryNotFound, AttributeError, ValueError:
-            return None
-
-    return read(b"hw.perflevel0.physicalcpu"), read(b"hw.perflevel1.physicalcpu")
+def _number(name: str) -> int | None:
+    call = Libraries.load("libsystem").handle.sysctlbyname
+    number, size = ctypes.c_uint64(), ctypes.c_size_t(ctypes.sizeof(ctypes.c_uint64))
+    return None if call(name.encode(), ctypes.byref(number), ctypes.byref(size), None, 0) else number.value
 
 
-def cpu_brand() -> str | None:
-    """The CPU brand string, such as `Apple M4 Pro`, read from sysctl; None when the read fails."""
-    try:
-        call = Libraries.load("libsystem").handle.sysctlbyname
-        size = ctypes.c_size_t()
-        if call(b"machdep.cpu.brand_string", None, ctypes.byref(size), None, 0):
-            return None
-        text = ctypes.create_string_buffer(size.value)
-        if call(b"machdep.cpu.brand_string", text, ctypes.byref(size), None, 0):
-            return None
-        return text.value.decode()
-    except OSError, LibraryNotFound, AttributeError, ValueError:
+def _text(name: str) -> str | None:
+    call = Libraries.load("libsystem").handle.sysctlbyname
+    size = ctypes.c_size_t()
+    if call(name.encode(), None, ctypes.byref(size), None, 0):
         return None
+    text = ctypes.create_string_buffer(size.value)
+    return None if call(name.encode(), text, ctypes.byref(size), None, 0) else text.value.decode()
+
+
+def sysctl_int(name: str) -> int | None:
+    """An integer sysctl such as `hw.l2cachesize`; None when the OS has no such key."""
+    with suppress(*_UNANSWERED):
+        return _number(name)
+    return None
+
+
+def sysctl_text(name: str) -> str | None:
+    """A string sysctl such as `machdep.cpu.brand_string`; None when the OS has no such key."""
+    with suppress(*_UNANSWERED):
+        return _text(name)
+    return None
+
+
+def cpu_features() -> frozenset[str]:
+    """The Arm features sysctl reports for the CPU (`hw.optional.arm`), such as `fp16`, `i8mm` and `sme2`.
+
+    Each is lowercased without its `FEAT_` prefix. The set is empty when sysctl does not answer."""
+    try:
+        listing = subprocess.run(
+            ["/usr/sbin/sysctl", "hw.optional.arm"], capture_output=True, text=True, check=True, timeout=5
+        ).stdout
+    except OSError, subprocess.SubprocessError:
+        return frozenset()
+    return frozenset(
+        name.removeprefix("hw.optional.arm.").removeprefix("FEAT_").lower()
+        for name, _, flag in (line.partition(": ") for line in listing.splitlines())
+        if flag.strip() == "1"
+    )
 
 
 class SMCKeyInfo(ctypes.Structure):

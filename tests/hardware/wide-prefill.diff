@@ -1,0 +1,157 @@
+# The prefill gave each block 16 query rows by 16 columns of V, so every block computed its rows' scores, their
+# softmax and its exponentials over every key again for each 16 columns: 4 times at flash_attention's width of 64, 8 at
+# attention_block's 128 and 64 at L1_097's 1,024 (roadmap/05-profiling/anatomy.md#anatomy-attention). On GH200 board 10
+# took flash_attention's prefill at 10,000 queries and keys 6.6 ms in the half types against FlashAttention 3's 0.19.
+# A block now holds up to `_WIDE` (128) columns of V, V's whole width up to there, with the column tile a plain int
+# parameter (rule 52), so each score is computed once for each 128 columns. The tests that launch `_prefill` directly
+# pass the column tile `_fused` would: 16, 32 and 64. On gold's GPU and CPU test_attention.py and test_general.py pass.
+diff -ruN -x __pycache__ a/src/krn/lib/attention.py b/src/krn/lib/attention.py
+--- a/src/krn/lib/attention.py	2026-12-07 04:57:06
++++ b/src/krn/lib/attention.py	2026-12-07 04:57:57
+@@ -21,10 +21,29 @@
+     from ..runtime.api import HostArgument
+ 
+ _TILE = 16
++# The most columns of V a prefill block holds: 16 rows by 128 float32 columns are 64 registers a lane of a warp, and a
++# block that holds V's whole width computes each score once.
++_WIDE = 128
+ 
+ 
+ @kernel
+-def _update(q, kt, v, peak, mass, weighted, batch, head, row, col, key: T.i64, scale: f32, stages: int, diagonal=False):
++def _update(
++    q,
++    kt,
++    v,
++    peak,
++    mass,
++    weighted,
++    batch,
++    head,
++    row,
++    col,
++    key: T.i64,
++    scale: f32,
++    stages: int,
++    columns: int,
++    diagonal=False,
++):
+     scores = zeros(f32, _TILE, _TILE)
+     for features in pipelined(q.shape[3], _TILE, stages=stages):
+         scores += q[batch, head, row : row + _TILE, features] @ kt[batch, head, features, key : key + _TILE]
+@@ -41,12 +60,12 @@
+         # A future NaN would still enter a matrix product with zero weight.
+         for index in range(key, min(key + _TILE, v.shape[2])):
+             fraction = math.where(positions == index, weights, zeros(f32, _TILE, _TILE)).sum(axis=1, keepdims=True)
+-            value = v[batch, head, index, col : col + _TILE].to(f32)
++            value = v[batch, head, index, col : col + columns].to(f32)
+             visible_value = math.where(arange(_TILE, 0, rank=2, start=row) >= index, value, 0.0)
+             weighted += fraction * visible_value
+     else:
+         rounded = weights.to(v.dtype)
+-        values = v[batch, head, key : key + _TILE, col : col + _TILE]
++        values = v[batch, head, key : key + _TILE, col : col + columns]
+         weighted += rounded @ values
+         if v.dtype.bits < 32:
+             weighted += (weights - rounded.to(f32)).to(v.dtype) @ values
+@@ -54,24 +73,26 @@
+ 
+ 
+ @kernel
+-def _prefill(q, kt, v, out, scale: f32, stages: int, first: T.i64, causal=False):
+-    col_tiles = (v.shape[3] + _TILE - 1) // _TILE
++def _prefill(q, kt, v, out, scale: f32, stages: int, first: T.i64, columns: int, causal=False):
++    col_tiles = (v.shape[3] + columns - 1) // columns
+     row_tiles = (q.shape[2] + _TILE - 1) // _TILE
+     tx, ty, group = coordinates(first, col_tiles, row_tiles)
+     batch, head = group // q.shape[1], group % q.shape[1]
+-    row, col = ty * _TILE, tx * _TILE
++    row, col = ty * _TILE, tx * columns
+     peak = full(f32, -math.inf, _TILE, 1)
+     mass = zeros(f32, _TILE, 1)
+-    weighted = zeros(f32, _TILE, _TILE)
++    weighted = zeros(f32, _TILE, columns)
+     limit = min(v.shape[2], row) if causal else v.shape[2]
+     for key in range(0, limit, _TILE):
+-        peak, mass, weighted = _update(q, kt, v, peak, mass, weighted, batch, head, row, col, key, scale, stages)
++        peak, mass, weighted = _update(
++            q, kt, v, peak, mass, weighted, batch, head, row, col, key, scale, stages, columns
++        )
+     if causal:
+         for key in range(row, min(v.shape[2], row + _TILE), _TILE):
+             peak, mass, weighted = _update(
+-                q, kt, v, peak, mass, weighted, batch, head, row, col, key, scale, stages, True
++                q, kt, v, peak, mass, weighted, batch, head, row, col, key, scale, stages, columns, True
+             )
+-    out[batch, head, row : row + _TILE, col : col + _TILE] = (weighted / mass).to(out.dtype)
++    out[batch, head, row : row + _TILE, col : col + columns] = (weighted / mass).to(out.dtype)
+ 
+ 
+ @kernel
+@@ -125,7 +146,7 @@
+     Prefill streams keys through an online softmax. CPUs and small M4 launches use independent query rows.
+     A one-token query splits a long KV sequence across independent work items before merging their outputs.
+     The first call of a size class also times two stacked products around a row softmax (`products`), which store the
+-    scores the prefill recomputes for each 16 columns of V and the CPU reads again for each query, and keeps the faster.
++    scores the prefill recomputes for each 128 columns of V and a CPU reads again for each query, and keeps the faster.
+     Accumulation uses float32.
+     The result has the query's dtype and the value's width.
+     """
+@@ -157,8 +178,8 @@
+ def products(q: Tensor, k: Tensor, v: Tensor, out: Tensor, causal: bool) -> None:
+     """Attention as Q K^T by the library's stacked product, a softmax of its rows and their product with V.
+ 
+-    The prefill recomputes Q K^T for every 16 columns of V, so it does the products a sixteenth of V's width times
+-    over. This route stores the float32 scores instead, with their softmax and a half type's two halves of it, so it
++    The prefill recomputes Q K^T for every 128 columns of V, and a CPU's query rows read every key again. This route
++    stores the float32 scores instead, with their softmax and a half type's two halves of it, so it
+     takes dense row-major operands and declines when those would hold more than an eighth of the device's memory. A
+     half type's weights enter the second product as the sum of two half values, as in the prefill. It declines a
+     causal call, since a future value would still enter the second product with zero weight, and a NaN there with it.
+@@ -237,10 +258,11 @@
+     keys, values = k.shape[2], v.shape[3]
+     small_m4 = device.target.arch == "apple_m4" and b * h * rows <= 128
+     if rows > 1 and device.target.matrix_unit is not MatrixUnit.NONE and not small_m4:
+-        count = b * h * ceildiv(rows, _TILE) * ceildiv(values, _TILE)
++        columns = min(_WIDE, ceildiv(values, _TILE) * _TILE)
++        count = b * h * ceildiv(rows, _TILE) * ceildiv(values, columns)
+         kt = k.transpose(0, 1, 3, 2)
+         for first, launch in launches(count, device.adapter.limits.max_grid, device.target.warp_size):
+-            dispatch(_prefill, q, kt, v, out, width**-0.5, 1, first, causal, launch=launch)
++            dispatch(_prefill, q, kt, v, out, width**-0.5, 1, first, columns, causal, launch=launch)
+         return
+     visible = min(rows, keys) if causal else keys
+     chunk = min(64, visible) if rows == 1 else visible
+diff -ruN -x __pycache__ a/tests/integration/test_attention.py b/tests/integration/test_attention.py
+--- a/tests/integration/test_attention.py	2026-12-07 05:00:26
++++ b/tests/integration/test_attention.py	2026-12-07 05:00:26
+@@ -116,7 +116,7 @@
+         query, key, value = [krn.tensor(x, device=device) for x in (q, k, v)]
+         out = krn.empty(expected.shape, dtype=query.dtype, device=device)
+         launch = krn.Blocks(1, threads=device.target.warp_size)
+-        _prefill(query, key.transpose(0, 1, 3, 2), value, out, 0.25, 1, 0, launch=launch)
++        _prefill(query, key.transpose(0, 1, 3, 2), value, out, 0.25, 1, 0, 16, launch=launch)
+         np.testing.assert_allclose(out.numpy().astype(np.float32), expected, rtol=np.finfo(np.float16).eps, atol=2e-6)
+ 
+ 
+@@ -130,9 +130,9 @@
+     for device in krn.devices():
+         query, key, value = [krn.tensor(x, device=device).transpose(0, 2, 1, 3) for x in (q, k, v)]
+         out = krn.empty(expected.shape, dtype=query.dtype, device=device)
+-        for first, count in ((0, 5), (5, 11)):
++        for first, count in ((0, 3), (3, 5)):
+             launch = krn.Blocks(count, threads=device.target.warp_size)
+-            _prefill(query, key.transpose(0, 1, 3, 2), value, out, 35**-0.5, 2, first, launch=launch)
++            _prefill(query, key.transpose(0, 1, 3, 2), value, out, 35**-0.5, 2, first, 32, launch=launch)
+         np.testing.assert_allclose(
+             out.numpy().astype(np.float32), expected, rtol=float(ml_dtypes.finfo(dtype).eps), atol=2e-6
+         )
+@@ -142,7 +142,7 @@
+     target = Target.of("sm_90a")
+     q, k, v, out = [np.empty((1, 2, 17, 64), np.float16) for _ in range(4)]
+     for depth in (1, 2):
+-        captured = krn.debug.capture(_prefill, q, k.swapaxes(2, 3), v, out, 0.125, depth, 0, False, target=target)
++        captured = krn.debug.capture(_prefill, q, k.swapaxes(2, 3), v, out, 0.125, depth, 0, 64, False, target=target)
+         code = krn.debug.emit(captured, target, launch=krn.Blocks(16, threads=32))
+         assert ("call void @llvm.nvvm.cp.async.cg.shared.global.16" in code) == (depth == 2)
+ 

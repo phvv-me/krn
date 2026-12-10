@@ -13,7 +13,7 @@ from krn import types as T
 
 @kernel
 def widths(codes: Vector[T.u8], out: Matrix[T.i32]) -> None:
-    for i in items(codes.shape[0]):
+    for i in items(codes):
         x = codes[i].to(T.i32)
         out[i, 0] = (x << 24) >> 24
         out[i, 1] = x
@@ -25,7 +25,8 @@ def widths(codes: Vector[T.u8], out: Matrix[T.i32]) -> None:
 
 @setup
 def check(data, bench, device):
-    (codes,) = data.inputs
-    out = krn.empty((codes.size, 6), dtype=T.i32, device=device)
-    bench(widths[device])(krn.tensor(codes, device=device), out)
-    data.check(out.numpy().astype(np.float64))
+    with device:
+        (codes,) = data.inputs
+        out = krn.empty((codes.size, 6), dtype=T.i32, device=device)
+        bench(widths)(krn.tensor(codes, device=device), out)
+        data.check(out.numpy().astype(np.float64))

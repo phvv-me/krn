@@ -523,3 +523,110 @@ decide each with the owner |
 2. **Scope.** 8 items of M1 belong to features with nothing built.
 3. **Readers.** 198 built items to map and read, with rework expected.
 4. **A green sweep.** No item can be accepted on an example that does not pass today.
+
+## December 1 and 2 reports archived on 2026-12-04
+
+### Previous state, 2026-12-01
+
+- **Since 2026-11-30, uncommitted** (each waits for the owner's word to commit):
+  - board 7 measuring on silo, pedro-cvlab, the M4 Pro and 8 `debug-g` jobs of the GH200 (crimson's disk has 21 GiB
+    free, below the 30 GiB an environment build keeps, so it sits out; gold is held by another user)
+    ([#board-7](05-profiling/board-campaigns.md#board-7));
+  - the IL's `rows` step: a one-block kernel over a matrix whose rows never meet becomes a loop over the rows, and
+    `chunks` cuts a scanned row to fit shared memory, so the four `L1_scan` cells build at `kb`
+    ([#hopper-mig-essential](15-backends-bindings/hopper.md#hopper-mig-essential));
+  - the library's own product generic over operand and result types, so fp8 operands into f32 have a body where
+    cuBLASLt declines the shape;
+  - `items(x)` in place of `items(x.shape[0], ...)` over every axis of `x`: 1,239 loops rewritten by
+    `krn._internals.shortest`, and `tests/conftest.py` refuses the long form ([cleanup](README.md#cleanup));
+  - numba-cuda removed (the `_cuda.py` versions are Numba-CUDA-MLIR, `bench` on numpy 2.5), and the workspace's
+    dependencies trimmed and upgraded on Python 3.14;
+  - board 7 read (2026-12-01): 44% of the RTX 4090's cells, 40% of the RTX 5080's, 38% of the M4 Pro's; the maps
+    family on NVIDIA as tiles of 1024 over 256 threads (level with torch), kbench's check in chunks, the library's
+    longest tile line per vendor, and one krn version a problem (#cleanup f, done)
+    ([#board-7](05-profiling/board-campaigns.md#board-7)).
+- **The tree.** One tree, on `main` at `2828988`, 124 commits ahead of `origin/main`, nothing pushed.
+  `pyproject.toml` says 0.0.2 while 0.0.1 is the released version, and a push of `main` with a new version
+  publishes, so the push waits for the owner.
+- **The gates.** The static gate (`krn-fast`: ruff, format, the lint of the examples, pyrefly, ty) runs at every
+  commit. The whole `tests/integration` suite (312 files) passes at `2828988` on silo (RTX 5080 and its CPU),
+  pedro-cvlab (RTX 4090 and its CPU) and the M4 Pro (GPU and CPU), with about 60 expected failures a machine, each a
+  form that waits for the IL. 205 examples work and 21 are planned.
+- **The compiler.** Capture (`compiler/capture.py`, 10,097 lines) writes the first IR; the bridge turns it into the
+  IL, whose passes (constants, pairs, chunks, matrix, tiles, collectives) plan it; the legal stage is printed for
+  NVVM, Metal and the CPU. Every kernel of the leaderboard takes this path. The old printer's entry points are gone
+  (`806215d`), and 10,719 lines of `_internals/nvvm` wait for their deletion ([#old-printer](03-compiler/pipeline-debugging.md#old-printer)).
+- **The leaderboard** ([board-campaigns.md](05-profiling/board-campaigns.md)). 66 folders in `tests/bench`, timed
+  by kbench on three machines at every type a problem names. The aim (owner, 2026-11-30): krn the fastest in 70% of
+  the cells of every device ([#board-aim](05-profiling/board-campaigns.md#board-aim)). At board 6 (`5faeb61`,
+  2026-11-29) it is the fastest in 142 of 324 cells on the RTX 5080 (44%) and 127 of 332 on the M4 Pro (38%); the
+  RTX 4090's count was not taken. Not re-timed since. Against Triton alone, krn's written kernels are faster in 45 of
+  92 shared cells on the RTX 5080 and slower in 47, all of them scheduling ([#other-backends](03-compiler/pipeline-debugging.md#other-backends)).
+- **Built in the last three days**, each with its measurements on its page:
+  - software pipelining: a product's operand stages are a ring filled by asynchronous copies, in the stored type,
+    and a loop with no product reads ahead in registers on every device (float16 at 4096 cubed: 2,849 to 1,617 us on
+    the RTX 5080, 1,820 to 970 on the RTX 4090; [features-behind.md](05-profiling/features-behind.md));
+  - a sweep of a product's schedules on the three machines (4,639 points) and what it changed: a product written in
+    fp8, fp6 or fp4 goes through the matrix unit in float16 (431 to 97 us at 1024 cubed on the RTX 5080), AUTO takes
+    no ring for a converted operand, and the leaderboard's square product has a `krn_autotune` row
+    ([product-schedules.md](05-profiling/product-schedules.md));
+  - `pipelined`'s `stages` is a positive count or left out, and left out the compiler chooses (owner, 2026-11-30: "if
+    we leave stages as none, it should be auto by default, no? Where stages is positive int or None"); a loop with no
+    product reads ahead as many steps as keep 32 KiB in flight on an NVIDIA card and 16 KiB on an Apple GPU, measured
+    on the library's softmax and cumsum ([#stages-by-elements](05-profiling/product-schedules.md#stages-by-elements));
+  - a study of the Apple GPU without an asynchronous copy, the M5's matrix units and the Neural Engine, which runs a
+    float16 product 2.5 times faster than the M4 Pro's GPU at 1024 and 2048 cubed
+    ([apple-study.md](15-backends-bindings/apple-study.md));
+  - the tools to read the compiler and the card: the IL after each pass (`krn.configure(**{"debug.keep": frozenset({"steps"})})`) and Nsight
+    Compute's counters as data, with the stall reasons (`nsight.counters`; [pipeline-debugging.md](03-compiler/pipeline-debugging.md));
+  - vendor libraries under `krn.lang.<vendor>.<library>` and one general host function that times its bodies
+    (`krn.lib.general.General`; rule 52);
+  - a stream's holds bounded by bytes (the Mac's memory alerts), a `float` parameter on every device, `import krn`
+    from 10.1 to 3.4 s;
+  - record and replay, steps 1 to 4 ([reproducibility.md](05-profiling/reproducibility.md)); the leaderboard's
+    families ([leaderboard-pytest.md](05-profiling/leaderboard-pytest.md)); normalization over any run of axes.
+- **What the last days say.**
+  1. Where both run, krn's code generation is level with Triton's. The losses are a short list of scheduling
+     features, not the back end, so there is no Triton or C back end to build.
+  2. Every gap closed this week was found with a counter or the kept device code. Two guesses were wrong (an
+     autorelease pool for the Mac's memory; registers for a product's stages).
+  3. A change to a shared path needs the whole suite and a timing probe of each route it can reroute: three
+     regressions of the week were caught only that way.
+  4. The short kernel is still the slow one: speed costs a hand schedule of 2.2 to 2.7 times the tokens, which the
+     aim does not allow. The scheduling features below are what closes it.
+  5. On the Mac the remaining cells are library calls (MPSGraph's 100 us a call, 3-D convolutions) and small
+     launches, not kernels.
+
+### December 2 Miyabi and M4 campaign
+
+**The leaderboard on Miyabi-G**: the 12 essential folders ran on a MIG slice (PBS 4339607; what failed is in
+   [hopper.md](15-backends-bindings/hopper.md#hopper-mig-essential)) and wait for a whole node (4339592, `debug-g`),
+   then the whole board in 8 `debug-g` jobs of about 8 folders. Fixes it found, for every target: a scan along an axis
+   of a whole-tensor tile maps its rows across blocks (the four `L1_scan` cells refuse at `kb`), and the library's fp8
+   product gets krn's native fp8 kernel as a candidate; the `bench` environment for linux-aarch64
+   so the competitors run there (an `mb.lock` change, waiting on the owner); the AI agent queue requested.
+   Board 8 (2026-12-02, 16 `debug-g` jobs on a whole GH200, `evidence/bench/board8/gh200-*` in the lake; a direction
+   until a BEST campaign): krn correct in 624 cells. The first bench groups failed every Triton, Helion and
+   `torch.compile` row: PBS hands a batch job the site's `nvidia/25.9` module, whose `CC=nvc` refuses the gcc flags of
+   Triton's launcher build. The rerun (`krn-board8r2-gh200-bench-*`, `gh200-bench-r2`) ran in a `bench` environment that
+   carries gcc 15 and sets its own `CC`, which fixed them; since 12-04 a job also unloads the module. With every
+   competitor, krn is fastest in 92 of the 187 problem-type cells at the largest size another language ran (49.2%), 67
+   more within 1.43 times and 27 behind, against torch, `torch.compile`, Triton and Helion (each also autotuned), CuPy,
+   JAX, CUDA, CuTe, nvmath, Pallas, TileLang and NumPy. The widest gaps, all at `kb` but one: the scans (cumsum 9.6
+   to 19 times Helion's autotuned kernel across five types, cumprod and the reverse and exclusive cumsum 9.4 times
+   Triton), 1-D and 2-D pooling (4.3 to 6.2 times `torch.compile`), fp32 attention at `small` (4.4 times Triton),
+   transpose (2.9 times Helion), 3-D pooling (2.7 to 2.8 times torch), the fp64 product (2.0 times torch) and the
+   half-precision element-wise functions (expit and erfinv 1.9 to 2.0 times, expm1 and sinh 1.5). In the aarch64
+   `bench` environment cuTile and Warp failed every row, and Numba, Taichi and Tilus produced none.
+   On the M4 Pro the same day (one kbench session a folder, since one session over every folder outgrew the 26 GB
+   Mac and died at 51%; `evidence/bench/board8/m4pro-*` in the lake): krn correct in 555 cells and fastest in 111 of
+   320 problem-type cells (34.7%), 103 more within 1.43 times, 75 behind and 31 with no correct krn row, against MLX,
+   torch, `torch.compile`, JAX, NumPy, Numba, Warp, Julia and Mojo. The 12-02 count (103 of 289) read the plain median
+   and left out the cells krn failed; both counts now take the steady series and every cell, as the board's rule says.
+   krn's ten failures are one form: `mean_of` in `L1_loss` (cross entropy, triplet margin) reduces to more than 256
+   outputs at `kb`, which the IL refuses on Apple (item 6). Julia's and Mojo's environments lacked pytest-timeout,
+   SciPy and (Mojo) pytest and kbench; with those, their eight folders ran on 12-04 at board 8's sizes from that day's
+   tree, cells sized by what the 12-02 languages reached (that day's 3 s run bound timed every language out at `kb` on
+   both matmuls and cumsum). They take one cell (float32 softmax, Mojo 2% ahead). Of the eight float32 cells krn is
+   faster than Julia in four (softmax, gelu, layernorm, sum) and than Mojo in two (layernorm, sum); on the `small`
+   float32 matmuls Mojo is 7 to 8 times faster than krn, Julia 14 to 17 and NumPy 24 to 27.

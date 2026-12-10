@@ -1,0 +1,21 @@
+# `cpu-row-chunks` on Grace's cores, alternating against the stack with `tail-group` in one job on a quarter node (18
+# cores). A sum over a whole tensor with no items loop ran on one thread of a CPU: board 13 has L1_094_mse_loss on
+# Grace at 35.5 us a row of 32,768 elements whatever the batch. The diff makes a CPU's long row GRID class, so the
+# chunks pass cuts it over the team; on the M4 Pro's CPU the loss at batch=1000 goes from 22.5 to 3.8 ms. Two trees
+# in turn, twice: tests/hardware/loss_team.py at batches 1 to 1,000, which finds where the cut starts to pay and logs
+# explain()'s account. Then on `neon`, once each: L1_094_mse_loss, L1_100_hinge_loss, L1_037_frobenius_norm and
+# GM_05_reduction at every size a session of 150 s reaches. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-15.
+name = "krn-check-1208-cpu-row-chunks-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-cpu-row-chunks-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/cpu-row-chunks-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/cpu-row-chunks-gh200-mig && s=${LOCALDIR:-/tmp}/krn-row-chunks && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/group all tail-group > $o/stack-group.log 2>&1 && sh tests/hardware/stack.sh $s/team all tail-group cpu-row-chunks > $o/stack-team.log 2>&1 && for round in 1 2; do for side in group team; do cd $s/$side && PYTHONPATH=src:. timeout -k 10 150 python $r/tests/hardware/loss_team.py 1 2 4 8 16 32 100 1000 > $o/ladder-$side$round.log 2>&1; echo "ladder $side $round exit $?"; grep "^batch" $o/ladder-$side$round.log; done; done; grep "^cut the long axis\|^kept one block" $o/ladder-team1.log | cut -c1-260; run() { cd $s/$1 && mkdir -p $o/$2-$1 && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 $3 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov $4 --bench-places neon --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/$2-$1/ --bench-session chunks:$1:1:0 > $o/$2-$1.log 2>&1; echo "$2 $1 exit $?"; }; for side in group team; do run $side mse 150 "tests/bench/L1_loss --bench-problem L1_094_mse_loss"; run $side hinge 150 "tests/bench/L1_loss --bench-problem L1_100_hinge_loss"; run $side frobenius 150 "tests/bench/L1_normalization --bench-problem L1_037_frobenius_norm"; run $side gm05 150 "tests/bench/GM_05_reduction"; done' '''

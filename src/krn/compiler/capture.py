@@ -19,13 +19,12 @@ from functools import Placeholder, cache, partial
 from itertools import chain
 from pathlib import Path
 from types import FunctionType, UnionType
-from typing import NoReturn, get_args, get_origin
+from typing import NoReturn, TypeIs, get_args, get_origin
 
 from .. import catalog
 from .._internals import delegation, half, operation, operation_source
 from .._internals.composites import is_composite
 from .._internals.dataclass import node
-from .._internals.floats import float_if_exact
 from .._internals.math_constant import MathConstant
 from .._internals.operation import Aligned as AlignedLowering
 from .._internals.operation import Built as BuiltLowering
@@ -112,6 +111,7 @@ from .dtypes import (
     Kind,
     Sketch,
     as_dtype,
+    canonical,
     complex_of,
     denominator_of,
     from_sketch,
@@ -243,6 +243,7 @@ from .source import (
     Module,
     Role,
     StructDef,
+    capture_sources,
     decorators,
     foldable,
     location_of,
@@ -447,7 +448,7 @@ class CallSpan(Span):
 
 @node
 class TypeVal:
-    """A number type known at capture: `T.f16`, a selector resolved for the target, `a.dtype`, a `Const` field."""
+    """A number type known at capture: `T.f16`, a selector resolved for the target, `a.dtype`, a `type[F]` field."""
 
     dtype: Dtype
 
@@ -720,7 +721,7 @@ COMPLEX_TAKES = "they take + - * /, unary -, == and !=, and have no order"
 TARGETS = tuple(Target.of(arch) for arch in ("sm_90a", "gfx942", "apple_m5", "avx512"))
 RESERVED = frozenset({
     "bool", "breakpoint", "float", "format", "hasattr", "int", "min", "print", "range", "reversed", "tuple",
-    "np", "wrap", "intrinsic", "checked_int", "cx", "arange_tile", "owners", "read", "write", "async_copy",
+    "np", "wrap", "intrinsic", "checked_int", "cx", "arange_tile", "owners", "read", "write", "acopy",
     "bulk_copy", "load_tile",
     "store_tile", "tile_valid", "lanes_below", "reduce_valid", "tile_box", "reduce_box", "aligned_box", "meet_boxes",
     "product_box", "rounded_fold", "lane_reduce", "rounding", "any_valid", "logical_valid", "block_any", "block_fold",
@@ -833,7 +834,7 @@ def adopted_dtype(dtype: Dtype, typed: Dtype | None) -> Dtype:
     return typed
 
 
-def wrap(dtype: Dtype, value: Number) -> Number:
+def _wrap(dtype: Dtype, value: Number) -> Number:
     """The low bits of `value` in `dtype`: a packed word's lanes wrap, and floats stay floats."""
     if dtype.is_float:
         return float(value)
@@ -858,7 +859,7 @@ def convert_constant(dtype: Dtype, value: Number, span: Span) -> Number:
     """An explicit conversion of a constant: an integer must fit, and a float truncates toward zero, refusing NaN and
     infinity as the runtime conversion does. A Python integer has no width, so it takes the truncation whole."""
     if dtype.kind is not Kind.PY_INT and not dtype.is_int:
-        return wrap(dtype, value)
+        return _wrap(dtype, value)
     if isinstance(value, float) and math.isnan(value):
         raise ConstantValueError(span, "NaN has no integer value")
     if isinstance(value, float) and math.isinf(value):
@@ -902,6 +903,11 @@ def own_returns(fn: ast.FunctionDef) -> Iterator[ast.Return]:
     return (node for node in own_nodes(fn) if isinstance(node, ast.Return))
 
 
+def _held_in_locals(binding: Binding | None) -> TypeIs[Seq]:
+    """Whether a register sequence holds its items in locals, which a rebinding of its name assigns."""
+    return isinstance(binding, Seq) and bool(binding.items) and all(isinstance(item, Var) for item in binding.items)
+
+
 def terminates(statements: Sequence[ast.stmt]) -> bool:
     """Whether a block ends its path: a `raise`, `return`, `break` or `continue` among its statements leaves nothing
     after it on that path to bind a name."""
@@ -935,12 +941,6 @@ def entry_params(value: Expr) -> tuple[str, ...]:
             return tuple(name for arg in args for name in entry_params(arg))
         case _:
             return ()
-
-
-def first_store(fn: ast.FunctionDef, name: str) -> ast.Name | None:
-    """The earliest store to `name` in the body of `fn` itself, or None: a `Const` parameter must not be stored."""
-    stores = [n for n in own_nodes(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id == name]
-    return min(stores, key=lambda n: (n.lineno, n.col_offset), default=None)
 
 
 @cache
@@ -1084,6 +1084,7 @@ def capture(
     consts: ConstValues | None = None,
     dtypes: Mapping[str, Dtype | Sketch] | None = None,
     ranks: Mapping[str, int] | None = None,
+    numbers: Mapping[str, Dtype] | None = None,
     structs: Mapping[str, str] | None = None,
     values: Mapping[str, Number] | None = None,
     target: Target | None = None,
@@ -1115,6 +1116,7 @@ def capture(
             callees or {},
             type_arguments=type_arguments or {},
             operations=operations or {},
+            numbers=numbers or {},
         ),
         site,
     )
@@ -1124,6 +1126,7 @@ def capture(
     return fold_locals(kernel)
 
 
+@capture_sources()
 def _captured(module: Module, name: str, make: Callable[[], Builder], site: Location | None) -> tuple[Builder, Kernel]:
     """The builder of `name` after its capture and the kernel it made: the type inference of the kernel's locals."""
     found: dict[str, Dtype] = {}
@@ -1164,6 +1167,7 @@ def roles(
     consts: ConstValues | None = None,
     dtypes: Mapping[str, Dtype | Sketch] | None = None,
     ranks: Mapping[str, int] | None = None,
+    numbers: Mapping[str, Dtype] | None = None,
     structs: Mapping[str, str] | None = None,
     values: Mapping[str, Number] | None = None,
     target: Target | None = None,
@@ -1190,6 +1194,7 @@ def roles(
             callees or {},
             type_arguments=type_arguments or {},
             operations=operations or {},
+            numbers=numbers or {},
         ),
         None,
     )
@@ -1350,11 +1355,13 @@ class Builder:
         callees: Mapping[str, Callee],
         type_arguments: Mapping[str, Dtype | Sketch],
         operations: Mapping[str, FunctionType] | None = None,
+        numbers: Mapping[str, Dtype] | None = None,
     ) -> None:
         self.module, self.target, self.arith, self.consts = module, target, arithmetic, consts
         self.dtypes = {path: as_dtype(element) for path, element in dtypes.items()}
         self.type_arguments = {name: as_dtype(element) for name, element in type_arguments.items()}
         self.ranks = ranks
+        self.numbers = numbers or {}
         self.structs = structs
         self.values = values
         self.classes = classes
@@ -1407,12 +1414,13 @@ class Builder:
         self.weak: dict[str, Weak] = {}
         self.augmenting: str | None = None
         self.widening: Dtype | Auto | None = None
+        self.expected: Dtype | None = None
         self.launch_counts: set[str] = set()
         self.consumer: Consumer | None = None
         self.closed: list[list[Stmt]] = []
         self.lane_guard: Expr | None = None
         self.scopes: list[tuple[str, dict[str, Binding]]] = []
-        self.ended_sequences: dict[str, str] = {}
+        self.ended_sequences: dict[str, tuple[str, tuple[str, ...]]] = {}
         self.maybe_unbound: dict[str, str] = {}
         self.tiled = False
         self.in_map_body = False
@@ -1420,14 +1428,14 @@ class Builder:
         self.frames: list[ast.FunctionDef] = []
         self.expanding: list[tuple[ast.FunctionDef, str | None]] = []
         self.roles: defaultdict[str, set[Role]] = defaultdict(set)
-        self.item_loops: list[tuple[Expr, Var]] = []
+        self.item_loops: list[tuple[Expr, Var, tuple[tuple[Var, Expr], ...]]] = []
         self.item_grids: list[tuple[tuple[Expr, ...], int]] = []
         self.exact_items: set[str] = set()
         self.owned: frozenset[str] = frozenset()
         self.captures: dict[tuple[str, ...], Capture] = {}
         self.returned_dtypes: dict[str, Dtype] = {}
         self.local_types: dict[Span, Dtype] = {}
-        self.literal_vars: set[str] = set()
+        self.literal_vars: dict[str, list[int | float]] = {}
         self.pending: frozenset[str] = frozenset()
         self.adopted: set[tuple[str, Dtype]] = set()
 
@@ -1537,10 +1545,10 @@ class Builder:
         first: Binding | None,
         owner: StructVal | None = None,
     ) -> None:
-        """Record how `fn` is used, and that it is configured when its first parameter is a struct with `Const`s."""
+        """Record how `fn` is used, and that it is configured when its first parameter is a struct of settings."""
         found = self.roles[f"{owner.definition.name}.{fn.name}" if owner else fn.name]
         found.add(role)
-        if isinstance(first, StructVal) and any(field.is_const for field in first.definition.fields):
+        if isinstance(first, StructVal) and any(first.definition.folds(field) for field in first.definition.fields):
             found.add(Role.CONFIGURED)
 
     def require(self, fn: ast.FunctionDef) -> None:
@@ -1610,13 +1618,13 @@ class Builder:
         return bound
 
     def struct_types(self, arg: ast.arg, definition: StructDef) -> dict[str, Dtype]:
-        """Each struct parameter takes the dtype of its first typed field: a supplied tensor or scalar, or a `Const`
-        that holds a number type. All other typed fields agree."""
+        """Each struct parameter takes the dtype of its first typed field: a supplied tensor or scalar, or a
+        `type[F]` field. All other typed fields agree."""
         bound: dict[str, Dtype] = {}
         fields: dict[str, str] = {}
         for field in definition.fields:
             if (
-                not field.is_const
+                not definition.folds(field)
                 and isinstance(field.annotation, ast.Subscript)
                 and getattr(definition.module.sketch(field.annotation.value), "__name__", None)
                 not in ("Vector", "Matrix", "Tensor3")
@@ -1627,7 +1635,7 @@ class Builder:
                 continue
             assert name is not None
             fields.setdefault(name, field.name)
-            if field.is_const:
+            if definition.folds(field):
                 binding = self.const_field(arg, definition, field)
                 dtype = binding.dtype if isinstance(binding, TypeVal) else None
             else:
@@ -1670,17 +1678,9 @@ class Builder:
             annotation = arg.annotation
         match self.module.resolve(annotation, self.types):
             case Dtype() as dtype:
-                if self.module.is_const(arg.annotation) and (store := first_store(fn, arg.arg)) is not None:
-                    raise self.error(
-                        store,
-                        f"`{arg.arg}` is a `Const` parameter, stored at line {store.lineno}: a `Const` is a "
-                        "constant, so the store would be ignored. Instead: drop `Const` from its annotation, or copy "
-                        f"it into a local before the store (`{arg.arg}_local = {arg.arg}`)",
-                    )
-                if dtype == PY_FLOAT and F64 not in self.target.storage and not self.module.is_const(arg.annotation):
+                if dtype == PY_FLOAT and F64 not in self.target.storage:
                     dtype = F32  # as an inferred float is: the target has no double to pass it as
-                self.env[arg.arg] = self.scalar_param(arg, dtype, span)
-                return dtype
+                return self.scalar_entry(arg, dtype, span)
             case TensorType() as tensor:
                 self.env[arg.arg] = TensorVal(TensorRef((arg.arg,), tensor))
                 return tensor
@@ -1758,9 +1758,13 @@ class Builder:
         kind = self.dtypes.get(name)
         return None if kind is None or kind.is_py else kind
 
-    def infer(self, arg: ast.arg, span: Span) -> ParamType:
-        """An unannotated entry parameter takes the type of its argument: a tensor its element type and rank, and a
-        Python number a runtime scalar of its kind, which adopts the type it meets at each use as a literal does."""
+    def infer(self, arg: ast.arg, span: Span) -> ParamType | None:
+        """The type an unannotated entry parameter takes from its argument, or None for a folded bool.
+
+        A tensor gives its element type and rank, a Python number a runtime scalar of its kind, which adopts the type
+        it meets at each use as a literal does, and a typed number (`np.uint32(7)`, `T.u32(7)`) a scalar of its type."""
+        if (number := self.numbers.get(arg.arg)) is not None:
+            return self.scalar_entry(arg, number, span)
         if (kind := self.dtypes.get(arg.arg)) is None:
             raise self.error(
                 arg,
@@ -1769,9 +1773,7 @@ class Builder:
                 "its type, or dtypes= and ranks= for it",
             )
         if kind.is_py:
-            dtype = U1 if kind == PY_BOOL else F32 if kind == PY_FLOAT and F64 not in self.target.storage else kind
-            self.env[arg.arg] = Param(dtype, (arg.arg,), span=span)
-            return dtype
+            return self.scalar_entry(arg, F32 if kind == PY_FLOAT and F64 not in self.target.storage else kind, span)
         try:
             rank = self.ranks[arg.arg]
         except KeyError:
@@ -1785,37 +1787,24 @@ class Builder:
         self.env[arg.arg] = TensorVal(TensorRef((arg.arg,), tensor))
         return tensor
 
-    def scalar_param(self, arg: ast.arg, dtype: Dtype, span: Span) -> Binding:
-        """A runtime operand, or a `Const` parameter folded to the value its call supplies. The value keeps its type:
-        `Const[int]` takes an int, `Const[float]` an int or a float, `Const[bool]` a bool. Nothing is rounded to fit."""
-        if not self.module.is_const(arg.annotation):
-            if dtype == PY_INT and type(self.values.get(arg.arg)) is int and not self.assigned[arg.arg]:
-                return Const(PY_INT, self.values[arg.arg], span=span, argument=arg.arg)
-            return Param(U1 if dtype == PY_BOOL else dtype, (arg.arg,), span=span)
-        if dtype not in (PY_BOOL, PY_FLOAT, PY_INT):
-            raise self.error(
-                arg,
-                f"`Const` parameter `{arg.arg}` is {dtype}; a `Const` parameter takes int, float or bool, and a typed "
-                "constant belongs in a `@struct` field",
-            )
-        if arg.arg not in self.values:
-            raise self.error(
-                arg, f"`Const` parameter `{arg.arg}` has no int, float or bool value; pass one as its argument"
-            )
-        value = self.values[arg.arg]
-        if dtype == PY_BOOL and isinstance(value, bool):
-            return Const(U1, value, span=span)
-        if dtype == PY_FLOAT and isinstance(value, int | float) and not isinstance(value, bool):
-            return Const(PY_FLOAT, self.exact_float(arg.arg, value, arg), span=span)
-        if dtype == PY_INT and type(value) is int:
-            return Const(PY_INT, value, span=span)
-        raise self.error(arg, f"`Const` parameter `{arg.arg}` is {dtype}, but its value is {value!r}")
+    def scalar_entry(self, arg: ast.arg, dtype: Dtype, span: Span) -> Dtype | None:
+        """Bind a scalar entry parameter and give the type it is passed as.
 
-    def exact_float(self, name: str, value: int | float, node: ast.AST) -> float:
-        """A `Const[float]` value as a float. An int that a float would round is refused, naming `name`."""
-        if (folded := float_if_exact(value)) is None:
-            raise self.error(node, f"Const `{name}` is float, and {value} is not exact as one; pass a float")
-        return folded
+        A bool the call keyed is folded into the body and passed as nothing, so it gives None."""
+        self.env[arg.arg] = binding = self.scalar_param(arg, dtype, span)
+        if dtype != PY_BOOL:
+            return dtype
+        return None if isinstance(binding, Const) else U1
+
+    def scalar_param(self, arg: ast.arg, dtype: Dtype, span: Span) -> Binding:
+        """A runtime operand, or a constant where the call keys its value: a bool always, and an int a constant place
+        of the kernel read (a tile extent, a range step), which the launch keyed after the first capture asked."""
+        keyed = self.values.get(arg.arg)
+        if dtype == PY_INT and type(keyed) is int and not self.assigned[arg.arg]:
+            return Const(PY_INT, keyed, span=span, argument=arg.arg)
+        if dtype == PY_BOOL and type(keyed) is bool and not self.assigned[arg.arg]:
+            return Const(U1, keyed, span=span)
+        return Param(U1 if dtype == PY_BOOL else dtype, (arg.arg,), span=span)
 
     def bind_struct(self, arg: ast.arg, definition: StructDef) -> StructType:
         types = self.struct_types(arg, definition)
@@ -1833,10 +1822,12 @@ class Builder:
         runtime: list[tuple[str, Dtype | TensorType]] = []
         for field in definition.fields:
             path = (arg.arg, field.name)
-            if field.is_const:
+            if definition.folds(field):
                 values[field.name] = self.const_field(arg, definition, field)
                 continue
             resolved = definition.module.resolve(field.annotation, types)
+            if resolved == PY_FLOAT and F64 not in self.target.storage:
+                resolved = F32  # as a float parameter is: the target has no double to pass it as
             if isinstance(resolved, Dtype):
                 key = ".".join(path)
                 if resolved == PY_INT and type(self.values.get(key)) is int:
@@ -1857,7 +1848,7 @@ class Builder:
         return self.specializations[key]
 
     def const_field(self, arg: ast.arg, definition: StructDef, field: FieldDef) -> Binding:
-        """A compile-time field: its value from the caller, else its default. A number folds into a `Const`, a type or
+        """A folded field: its value from the caller, else its default. A bool or an int folds into a `Const`, a type or
         a selector becomes a `TypeVal` for the target, a schedule becomes a `ScheduleVal`, and `AUTO` stays `AUTO`."""
         supplied = self.consts.get(arg.arg, {})
         if field.name in supplied:
@@ -1868,7 +1859,7 @@ class Builder:
             hint = f"consts={{{arg.arg!r}: {{{field.name!r}: ...}}}}"
             raise self.error(
                 arg,
-                f"missing Const `{definition.name}.{field.name}` (declared at {field.span}, no default); pass {hint}",
+                f"missing field `{definition.name}.{field.name}` (declared at {field.span}, no default); pass {hint}",
             )
         if value is AUTO or value is None:
             return AUTO_VALUE
@@ -1876,19 +1867,30 @@ class Builder:
             return ScheduleVal(value)
         if typed := self.typed(value, arg):
             return typed
+        return self.number_field(arg, f"{definition.name}.{field.name}", field, value)
+
+    def number_field(self, arg: ast.arg, name: str, field: FieldDef, value: ConstValue) -> Const:
+        """A bool or number field's value as a constant."""
         if field.is_bool != isinstance(value, bool):
-            declared = ast.unparse(field.annotation)
-            raise self.error(arg, f"Const `{definition.name}.{field.name}` is {declared}, but its value is {value!r}")
+            raise self.error(arg, f"field `{name}` is {ast.unparse(field.annotation)}, but its value is {value!r}")
         if isinstance(value, bool):
             return Const(U1, value, span=field.span)
         if isinstance(value, int | float) and field.is_float:
-            name = f"{definition.name}.{field.name}"
-            return Const(PY_FLOAT, self.exact_float(name, value, arg), span=field.span)
+            return self.float_field(arg, name, field, value)
         if type(value) is int:
             return Const(PY_INT, value, span=field.span)
-        if isinstance(value, int | float):
-            raise self.error(arg, f"Const `{definition.name}.{field.name}` is int, but its value is {value!r}")
-        raise self.error(arg, f"Const `{definition.name}.{field.name}` is {value!r}, which a kernel cannot use")
+        refused = "its value is" if isinstance(value, float) else "a kernel cannot use"
+        raise self.error(arg, f"field `{name}` is {ast.unparse(field.annotation)}, and {refused} {value!r}")
+
+    def float_field(self, arg: ast.arg, name: str, field: FieldDef, value: int | float) -> Const:
+        """A float field's value as a constant: a float, or an int that a float holds exactly."""
+        try:
+            exact = float(value) == value
+        except OverflowError:
+            exact = False
+        if not exact:
+            raise self.error(arg, f"field `{name}` is float, and {value} is not exact as one; pass a float")
+        return Const(PY_FLOAT, float(value), span=field.span)
 
     def block(self, nodes: Sequence[ast.stmt]) -> tuple[Stmt, ...]:
         done = self.open_block(nodes)
@@ -1927,7 +1929,19 @@ class Builder:
         raise self.error(node, f"unsupported construct `{type(node).__name__}`: {ast.unparse(node)[:60]}")
 
     def binding(self, node: ast.expr) -> Binding | None:
-        return getattr(self, f"visit_{type(node).__name__}", self.unsupported)(node)
+        """The value of `node`.
+
+        An index or a call's arguments keep their own types, so the integer type an enclosing operation expects stops
+        at them.
+        """
+        visit = getattr(self, f"visit_{type(node).__name__}", self.unsupported)
+        if not isinstance(node, ast.Call | ast.Subscript):
+            return visit(node)
+        saved, self.expected = self.expected, None
+        try:
+            return visit(node)
+        finally:
+            self.expected = saved
 
     def expr(self, node: ast.expr) -> Expr:
         return self.require_expr(self.binding(node), node)
@@ -1965,7 +1979,7 @@ class Builder:
         return self.error(
             node,
             f"{what} must be a capture-time constant (known at capture), got the runtime value `{ast.unparse(node)}`; "
-            "a literal, a target fact or a `Const` field is known at capture",
+            "a literal, a target fact, a bool, or an int argument or field is known at capture",
         )
 
     def mask(self, node: ast.expr) -> Expr:
@@ -1975,10 +1989,25 @@ class Builder:
             raise self.error(node, f"condition must be u1, got {value.type}: `{ast.unparse(node)}`")
         return value
 
+    def truth(self, node: ast.expr) -> Expr:
+        """The test of an `if`, a conditional expression or a `while`: a u1 value or a nonzero number.
+
+        A number reads as Python reads it. `and` and `or` stay with `mask`, since Python's give an operand, not a
+        bool."""
+        if isinstance(node, ast.BoolOp):
+            return self.mask(node)
+        value = self.expr(node)
+        dtype = element_dtype(value.type)
+        if dtype == U1:
+            return value
+        if not (dtype.is_int or dtype.is_float or dtype in (PY_INT, PY_FLOAT)):
+            raise self.error(node, f"condition must be u1 or a number, got {value.type}: `{ast.unparse(node)}`")
+        return self.binary(Op.NE, value, Const(dtype, 0, span=self.module.span(node)), node)
+
     def condition(self, node: ast.expr, written: ast.expr | None = None) -> Expr:
         """The test of a statement, which runs once for the whole block: one scalar u1, so a tile mask is refused. The
         refusal shows `written` when the test is a synthesized form of the user's expression, such as a match guard."""
-        value = self.mask(node)
+        value = self.truth(node)
         if isinstance(value.type, TileType):
             raise self.error(
                 node,
@@ -2035,7 +2064,18 @@ class Builder:
                 and v.dtype == kind
                 and v.span not in self.local_types
             ):
-                raise LocalType(v.span, dtype)
+                raise LocalType(v.span, self.holding(v.name, dtype))
+
+    def holding(self, name: str, dtype: Dtype) -> Dtype:
+        """`dtype` widened within its signedness until it holds every literal the local `name` was given.
+
+        A literal local takes the type of its first typed use without losing its own value: `state = 0xFFFFFFFF`
+        that first meets a byte is a u32.
+        """
+        literals = self.literal_vars.get(name, [])
+        while dtype.is_int and dtype.bits < 64 and not all(dtype.fits(value) for value in literals):
+            dtype = canonical(Dtype(dtype.kind, dtype.bits * 2))
+        return dtype
 
     def typed_literal(self, e: Expr, dtype: Dtype, node: ast.AST | Span) -> Expr | None:
         """An untyped literal as the element type `dtype`, or None for any other value."""
@@ -2058,13 +2098,14 @@ class Builder:
         return Const(dtype, float(e.value) if dtype.is_float or dtype.is_complex else int(e.value), span=e.span)
 
     def exact(self, e: Expr, type: ValueType, node: ast.AST, what: str) -> Expr:
-        """Implicit conversion for assignments, stores and arguments: only a literal or a Python int adopts a type."""
+        """Implicit conversion for assignments, stores and arguments: a literal or a Python int adopts the type, and a
+        value of a type that the target type holds widens to it."""
         have = element_dtype(e.type)
         if e.type == type:
             return e
         if isinstance(e, Const) and e.dtype.kind is Kind.PY_FLOAT and isinstance(type, Dtype) and type.is_int:
             return self.literal_as(e, type, node)
-        adopts = have.is_py and isinstance(type, Dtype) and self.arith.common(have, type) == type
+        adopts = isinstance(type, Dtype) and self.arith.common(have, type) == type
         if isinstance(type, Dtype) and (adopts or (have == PY_COMPLEX and type.is_complex)):
             return self.coerce(e, type, node)
         remedy = f": convert it with .to(T.{type})" if isinstance(type, Dtype) else ""
@@ -2110,13 +2151,15 @@ class Builder:
             self.weak[node.id].read = True
         if node.id in self.env and node.id not in self.maybe_unbound:
             return self.env[node.id]
-        if kind := self.ended_sequences.get(node.id):
-            raise self.error(
+        if ended := self.ended_sequences.get(node.id):
+            kind, entries = ended
+            error = self.error(
                 node,
                 f"`{node.id}` is a register sequence bound inside a runtime {kind}, and it ends with that {kind}: its "
                 "elements exist only where that code ran; bind each element before the statement and select between "
                 "them, as `a = x[5] if c else x[0]`",
             )
+            raise NeedsConstant(error, entries) if entries else error
         if kind := self.maybe_unbound.get(node.id):
             reason, fix = UNBOUND_READS[kind]
             raise self.error(node, f"`{node.id}` may be unbound here: {reason}; {fix}")
@@ -2320,24 +2363,31 @@ class Builder:
             return Const(PY_INT, found, span=self.module.span(node))
         if found is None and path in self.module.variables:
             return self.module_constant(path, node)
-        if found is None and isinstance(written := self.module.imported_constant(path), ast.Constant | ast.UnaryOp):
-            return self.expr(ast.copy_location(copy.deepcopy(written), node))
+        if found is None and (written := self.module.imported_constant(path)) is not None:
+            return self.written_constant(path, written, node)
         if found is None:
             raise self.error(node, f"undefined name `{path}`{self.stdlib_hint(path)}")
         if self.is_complex_type(node):
             raise self.complex_refusal(node, f"the complex type `{path}` as a value, as in a conversion")
         raise self.error(node, f"`{path}` cannot be used as a value in a kernel")
 
-    def module_constant(self, path: str, node: ast.AST) -> Expr:
-        """The number a module constant writes, read from the text; another module variable is refused."""
-        written = self.module.constants.get(path)
-        if written is None or isinstance(written, ast.Tuple):
+    def module_constant(self, path: str, node: ast.AST) -> Binding:
+        """The number or tuple of numbers a module constant writes; another module variable is refused."""
+        if (written := self.module.constants.get(path)) is None:
             raise self.error(
                 node,
-                f"module variable `{path}` is not visible in a kernel (kernels read their arguments, `Const` fields, "
-                "other kernels, `krn` names and module constants written as number literals); pass it as an "
-                "argument or a `Const` field",
+                f"module variable `{path}` is not visible in a kernel (kernels read their arguments, other kernels, "
+                "`krn` names and module constants written as number literals or tuples of them); pass it as an "
+                "argument",
             )
+        return self.written_constant(path, written, node)
+
+    def written_constant(self, path: str, written: ast.expr, node: ast.AST) -> Binding:
+        """A module constant from its text: a number, or a tuple of numbers as a sequence of constants.
+
+        A `for` loop walks the sequence at capture, as a table of round constants needs."""
+        if isinstance(written, ast.Tuple):
+            return Seq(tuple(self.expr(ast.copy_location(copy.deepcopy(part), node)) for part in written.elts), path)
         return self.expr(ast.copy_location(copy.deepcopy(written), node))
 
     @staticmethod
@@ -2497,8 +2547,9 @@ class Builder:
                 raise self.error(
                     node,
                     f"slice extent must be a capture-time constant (known at capture), got the runtime value "
-                    f"`{ast.unparse(hi or node)}`; a literal, a target fact or a `Const` field is known at capture. A "
-                    "slice that ends at a runtime stop takes its capacity from `bounded(start, stop, C)`",
+                    f"`{ast.unparse(hi or node)}`; a literal, a target fact, a bool, or an int argument or field is "
+                    "known at capture. A slice that ends at a runtime stop takes its capacity from "
+                    "`bounded(start, stop, C)`",
                 )
         if extent <= 0:
             raise self.error(node, f"slice extent must be positive, got {extent}")
@@ -2516,7 +2567,7 @@ class Builder:
             message = (
                 f"a slice with no upper bound reaches the end of axis {axis} of `{name}`, whose extent is a "
                 "capture-time constant only where the launch supplies it from the array, and none did. Instead: write "
-                "the upper bound, as `:n` with a `Const` n"
+                "the upper bound, as `:n` with an int argument n"
             )
             raise NeedsConstant(self.error(node, message), (key,))
         return found
@@ -2560,7 +2611,7 @@ class Builder:
         return self.error(
             node,
             f"a {name} needs a length known at capture, got the runtime length from `{ast.unparse(node)}`: "
-            "use a Vector, a generator (`sum(... for ...)`) or a `Const` length; "
+            "use a Vector, a generator (`sum(... for ...)`) or an int argument as the length; "
             "for a result allocated per launch see #return-contract",
         )
 
@@ -2568,7 +2619,7 @@ class Builder:
         raise self.error(
             node,
             f"a {name} has no fixed layout in registers: "
-            "use a Vector, a generator (`sum(... for ...)`) or a `Const` length",
+            "use a Vector, a generator (`sum(... for ...)`) or an int argument as the length",
         )
 
     def visit_Set(self, node: ast.Set) -> None:
@@ -2660,6 +2711,9 @@ class Builder:
         if self.flatten_call(node):
             return True
         match node:
+            case ast.Name(id=name) if name not in self.env:
+                written = self.module.constants.get(name) or self.module.imported_constant(name)
+                return isinstance(written, ast.Tuple)
             case ast.Name(id=name):
                 return isinstance(self.env.get(name), Seq)
             case ast.List() | ast.Tuple() | ast.ListComp():
@@ -2859,7 +2913,15 @@ class Builder:
     def visit_BinOp(self, node: ast.BinOp) -> Binding:
         if isinstance(node.op, ast.MatMult):
             return self.product(node)
-        lhs, rhs = self.binding(node.left), self.binding(node.right)
+        lhs = self.binding(node.left)
+        saved = self.expected
+        if isinstance(lhs, Expr):
+            self.expected = self.wider_expected(element_dtype(lhs.type))
+        try:
+            rhs = self.binding(node.right)
+        finally:
+            self.expected = saved
+        lhs = self.widened_left(node, lhs, rhs)
         if isinstance(lhs, Seq) or isinstance(rhs, Seq):
             if isinstance(node.op, ast.Add) and isinstance(lhs, Seq) and isinstance(rhs, Seq):
                 if lhs.name != rhs.name:
@@ -2878,7 +2940,50 @@ class Builder:
             node,
         )
 
+    def widened_left(self, node: ast.BinOp, lhs: Binding | None, rhs: Binding | None) -> Binding | None:
+        """The left operand captured again in the right operand's integer type where that type is wider.
+
+        So `a * b + c` computes `a * b` as wide as `c`, just as `c + a * b` does.
+        A left operand that calls a function is kept as it is, since capturing it twice would emit its statements twice.
+        """
+        if not (isinstance(lhs, Expr) and isinstance(rhs, Expr)) or self.indexing:
+            return lhs
+        left, right = element_dtype(lhs.type), element_dtype(rhs.type)
+        if not (left.is_int and left.standard and right.is_int and right.standard) or left.kind is not right.kind:
+            return lhs
+        if right.bits <= left.bits or any(isinstance(n, ast.Call) for n in ast.walk(node.left)):
+            return lhs
+        saved, self.expected = self.expected, self.wider_expected(right)
+        try:
+            return self.binding(node.left)
+        finally:
+            self.expected = saved
+
+    def wider_expected(self, dtype: Dtype) -> Dtype | None:
+        """The integer type the right operand of an operation on a `dtype` value computes in.
+
+        It is the wider of `dtype` and the type an enclosing operation expects, when both are standard integers of one
+        signedness.
+        """
+        if not (dtype.is_int and dtype.standard) or self.indexing:
+            return self.expected
+        if self.expected is None or self.expected.kind is not dtype.kind:
+            return dtype
+        return dtype if dtype.bits > self.expected.bits else self.expected
+
+    def expected_width(self, value: Expr) -> Expr:
+        """`value` widened to the integer type its enclosing operation expects, when that type holds it.
+
+        In `state + data[at] * PRIME`, the byte multiplies as wide as `state`.
+        """
+        dtype = element_dtype(value.type)
+        wide = self.expected
+        if wide is None or self.indexing or not (dtype.is_int and dtype.standard) or dtype.kind is not wide.kind:
+            return value
+        return Cast(retype(value.type, wide), value, span=value.span) if wide.bits > dtype.bits else value
+
     def operate(self, op: type[ast.operator], lhs: Expr, rhs: Expr, node: ast.AST) -> Expr:
+        lhs, rhs = self.expected_width(lhs), self.expected_width(rhs)
         if self.widening is not None:
             lhs, rhs = self.accumulated(lhs, node), self.accumulated(rhs, node)
         if op is ast.Pow:
@@ -2959,7 +3064,7 @@ class Builder:
     def owned_in_range(self, index: Expr, extent: Expr) -> bool:
         """Whether `index` is the item of a `for i in items(n)` loop whose `n` is the extent: such an item is in
         range."""
-        return any(var == index and bound == extent for bound, var in self.item_loops)
+        return any(var == index and bound == extent for bound, var, _ in self.item_loops)
 
     def held(self, expr: Expr) -> Expr:
         """The operation `expr` with each operand held in a variable, so its checks and the operation read it once."""
@@ -3050,9 +3155,29 @@ class Builder:
         if len(node.ops) == 1:
             if (folded := self.enum_compare(node)) is not None:
                 return folded
+            if isinstance(node.ops[0], ast.In | ast.NotIn):
+                return self.membership(node)
             return self.binary(COMPARES[type(node.ops[0])], self.expr(node.left), self.expr(node.comparators[0]), node)
         first = self.hold(self.expr(node.left), node.left, "_operand")
         return self._chain(self.expr(first), tuple(zip(node.ops, node.comparators, strict=True)), node)
+
+    def membership(self, node: ast.Compare) -> Expr:
+        """`x in items` over a register sequence: `x` equals one of them, and `not in` none of them."""
+        if not self.sequence_candidate(node.comparators[0]):
+            raise self.error(
+                node,
+                f"`{ast.unparse(node)}` tests membership in a value that is not a register sequence: write the "
+                "items as a tuple or a module tuple of constants",
+            )
+        inside = isinstance(node.ops[0], ast.In)
+        left = self.expr(node.left)
+        held = left if isinstance(left, Const | Param) else self.expr(self.hold(left, node.left, "_member"))
+        compare, join = (Op.EQ, Op.LOR) if inside else (Op.NE, Op.LAND)
+        result: Expr = Const(U1, not inside, span=self.module.span(node))
+        for item in self.compile_sequence(node.comparators[0]).items:
+            test = self.binary(compare, held, self.require_expr(item, node), node)
+            result = self.binary(join, result, test, node)
+        return result
 
     def _chain(self, left: Expr, pairs: tuple[tuple[ast.cmpop, ast.expr], ...], node: ast.Compare) -> Expr:
         """The comparisons of `left` with the operator and comparator of each pair. The first comparator is evaluated
@@ -3133,29 +3258,50 @@ class Builder:
                 return Intrinsic(operand.type, row, (operand,), span=span)
         raise self.error(node, f"unary `{type(node.op).__name__}` is not defined for {dtype}")
 
-    def value_arm(self, node: ast.expr) -> Expr:
-        """A branch of a runtime conditional, which must be a value: a device function cannot be chosen at run time."""
+    def value_arm(self, node: ast.expr, side: Expr) -> Expr:
+        """A branch of a runtime conditional, which must be a value, never a device function.
+
+        A device function cannot be chosen at run time. A condition that reads entry ints is a `NeedsConstant`, so the
+        launch keys them and the choice folds.
+        """
         value = self.binding(node)
         if isinstance(value, FunctionVal | OperationVal):
-            raise self.error(
+            refusal = self.error(
                 node,
                 f"a runtime condition cannot select `{ast.unparse(node)}`, a device function: choose it with a "
                 "capture-time constant, or branch with if/else and assign the function in each arm",
             )
+            raise NeedsConstant(refusal, entries) if (entries := entry_params(side)) else refusal
         return self.require_expr(value, node)
 
     def visit_IfExp(self, node: ast.IfExp) -> Binding | None:
-        cond = self.mask(node.test)
+        cond = self.truth(node.test)
         if isinstance(cond, Const):
             return self.binding(node.body if cond.value else node.orelse)
         span = self.module.span(node)
-        then, then_body = self.arm(cond, node.body, node)
-        orelse, else_body = self.arm(Unary(cond.type, Op.NOT, cond, span=span), node.orelse, node)
+        try:
+            (then, then_body), (orelse, else_body) = self.arms(cond, node, span)
+        except CaptureError as error:
+            raise self.keyed_refusal(error, cond) from None
         self.refuse_joined_arms(then, orelse, then_body, else_body, node)
         if any(isinstance(e.type, TileType) for e in (cond, then, orelse)):
             self.out.extend((*then_body, *else_body))
             return self.where(cond, then, orelse, span)
         return self.branch_value(cond, then, then_body, orelse, else_body, node)
+
+    def arms(self, cond: Expr, node: ast.IfExp, span: Span) -> tuple[tuple[Expr, list[Stmt]], tuple[Expr, list[Stmt]]]:
+        """Each arm of a runtime conditional expression with the statements it needs.
+
+        The second arm runs under `not cond`."""
+        return self.arm(cond, node.body, node), self.arm(Unary(cond.type, Op.NOT, cond, span=span), node.orelse, node)
+
+    @staticmethod
+    def keyed_refusal(error: CaptureError, cond: Expr) -> CaptureError:
+        """A refusal under a runtime condition that reads entry ints, as a request to key them.
+
+        With them supplied by value the condition folds and only the arm it picks is captured."""
+        entries = () if isinstance(error, NeedsConstant) else entry_params(cond)
+        return NeedsConstant(error, entries) if entries else error
 
     def refuse_joined_arms(
         self, then: Expr, orelse: Expr, then_body: list[Stmt], else_body: list[Stmt], node: ast.AST
@@ -3276,7 +3422,7 @@ class Builder:
         with self.collecting() as body:
             outer, span = self.lane_guard, self.module.span(site)
             self.lane_guard = side if outer is None else self.conjunction(outer, side, span)
-            value = self.value_arm(node)
+            value = self.value_arm(node, side)
             self.lane_guard = outer
         return value, body
 
@@ -3576,11 +3722,25 @@ class Builder:
         span = self.module.span(node)
         if shift and isinstance(rhs, Const) and rhs.value < 0:
             raise self.error(node, f"shift by a negative constant {rhs.value}", ConstantShiftError)
-        if isinstance(lhs, Const) and isinstance(rhs, Const) and (dtype.is_py or compare) and op in FOLDS:
+        if isinstance(lhs, Const) and isinstance(rhs, Const) and op in FOLDS and self.foldable(op, dtype, lhs, rhs):
             if op in (Op.DIV, Op.MOD) and rhs.value == 0:
                 raise self.error(node, "division by a constant zero", ConstantZeroDivisionError)
-            return Const(result, FOLDS[op](lhs.value, rhs.value), span=span)
+            value = FOLDS[op](lhs.value, rhs.value)
+            return Const(result, value if dtype.is_py or compare else _wrap(dtype, value), span=span)
         return Binary(TileType(result, shape) if shape is not None else result, op, lhs, rhs, span=span)
+
+    @staticmethod
+    def foldable(op: Op, dtype: Dtype, lhs: Const, rhs: Const) -> bool:
+        """Whether two constants fold at capture.
+
+        Python numbers and comparisons always fold, and two scalar integers of a standard type fold with the result
+        wrapped as the device wraps it, except a shift by the type's width or more, which devices disagree on.
+        """
+        if dtype.is_py or op in (*COMPARISONS, Op.LAND, Op.LOR):
+            return True
+        scalar = not isinstance(lhs.type, TileType) and not isinstance(rhs.type, TileType)
+        wide = op in (Op.SHL, Op.SHR) and isinstance(rhs.value, int) and rhs.value >= dtype.bits
+        return scalar and dtype.is_int and dtype.standard and not wide
 
     def held_binary(self, op: Op, dtype: Dtype, lhs: Expr, rhs: Expr, node: ast.AST) -> Expr:
         """`lhs op rhs` of a narrow float with no table of its own: the operator of the float that holds the type
@@ -3753,7 +3913,7 @@ class Builder:
         return self.checked(self.convert(dtype, e, node))
 
     def dtype_arg(self, node: ast.expr) -> Dtype:
-        """A number type argument: `T.f32`, `T.fp.mmax(16)`, `T.acc(a.dtype)`, `c.dtype`, or a `Const` type field."""
+        """A number type argument: `T.f32`, `T.fp.mmax(16)`, `T.acc(a.dtype)`, `c.dtype`, or a `type[F]` field."""
         value = self.binding(node)
         if not isinstance(value, TypeVal):
             raise self.error(node, f"expected a number type like T.f32, got `{ast.unparse(node)}`")
@@ -3834,9 +3994,9 @@ class Builder:
                 constant = self.const_value(argument, f"argument `{parameter.name}`")
                 if not isinstance(constant, int):
                     raise self.error(node, f"argument `{parameter.name}` must be a capture-time integer")
-                if entry.name == "async_copy.copy" and constant not in (1, 2, 4):
+                if entry.name == "acopy.copy" and constant not in (1, 2, 4):
                     raise self.error(node, "argument `count` must be 1, 2, or 4 elements")
-                if entry.name == "async_copy.wait" and not 0 <= constant <= 7:
+                if entry.name == "acopy.wait" and not 0 <= constant <= 7:
                     raise self.error(node, "argument `pending` must be between 0 and 7")
                 operands.append(Const(PY_INT, constant, span=self.module.span(argument)))
                 continue
@@ -4308,16 +4468,15 @@ class Builder:
         adopted: list[Binding | None] = []
         for index, arg in enumerate(args):
             annotation = annotations[index] if index < len(annotations) else None
-            declared = annotation is not None and (
-                self.declared_dtype(module, annotation) is not None or module.is_const(annotation)
-            )
+            declared = annotation is not None and self.declared_dtype(module, annotation) is not None
             name = named[index] if index < len(named) else None
             source = bound.get(name) if name else next(filter(None, numbers))
             literal = isinstance(arg, Expr) and (arg.dtype.is_py or arg.dtype == PY_COMPLEX)
             if isinstance(arg, Expr) and literal and not declared and source is not None:
                 target = adopted_dtype(arg.dtype, source)
                 counted = isinstance(annotation, ast.Name) and annotation.id == "int"
-                if target != arg.dtype and not (counted and (target.is_float or target.is_complex)):
+                held = not isinstance(arg, Const) or (target.part or target).literal_error(arg.value) is None
+                if target != arg.dtype and held and not (counted and (target.is_float or target.is_complex)):
                     arg = self.coerce(arg, target, node)
             adopted.append(arg)
         return adopted
@@ -4961,8 +5120,7 @@ class Builder:
 
     def composite_flush(self, function: FunctionType, span: Span) -> None:
         """A composite of `krn.math` warns once, at its call, that a flushing target reads a subnormal operand as zero.
-        Its primitives' flushes inside the body are covered by its documented bound
-        (numerics.composite_intermediate)."""
+        The composite's documented bound covers its primitives' flushes inside the body."""
         flushes = self.target.denormal_flushes
         if flushes is not None and not flushes:
             return
@@ -5136,9 +5294,9 @@ class Builder:
                         self.module = saved
                 if value is None:
                     raise self.error(node, f"field `{field.name}` needs a value")
-                if field.is_const and not isinstance(value, Const | TypeVal | Auto | ScheduleVal):
-                    raise self.capture_constant(node, f"Const field `{field.name}`")
-                if not field.is_const and isinstance(value, Expr):
+                if definition.folds(field) and not isinstance(value, Const | TypeVal | Auto | ScheduleVal):
+                    raise self.capture_constant(node, f"field `{field.name}`")
+                if not definition.folds(field) and isinstance(value, Expr):
                     dtype = module.resolve(field.annotation, self.types)
                     if isinstance(dtype, Dtype) and dtype not in (PY_INT, PY_FLOAT):
                         value = self.exact(value, dtype, node, f"field `{field.name}`")
@@ -5292,6 +5450,10 @@ class Builder:
             )
             if name is None or name not in wanted or dtype is None:
                 return None
+            if isinstance(value, TensorVal) and isinstance(annotation, ast.Name):
+                raise self.error(
+                    site, f"parameter `{param.arg}` takes a {name}; expected a value, got a tensor: `{param.arg}`"
+                )
             return name, dtype
         if value is None or not any(element_name(member) in wanted for member in members):
             return None
@@ -5573,7 +5735,9 @@ class Builder:
     def bind_argument(
         self, fn: ast.FunctionDef, param: ast.arg, arg: Binding | None, span: Span, pure: bool
     ) -> tuple[str, Expr] | None:
-        """Bind a parameter to its argument; a tile argument that became a local is returned with the value it reads."""
+        """Bind a parameter to its argument; a tile argument that became a local is returned with the value it reads.
+
+        An entry int the helper never rebinds stays the entry, so a branch on it can ask the launch to key it."""
         if arg is None:
             raise self.error(param, f"parameter `{param.arg}` needs a value")
         if (declared := self.declared(fn, param.annotation)) is not None:
@@ -5587,7 +5751,9 @@ class Builder:
             constant = (
                 isinstance(arg, Const) and not carried and (arg.dtype == PY_FLOAT or not self.assigned[param.arg])
             )
-            if isinstance(arg, Expr) and not constant:
+            read = arg.operand if isinstance(arg, Cast) else arg
+            entry = isinstance(read, Param) and not carried and not self.assigned[param.arg]
+            if isinstance(arg, Expr) and not constant and not entry:
                 self.assign_argument(param, arg, span, carried=carried)
             else:
                 self.env[param.arg] = arg
@@ -5602,6 +5768,11 @@ class Builder:
                 self.env[param.arg] = arg
             return None
         want = self.module.resolve(param.annotation, self.types)
+        if isinstance(want, Dtype) and not isinstance(arg, Expr):
+            what = "nothing" if arg is None else WHAT.get(type(arg), type(arg).__name__)
+            raise self.error(
+                span, f"parameter `{param.arg}` takes a {want}; expected a value, got {what}: `{param.arg}`"
+            )
         if isinstance(arg, Expr) and isinstance(want, Dtype):
             if isinstance(arg.type, TileType):
                 raise self.error(
@@ -5609,23 +5780,9 @@ class Builder:
                     f"parameter `{param.arg}` is annotated as the scalar {want}, but receives "
                     f"{element_dtype(arg.type)} tile: annotate it `Tile[{want}]`, or leave it unannotated",
                 )
-            if self.module.is_const(param.annotation) and not isinstance(arg, Const):
-                raise self.error(
-                    span,
-                    f"`Const` parameter `{param.arg}` must be a capture-time constant (known at capture), but it "
-                    "receives a runtime value; pass a literal, a `Const` parameter or a `Const` field",
-                )
             value = arg if self.generic(arg, want) else self.exact(arg, want, param, f"argument `{param.arg}`")
-            if carried and self.module.is_const(param.annotation):
-                raise self.error(
-                    stores[param.arg],
-                    f"`{param.arg}` is a `Const` parameter, but the loop stores to it at this line, so a `Const` would "
-                    "keep its first value. Instead: drop `Const` from its annotation, or copy it into a local before "
-                    f"the loop (`{param.arg}_local = {param.arg}`)",
-                )
-            if isinstance(value, Const) and (
-                self.module.is_const(param.annotation) or not (carried or self.assigned[param.arg])
-            ):
+            entry_int = isinstance(value, Param) and value.type == PY_INT
+            if (isinstance(value, Const) or entry_int) and not (carried or self.assigned[param.arg]):
                 self.env[param.arg] = value
             else:
                 self.assign_argument(param, value, span, carried=carried)
@@ -5666,8 +5823,8 @@ class Builder:
 
     def union_argument(self, fn: ast.FunctionDef, param: ast.arg, arg: Binding, span: Span) -> tuple[Binding, bool]:
         """An argument checked against `u32 | Tile[u32]`, and whether the parameter is such a union."""
-        if (admitted := self.number_union(param.annotation)) and isinstance(arg, Expr):
-            return self.admitted_argument(fn, param, arg, admitted, span), True
+        if admitted := self.number_union(param.annotation):
+            return self.admitted_argument(fn, param, self.union_value(param, arg, span), admitted, span), True
         element = self.container_union(self.module, param.annotation)
         if element is None or not isinstance(arg, Expr):
             return arg, element is not None
@@ -5682,6 +5839,16 @@ class Builder:
                 f"convert it with .to(T.{element})",
             )
         return arg, True
+
+    def union_value(self, param: ast.arg, arg: Binding, span: Span) -> Expr:
+        """The value a number union such as `u32 | u64` takes.
+
+        A tensor or another non-value is refused by name."""
+        if isinstance(arg, Expr):
+            return arg
+        what = WHAT.get(type(arg), type(arg).__name__)
+        union = "a number" if param.annotation is None else ast.unparse(param.annotation)
+        raise self.error(span, f"parameter `{param.arg}` takes {union}; expected a value, got {what}: `{param.arg}`")
 
     def member_element(self, module: Module, member: ast.expr) -> Dtype | None:
         """The element type a member of a union names."""
@@ -6573,7 +6740,7 @@ class Builder:
                 args["capacity"],
                 f"`{ast.unparse(node)}` needs a capacity known at capture, got the runtime value "
                 f"`{ast.unparse(args['capacity'])}`: the tile is that many lanes wide, so write a literal, a target "
-                "fact or a `Const` field",
+                "fact, a bool, or an int argument or field",
             )
         size = int(capacity.value)
         if size <= 0:
@@ -6699,9 +6866,10 @@ class Builder:
         try:
             holds = self.const_value(node.args[0], "a static_assert condition")
         except CaptureError as error:
-            raise self.error(
+            refusal = self.error(
                 node, f"{error.message}; static_assert on {self.target.arch} checks `{text}`: {reason}"
-            ) from None
+            )
+            raise (NeedsConstant(refusal, error.entries) if isinstance(error, NeedsConstant) else refusal) from None
         if not holds:
             raise self.error(
                 node,
@@ -8131,7 +8299,7 @@ class Builder:
                 raise self.error(
                     default,
                     f"the default `{ast.unparse(default)}` of a local `def` reads a runtime value; "
-                    "defaults are read when the helper is called, so use a literal or a `Const`",
+                    "defaults are read when the helper is called, so use a literal",
                 )
         return FunctionVal(self.module, node, self.env)
 
@@ -8329,6 +8497,8 @@ class Builder:
         match value:
             case None:
                 raise self.error(node, f"`{name}` is assigned a call that returns nothing")
+            case Seq():
+                self.env[name] = self.carried(name, value, existing, node, span)
             case (
                 TensorVal()
                 | StructVal()
@@ -8336,7 +8506,6 @@ class Builder:
                 | OperationVal()
                 | TypeVal()
                 | Auto()
-                | Seq()
                 | TargetVal()
                 | Expr(type=SliceType())
             ):
@@ -8379,7 +8548,9 @@ class Builder:
                     if element_dtype(value.type).is_py and (
                         isinstance(value, Const) or (isinstance(value, Var) and value.name in self.literal_vars)
                     ):
-                        self.literal_vars.add(var.name)
+                        self.literal_vars[var.name] = (
+                            [value.value] if isinstance(value, Const) else self.literal_vars[value.name]
+                        )
                 self.out.append(Assign(var, value, span=span))
                 if self.is_count(value):
                     self.launch_counts.add(var.name)
@@ -8402,6 +8573,35 @@ class Builder:
             )
         return self.coerce(value, dtype, node)
 
+    def carried(self, name: str, value: Seq, existing: Binding | None, node: ast.AST, span: Span) -> Seq:
+        """The sequence bound to `name`, its scalars held in locals when the name is bound again later.
+
+        A loop or a branch may then rebind it to as many values, and the rebinding assigns each local, as it would a
+        scalar variable: `h = [h[0] + a, h[1] + b]` carries the state of a hash from block to block."""
+        news = [item for item in value.items if isinstance(item, Expr)]
+        if _held_in_locals(existing):
+            olds = [item for item in existing.items if isinstance(item, Var)]
+            if len(news) != len(value.items) or len(news) != len(olds):
+                raise self.error(node, f"`{name}` holds {len(olds)} values, and is bound again to {len(value.items)}")
+            nexts = [Var(old.type, self.fresh(f"{name}_next"), span=span) for old in olds]
+            for following, new in zip(nexts, news, strict=True):  # every item reads the old values, then all are set
+                self.locals[following.name] = following
+                self.out.append(Assign(following, self.exact(new, following.type, node, f"`{name}`"), span=span))
+            self.out.extend(Assign(old, following, span=span) for old, following in zip(olds, nexts, strict=True))
+            return existing
+        scalar = [item for item in news if isinstance(item.type, Dtype) and not item.type.is_py]
+        if self.assigned[name] < 2 or not scalar or len(scalar) != len(value.items):
+            return value
+        return self.held_scalars(name, value, scalar, span)
+
+    def held_scalars(self, name: str, value: Seq, scalar: list[Expr], span: Span) -> Seq:
+        """`value` with each of its scalars in a new local, which a later rebinding of `name` assigns."""
+        held = [Var(item.type, self.fresh(f"{name}_{index}"), span=span) for index, item in enumerate(scalar)]
+        for var, item in zip(held, scalar, strict=True):
+            self.locals[var.name] = var
+            self.out.append(Assign(var, item, span=span))
+        return Seq(tuple(held), value.name)
+
     def refuse_rebound_sequence(self, name: str, value: Binding | None, node: ast.AST) -> None:
         """Refuse to rebind a register sequence bound before the innermost runtime branch or loop, or to replace one
         with a value there: that code runs once, on one path or in one pass, and the other path or pass reads the
@@ -8409,6 +8609,8 @@ class Builder:
         if not self.scopes or name not in (entry := self.scopes[-1][1]):
             return
         if not (isinstance(value, Seq) or isinstance(entry[name], Seq)):
+            return
+        if isinstance(value, Seq) and _held_in_locals(entry[name]):
             return
         if self.scopes[-1][0] == "branch":
             raise self.error(
@@ -8429,6 +8631,7 @@ class Builder:
         weak = self.weak.get(name)
         if weak is None or dtype.is_py or self.arith.common(element_dtype(current.type), dtype) != dtype:
             return None
+        dtype = self.holding(name, dtype)
         if weak.read or any(out is done for out, _ in weak.sites for done in self.closed):
             if current.span in self.local_types:
                 used = f"`{name}` was used as a plain {current.type} before it met {dtype}"
@@ -8438,8 +8641,7 @@ class Builder:
         typed = Var(held, current.name, span=current.span)
         for out, index in weak.sites:
             out[index] = self.retyped(out[index], typed, dtype, node)
-        self.locals[current.name] = typed
-        self.env[name] = typed
+        self.locals[current.name] = self.env[name] = typed
         del self.weak[name]
         return typed
 
@@ -8758,7 +8960,7 @@ class Builder:
         self.out.append(Accumulate(acc, lhs, rhs, span=self.module.span(node)))
 
     def stmt_If(self, node: ast.If) -> None:
-        cond = self.mask(node.test)
+        cond = self.truth(node.test)
         if isinstance(cond.type, TileType):
             self.select_arms(node, cond)
         elif isinstance(cond, Const):
@@ -8862,16 +9064,21 @@ class Builder:
 
     @contextmanager
     def scope(self, kind: str) -> Generator[None]:
-        """Capture code of a runtime `kind`, a branch or a loop body, which runs on one path or in one pass."""
+        """Capture code of a runtime `kind`, a branch or a loop body, which runs on one path or in one pass.
+
+        A register sequence bound inside ends with it, keeping the entry ints a branch's conditions read: a launch that
+        supplies them by value folds the branch, and the sequence lives on."""
         entry = dict(self.env)
         self.scopes.append((kind, entry))
         try:
             yield
         finally:
             self.scopes.pop()
+            guards = self.guards if kind == "branch" else []
+            entries = tuple(dict.fromkeys(name for guard in guards for name in entry_params(guard)))
             for name in [n for n, value in self.env.items() if n not in entry and isinstance(value, Seq)]:
                 del self.env[name]
-                self.ended_sequences[name] = kind
+                self.ended_sequences[name] = (kind, entries)
 
     def join_arms(self, known: set[str], arms: Sequence[tuple[dict[str, str], set[str]]], kind: str) -> None:
         """Set the names unbound after a runtime branch, loop or `try`."""
@@ -9145,7 +9352,7 @@ class Builder:
             raise self.error(
                 node.subject,
                 "match needs a capture-time subject "
-                "(known at capture: a target fact, a dtype, a `Const` field or a literal), "
+                "(known at capture: a target fact, a dtype, a bool, an int argument or field, or a literal), "
                 f"got the runtime value `{ast.unparse(node.subject)}`; use `if` for a runtime value",
             )
         for case in node.cases:
@@ -9442,7 +9649,7 @@ class Builder:
         return None
 
     def items_over_tensor(self, call: ast.Call) -> ast.Call:
-        """`items(x)` over a parameter or field `x` of rank 1 to 3 counts each axis of it: `items(x)` is
+        """`items(x)` over a parameter or field `x` counts each axis of it: `items(x)` is
         `items(x.shape[0])` and `for i, j in items(x)` is `items(x.shape[0], x.shape[1])`. Any other argument is
         returned as it is."""
         if len(call.args) != 1 or call.keywords or not isinstance(call.args[0], ast.Name | ast.Attribute):
@@ -9450,9 +9657,9 @@ class Builder:
         if not isinstance(value := self.binding(call.args[0]), TensorVal):
             return call
         rank = value.ref.type.rank
-        if not 1 <= rank <= 3:
+        if rank < 1:
             raise self.error(
-                call, f"items(x) takes a tensor of rank 1 to 3, and `{ast.unparse(call.args[0])}` has rank {rank}"
+                call, f"items(x) takes a tensor of rank 1 or more, and `{ast.unparse(call.args[0])}` has rank 0"
             )
         counts: list[ast.expr] = [
             ast.Subscript(
@@ -9502,7 +9709,8 @@ class Builder:
 
         stride = geometry("grid.num_threads")
         gridded = len(counts) == 2 and self.target.grid_items
-        self.item_loops.append((total, index))
+        components = tuple(zip((var for var, _ in bindings), counts, strict=True)) if bindings else ()
+        self.item_loops.append((total, index, components))
         self.item_grids.append((tuple(sized), self.item_run) if gridded else ((), 1))
         if names == [WHOLE_ARRAY_INDEX]:
             self.exact_items.add(index.name)
@@ -9656,6 +9864,47 @@ class Builder:
             for statement in node.orelse:
                 self.stmt(statement)
 
+    def indexes_by_target(self, node: ast.For) -> bool:
+        """Whether a `for` over a constant `range` indexes or slices a register sequence with its target.
+
+        Only an unrolled loop can: its body then runs once a value, the target a constant in each copy."""
+        if not (isinstance(node.target, ast.Name) and self.sequence_candidate(node.iter, ranges=True)):
+            return False
+        target = node.target.id
+        return any(
+            isinstance(found, ast.Subscript)
+            and self.sequence_candidate(found.value)
+            and any(isinstance(name, ast.Name) and name.id == target for name in ast.walk(found.slice))
+            for statement in node.body
+            for found in ast.walk(statement)
+        )
+
+    def hoisted_calls(self, node: ast.For) -> bool:
+        """Loop over what a device function returns by binding each such call to a fresh name first.
+
+        The call may stand alone or inside `enumerate`, `zip` or `reversed`: its result is known to be a register
+        sequence only once it is compiled."""
+        loop = node.iter
+        wrapped = isinstance(loop, ast.Call) and dotted(loop.func) in ("enumerate", "zip", "reversed")
+        iterables = loop.args if wrapped and isinstance(loop, ast.Call) else [loop]
+        names = {
+            index: self.fresh("_returned")
+            for index, iterable in enumerate(iterables)
+            if isinstance(iterable, ast.Call)
+            and isinstance(iterable.func, ast.Name)
+            and iterable.func.id not in self.env
+            and (found := self.module.lookup(iterable.func.id)) is not None
+            and isinstance(found[1], ast.FunctionDef)
+            and self.generator_of(iterable) is None
+        }
+        if not names:
+            return False
+        bound = [ast.Assign([ast.Name(name, ast.Store())], iterables[index]) for index, name in names.items()]
+        loads = [ast.Name(names[k], ast.Load()) if k in names else it for k, it in enumerate(iterables)]
+        source = ast.Call(loop.func, loads, loop.keywords) if wrapped and isinstance(loop, ast.Call) else loads[0]
+        self.synthetic([*bound, ast.For(node.target, source, node.body, [])], node)
+        return True
+
     def stmt_For(self, node: ast.For) -> None:
         if node.orelse:
             self.loop_else(node)
@@ -9679,7 +9928,9 @@ class Builder:
         if isinstance(loop, ast.Call) and getattr(self.module.sketch(loop.func), "__name__", None) == "items":
             self.items(node, loop)
             return
-        if self.sequence_candidate(loop):
+        if not self.sequence_candidate(loop) and self.hoisted_calls(node):
+            return
+        if self.sequence_candidate(loop) or self.indexes_by_target(node):
             self.refuse_exits(
                 node,
                 "a loop over a register sequence (its body is copied for each item); loop with `range` and index the "

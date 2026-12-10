@@ -24,25 +24,25 @@ log = logging.getLogger("173_language_return_an_affine_map_with_checked_refusals
 
 
 @kernel
-def affine(x: T.vf32) -> T.vf32:
+def affine(x) -> T.vf32:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = 2 * x[i] + 1
     return out
 
 
 @kernel
-def add(x: T.vf32, y: T.vf32) -> T.vf32:
+def add(x, y) -> T.vf32:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] + y[i]
     return out
 
 
 @kernel
-def never_filled(x: T.vf32) -> T.vf32:
+def never_filled(x) -> T.vf32:
     out = empty_like(x)
-    for _i in items(x.shape[0]):
+    for _i in items(x):
         pass
     return out
 
@@ -51,16 +51,18 @@ def main() -> None:
     values = np.array([0, 1, -2], np.float32)
     devices = tuple(krn.devices())
     for device in devices:
-        level = f"[device {device.target.arch}]"
-        x = krn.tensor(values, device=device)
-        result = affine[device](x)
-        np.testing.assert_array_equal(result.numpy(), [1, 3, -3])
-        np.testing.assert_array_equal(x.numpy(), values)
-        log.info("%s affine([0, 1, -2]) = %s; x unchanged", level, result.numpy().tolist())
+        with device:
+            level = f"[device {device.target.arch}]"
+            x = krn.tensor(values)
+            result = affine(x)
+            np.testing.assert_array_equal(result.numpy(), [1, 3, -3])
+            np.testing.assert_array_equal(x.numpy(), values)
+            log.info("%s affine([0, 1, -2]) = %s; x unchanged", level, result.numpy().tolist())
 
     gpu, other = devices[0], devices[1]
     try:
-        affine[gpu](krn.tensor(values, device=other))
+        with gpu:
+            affine(krn.tensor(values, device=other))
     except PlacementError as error:
         assert gpu.token in str(error) and other.token in str(error), str(error)
         log.info("[inspect] a resident of %s on a launch of %s: refused, both refs named", other.token, gpu.token)

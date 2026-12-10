@@ -1,0 +1,12 @@
+# Which competitor languages run on the Thor's sm_110a (GELU, a square matmul; small float32), on the stacked tree.
+name = "krn-check-1209-thor-languages"
+
+[defaults]
+target = "thor"
+walltime = "01:30:00"
+
+[[jobs]]
+name = "krn-check-1209-thor-languages"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/checks-1209/thor-languages"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/thor-languages && s=${TMPDIR:-/tmp}/krn-thor-languages-2 && mkdir -p $o $s && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:. && l=cuda,cupy,cute,cutile,flex_attention,helion,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,torch,torch_compile,triton,warp && timeout -k 10 2400 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_026_gelu --bench-set batch=100,dim=1000 -k "float32" --bench-places sm_110a --bench-languages $l --timeout 300 -q -W ignore --bench-json $o/ --bench-session thor-languages:bench:1:0 > $o/gelu.log 2>&1; echo "gelu exit $?"; timeout -k 10 2400 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_001_square_matmul --bench-set m=1000,k=1000,n=1000 -k "float32" --bench-places sm_110a --bench-languages $l --timeout 300 -q -W ignore --bench-json $o/ --bench-session thor-languages:bench:1:1 > $o/matmul.log 2>&1; echo "matmul exit $?"; tail -3 $o/gelu.log $o/matmul.log | cut -c1-200' '''

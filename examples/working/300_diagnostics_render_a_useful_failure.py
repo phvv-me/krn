@@ -49,7 +49,7 @@ def barrier_clusters(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 
 @kernel
 def scale(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * 2.0
 
 
@@ -85,23 +85,24 @@ def where(error: BaseException) -> str:
 
 
 def invalid_launch(device: host.Device, level: str) -> None:
-    x = krn.tensor(np.array([1, 2], dtype=np.float32), device=device)
-    out = krn.empty(2, dtype=T.f32, device=device)
-    wrong_dtype = krn.zeros(2, dtype=T.f64, device=device)
-    matrix = krn.zeros((2, 2), dtype=T.f32, device=device)
-    cases = (
-        ("dtype", x, wrong_dtype, "`out`"),
-        ("rank", matrix, out, "`x`"),
-    )
-    for name, first, second, fragment in cases:
-        try:
-            scale[device](first, second)
-        except TypeError as error:
-            assert fragment in str(error), str(error)
-            assert where(error).endswith("scale[device](first, second)"), where(error)
-            log.info("%s %s refused before any device work: %s; at %s", level, name, error, where(error))
-        else:
-            raise AssertionError(f"expected TypeError for the {name} launch")
+    with device:
+        x = krn.tensor(np.array([1, 2], dtype=np.float32))
+        out = krn.empty(2, dtype=T.f32)
+        wrong_dtype = krn.zeros(2, dtype=T.f64)
+        matrix = krn.zeros((2, 2), dtype=T.f32)
+        cases = (
+            ("dtype", x, wrong_dtype, "`out`"),
+            ("rank", matrix, out, "`x`"),
+        )
+        for name, first, second, fragment in cases:
+            try:
+                scale(first, second)
+            except TypeError as error:
+                assert fragment in str(error), str(error)
+                assert where(error).endswith("scale(first, second)"), where(error)
+                log.info("%s %s refused before any device work: %s; at %s", level, name, error, where(error))
+            else:
+                raise AssertionError(f"expected TypeError for the {name} launch")
 
 
 def main() -> None:
@@ -134,7 +135,7 @@ def main() -> None:
 
     x = np.arange(320, dtype=np.float32)
     out = np.zeros_like(x)
-    swap_partner[device](x, out, launch=Blocks(10, threads=32))
+    swap_partner(x, out, launch=Blocks(10, threads=32))
     if (
         device.target.warp_size == 1
     ):  # a one-lane CPU warp has no lane 1, so the partner is out of the warp: each keeps its own

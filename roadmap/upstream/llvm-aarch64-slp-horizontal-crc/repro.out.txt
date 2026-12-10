@@ -1,0 +1,6 @@
+scalar: llvm (22, 1, 0), aarch64-unknown-linux-gnu, 0 vector operands, 42.14 ms
+slp: llvm (22, 1, 0), aarch64-unknown-linux-gnu, 15 vector operands, 96.69 ms
+vertical: llvm (22, 1, 0), aarch64-unknown-linux-gnu, 0 vector operands, 41.39 ms
+scalar: llvm (22, 1, 0), aarch64-unknown-linux-gnu, 0 vector operands, 41.14 ms
+slp: llvm (22, 1, 0), aarch64-unknown-linux-gnu, 15 vector operands, 93.94 ms
+vertical: llvm (22, 1, 0), aarch64-unknown-linux-gnu, 0 vector operands, 42.29 ms

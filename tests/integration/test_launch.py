@@ -16,7 +16,7 @@ def scaled_sum(a, x, y):
 
 @kernel
 def square_plus_one(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * x[i] + 1
 
 

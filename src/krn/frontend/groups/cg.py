@@ -5,7 +5,7 @@ from typing import overload
 from ...types import Integer, Scalar, u1, u32, u64
 from ..kernel import kernel, static_assert
 from ..memory import Vector
-from ..records import Const, struct
+from ..records import struct
 from ..scopes import ffs, popc, shared_array
 from . import block, cluster, grid, warp
 
@@ -393,7 +393,7 @@ class Tile(Subgroup):
     """`tiled_partition(parent, lanes)`: aligned segments of `lanes` threads of a warp, ranked inside the segment."""
 
     parent: Group
-    lanes: Const[int]
+    lanes: int
 
     def size(self) -> u32:
         return u32(self.lanes)
@@ -821,7 +821,7 @@ def block_min[T: Scalar](x: T) -> T:
 
 
 @kernel
-def memcpy_async[T: Scalar](group: Group, dst: Vector[T], src: Vector[T], count: int) -> None:
+def amemcpy[T: Scalar](group: Group, dst: Vector[T], src: Vector[T], count: int) -> None:
     """Copy elements cooperatively; visibility is guaranteed after wait(group)."""
     rounds = (count + group.size() - 1) // group.size()
     k = u32(0)

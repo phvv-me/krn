@@ -1,0 +1,66 @@
+# NOT LISTED in stack.txt: the error this answers was seen once and not reproduced, so the change is unmeasured.
+# Board 16's part 97g ended with three `Exception ignored while calling deallocator HeldFailures.__del__`
+# (`'NoneType' object has no attribute 'give'`, through `FailureBuffer.release`, `give_mapped` and `MAPPED_POOL.give`):
+# a pinned launch of a kernel that can fail gives its quiet error buffers back to the mapped pool when it is
+# collected, and at interpreter exit that ran after the pool's module had lost its globals. This gives the buffers
+# back from a `weakref.finalize` instead, which runs at exit before the modules go, and removes `__del__`.
+# - Four forms on quarter GH200s read no `Exception ignored` in the stack's tree or in this one: L1_024_log_softmax's
+#   whole session (PBS 4427735); tests/hardware/exit_held.py, which pins a failing kernel's launch and leaves the
+#   kernel in a cycle (PBS 4427875) or among the globals of a module imported before krn (PBS 4427905); and the cell
+#   the part's errors followed, projected_causal_prefill at 100,000 tokens with a run bound of 5 seconds (PBS
+#   4427920), which ends both sessions by exit 75 before the interpreter's own exit.
+# - Open before it can be listed: a session that shows the error on the stack, and whether a finalizer that runs
+#   after krn's own exit handlers finds the stream's pool still open.
+# ruff, pyrefly and ty pass; against the tree before, the rules gate drops the member-order finding of `HeldFailures`.
+# Written on December 8, 2026.
+diff -ruN a/src/krn/_internals/cuda/failure.py b/src/krn/_internals/cuda/failure.py
+--- a/src/krn/_internals/cuda/failure.py	2026-12-08 10:43:58
++++ b/src/krn/_internals/cuda/failure.py	2026-12-08 11:12:00
+@@ -1,5 +1,6 @@
+ import ctypes
+-from collections.abc import Callable
++import weakref
++from collections.abc import Callable, Iterable
+ from functools import cache, partial
+ 
+ import numpy as np
+@@ -28,6 +29,12 @@
+     return ctypes.c_uint32.from_address(host + CAPACITY)
+ 
+ 
++def _release(quiet: Iterable[FailureBuffer]) -> None:
++    """Give back the buffers a pinned launch kept, once the launch is gone or the interpreter exits."""
++    for failures in quiet:
++        failures.release()
++
++
+ class FailureBuffer:
+     """The mapped buffer one launch of a failing kernel writes its records into. `address` is the device pointer the
+     kernel takes as its last parameter; `read` is called after the kernel is enqueued."""
+@@ -66,10 +73,14 @@
+     def __init__(self, stream: NativeStream, errors: ProgramErrors, capacity: int, slot: ctypes.c_uint64) -> None:
+         self.stream, self.errors, self.capacity, self.slot = stream, errors, capacity, slot
+         self._quiet: list[FailureBuffer] = []
++        # a finalizer runs at exit while the pool still stands; `__del__` ran after its module's globals were gone
++        weakref.finalize(self, _release, self._quiet)
+ 
+-    def __del__(self) -> None:
+-        for failures in self._quiet:
++    def _back(self, failures: FailureBuffer) -> None:
++        if _header(failures.host).value:
+             failures.release()
++        else:
++            self._quiet.append(failures)
+ 
+     def arm(self, origin: Callable[[], LaunchOrigin] | None) -> PendingLaunch:
+         """The settlement of the next launch, whose buffer `slot` names from now on and whose failure names `origin`."""
+@@ -79,9 +90,3 @@
+             failures = FailureBuffer(self.stream, self.errors, self.capacity)
+         self.slot.value = failures.address
+         return failures.read(origin, partial(self._back, failures))
+-
+-    def _back(self, failures: FailureBuffer) -> None:
+-        if _header(failures.host).value:
+-            failures.release()
+-        else:
+-            self._quiet.append(failures)

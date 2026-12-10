@@ -6,8 +6,10 @@ import json
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
+from uuid import uuid4
 
 from ._values import value
+from .capacity import CPUAllocation
 from .harness import Harness
 from .languages import Kind
 from .placement import RanOn
@@ -16,6 +18,21 @@ from .protocol import Conditions
 SCALING = "scaling"
 TOKENS = "tokens"
 EXCEEDED = "exceeded"
+
+
+def verified_empty(row: dict) -> bool:
+    """A recorded check of an entire empty shape with no measured kernel."""
+    shape = row.get("empty_shape")
+    return (
+        row.get("status") == row.get("oracle_status") == "empty"
+        and row.get("ran_on") == "unknown"
+        and row.get("median_ns") is None
+        and row.get("first_call_ns") is None
+        and row.get("bytes") == row.get("flop") == 0
+        and isinstance(shape, list)
+        and 0 in shape
+        and all(type(n) is int and n >= 0 for n in shape)
+    )
 
 
 def source_sha256(path: Path) -> str:
@@ -61,7 +78,8 @@ class Row:
     achieved rates of a passed run. `status` is `correct` when the size class checked the output, `loose` when the
     checked output is inside the tolerance and outside the example's agreement bound (`max_ulp` above the `ulp` of its
     `[tolerance]`: an approximate math function, or an evaluation order that loses more than the versions may differ
-    by), which no ranking counts beside a `correct` row, `timed` when it had no oracle, `failed` for an assertion, a
+    by), which no ranking counts beside a `correct` row, `empty` for a checked empty result with zero declared work,
+    `timed` when it had no oracle, `failed` for an assertion, a
     mismatch, an exception or a placement the language does not expect,
     `unsupported` for a version the environment cannot run, `timeout` for a run that outlived the session's timeout in
     any phase and `skipped` otherwise. `error` holds the first 400 characters of the exception text of a failed or
@@ -126,6 +144,7 @@ class Row:
     arch: str
     bytes: float
     cpu: str
+    cpu_allocation: CPUAllocation | None = None
     device: str
     device_index: int | None
     example: str
@@ -135,8 +154,17 @@ class Row:
     machine: str
     ran_on: RanOn
     size_class: str
+    input_revision: int = 1
     dtype: str = ""  # the number type the row ran at
+    requested_kind: str | None = None  # explicit target even when setup failed before kernel execution
+    folder: str | None = None  # family and standalone problems can share a name
+    host_gpus: tuple[str, ...] = ()  # identify the platform of a CPU placement
     source_sha256: str
+    workload_sha256: str | None = None
+    resume_sha256: str | None = None  # environment, placement, workload, protocol and replicate
+    source_changed: bool = False
+    empty_shape: tuple[int, ...] | None = None
+    oracle_status: str | None = None  # a completed, correctly placed check before repeated timing
     status: str
     tokens_lexical: int
     vendor: str
@@ -163,6 +191,7 @@ class Row:
     peak_device_bytes: int | None = None
     profile_achieved_gb_s: float | None = None
     profile_achieved_tflop_s: float | None = None
+    profile_artifact: str | None = None  # path relative to this receipt
     profile_bound: str | None = None
     profile_gap: float | None = None
     profile_gpu_ms: float | None = None
@@ -176,6 +205,7 @@ class Row:
     profile_unavailable: str | None = None
     profile_wait_ms: float | None = None
     profile_wall_ms: float | None = None
+    native_precision: bool | None = None
     rcv: float | None = None
     rejected: bool | None = None
     samples_effective: float | None = None  # the series' effective sample count (`kbench.protocol._effective`)
@@ -268,8 +298,21 @@ class TokenRow:
     status: str = TOKENS
 
 
-def write_json(rows: Sequence[Row | ScalingRow | TokenRow], path: Path) -> None:
-    path.write_text(json.dumps([asdict(row) for row in rows], indent=2) + "\n")
+def write_json(rows: Sequence[Row | ScalingRow | TokenRow], path: Path, *, checkpoint: Path | None = None) -> None:
+    """Publish complete rows in one replacement so readers can use the last checkpoint during a write."""
+    content = (json.dumps([asdict(row) for row in rows], indent=2) + "\n").encode()
+    if checkpoint is not None:
+        publish(content, checkpoint)
+    publish(content, path)
+
+
+def publish(content: bytes, target: Path) -> None:
+    pending = target.with_name(f".{target.name}.{uuid4().hex}.partial")
+    try:
+        pending.write_bytes(content)
+        pending.replace(target)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 class Recorder:

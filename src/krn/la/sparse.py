@@ -39,9 +39,8 @@ class Csr[F: fp](Rows[F]):
         """Checks the structure on the device, raising IndexError at the first row or entry it refuses. The host
         builders check their arrays on upload, so this is for a structure made from raw device arrays, which a launch
         trusts."""
-        device = self.values.device
-        check_csr[device](self)
-        device.sync()
+        check_csr(self)
+        self.values.device.sync()
 
 
 @struct
@@ -99,9 +98,8 @@ class Coo[F: fp]:
     def validate(self) -> None:
         """Checks the triples on the device, raising IndexError at the first entry outside the matrix. A structure made
         from raw device arrays is trusted by a launch, so call this on it first."""
-        device = self.values.device
-        check_coo[device](self)
-        device.sync()
+        check_coo(self)
+        self.values.device.sync()
 
 
 @kernel
@@ -145,7 +143,7 @@ def spmv_vector[A: fp, X: fp, Y: fp](a: Rows[A], x: Vector[X], y: Vector[Y]) -> 
 
 @kernel
 def clear[F: fp](y: Vector[F]) -> None:
-    for i in items(y.shape[0]):
+    for i in items(y):
         y[i] = 0.0
 
 
@@ -235,6 +233,21 @@ class Pattern(ABC):
     m: ClassVar[int]
 
     @classmethod
+    def compress(cls, dense: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Values and within-group positions of the largest magnitudes, in column order.
+        Both arrays have shape (rows, groups, n). Equal magnitudes keep the earlier column."""
+        groups = _groups(dense, cls)
+        if groups.dtype.kind in "iu":
+            # Unsigned negation gives the exact magnitude even for the minimum signed integer.
+            bits = groups.astype(np.uint64, copy=False)
+            key = ~np.where(groups < 0, -bits, bits)
+        else:
+            key = -np.abs(groups.astype(np.float64, copy=False))
+        order = np.argsort(key, axis=2, kind="stable")
+        positions = np.sort(order[:, :, : cls.n], axis=2)
+        return np.take_along_axis(groups, positions, axis=2), positions
+
+    @classmethod
     @abstractmethod
     def encode(cls, kept: np.ndarray) -> np.ndarray:
         """The code of each group, from its `n` kept positions along the last axis, in position order."""
@@ -295,7 +308,13 @@ class NM[E: Scalar, P: Pattern]:
         host = dense.numpy()
         rows, columns = host.shape
         instruction = _instruction(dense.dtype, pattern, dense.device.target.arch)
-        values, meta = _pack(_pruned(host, pattern), pattern, instruction)
+        if np.isnan(host).any():
+            # Preserve pruning's zeroed entries when a group has fewer than n ordered magnitudes.
+            selected, positions = pattern.compress(host)
+            pruned = np.zeros_like(_groups(host, pattern))
+            np.put_along_axis(pruned, positions, selected, axis=2)
+            host = pruned.reshape(host.shape)
+        values, meta = _pack(host, pattern, instruction)
         return _upload(dense, values, meta, rows, columns, pattern)
 
     @classmethod
@@ -359,22 +378,6 @@ def _check_pattern(dense: np.ndarray, pattern: type[Pattern]) -> None:
         )
 
 
-def _kept(groups: np.ndarray, n: int) -> np.ndarray:
-    """The positions of the `n` largest magnitudes of each group (last axis), ties to the earlier one, in position
-    order. The magnitudes are taken in float64, so an unsigned or minimal integer does not wrap."""
-    return np.sort(np.argsort(-np.abs(groups.astype(np.float64)), axis=2, kind="stable")[:, :, :n], axis=2)
-
-
-def _pruned(dense: np.ndarray, pattern: type[Pattern]) -> np.ndarray:
-    """The dense matrix with every group of `m` reduced to its `n` largest magnitudes, in position order."""
-    rows, columns = dense.shape
-    groups = _groups(dense, pattern)
-    keep = _kept(groups, pattern.n)
-    pruned = np.zeros_like(groups)
-    np.put_along_axis(pruned, keep, np.take_along_axis(groups, keep, axis=2), axis=2)
-    return pruned.reshape(rows, columns)
-
-
 def _placement(
     rows: int, chunks: int, instruction: sparse_mma.Instruction, pattern: type[Pattern]
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -403,13 +406,11 @@ def _pack(
     each group's code at the word and bit `_placement` names for it."""
     rows, columns = dense.shape
     _check_tiles(rows, columns, instruction.k)
-    groups = dense.reshape(rows, columns // pattern.m, pattern.m)
-    kept = _kept(groups, pattern.n)
-    values = np.take_along_axis(groups, kept, axis=2).reshape(rows, columns // pattern.m * pattern.n)
+    values, kept = pattern.compress(dense)
     word, shift = _placement(rows, columns // pattern.m, instruction, pattern)
     words = np.zeros(int(word.max()) + 1, np.uint32)
     np.bitwise_or.at(words, word.ravel(), (pattern.encode(kept) << shift).ravel())
-    return values, words
+    return values.reshape(rows, -1), words
 
 
 def _unpack(

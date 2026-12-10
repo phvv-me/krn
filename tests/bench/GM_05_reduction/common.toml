@@ -1,6 +1,8 @@
+operation = "Array reductions"
 # GPU MODE problem 5, Reduction: the sum of n float32 values in [0, 1). kb is 2^24, mid 2^21, small 1000 (ragged).
 # kernelbench_level = 0 means "not a KernelBench level". The sum is about 8e6 at kb: float atomics add in an order the
 # hardware chooses, so the tolerance is relative (1e-3), and the reference is float64.
+decade_axes = ["n"]
 title = "Sum reduction"
 kernelbench_level = 0
 kernelbench_id = 5
@@ -37,7 +39,7 @@ ulp = 8
 [work]
 unit = "FLOP"
 ops = "n"
-bytes = "4 * n"
+bytes = "4 * (n + 1)"
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
@@ -54,3 +56,9 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "pass one is the flat hl.tile of examples/add.py over 4096-element tiles, each writing its float32 tile sum to partials[tile.id]; pass two is sum_kernel of examples/sum.py on the partials viewed as one row; two kernels so each keeps one shape and Helion's cached call path; fixed Configs, 8 and 4 warps; no autotuning"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Configs; float32 accumulation in a fixed order, no atomics"
+
+[types]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+names = ["float16", "bfloat16"]
+languages = ["krn"]

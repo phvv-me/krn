@@ -24,19 +24,13 @@ import math
 import numpy as np
 
 import krn
-from krn import Const, Matrix, Vector, items, kernel, struct
+from krn import Matrix, items, kernel
 from krn import math as kmath
 from krn import types as T
 
 LOWEST = -1.0e30  # below every score yet finite, so a row's maximum minus it is never NaN
 
 log = logging.getLogger("670_dense_attend_over_jagged_sequences")
-
-
-@struct
-class Layout:
-    dims: Const[int] = 8
-    values: Const[int] = 5
 
 
 @kernel
@@ -49,27 +43,26 @@ def dot(q: Matrix[T.f32], k: Matrix[T.f32], row: int, key: int, dims: int):
 
 @kernel
 def jagged_attention(
-    s: Layout,
-    q: Matrix[T.f32],
-    k: Matrix[T.f32],
-    v: Matrix[T.f32],
-    offsets: Vector[T.u32],
+    q,
+    k,
+    v,
+    offsets,
     scale: T.f32,
-    out: Matrix[T.f32],
+    out,
 ) -> None:
     for document in items(offsets.shape[0] - 1):
         begin, end = offsets[document], offsets[document + 1]
         for row in range(begin, end):
             high = LOWEST
             for key in range(begin, end):
-                high = max(high, dot(q, k, row, key, s.dims) * scale)
+                high = max(high, dot(q, k, row, key, q.shape[1]) * scale)
             total = 0.0
             for key in range(begin, end):
-                total += kmath.exp(dot(q, k, row, key, s.dims) * scale - high)
-            for c in range(s.values):
+                total += kmath.exp(dot(q, k, row, key, q.shape[1]) * scale - high)
+            for c in range(v.shape[1]):
                 acc = 0.0
                 for key in range(begin, end):
-                    acc += kmath.exp(dot(q, k, row, key, s.dims) * scale - high) * v[key, c]
+                    acc += kmath.exp(dot(q, k, row, key, q.shape[1]) * scale - high) * v[key, c]
                 out[row, c] = acc / total
 
 
@@ -92,7 +85,6 @@ def main() -> None:
     tiny_v = np.array([[2], [4], [6], [8], [10]], np.float32)
     tiny_out = np.zeros((5, 1), np.float32)
     jagged_attention(
-        Layout(dims=1, values=1),
         np.zeros((5, 1), np.float32),
         np.zeros((5, 1), np.float32),
         tiny_v,
@@ -111,7 +103,7 @@ def main() -> None:
     v = rng.standard_normal((rows, dv)).astype(np.float32)
     scale = 1 / math.sqrt(d)
     got = np.zeros((rows, dv), np.float32)
-    jagged_attention(Layout(), q, k, v, offsets, scale, got)
+    jagged_attention(q, k, v, offsets, scale, got)
     want = reference(q, k, v, offsets, scale)
     error = float(np.abs(got - want).max())
     assert error <= 1e-5, error

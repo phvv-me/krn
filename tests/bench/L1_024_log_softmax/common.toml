@@ -1,5 +1,8 @@
+operation = "Softmax"
+case_label = "Matrix · log-softmax across columns (axis 1)"
 # KernelBench level 1, problem 24: the log softmax of each row of a float32 input of 4096 x 393216, along dimension 1.
 # KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1, so the row maximum is subtracted from both signs.
+decade_axes = ["batch", "dim"]
 title = "Log softmax"
 kernelbench_level = 1
 kernelbench_id = 24
@@ -62,5 +65,7 @@ strictness = "fast_math off (exact exp and log); _triton_config_enable_fp_fusion
 # The number types this example also runs at, beside its inputs' own, and the languages whose version is written
 # once for every one of them.
 [types]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 names = ["float16", "bfloat16", "float8_e4m3fn"]
-languages = ["krn", "krn_library", "torch", "torch_compile"]
+languages = ["krn", "torch", "torch_compile"]

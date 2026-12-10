@@ -8,3 +8,9 @@ def reference(x: np.ndarray) -> np.ndarray:
     v = x.astype(np.float64)
     shifted = v - v.max(axis=1, keepdims=True)
     return shifted - np.log(np.exp(shifted).sum(axis=1, keepdims=True))
+
+
+def prepare(dtype: str, inputs: tuple[np.ndarray, ...]):
+    from tests.bench.axis_operations.common import prepare as prepare_axis
+
+    return prepare_axis(dtype, inputs, function="log_softmax")

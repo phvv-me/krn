@@ -1,0 +1,84 @@
+# A held function whose body always spoils its recording, as one that calls a vendor library does (CCCL's device scan
+# for an NVIDIA cumsum of a vector, cuBLAS, MPSGraph), recorded and threw away every call: on a quarter GH200 cumsum of
+# one element took 35.0 and 36.4 us a call before `held-calls` and 38.6 and 41.0 with it (PBS 4414458), while softmax,
+# layer norm, matvec and sum fell by a third. After `MISSES` (2) calls in a row that no replay repeats, the next `REST`
+# (64) run the body unrecorded, so such a body records 2 calls in 66. The replays of held calls go first, as before.
+# `tests/hardware/floor/counts.py gpu _recorded` on gold: cumsum 1 records 0.032 times a call. Quarter GH200 and Grace,
+# the stack with the five floor diffs against the same with this one, two rounds in turn (PBS 4414491): the GPU's cumsum
+# 39.3 and 39.6 to 35.8 and 38.5 us, every other floor call on the GPU and on Grace level or up to 0.4 us faster. The
+# M4 Pro's held library tests (scans, reductions, softmax, normalize, matmul, kernels) pass.
+diff -ruN -x __pycache__ a/src/krn/lib/held.py b/src/krn/lib/held.py
+--- a/src/krn/lib/held.py	2026-12-07 04:08:05
++++ b/src/krn/lib/held.py	2026-12-07 04:12:14
+@@ -2,7 +2,8 @@
+ repeats, allocations, views of what it allocated or was given, and kernels' held launches (`Hot`), is recorded. Once two
+ calls in a row record the same work, a later call of the same views, other values and context runs the recording in
+ place of the body: it allocates, views and queues the launches held to its own tensors. Anything else a body does on a
+-device spoils its recording (`krn.runtime.held_calls`), so such a call always runs its body."""
++device spoils its recording (`krn.runtime.held_calls`), so such a call always runs its body, and after `MISSES` such
++calls in a row the next `REST` run it unrecorded: a body that calls a vendor library pays for its recording rarely."""
+ 
+ from collections.abc import Callable, Hashable, Sequence
+ from dataclasses import dataclass
+@@ -23,7 +24,9 @@
+     from ..types.numbers.floating import Selector
+     from ..types.numbers.scalar import Scalar
+ 
++MISSES = 2  # the calls in a row no replay repeats that rest the recording, as two in a row that agree hold it
+ RECENT = 4  # the recordings a held function replays: calls that alternate a few problems each meet their own
++REST = 64  # the calls a rest runs unrecorded: a recording costs a few us, so two in 66 calls cost 0.3% of a 40 us call
+ 
+ type Returned = Tensor | tuple[Returned, ...] | int | float | complex | str | None
+ type Told = tuple[Tensor, type[Scalar] | Selector, tuple[int, ...]] | tuple[Hot, tuple[HostArgument, ...]]
+@@ -339,27 +342,42 @@
+         for call in self._calls:
+             if (result := call(values, keys)) is not Absent.ABSENT:
+                 return cast("R", result)  # a replay builds anew what the recorded call returned, an R
+-        recording, start = Recording(values, keys), launches()
+-        token = active.set(recording)
+-        try:
+-            returned = self._function(*args, **kwargs)
+-        finally:
+-            active.reset(token)
+-        self._keep(recording if recording.read(returned, launches() - start) else None)
+-        return returned
++        if self._rest:  # the calls before did work no replay repeats
++            self._rest -= 1
++            return self._function(*args, **kwargs)
++        return self._recorded(values, keys, args, kwargs)
+ 
+     def __init__(self, function: Callable[..., R]) -> None:
+         self._function = function
+         self._calls: tuple[HeldCall, ...] = ()
+         self._last: Recording | None = None
++        self._misses = self._rest = 0
+         update_wrapper(self, function)
+ 
+     def _keep(self, recording: Recording | None) -> None:
+-        """Hold `recording` if the call before recorded the same work; None for a call no replay repeats."""
++        """Hold `recording` if the call before recorded the same work.
++
++        A call no replay repeats is None, and `MISSES` of them in a row run the next `REST` calls unrecorded."""
++        self._misses = 0 if recording is not None else self._misses + 1
++        if self._misses == MISSES:
++            self._misses, self._rest = 0, REST
+         if recording is not None and (last := self._last) is not None and recording.same(last):
+             self._calls, self._last = (HeldCall(recording), *self._calls)[:RECENT], None
+         else:
+             self._last = recording
++
++    def _recorded(
++        self, values: tuple[Keyword, ...], keys: tuple[str, ...], args: tuple[Keyword, ...], kwargs: dict[str, Keyword]
++    ) -> R:
++        """The body's result for `args` and `kwargs`, run with a recording of its work, which `_keep` takes."""
++        recording, start = Recording(values, keys), launches()
++        token = active.set(recording)
++        try:
++            returned = self._function(*args, **kwargs)
++        finally:
++            active.reset(token)
++        self._keep(recording if recording.read(returned, launches() - start) else None)
++        return returned
+ 
+ 
+ def held[**P, R: Returned](function: Callable[P, R]) -> Callable[P, R]:

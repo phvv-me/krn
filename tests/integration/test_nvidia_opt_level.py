@@ -48,19 +48,20 @@ def test_every_level_computes_the_same_values_and_level_3_shortens_the_ptx_on_nv
         pytest.skip("no NVIDIA device on this machine: the card round runs this case")
     x = np.arange(32, dtype=np.int32) * 5 - 60
     for device in devices:
-        counts = {}
-        for level in ("0", "1", "2", "3"):
-            out = krn.empty(32, dtype=T.i32, device=device)
-            with krn.configure(**{"compile.cuda.opt": level}):
-                add_one[device](krn.tensor(x, device=device), out)
-            np.testing.assert_array_equal(out.numpy(), x + 1, err_msg=f"level {level} on {device}")
-        for level in ("0", "3"):
-            with krn.configure(**{"compile.cuda.opt": level}):
-                captured = krn.debug.capture(redundant, target=device.target)
-                inspection = krn.debug.inspect_kernel(
-                    captured, device.target, debug=Debug(keep=frozenset({Artifact.PTX}), dump_dir=tmp_path)
-                )
-            ptx = inspection.artifacts[Artifact.PTX]
-            assert isinstance(ptx, str)
-            counts[level] = ptx_instructions(ptx)
-        assert counts["3"] < counts["0"], (device, counts)
+        with device:
+            counts = {}
+            for level in ("0", "1", "2", "3"):
+                out = krn.empty(32, dtype=T.i32, device=device)
+                with krn.configure(**{"compile.cuda.opt": level}):
+                    add_one(krn.tensor(x, device=device), out)
+                np.testing.assert_array_equal(out.numpy(), x + 1, err_msg=f"level {level} on {device}")
+            for level in ("0", "3"):
+                with krn.configure(**{"compile.cuda.opt": level}):
+                    captured = krn.debug.capture(redundant, target=device.target)
+                    inspection = krn.debug.inspect_kernel(
+                        captured, device.target, debug=Debug(keep=frozenset({Artifact.PTX}), dump_dir=tmp_path)
+                    )
+                ptx = inspection.artifacts[Artifact.PTX]
+                assert isinstance(ptx, str)
+                counts[level] = ptx_instructions(ptx)
+            assert counts["3"] < counts["0"], (device, counts)

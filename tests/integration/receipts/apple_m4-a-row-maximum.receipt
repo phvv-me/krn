@@ -5,7 +5,7 @@
    "kernel": "row_maxima",
    "source": "d41bb596b9769a5a95c94f1ffc2707a686822fb69331a4c74e800467913d174f",
    "target": "apple_m4",
-   "key": "b9f4b5b4e157cc59",
+   "key": "26a090103421e5bb",
    "geometry": "Blocks(x=2, y=1, z=1, threads=None, cluster=None)",
    "trees": [
     [
@@ -16,7 +16,7 @@
     [
      "max along axis 1 of [4, 4096]",
      "22:36",
-     "strides(128, halving(32), blocks(32, halving(32), chain(4)))"
+     "blocks(4, halving(4), strides(128, halving(8), blocks(32, halving(32), chain(4))))"
     ]
    ],
    "inputs": [

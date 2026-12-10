@@ -5,7 +5,7 @@ import krn
 from krn import Items, Vector, items, kernel
 from krn import types as T
 from krn.errors import CaptureError
-from krn.hashlib import murmur3_32, murmur3_32_bytes, splitmix64, xxh32, xxh32_bytes, xxh64, xxh64_bytes
+from krn.hashlib import murmur3, murmur3_bytes, splitmix64, xxh, xxh_bytes
 
 M32 = 0xFFFFFFFF
 M64 = (1 << 64) - 1
@@ -102,60 +102,44 @@ SPLITMIX64_SEED_1234567 = (
 
 @kernel
 def murmur3_each(x: Vector[T.u32], seed: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
-        out[i] = murmur3_32(x[i], seed[i])
+    for i in items(x):
+        out[i] = murmur3(x[i], seed[i])
 
 
 @kernel
-def xxh32_each(x: Vector[T.u32], seed: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
-        out[i] = xxh32(x[i], seed[i])
+def xxh_each(x, seed, out) -> None:
+    for i in items(x):
+        out[i] = xxh(x[i], seed[i])
 
 
 @kernel
-def xxh64_each(x: Vector[T.u64], seed: Vector[T.u64], out: Vector[T.u64]) -> None:
-    for i in items(x.shape[0]):
-        out[i] = xxh64(x[i], seed[i])
-
-
-@kernel
-def xxh64_range_each(
-    data: Vector[T.u8], start: Vector[T.u32], stop: Vector[T.u32], seed: Vector[T.u64], out: Vector[T.u64]
-) -> None:
-    for i in items(out.shape[0]):
-        out[i] = xxh64_bytes(data, start[i], stop[i], seed[i])
+def xxh_range_each(data: Vector[T.u8], start: Vector[T.u32], stop: Vector[T.u32], seed, out) -> None:
+    for i in items(out):
+        out[i] = xxh_bytes(data, start[i], stop[i], seed[i])
 
 
 @kernel
 def murmur3_range_each(
     data: Vector[T.u8], start: Vector[T.u32], stop: Vector[T.u32], seed: Vector[T.u32], out: Vector[T.u32]
 ) -> None:
-    for i in items(out.shape[0]):
-        out[i] = murmur3_32_bytes(data, start[i], stop[i], seed[i])
-
-
-@kernel
-def xxh32_range_each(
-    data: Vector[T.u8], start: Vector[T.u32], stop: Vector[T.u32], seed: Vector[T.u32], out: Vector[T.u32]
-) -> None:
-    for i in items(out.shape[0]):
-        out[i] = xxh32_bytes(data, start[i], stop[i], seed[i])
+    for i in items(out):
+        out[i] = murmur3_bytes(data, start[i], stop[i], seed[i])
 
 
 @kernel
 def splitmix64_each(x: Vector[T.u64], out: Vector[T.u64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = splitmix64(x[i])
 
 
 @kernel
 def murmur3_of_bytes(data: Vector[T.u8], out: Vector[T.u32]) -> None:
-    out[0] = murmur3_32(data, 0)
+    out[0] = murmur3(data, 0)
 
 
 @kernel
-def xxh32_of_bytes(data: Vector[T.u8], out: Vector[T.u32]) -> None:
-    out[0] = xxh32(data, 0)
+def xxh_of_bytes(data: Vector[T.u8], out: Vector[T.u32]) -> None:
+    out[0] = xxh(data, 0)
 
 
 def _rotl32(x: int, r: int) -> int:
@@ -309,10 +293,14 @@ def test_murmur3_32_matches_the_published_vectors_on_every_device() -> None:
         [ref_murmur3_32(int(k).to_bytes(4, "little"), int(s)) for k, s in zip(keys, seeds, strict=True)], np.uint32
     )
     for device in krn.devices():
-        out = np.zeros_like(keys)
-        murmur3_each[device](keys, seeds, out, launch=Items(keys.size))
-        assert np.array_equal(out, want), ("murmur3_32", device)
-        assert out[: len(published)].tolist() == [value for _, _, value in published], ("murmur3_32 published", device)
+        with device:
+            out = np.zeros_like(keys)
+            murmur3_each(keys, seeds, out, launch=Items(keys.size))
+            assert np.array_equal(out, want), ("murmur3_32", device)
+            assert out[: len(published)].tolist() == [value for _, _, value in published], (
+                "murmur3_32 published",
+                device,
+            )
 
 
 def test_xxh32_key_form_matches_the_sanity_table_on_every_device() -> None:
@@ -325,10 +313,11 @@ def test_xxh32_key_form_matches_the_sanity_table_on_every_device() -> None:
         [ref_xxh32(int(k).to_bytes(4, "little"), int(s)) for k, s in zip(keys, seeds, strict=True)], np.uint32
     )
     for device in krn.devices():
-        out = np.zeros_like(keys)
-        xxh32_each[device](keys, seeds, out, launch=Items(keys.size))
-        assert np.array_equal(out, want), ("xxh32", device)
-        assert out[:2].tolist() == [SANITY[4][0], SANITY[4][1]], ("xxh32 published", device)
+        with device:
+            out = np.zeros_like(keys)
+            xxh_each(keys, seeds, out)
+            assert np.array_equal(out, want), ("xxh32", device)
+            assert out[:2].tolist() == [SANITY[4][0], SANITY[4][1]], ("xxh32 published", device)
 
 
 def test_xxh64_key_form_matches_the_sanity_table_on_every_device() -> None:
@@ -341,10 +330,11 @@ def test_xxh64_key_form_matches_the_sanity_table_on_every_device() -> None:
         [ref_xxh64(int(k).to_bytes(8, "little"), int(s)) for k, s in zip(keys, seeds, strict=True)], np.uint64
     )
     for device in krn.devices():
-        out = np.zeros_like(keys)
-        xxh64_each[device](keys, seeds, out, launch=Items(keys.size))
-        assert np.array_equal(out, want), ("xxh64", device)
-        assert out[:2].tolist() == [SANITY[8][2], SANITY[8][3]], ("xxh64 published", device)
+        with device:
+            out = np.zeros_like(keys)
+            xxh_each(keys, seeds, out)
+            assert np.array_equal(out, want), ("xxh64", device)
+            assert out[:2].tolist() == [SANITY[8][2], SANITY[8][3]], ("xxh64 published", device)
 
 
 def test_xxh64_bytes_matches_the_sanity_table_for_lengths_0_to_33_on_every_device() -> None:
@@ -356,9 +346,10 @@ def test_xxh64_bytes_matches_the_sanity_table_for_lengths_0_to_33_on_every_devic
     seed = np.array([s for _, s, _ in rows], np.uint64)
     want = np.array([value for _, _, value in rows], np.uint64)
     for device in krn.devices():
-        out = np.zeros(len(rows), np.uint64)
-        xxh64_range_each[device](data, start, stop, seed, out, launch=Items(len(rows)))
-        assert np.array_equal(out, want), ("xxh64_bytes sanity", device)
+        with device:
+            out = np.zeros(len(rows), np.uint64)
+            xxh_range_each(data, start, stop, seed, out, launch=Items(len(rows)))
+            assert np.array_equal(out, want), ("xxh64_bytes sanity", device)
 
 
 def test_xxh64_bytes_matches_the_reference_at_offsets_0_to_3_on_every_device() -> None:
@@ -372,9 +363,10 @@ def test_xxh64_bytes_matches_the_reference_at_offsets_0_to_3_on_every_device() -
     seed_array = np.array([s for _, _, s in rows], np.uint64)
     want = np.array([ref_xxh64(data[at : at + n].tobytes(), seed) for at, n, seed in rows], np.uint64)
     for device in krn.devices():
-        out = np.zeros(len(rows), np.uint64)
-        xxh64_range_each[device](data, start, stop, seed_array, out, launch=Items(len(rows)))
-        assert np.array_equal(out, want), ("xxh64_bytes offsets", device)
+        with device:
+            out = np.zeros(len(rows), np.uint64)
+            xxh_range_each(data, start, stop, seed_array, out, launch=Items(len(rows)))
+            assert np.array_equal(out, want), ("xxh64_bytes offsets", device)
 
 
 def test_splitmix64_matches_the_published_sequence_on_every_device() -> None:
@@ -385,18 +377,20 @@ def test_splitmix64_matches_the_published_sequence_on_every_device() -> None:
     keys = np.concatenate([keys, _random_words(831, 4096, 64)])
     want = np.array([ref_splitmix64(int(k)) for k in keys], np.uint64)
     for device in krn.devices():
-        out = np.zeros_like(keys)
-        splitmix64_each[device](keys, out, launch=Items(keys.size))
-        assert np.array_equal(out, want), ("splitmix64", device)
-        assert out[:5].tolist() == list(SPLITMIX64_SEED_1234567), ("splitmix64 published", device)
+        with device:
+            out = np.zeros_like(keys)
+            splitmix64_each(keys, out, launch=Items(keys.size))
+            assert np.array_equal(out, want), ("splitmix64", device)
+            assert out[:5].tolist() == list(SPLITMIX64_SEED_1234567), ("splitmix64 published", device)
 
 
 def test_murmur3_32_and_xxh32_refuse_a_byte_array_by_name_on_every_device() -> None:
     data = np.frombuffer(b"0123456789", np.uint8).copy()
     for device in krn.devices():
-        for hash_of_bytes in (murmur3_of_bytes, xxh32_of_bytes):
-            with pytest.raises(CaptureError, match="tensor: `x`"):
-                hash_of_bytes[device](data, np.zeros(1, np.uint32), launch=Items(1))
+        with device:
+            for hash_of_bytes in (murmur3_of_bytes, xxh_of_bytes):
+                with pytest.raises(CaptureError, match="tensor: `x`"):
+                    hash_of_bytes(data, np.zeros(1, np.uint32), launch=Items(1))
 
 
 def test_xxh32_bytes_matches_the_sanity_table_for_lengths_0_to_33_on_every_device() -> None:
@@ -408,9 +402,10 @@ def test_xxh32_bytes_matches_the_sanity_table_for_lengths_0_to_33_on_every_devic
     seed = np.array([s for _, s, _ in rows], np.uint32)
     want = np.array([value for _, _, value in rows], np.uint32)
     for device in krn.devices():
-        out = np.zeros(len(rows), np.uint32)
-        xxh32_range_each[device](data, start, stop, seed, out, launch=Items(len(rows)))
-        assert np.array_equal(out, want), ("xxh32_bytes sanity", device)
+        with device:
+            out = np.zeros(len(rows), np.uint32)
+            xxh_range_each(data, start, stop, seed, out, launch=Items(len(rows)))
+            assert np.array_equal(out, want), ("xxh32_bytes sanity", device)
 
 
 def test_xxh32_bytes_matches_the_reference_at_offsets_0_to_3_on_every_device() -> None:
@@ -423,9 +418,10 @@ def test_xxh32_bytes_matches_the_reference_at_offsets_0_to_3_on_every_device() -
     seed_array = np.array([s for _, _, s in rows], np.uint32)
     want = np.array([ref_xxh32(data[at : at + n].tobytes(), seed) for at, n, seed in rows], np.uint32)
     for device in krn.devices():
-        out = np.zeros(len(rows), np.uint32)
-        xxh32_range_each[device](data, start, stop, seed_array, out, launch=Items(len(rows)))
-        assert np.array_equal(out, want), ("xxh32_bytes offsets", device)
+        with device:
+            out = np.zeros(len(rows), np.uint32)
+            xxh_range_each(data, start, stop, seed_array, out, launch=Items(len(rows)))
+            assert np.array_equal(out, want), ("xxh32_bytes offsets", device)
 
 
 def test_murmur3_32_bytes_matches_the_reference_at_offsets_0_to_3_on_every_device() -> None:
@@ -438,9 +434,10 @@ def test_murmur3_32_bytes_matches_the_reference_at_offsets_0_to_3_on_every_devic
     seed_array = np.array([s for _, _, s in rows], np.uint32)
     want = np.array([ref_murmur3_32(data[at : at + n].tobytes(), seed) for at, n, seed in rows], np.uint32)
     for device in krn.devices():
-        out = np.zeros(len(rows), np.uint32)
-        murmur3_range_each[device](data, start, stop, seed_array, out, launch=Items(len(rows)))
-        assert np.array_equal(out, want), ("murmur3_32_bytes offsets", device)
+        with device:
+            out = np.zeros(len(rows), np.uint32)
+            murmur3_range_each(data, start, stop, seed_array, out, launch=Items(len(rows)))
+            assert np.array_equal(out, want), ("murmur3_32_bytes offsets", device)
 
 
 def test_murmur3_32_bytes_matches_the_published_vectors_on_every_device() -> None:
@@ -459,6 +456,7 @@ def test_murmur3_32_bytes_matches_the_published_vectors_on_every_device() -> Non
     seed = np.array([s for _, s, _ in vectors], np.uint32)
     want = np.array([value for _, _, value in vectors], np.uint32)
     for device in krn.devices():
-        out = np.zeros(len(vectors), np.uint32)
-        murmur3_range_each[device](data, start, stop, seed, out, launch=Items(len(vectors)))
-        assert np.array_equal(out, want), ("murmur3_32_bytes published", device, out.tolist())
+        with device:
+            out = np.zeros(len(vectors), np.uint32)
+            murmur3_range_each(data, start, stop, seed, out, launch=Items(len(vectors)))
+            assert np.array_equal(out, want), ("murmur3_32_bytes published", device, out.tolist())

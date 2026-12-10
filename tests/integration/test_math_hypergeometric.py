@@ -11,12 +11,13 @@ from krn.profile import error_report
 def launched(device, kernel_fn, name: str, *arrays: np.ndarray) -> bool:
     """Launch over the first array. True when it ran; False when the target refuses `name` by name, which is checked to
     name the feature and its way out. No numeric result is claimed for a refused name."""
-    try:
-        kernel_fn[device](*arrays, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return False
-    return True
+    with device:
+        try:
+            kernel_fn(*arrays, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return False
+        return True
 
 
 def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float) -> None:
@@ -27,25 +28,25 @@ def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float) ->
 
 @kernel
 def hyp0f1_each(b: Vector[T.f32], z: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(b.shape[0]):
+    for i in items(b):
         out[i] = math.hyp0f1(b[i], z[i])
 
 
 @kernel
 def hyp1f1_each(a: Vector[T.f32], b: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.hyp1f1(a[i], b[i], x[i])
 
 
 @kernel
 def hyp2f1_each(a: Vector[T.f32], b: Vector[T.f32], c: Vector[T.f32], z: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.hyp2f1(a[i], b[i], c[i], z[i])
 
 
 @kernel
 def hyperu_each(a: Vector[T.f32], b: Vector[T.f32], z: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.hyperu(a[i], b[i], z[i])
 
 

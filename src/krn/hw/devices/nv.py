@@ -1,5 +1,5 @@
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import cached_property, partial
 from typing import TYPE_CHECKING
@@ -28,6 +28,7 @@ except ImportError:
     NvmlError = RuntimeError
 
 from ...errors import ProbeError
+from ...facts.targets import Feature
 from ..enums import Vendor
 from ..libraries import Libraries
 from ..peaks import PeakRates, bandwidth, positive
@@ -45,6 +46,10 @@ from .base import (
     canonical_pci,
 )
 
+_KILO = 1000
+# GB10 reports its memory's transfer rate as the clock (8533 MHz, Thor 4266 for the same LPDDR5X).
+_TRANSFERS_PER_CLOCK: Mapping[str, int] = {"sm_121a": 1}
+
 
 def _optional[T](read: Callable[[], T]) -> T | None:
     try:
@@ -58,7 +63,7 @@ def _power(index: int, limit: bool) -> float | None:
         return None
     handle = nvml.device_get_handle_by_index_v2(index)
     value = nvml.device_get_power_management_limit(handle) if limit else nvml.device_get_power_usage(handle)
-    return value / 1000
+    return value / _KILO
 
 
 def _cuda_count() -> int:
@@ -82,15 +87,15 @@ def _cuda_count() -> int:
     return count
 
 
-def _visible(device_type: type[CoreDevice], count: int) -> dict[str, tuple[int, CoreDevice]]:
-    """CUDA devices by PCI bus id with their ordinal; an ordinal the runtime cannot open counts as hidden."""
-    devices = {}
+def _visible(device_type: type[CoreDevice], count: int) -> dict[str, list[tuple[int, CoreDevice]]]:
+    """Visible CUDA ordinals by PCI bus. Multiple MIG instances can share one physical bus address."""
+    devices: dict[str, list[tuple[int, CoreDevice]]] = {}
     for ordinal in range(count):
         try:
             device = device_type(ordinal)
         except RuntimeError, ValueError:
             continue
-        devices[canonical_pci(device.pci_bus_id)] = (ordinal, device)
+        devices.setdefault(canonical_pci(device.pci_bus_id), []).append((ordinal, device))
     return devices
 
 
@@ -178,19 +183,26 @@ def _nvlinks(device: ManagementDevice) -> tuple[NVLink, ...] | None:
     )
 
 
+def _capacity(management: ManagementDevice, compute: CoreDevice | None) -> int | None:
+    """CUDA's allocatable capacity for a visible ordinal, or NVML's physical capacity for a hidden card."""
+    if compute is None:
+        return _optional(lambda: management.memory_info.total)
+    if driver is None:
+        return None
+    status, total = driver.cuDeviceTotalMem(compute.device_id)
+    return total if status == driver.CUresult.CUDA_SUCCESS else None
+
+
 def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevice] | None) -> NVAdapter:
-    """A physical device; CUDA facts exist only while the CUDA runtime exposes the device to this process."""
+    """One visible CUDA device or MIG instance, or the inventory record for a hidden physical GPU."""
     ordinal, compute = (None, None) if cuda is None else cuda
     coherent = None
     architecture, limits, peak, integrated = None, DeviceLimits(), PeakRates(), None
-    managed, concurrent_managed, system_access, host_atomics = None, None, None, None
+    memory = DeviceMemory(total=_capacity(management, compute))
+    features: dict[Feature, bool] = {}
     if compute is not None:
         props = compute.properties
         integrated = props.integrated
-        managed = getattr(props, "managed_memory", None)
-        concurrent_managed = getattr(props, "concurrent_managed_access", None)
-        system_access = getattr(props, "pageable_memory_access", None)
-        host_atomics = getattr(props, "host_native_atomic_supported", None)
         major, minor = compute.compute_capability
         capability = major * 10 + minor
         architecture = f"sm_{capability}{'a' if capability >= 90 else ''}"
@@ -200,25 +212,50 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
             max_threads_per_block=props.max_threads_per_block,
             max_grid=(props.max_grid_dim_x, props.max_grid_dim_y, props.max_grid_dim_z),
             shared_memory_per_block=props.max_shared_memory_per_block,
+            shared_memory_per_block_optin=getattr(props, "max_shared_memory_per_block_optin", None),
+            shared_memory_per_multiprocessor=getattr(props, "max_shared_memory_per_multiprocessor", None),
+            max_threads_per_multiprocessor=getattr(props, "max_threads_per_multiprocessor", None),
+            l2_bytes=getattr(props, "l2_cache_size", None),
             registers_per_block=props.max_registers_per_block,
-            max_clock_mhz=props.clock_rate / 1000,
+            max_clock_mhz=props.clock_rate / _KILO,
+            registers_per_multiprocessor=getattr(props, "max_registers_per_multiprocessor", None),
+            max_blocks_per_multiprocessor=getattr(props, "max_blocks_per_multiprocessor", None),
+            constant_memory=getattr(props, "total_constant_memory", None),
         )
-        peak = bandwidth(
-            positive(lambda props=props: getattr(props, "memory_clock_rate", None)),
-            positive(lambda props=props: getattr(props, "global_memory_bus_width", None)),
-        )
+        memory_khz = positive(lambda props=props: getattr(props, "memory_clock_rate", None))
+        bus_bits = positive(lambda props=props: getattr(props, "global_memory_bus_width", None))
+        peak = bandwidth(memory_khz, bus_bits, _TRANSFERS_PER_CLOCK.get(architecture, 2))
+        features = {
+            feature: bool(answer)
+            for feature, name in ((Feature.CLUSTERS, "cluster_launch"), (Feature.GRID_SYNC, "cooperative_launch"))
+            if (answer := getattr(props, name, None)) is not None
+        }
         host_tables = getattr(props, "pageable_memory_access_uses_host_page_tables", None)
         direct_access = getattr(props, "direct_managed_mem_access_from_host", None)
+        memory = replace(
+            memory,
+            managed=getattr(props, "managed_memory", None),
+            concurrent_managed=getattr(props, "concurrent_managed_access", None),
+            system_access=getattr(props, "pageable_memory_access", None),
+            host_page_tables=host_tables,
+            direct_managed_access_from_host=direct_access,
+            host_atomics=getattr(props, "host_native_atomic_supported", None),
+            bus_width_bits=None if bus_bits is None else int(bus_bits),
+            clock_mhz=None if memory_khz is None else memory_khz / _KILO,
+            ecc=getattr(props, "ecc_enabled", None),
+        )
         if host_tables is not None and direct_access is not None:
             if host_tables and direct_access:
                 coherent = True
             elif not integrated:
                 coherent = False
+    name = management.name if compute is None else compute.name
+    uuid = f"MIG-{compute.uuid}" if compute is not None and " MIG " in name else management.uuid
     return NVAdapter(
         vendor=Vendor.NV,
         index=index,
-        name=management.name,
-        uuid=management.uuid,
+        name=name,
+        uuid=uuid,
         pci_bus_id=management.pci_bus_id,
         visible=compute is not None,
         ordinal=ordinal,
@@ -227,14 +264,9 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
         limit_facts=limits,
         peak_facts=peak,
         coherence_facts=coherent,
-        integrated=None if integrated is None else bool(integrated),
-        memory_facts=DeviceMemory(
-            total=_optional(lambda device=management: device.memory_info.total),
-            managed=managed,
-            concurrent_managed=concurrent_managed,
-            system_access=system_access,
-            host_atomics=host_atomics,
-        ),
+        feature_facts=features,
+        integrated=integrated,
+        memory_facts=memory,
         pci=PCILink(
             generation=management.pci_info.max_link_generation,
             width=management.pci_info.max_link_width,
@@ -248,7 +280,7 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
 
 
 class NVAdapter(ReadingAdapter):
-    """One physical NVIDIA device, independent of CUDA visibility order."""
+    """A CUDA execution device with its visible capacity. NVML sensors describe its physical card."""
 
     @cached_property
     def coherent(self) -> bool | None:
@@ -274,6 +306,7 @@ class NVProbe(Probe[NVAdapter]):
         visible = _visible(core.Device, _cuda_count())
         managed = [system.Device(index=index) for index in range(count)]
         return tuple(
-            _device(index, management, visible.get(canonical_pci(management.pci_bus_id)))
+            _device(index, management, cuda)
             for index, management in enumerate(managed)
+            for cuda in visible.get(canonical_pci(management.pci_bus_id)) or (None,)
         )

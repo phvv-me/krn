@@ -22,7 +22,7 @@ sources named below; what it could not open is marked *unread*) and the order to
 
 ### Built on 2026-11-29
 
-- **The IL after every step** (`_internals/il/steps.py`, `KRN_DEBUG_KEEP=steps`). Each step that changed the kernel
+- **The IL after every step** (`_internals/il/steps.py`, `krn.configure(**{"debug.keep": frozenset({"steps"})})`). Each step that changed the kernel
   writes `NN-<step>.il` under `<dump dir>/<kernel>.steps/`, and `steps.txt` lists every step with its milliseconds,
   whether it changed the kernel, and the refusal that ended the pipeline. Two files diff to one pass's work. First
   use: a kernel with a `float` parameter failed in the verifier on every device; `00-bridge.il` showed the parameter
@@ -76,6 +76,80 @@ compiler, cuTile, CuTe DSL, Mojo, Halide, Tiramisu.
 It can be deleted when no kernel of the leaderboard, the tests and the examples falls back to it. The count comes
 from the step dump (`grep -l '^refused' <dump>/*/steps.txt`), grouped by the refusal's text; each group is one piece
 of IL work. The numbers of the first count are in the State section of the roadmap's front page.
+
+### The IL's generality {#il-generality}
+
+Asked by the owner on 2026-12-09: "We need to measure to find the answer. Do you think we need to redesign krn to
+allow for more flexibility and generality in its IL?"
+
+Measured that day:
+- **What the IL refuses.** The 16 runnable examples in `examples/planned` on the M4 Pro:
+  - 13 are refused by a form the IL cannot state: exception regions 3, collectives over a run-time subset of lanes 3,
+    elements below a byte (no pointer of their own) 2, user block templates 2, and a name rebound to a tile of
+    another shape 1;
+  - 2 attention examples run and are wrong (leaderboard-bugs.md);
+  - 2 now run.
+- **What the closed vocabularies leave out:**
+  - `Space` has global, shared, local and constant, and no tensor memory or cluster-shared memory;
+  - `Level` has grid, block, group, elements and serial, and no warp roles or cluster;
+  - `TileLayout` has cyclic, blocked and fragment, and no swizzle;
+  - asynchronous work exists only as NVIDIA operations of the legal stage (`NVCpAsync`, `NVMbarrier*`,
+    `NVBulkLoad`) and as lowered nodes capture builds (`HeldLoad`, `RingRead`, `CopyIssue`), so a schedule is
+    decided in capture, the tiles pass and the printer.
+- **The open items of features-behind.md** that need a new IL form rather than pass work: 13, 43, 48, 49, 55, 56, 57
+  and 58.
+- **The tensor memory probes** (docs/tmem-study.md): moving one statement past a product's wait doubled the time of
+  a hand-placed attention, so the order a writer chose must not decide a tile's live range.
+
+The direction proposed, which waits for the owner: open the vocabulary, keep the IL.
+1. Asynchronous values in the portable stage: a copy, a product or an arrival returns a token that a wait consumes,
+   and one scheduling pass decides stages, barriers and live ranges.
+2. Memory places and tile distributions as data that `krn.hw` declares for each device, not enums.
+3. Elements below a byte with packed pointers.
+4. Masked groups, then regions (exceptions, templates).
+
+The values, regions, stages, verifier and step dumps stay.
+
+Begun on 2026-12-09, after the owner's "Let's work deeply in making the IL more flexible and trying on the multiple
+different systems if we can":
+- [~] **Item 4, masked groups.** `Shuffle` and a group `Barrier` take an optional run-time `mask`, the lanes of a tile
+  of a cooperative group narrower than the warp; the bridge passes it instead of refusing (`_members`), the verifier
+  checks it is an integer, NVIDIA's `shfl.sync` and `bar.warp.sync` take it, and Metal's simdgroup barrier, which
+  waits for all 32 lanes, refuses it by name as `warp.sync`. Examples 430, 440 and 450 pass on the M4 Pro, the RTX
+  4090, the RTX 5080, the GB10 and the Thor. Regions (exceptions, templates) are not begun.
+- [~] **Item 3, elements below a byte.** A `Load` through a pointer to packed elements (`Dtype.sub_byte`) yields one
+  element as its `widened` type, and the shared printer (`Access.load_packed`) reads it as a byte, a shift and a mask,
+  for NVIDIA, Apple and the host at once. Examples 196 and 197 pass on the same five devices and the CPU. Stores,
+  tiles and atomics of packed elements stay refused by name; `nvvm/memory.py` still keeps the old printer's copy of
+  the reader.
+- [ ] **Item 5, memory order.** `Atomic` has a scope and no order, so no acquire, release or fence can be stated, and a
+  single-pass scan with look-back across blocks cannot be written; `scan_chunk_folds` scans an array in several
+  launches.
+
+**The lost cells by the construct the leader uses** (the GH200 GPU, boards 10 to 19 against board 9's competitors,
+`tests/hardware/board_share.py`: 1,451 of 1,626 cells held, 89.2%; 175 lost). The constructs come from reading each
+leader's code and krn's; which of them causes each gap is not measured yet:
+
+| Family | Lost | Leader | What the leader uses that krn's IL cannot state | Item |
+| --- | --- | --- | --- | --- |
+| Pipelines and attention: M1_async_copy_pipeline 21, flash_decode 13, flash_prefill 11, projected prefill 19 | 64 | Triton, FlashAttention | cp.async or TMA rings into asynchronous warpgroup products, 64 to 128-row tiles; krn reads ahead in registers and multiplies 16 by 16 tiles (`lib/attention.py`), M1 in 8 by 8 | 1, 2 |
+| Row reductions: log_softmax 11, softmax 8, l1 and l2 norm 6, group and instance norm 4, N3 2 | 31 | torch | not read yet | ? |
+| Convolution and pooling: pooling 1-D to 3-D 13, convolutions 23 | 36 | torch, cuDNN, Triton | not read yet | ? |
+| Scans across blocks: GM_02 7, L1_093 5, cumprod 3, cumsum 6 | 21 | torch (CUB), Triton | one pass with look-back across blocks, which needs acquire and release | 5 |
+| Products: batched 7, f64 4, 2:4 sparse 2, four others | 17 | nvmath, torch | the f64 and sparse matrix instructions (DMMA, `mma.sp` with its metadata operand) | 2 |
+| Others: H2_crc32 3, C2_block_handoff 2, GM_07_transpose 1 | 6 | torch | not read yet | ? |
+
+The first family measured, M1_async_copy_pipeline (`tests/hardware/m1_tile_step.py`, bfloat16 rows of 1,024 columns,
+the M4 Pro, 2026-12-09). On the GH200 krn reads 305 GB/s at a million rows, Triton 3.4 TB/s, torch 390 GB/s. On the
+M4 Pro krn's 8 by 8 step reads 12 GB/s and a 128-column step in registers 18 GB/s, so the tile shape is not the cause.
+The planned and legal IL of both (`debug.keep` steps) hold no barrier in the loop, and every element is a guarded
+scalar two-byte load: the tiles pass distributes the tile cyclically (lane l holds l, l + 128, ...), so a lane's
+elements are never adjacent, and `in_registers` checks each element where `vector_store` checks the tile once and moves
+runs of consecutive elements as one access. The loop is also marked `pipelined, stages = 0, fit = false`. A kernel
+cannot ask for another layout (`relayout` is refused as a planned-stage decision). The construct this needs is item 2's:
+a distribution that is data, here cyclic over runs of `w` consecutive elements, which a register-kept load reads with one
+vector access and one check per tile. It changes the positions every consumer of a tile reads, so it lands with the
+device suite on each card. The asynchronous copy (item 1) comes after it, measured the same way.
 
 ### Not to copy
 

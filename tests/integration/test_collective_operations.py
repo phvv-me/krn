@@ -78,14 +78,17 @@ def test_a_collective_under_a_thread_dependent_branch_is_refused_at_capture_by_n
 ) -> None:
     x = _values(31)
     for device in krn.devices():
-        if device.target.warp_size == 1 and name.startswith("warp."):
-            refused_on_one_lane(device, name, kernel_fn, x, np.zeros(FULL, np.uint32), launch=Blocks(1, threads=FULL))
-            continue
-        if not shuffles(device):
-            refused_by_name(device, name, kernel_fn, x, np.zeros(FULL, np.uint32), launch=Blocks(1, threads=FULL))
-            continue
-        with pytest.raises(CaptureError, match=rf"`{re.escape(name)}` joins a barrier or a collective"):
-            kernel_fn[device](x, np.zeros(FULL, np.uint32), launch=Blocks(1, threads=FULL))
+        with device:
+            if device.target.warp_size == 1 and name.startswith("warp."):
+                refused_on_one_lane(
+                    device, name, kernel_fn, x, np.zeros(FULL, np.uint32), launch=Blocks(1, threads=FULL)
+                )
+                continue
+            if not shuffles(device):
+                refused_by_name(device, name, kernel_fn, x, np.zeros(FULL, np.uint32), launch=Blocks(1, threads=FULL))
+                continue
+            with pytest.raises(CaptureError, match=rf"`{re.escape(name)}` joins a barrier or a collective"):
+                kernel_fn(x, np.zeros(FULL, np.uint32), launch=Blocks(1, threads=FULL))
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -94,44 +97,48 @@ def test_warp_sum_under_a_branch_a_whole_warp_takes_is_exact_for_u32_on_every_de
 ) -> None:
     values = _values(37)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros(FULL, np.uint32)
-        if device.target.warp_size == 1:
-            refused_on_one_lane(device, "warp.sum", sum_under_warp_branch, values, out, launch=Blocks(1, threads=FULL))
-            continue
-        if not shuffles(device):
-            refused_by_name(device, "warp.sum", sum_under_warp_branch, values, out, launch=Blocks(1, threads=FULL))
-            continue
-        sum_under_warp_branch[device](values, out, launch=Blocks(1, threads=FULL))
-        width = device.target.warp_size
-        expected = _warp_totals(values, np.uint32, width)
-        assert np.array_equal(out[:width], expected[:width]), (device, out[:4])
-        assert not out[width:].any(), (device, out[width : width + 4])
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros(FULL, np.uint32)
+            if device.target.warp_size == 1:
+                refused_on_one_lane(
+                    device, "warp.sum", sum_under_warp_branch, values, out, launch=Blocks(1, threads=FULL)
+                )
+                continue
+            if not shuffles(device):
+                refused_by_name(device, "warp.sum", sum_under_warp_branch, values, out, launch=Blocks(1, threads=FULL))
+                continue
+            sum_under_warp_branch(values, out, launch=Blocks(1, threads=FULL))
+            width = device.target.warp_size
+            expected = _warp_totals(values, np.uint32, width)
+            assert np.array_equal(out[:width], expected[:width]), (device, out[:4])
+            assert not out[width:].any(), (device, out[width : width + 4])
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
 def test_warp_exclusive_sum_is_exact_for_u32_on_every_device(request: pytest.FixtureRequest) -> None:
     values = _values(41)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros(FULL, np.uint32)
-        if device.target.warp_size == 1:
-            refused_on_one_lane(
-                device, "warp.exclusive_sum", exclusive_sum_u32, values, out, launch=Blocks(1, threads=FULL)
-            )
-            continue
-        if not shuffles(device):
-            refused_by_name(
-                device, "warp.exclusive_sum", exclusive_sum_u32, values, out, launch=Blocks(1, threads=FULL)
-            )
-            continue
-        exclusive_sum_u32[device](values, out, launch=Blocks(1, threads=FULL))
-        width = device.target.warp_size
-        expected = np.zeros(FULL, np.uint32)
-        for start in range(0, FULL, width):
-            segment = values[start : start + width]
-            expected[start + 1 : start + width] = np.cumsum(segment[:-1], dtype=np.uint32)
-        assert np.array_equal(out, expected), (device, out[:4], expected[:4])
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros(FULL, np.uint32)
+            if device.target.warp_size == 1:
+                refused_on_one_lane(
+                    device, "warp.exclusive_sum", exclusive_sum_u32, values, out, launch=Blocks(1, threads=FULL)
+                )
+                continue
+            if not shuffles(device):
+                refused_by_name(
+                    device, "warp.exclusive_sum", exclusive_sum_u32, values, out, launch=Blocks(1, threads=FULL)
+                )
+                continue
+            exclusive_sum_u32(values, out, launch=Blocks(1, threads=FULL))
+            width = device.target.warp_size
+            expected = np.zeros(FULL, np.uint32)
+            for start in range(0, FULL, width):
+                segment = values[start : start + width]
+                expected[start + 1 : start + width] = np.cumsum(segment[:-1], dtype=np.uint32)
+            assert np.array_equal(out, expected), (device, out[:4], expected[:4])
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
@@ -139,10 +146,11 @@ def test_block_sum_is_exact_for_u32_in_every_thread_on_every_device(request: pyt
     values = _values(43)
     expected = np.full(FULL, values.sum(dtype=np.uint32), np.uint32)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        out = np.zeros(FULL, np.uint32)
-        if not shuffles(device):
-            refused_by_name(device, "block.sum", block_sum_u32, values, out, launch=Blocks(1, threads=FULL))
-            continue
-        block_sum_u32[device](values, out, launch=Blocks(1, threads=FULL))
-        assert np.array_equal(out, expected), (device, out[:4], expected[:4])
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            out = np.zeros(FULL, np.uint32)
+            if not shuffles(device):
+                refused_by_name(device, "block.sum", block_sum_u32, values, out, launch=Blocks(1, threads=FULL))
+                continue
+            block_sum_u32(values, out, launch=Blocks(1, threads=FULL))
+            assert np.array_equal(out, expected), (device, out[:4], expected[:4])

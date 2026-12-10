@@ -1,0 +1,17 @@
+# Board 13 on Miyabi-G: Grace's rows alone (`--bench-places neon`) on the stack through whole-team, for the parts of
+# board 10's plan where Grace lost cells whose leader takes 10 us to 10 ms, most first (E_functions twice, since it
+# needs more than one half hour). The project may queue 64 jobs, so the other parts wait. One job a line: the label,
+# the exports, then the pytest selection; tests/hardware/board_batch.py writes the batch.
+0		tests/bench/E_functions --bench-places neon
+119		tests/bench/L1_loss --bench-places neon
+122	MB_JOB_MEMORY_BYTES=51539607552	tests/bench/L1_matmul -k "(L1_006_matmul_large_k) or (L1_007_matmul_small_k)" --bench-places neon
+129		tests/bench/L1_reduction tests/bench/L1_scan tests/bench/M1_async_copy_pipeline --bench-places neon
+7		tests/bench/GM_05_reduction tests/bench/GM_06_conv1d tests/bench/GM_07_transpose tests/bench/H1_hash_murmur3_xxh32 tests/bench/H2_hash --bench-places neon
+127		tests/bench/L1_normalization --bench-places neon
+9		tests/bench/L1_040_layernorm tests/bench/L1_047_sum_over_a_dimension --bench-places neon
+100		tests/bench/L1_016_matmul_with_transposed_a tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_026_gelu tests/bench/L1_086_conv_depthwise_separable2d --bench-places neon
+101		tests/bench/L1_087_conv_pointwise2d tests/bench/L1_088_mingpt_new_gelu tests/bench/L1_089_cumsum tests/bench/L1_097_scaled_dot_product_attention --bench-places neon
+6		tests/bench/G2_graph_replay_streams tests/bench/GM_01_vector_add tests/bench/GM_02_prefix_sum tests/bench/GM_03_histogram tests/bench/GM_04_grayscale --bench-places neon
+8		tests/bench/L1_001_square_matmul --bench-places neon
+1		tests/bench/L1_activations --bench-places neon
+0-again		tests/bench/E_functions --bench-places neon

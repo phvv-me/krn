@@ -13,13 +13,13 @@ from krn.types import fp
 
 @kernel
 def remainder_each[F: fp](x: Vector[F], y: Vector[F], out: Vector[F]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.remainder(x[i], y[i])
 
 
 @kernel
 def remquo_each[F: fp](x: Vector[F], y: Vector[F], out: Vector[F], quo: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         step = math.remquo(x[i], y[i])
         out[i] = step[0]
         quo[i] = step[1]
@@ -79,36 +79,39 @@ def assert_bits_equal(actual: np.ndarray, expected: np.ndarray, label: str) -> N
 def test_remainder_matches_the_ieee_remainder_on_every_device() -> None:
     rng = np.random.default_rng(801)
     for device in krn.devices():
-        for dtype in dtypes(device):
-            x, y = samples(rng, dtype)
-            want = np.array(
-                [remainder_reference(float(a), float(b)) for a, b in zip(x, y, strict=True)], np.float64
-            ).astype(dtype)
-            out = np.zeros_like(x)
-            remainder_each[device](x, y, out, launch=Items(x.size))
-            assert_bits_equal(out, want, f"remainder {dtype.__name__}")
+        with device:
+            for dtype in dtypes(device):
+                x, y = samples(rng, dtype)
+                want = np.array(
+                    [remainder_reference(float(a), float(b)) for a, b in zip(x, y, strict=True)], np.float64
+                ).astype(dtype)
+                out = np.zeros_like(x)
+                remainder_each(x, y, out, launch=Items(x.size))
+                assert_bits_equal(out, want, f"remainder {dtype.__name__}")
 
 
 def test_remquo_matches_the_rounded_quotient_on_every_device() -> None:
     rng = np.random.default_rng(802)
     for device in krn.devices():
-        for dtype in dtypes(device):
-            x, y = samples(rng, dtype)
-            want_r = np.array(
-                [remainder_reference(float(a), float(b)) for a, b in zip(x, y, strict=True)], np.float64
-            ).astype(dtype)
-            want_q = np.array([quotient_reference(float(a), float(b)) for a, b in zip(x, y, strict=True)], np.int32)
-            out = np.zeros_like(x)
-            quo = np.zeros(x.size, np.int32)
-            remquo_each[device](x, y, out, quo, launch=Items(x.size))
-            assert_bits_equal(out, want_r, f"remquo remainder {dtype.__name__}")
-            assert np.array_equal(quo, want_q), ("remquo quotient", dtype.__name__, device)
+        with device:
+            for dtype in dtypes(device):
+                x, y = samples(rng, dtype)
+                want_r = np.array(
+                    [remainder_reference(float(a), float(b)) for a, b in zip(x, y, strict=True)], np.float64
+                ).astype(dtype)
+                want_q = np.array([quotient_reference(float(a), float(b)) for a, b in zip(x, y, strict=True)], np.int32)
+                out = np.zeros_like(x)
+                quo = np.zeros(x.size, np.int32)
+                remquo_each(x, y, out, quo, launch=Items(x.size))
+                assert_bits_equal(out, want_r, f"remquo remainder {dtype.__name__}")
+                assert np.array_equal(quo, want_q), ("remquo quotient", dtype.__name__, device)
 
 
 def test_float64_is_refused_by_name_where_the_target_lacks_it() -> None:
     for device in krn.devices():
-        if Feature.FLOAT64 in device.target.features:
-            continue
-        with pytest.raises(TargetError) as refused:
-            remainder_each[device](np.full(4, 0.5, np.float64), np.full(4, 0.5, np.float64), np.zeros(4, np.float64))
-        assert "f64" in str(refused.value) and "Instead:" in str(refused.value), str(refused.value)
+        with device:
+            if Feature.FLOAT64 in device.target.features:
+                continue
+            with pytest.raises(TargetError) as refused:
+                remainder_each(np.full(4, 0.5, np.float64), np.full(4, 0.5, np.float64), np.zeros(4, np.float64))
+            assert "f64" in str(refused.value) and "Instead:" in str(refused.value), str(refused.value)

@@ -40,8 +40,8 @@ def above_half(v: T.f32) -> T.u1:
 
 
 @kernel
-def apply_to_each(f: Kernel[[T.f32], T.f32], x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def apply_to_each(f: Kernel[[T.f32], T.f32], x, out) -> None:
+    for i in items(x):
         out[i] = f(x[i])
 
 
@@ -62,19 +62,20 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = np.array([0.25, 1.5, -2.0, 3.0], np.float32)
-    out = np.zeros(4, np.float32)
-    apply_to_each[device](square, x, out)
-    np.testing.assert_array_equal(out, x * x)
-    log.info("%s a well-typed kernel fills the slot: %s", level, out.tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = np.array([0.25, 1.5, -2.0, 3.0], np.float32)
+        out = np.zeros(4, np.float32)
+        apply_to_each(square, x, out)
+        np.testing.assert_array_equal(out, x * x)
+        log.info("%s a well-typed kernel fills the slot: %s", level, out.tolist())
 
-    refused(
-        level,
-        "a four-argument kernel",
-        "`f` is missing b, c, d",
-        lambda: apply_to_each[device](four_inputs, x, np.zeros(4, np.float32)),
-    )
+        refused(
+            level,
+            "a four-argument kernel",
+            "`f` is missing b, c, d",
+            lambda: apply_to_each(four_inputs, x, np.zeros(4, np.float32)),
+        )
 
 
 if __name__ == "__main__":

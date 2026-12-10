@@ -31,19 +31,19 @@ log = logging.getLogger("156_language_forward_references_and_type_aliases")
 
 @kernel
 def forward_alias(x: Vector[Elt], out: Vector[Elt]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] + 1
 
 
 @kernel
 def undefined_annotation(x: Vector[Nope], out: Vector[T.f32]) -> None:  # noqa: F821 - deliberately undefined
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = 0.0
 
 
 @kernel
 def string_annotation(x: Vector[Missing], out: Vector[T.f32]) -> None:  # noqa: F821 - deliberately undefined
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = 0.0
 
 
@@ -67,23 +67,24 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = krn.tensor(np.array([1, 2, 3], np.float32), device=device)
-    out = krn.zeros(3, dtype=T.f32, device=device)
-    forward_alias[device](x, out)
-    np.testing.assert_array_equal(out.numpy(), np.array([2, 3, 4], np.float32))
-    log.info("%s the alias defined after the kernel resolves: %s", level, out.numpy().tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = krn.tensor(np.array([1, 2, 3], np.float32))
+        out = krn.zeros(3, dtype=T.f32)
+        forward_alias(x, out)
+        np.testing.assert_array_equal(out.numpy(), np.array([2, 3, 4], np.float32))
+        log.info("%s the alias defined after the kernel resolves: %s", level, out.numpy().tolist())
 
-    refused(
-        f"{level} an undefined name",
-        "Nope",
-        lambda: undefined_annotation[device](x, krn.zeros(3, dtype=T.f32, device=device)),
-    )
-    refused(
-        f"{level} a string annotation naming an undefined name",
-        "Missing",
-        lambda: string_annotation[device](x, krn.zeros(3, dtype=T.f32, device=device)),
-    )
+        refused(
+            f"{level} an undefined name",
+            "Nope",
+            lambda: undefined_annotation(x, krn.zeros(3, dtype=T.f32, device=device)),
+        )
+        refused(
+            f"{level} a string annotation naming an undefined name",
+            "Missing",
+            lambda: string_annotation(x, krn.zeros(3, dtype=T.f32, device=device)),
+        )
 
 
 if __name__ == "__main__":

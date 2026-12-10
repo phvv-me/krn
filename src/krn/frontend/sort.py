@@ -8,7 +8,6 @@ from .groups import block, thread
 from .iteration import items
 from .kernel import kernel
 from .memory import Vector
-from .records import Const
 from .scopes import shared_array
 
 if TYPE_CHECKING:
@@ -18,7 +17,7 @@ BLOCK = 1024
 
 
 @kernel
-def bitonic_order(keys: Vector[u32], sorted_keys: Vector[u32], order: Vector[u32], descending: Const[int]) -> None:
+def bitonic_order(keys: Vector[u32], sorted_keys: Vector[u32], order: Vector[u32], descending: int) -> None:
     """The keys of one block in order, and the index each came from. `keys` holds at most BLOCK elements."""
     t = thread.index().x
     n = keys.shape[0]
@@ -63,14 +62,14 @@ def bitonic_order(keys: Vector[u32], sorted_keys: Vector[u32], order: Vector[u32
 @kernel
 def signed_keys(values: Vector[i32], keys: Vector[u32]) -> None:
     """The unsigned key of each i32: its bits with the sign bit flipped, so the unsigned order is the signed order."""
-    for i in items(values.shape[0]):
+    for i in items(values):
         keys[i] = u32(values[i]) ^ 0x80000000
 
 
 @kernel
-def load_row(source: Vector[u32], keys: Vector[u32], indices: Vector[u32], length: u32, descending: Const[int]) -> None:
+def load_row(source: Vector[u32], keys: Vector[u32], indices: Vector[u32], length: u32, descending: int) -> None:
     """The network's input: the row's keys (complemented for a descending sort) and their indices, then padding."""
-    for i in items(keys.shape[0]):
+    for i in items(keys):
         t = u32(i)
         key = 0xFFFFFFFF
         if t < length:
@@ -85,7 +84,7 @@ def load_row(source: Vector[u32], keys: Vector[u32], indices: Vector[u32], lengt
 def compare_exchange(keys: Vector[u32], indices: Vector[u32], distance: u32, size: u32) -> None:
     """One step of the network over the padded row: each pair t and t ^ distance, t the lower, is put in order by key
     and then by index, ascending where bit `size` of t is clear and descending where it is set."""
-    for i in items(keys.shape[0]):
+    for i in items(keys):
         t = u32(i)
         partner = t ^ distance
         if partner > t:
@@ -105,30 +104,31 @@ def compare_exchange(keys: Vector[u32], indices: Vector[u32], distance: u32, siz
 
 @kernel
 def gather_row(keys: Vector[u32], order: Vector[u32], sorted_keys: Vector[u32]) -> None:
-    for i in items(order.shape[0]):
+    for i in items(order):
         sorted_keys[i] = keys[order[i]]
 
 
 def sort_row(device: Device, keys: np.ndarray, *, descending: bool) -> tuple[np.ndarray, np.ndarray]:
     """The order that sorts a row of u32 keys stably by value, and the keys in that order, on `device`."""
-    n = keys.size
-    if n <= BLOCK:
-        order = np.zeros(n, np.uint32)
+    with device:
+        n = keys.size
+        if n <= BLOCK:
+            order = np.zeros(n, np.uint32)
+            sorted_keys = np.zeros(n, np.uint32)
+            bitonic_order(keys, sorted_keys, order, int(descending), launch=Blocks(1, threads=BLOCK))
+            return order, sorted_keys
+        padded = 1 << (n - 1).bit_length()
+        work_keys = np.zeros(padded, np.uint32)
+        work_indices = np.zeros(padded, np.uint32)
+        load_row(keys, work_keys, work_indices, n, int(descending), launch=Items(padded))
+        size = 2
+        while size <= padded:
+            distance = size // 2
+            while distance:
+                compare_exchange(work_keys, work_indices, distance, size, launch=Items(padded))
+                distance //= 2
+            size *= 2
+        order = work_indices[:n].copy()
         sorted_keys = np.zeros(n, np.uint32)
-        bitonic_order[device](keys, sorted_keys, order, int(descending), launch=Blocks(1, threads=BLOCK))
+        gather_row(keys, order, sorted_keys, launch=Items(n))
         return order, sorted_keys
-    padded = 1 << (n - 1).bit_length()
-    work_keys = np.zeros(padded, np.uint32)
-    work_indices = np.zeros(padded, np.uint32)
-    load_row[device](keys, work_keys, work_indices, n, int(descending), launch=Items(padded))
-    size = 2
-    while size <= padded:
-        distance = size // 2
-        while distance:
-            compare_exchange[device](work_keys, work_indices, distance, size, launch=Items(padded))
-            distance //= 2
-        size *= 2
-    order = work_indices[:n].copy()
-    sorted_keys = np.zeros(n, np.uint32)
-    gather_row[device](keys, order, sorted_keys, launch=Items(n))
-    return order, sorted_keys

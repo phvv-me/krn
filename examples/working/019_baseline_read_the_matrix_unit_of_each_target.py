@@ -16,8 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import MatrixUnit, Vector, items, kernel, target
-from krn import types as T
+from krn import MatrixUnit, items, kernel, target
 
 APPLE = frozenset({"apple_m1", "apple_m2", "apple_m3", "apple_m4", "apple_m5"})
 NVIDIA_MMA = frozenset({"sm_80", "sm_86", "sm_89", "sm_90a", "sm_100a", "sm_103a", "sm_107a", "sm_120a", "sm_121a"})
@@ -27,9 +26,9 @@ log = logging.getLogger("019_baseline_read_the_matrix_unit_of_each_target")
 
 
 @kernel
-def unit_code(out: Vector[T.u32]) -> None:
+def unit_code(out) -> None:
     """The code of the unit: 16 on an mma target, 8 on a simdgroup target and 0 where no product is formed."""
-    for i in items(out.shape[0]):
+    for i in items(out):
         match target.matrix_unit:
             case MatrixUnit.MMA_16X8X16:
                 out[i] = 16
@@ -40,9 +39,9 @@ def unit_code(out: Vector[T.u32]) -> None:
 
 
 @kernel
-def is_simdgroup(out: Vector[T.u32]) -> None:
+def is_simdgroup(out) -> None:
     """1 where the target's unit is the simdgroup unit, else 0. The `==` against a member folds at capture."""
-    for i in items(out.shape[0]):
+    for i in items(out):
         if target.matrix_unit == MatrixUnit.SIMDGROUP_8X8:
             out[i] = 1
         else:
@@ -59,17 +58,20 @@ def main() -> None:
     assert MatrixUnit.MMA_16X8X16.shape == (16, 8, 16)
     assert MatrixUnit.SIMDGROUP_8X8.shape == (8, 8, 8)
     for device in krn.devices():
-        arch = device.target.arch
-        level = f"[device {arch}]"
-        want = _expected_unit(arch)
-        codes = np.zeros(4, np.uint32)
-        unit_code[device](codes)
-        assert codes.tolist() == [CODE[want]] * 4, (arch, codes.tolist())
-        simdgroup = np.zeros(4, np.uint32)
-        is_simdgroup[device](simdgroup)
-        assert simdgroup.tolist() == [int(want is MatrixUnit.SIMDGROUP_8X8)] * 4, (arch, simdgroup.tolist())
-        assert device.target.matrix_unit is want, (arch, device.target.matrix_unit)
-        log.info("%s matrix unit %s, with the block %s, agrees with the hardware table", level, want.value, want.shape)
+        with device:
+            arch = device.target.arch
+            level = f"[device {arch}]"
+            want = _expected_unit(arch)
+            codes = np.zeros(4, np.uint32)
+            unit_code(codes)
+            assert codes.tolist() == [CODE[want]] * 4, (arch, codes.tolist())
+            simdgroup = np.zeros(4, np.uint32)
+            is_simdgroup(simdgroup)
+            assert simdgroup.tolist() == [int(want is MatrixUnit.SIMDGROUP_8X8)] * 4, (arch, simdgroup.tolist())
+            assert device.target.matrix_unit is want, (arch, device.target.matrix_unit)
+            log.info(
+                "%s matrix unit %s, with the block %s, agrees with the hardware table", level, want.value, want.shape
+            )
 
 
 if __name__ == "__main__":

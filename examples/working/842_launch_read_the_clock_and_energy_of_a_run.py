@@ -24,7 +24,7 @@ from collections.abc import Callable
 import numpy as np
 
 import krn
-from krn import Vector, items, kernel
+from krn import items, kernel
 from krn import types as T
 from krn.errors import TargetError
 from krn.runtime.host import Device
@@ -38,8 +38,8 @@ log = logging.getLogger("842_launch_read_the_clock_and_energy_of_a_run")
 
 
 @kernel
-def scale(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def scale(x, out) -> None:
+    for i in items(x):
         out[i] = 2 * x[i]
 
 

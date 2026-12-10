@@ -2,22 +2,22 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Const, Portable, Reproducibility, T, block, configure, empty, kernel, pipelined, struct, zeros
+from krn import Portable, Reproducibility, T, block, configure, empty, kernel, pipelined, struct, zeros
 from krn.errors import TargetError
 
 
 @struct
 class Tiling:
-    bm: Const[int] = 32
-    bn: Const[int] = 32
-    bk: Const[int] = 16
+    bm: int = 32
+    bn: int = 32
+    bk: int = 16
 
 
 @struct
 class Small:
-    bm: Const[int] = 16
-    bn: Const[int] = 16
-    bk: Const[int] = 32
+    bm: int = 16
+    bn: int = 16
+    bk: int = 32
 
 
 @kernel

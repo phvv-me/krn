@@ -1,7 +1,8 @@
 """The function folders E1 and E2 in eager PyTorch: each function's torch call, on CUDA or MPS.
-float16 and bfloat16 run in torch's own kernel; float8 and float4 decode to float32 and encode back."""
+The Bessel functions and normal CDF compute in float32. Float8 and float4 decode before the call."""
 
 from functools import partial
+from math import sqrt
 
 import pytest
 import torch
@@ -35,9 +36,9 @@ FUNCTIONS = {
     "i0": torch.i0,
     "i0e": torch.special.i0e,
     "i1": torch.special.i1,
-    "j0": torch.special.bessel_j0,
-    "j1": torch.special.bessel_j1,
-    "ndtr": torch.special.ndtr,
+    "j0": lambda x: torch.special.bessel_j0(x.float()),
+    "j1": lambda x: torch.special.bessel_j1(x.float()),
+    "ndtr": lambda x: 0.5 * torch.erfc(x.float() * (-1 / sqrt(2))),
 }
 
 

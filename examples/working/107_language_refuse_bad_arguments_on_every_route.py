@@ -39,21 +39,22 @@ def refusal(call: Callable[[], None]) -> str:
 
 
 def routes(device: krn.host.Device, x: np.ndarray, out: np.ndarray) -> dict[str, Callable[[], None]]:
-    launcher = device.launcher(copy_matrix)
+    with device:
+        launcher = device.launcher(copy_matrix)
 
-    def call() -> None:
-        copy_matrix[device](x, out)
+        def call() -> None:
+            copy_matrix(x, out)
 
-    def launch() -> None:
-        launcher(x, out)
+        def launch() -> None:
+            launcher(x, out)
 
-    def bind() -> None:
-        launcher.bind(x, out)()
+        def bind() -> None:
+            launcher.bind(x, out)()
 
-    def submit() -> None:
-        launcher.submit(x, out).wait()
+        def submit() -> None:
+            launcher.submit(x, out).wait()
 
-    return {"call": call, "launcher": launch, "bind": bind, "submit": submit}
+        return {"call": call, "launcher": launch, "bind": bind, "submit": submit}
 
 
 def main() -> None:

@@ -1,7 +1,6 @@
 import ast
 import json
 import logging
-import os
 import platform
 import re
 import subprocess
@@ -32,7 +31,7 @@ SCHEMA_VERSION = 6
 SCHEMA_FILE = Path(__file__).with_name("schema.json")
 MILESTONE = re.compile(r"^# \[[ ~!x]\] (?P<title>.+?) \{#[^\s}]+\}$")
 UNCOMMITTED = "uncommitted"
-DEFAULT_OUT = Path(os.environ.get("KRN_SPEC_OUT", ROOT / "../krn.dev/data/spec")).resolve()
+DEFAULT_OUT = (ROOT / "../krn.dev/data/spec").resolve()
 DOCUMENTED_MODULES = ("krn.math", "krn.fast.math", "krn.lang.nv", "krn.errors")
 FORMS = ("Unary", "Binary")
 NO_NEEDS = "none"
@@ -330,7 +329,23 @@ class Api:
     def bound(self, module: griffe.Module, name: str) -> griffe.Object | None:
         """What `name` is in `module` at run time: an import of that name wins over a submodule that shares it."""
         if (target := module.imports.get(name, "")).startswith("krn."):
-            return _final(self.package[target.removeprefix("krn.")])
+            path = target.removeprefix("krn.")
+            try:
+                return _final(self.package[path])
+            except KeyError:
+                owner, _, member = path.rpartition(".")
+                parent = self.package[owner] if owner else self.package
+                if isinstance(parent, griffe.Module) and isinstance(parent.filepath, Path):
+                    for node in ast.parse(parent.filepath.read_text()).body:
+                        if isinstance(node, ast.Assign) and any(
+                            isinstance(lhs, ast.Tuple)
+                            and any(isinstance(v, ast.Name) and v.id == member for v in lhs.elts)
+                            for lhs in node.targets
+                        ):
+                            return griffe.Attribute(
+                                member, parent=parent, lineno=node.lineno, endlineno=node.end_lineno
+                            )
+                raise
         return _final(module.members[name])
 
     def modules(self) -> list[dict[str, Json]]:

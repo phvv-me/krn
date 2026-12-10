@@ -43,7 +43,7 @@ def _q_order_and_derivative[F: fp](mu: F, k: F, x: F, count: int) -> tuple[F, F]
 def _lqmn_nodes[F: fp](index: Vector[F], x: F, width: F):
     q_out = empty_like(index)
     qd_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         mu = math.floor(index[i] / width)
         k = index[i] - mu * width
         q, qd = _q_order_and_derivative(mu, k, x, index.shape[0])

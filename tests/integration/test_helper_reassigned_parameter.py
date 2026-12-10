@@ -1,7 +1,7 @@
 import numpy as np
 
 import krn
-from krn import Blocks, Const, Items, Matrix, Vector, bounded, cg, grid, kernel
+from krn import Blocks, Items, Matrix, Vector, bounded, cg, grid, kernel
 from krn import types as T
 
 LANES = 1024
@@ -18,7 +18,7 @@ def scan_span(
     start: T.u32,
     stop: T.u32,
     carry: T.f32,
-    lanes: Const[int],
+    lanes: int,
 ) -> T.f32:
     group = cg.this_thread_block()
     for s in range(start, stop, lanes * 4):
@@ -45,7 +45,7 @@ def scan_span(
 
 @kernel
 def scan_unannotated(
-    x: Matrix[T.f32], y: Matrix[T.f32], r: T.u32, lane: T.u32, start: T.u32, stop: T.u32, carry, lanes: Const[int]
+    x: Matrix[T.f32], y: Matrix[T.f32], r: T.u32, lane: T.u32, start: T.u32, stop: T.u32, carry, lanes: int
 ):
     group = cg.this_thread_block()
     for s in range(start, stop, lanes * 4):
@@ -105,19 +105,21 @@ def test_a_reassigned_helper_parameter_keeps_its_value_across_steps_on_every_dev
     x = np.random.default_rng(11).uniform(0.0, 1.0, (ROWS, LENGTH)).astype(np.float32)
     want = np.cumsum(x.astype(np.float64), axis=1)
     for device in krn.devices():
-        for label, launch in (
-            ("literal carry", literal_carry),
-            ("computed carry", computed_carry),
-            ("unannotated carry", unannotated_carry),
-        ):
-            y = krn.empty((ROWS, LENGTH), dtype=T.f32, device=device)
-            launch[device](krn.tensor(x, device=device), y, launch=Blocks(ROWS, threads=LANES))
-            np.testing.assert_allclose(y.numpy(), want, rtol=1e-5, err_msg=f"{device.target.arch}: {label}")
+        with device:
+            for label, launch in (
+                ("literal carry", literal_carry),
+                ("computed carry", computed_carry),
+                ("unannotated carry", unannotated_carry),
+            ):
+                y = krn.empty((ROWS, LENGTH), dtype=T.f32, device=device)
+                launch(krn.tensor(x, device=device), y, launch=Blocks(ROWS, threads=LANES))
+                np.testing.assert_allclose(y.numpy(), want, rtol=1e-5, err_msg=f"{device.target.arch}: {label}")
 
 
 def test_a_literal_reassigned_once_outside_a_loop_still_folds_as_a_capacity_on_every_device() -> None:
     x = np.ones((4, 16), np.float32)
     for device in krn.devices():
-        out = krn.zeros((1,), dtype=T.f32, device=device)
-        call_capacity[device](krn.tensor(x, device=device), out, launch=Items(1))
-        np.testing.assert_array_equal(out.numpy(), [8.0], err_msg=device.target.arch)
+        with device:
+            out = krn.zeros((1,), dtype=T.f32, device=device)
+            call_capacity(krn.tensor(x, device=device), out, launch=Items(1))
+            np.testing.assert_array_equal(out.numpy(), [8.0], err_msg=device.target.arch)

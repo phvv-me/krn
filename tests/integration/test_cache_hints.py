@@ -10,61 +10,61 @@ from krn.lang.nv import cache
 
 @kernel
 def ldca(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = cache.ldca(x[i])
 
 
 @kernel
 def stwb(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         cache.stwb(out[i], x[i])
 
 
 @kernel
 def ldg(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = cache.ldg(x[i])
 
 
 @kernel
 def ldcg(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = cache.ldcg(x[i])
 
 
 @kernel
 def ldcs(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = cache.ldcs(x[i])
 
 
 @kernel
 def ldlu(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = cache.ldlu(x[i])
 
 
 @kernel
 def ldcv(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = cache.ldcv(x[i])
 
 
 @kernel
 def stcg(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         cache.stcg(out[i], x[i])
 
 
 @kernel
 def stcs(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         cache.stcs(out[i], x[i])
 
 
 @kernel
 def stwt(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         cache.stwt(out[i], x[i])
 
 
@@ -82,14 +82,14 @@ APPLE_REFUSES = (
 
 @kernel
 def prefetch_l1(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         cache.prefetch_l1(x[i])
         out[i] = x[i]
 
 
 @kernel
 def prefetch_l2(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         cache.prefetch_l2(x[i])
         out[i] = x[i]
 
@@ -97,13 +97,14 @@ def prefetch_l2(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 def test_metal_and_host_cache_hints_copy_values_prefetch_is_a_no_op_and_the_rest_are_refused() -> None:
     x = np.arange(8, dtype=np.float32) * 1.5
     for device in krn.devices():
-        if device.target.vendor not in ("apple", "cpu"):
-            continue
-        for kernel_fn in (ldca, stwb, prefetch_l1, prefetch_l2):
-            out = np.zeros(8, np.float32)
-            kernel_fn[device](x, out, launch=Items(8))
-            np.testing.assert_array_equal(out, x, err_msg=f"cache hint on {device.target.arch}")
-        for name, kernel_fn in APPLE_REFUSES:
-            out = np.zeros(8, np.float32)
-            with pytest.raises(TargetError, match=name.removeprefix("cache.")):
-                kernel_fn[device](x, out, launch=Items(8))
+        with device:
+            if device.target.vendor not in ("apple", "cpu"):
+                continue
+            for kernel_fn in (ldca, stwb, prefetch_l1, prefetch_l2):
+                out = np.zeros(8, np.float32)
+                kernel_fn(x, out, launch=Items(8))
+                np.testing.assert_array_equal(out, x, err_msg=f"cache hint on {device.target.arch}")
+            for name, kernel_fn in APPLE_REFUSES:
+                out = np.zeros(8, np.float32)
+                with pytest.raises(TargetError, match=name.removeprefix("cache.")):
+                    kernel_fn(x, out, launch=Items(8))

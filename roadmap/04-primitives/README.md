@@ -18,6 +18,7 @@ Gate: Atomics, groups, reductions, scans and selection work on CUDA through the 
 13. [Portable atomics, warp and SIMD](portable-intrinsics.md)
 14. [Examples](examples-2.md)
 15. [Milestone review](#review-m-primitives)
+16. [Random streams and distributions](random-distributions.md)
 
 ## [ ] Milestone review {#review-m-primitives .review}
 Gate: Verify correctness and compilation first; optional basic timing is not profiler-backed optimization evidence, which is qualified separately in M3.

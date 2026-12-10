@@ -10,4 +10,7 @@ def launch_rule[**P, R](rule: Kernel[P, R], n: int, dtype: type, device: Device 
     if n < 1:
         raise ValueError(f"a quadrature rule needs at least one node, got n = {n}")
     arguments = (np.arange(n, dtype=dtype), *(dtype(value) for value in scalars))
-    return rule(*arguments) if device is None else rule[device](*arguments)
+    if device is None:
+        return rule(*arguments)
+    with device:
+        return rule(*arguments)

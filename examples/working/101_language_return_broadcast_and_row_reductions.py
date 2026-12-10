@@ -15,14 +15,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, Vector, block, empty_like, kernel
+from krn import Matrix, block, empty_like, kernel
 from krn import types as T
 
 log = logging.getLogger("101_language_return_broadcast_and_row_reductions")
 
 
 @kernel
-def add_row_bias(x: Matrix[T.f32], bias: Vector[T.f32]) -> Matrix[T.f32]:
+def add_row_bias(x, bias) -> Matrix[T.f32]:
     y = empty_like(x)
     rows, cols = block.tile(1, 8)
     y[rows, cols] = x[rows, cols] + bias[cols]
@@ -30,7 +30,7 @@ def add_row_bias(x: Matrix[T.f32], bias: Vector[T.f32]) -> Matrix[T.f32]:
 
 
 @kernel
-def row_softmax(x: Matrix[T.f32]) -> Matrix[T.f32]:
+def row_softmax(x) -> Matrix[T.f32]:
     y = empty_like(x)
     rows, cols = block.tile(1, 8)
     values = x[rows, cols]
@@ -51,22 +51,23 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    rng = np.random.default_rng(5)
-    x = rng.uniform(-2, 2, (3, 7)).astype(np.float32)  # seven columns in a tile of eight
-    bias = rng.uniform(-1, 1, 7).astype(np.float32)
-    level = f"[device {device.target.arch}]"
-    before = x.copy()
-    shifted = add_row_bias[device](krn.tensor(x, device=device), krn.tensor(bias, device=device)).numpy()
-    np.testing.assert_array_equal(shifted, x + bias)
-    log.info("%s the broadcast row bias is returned bit for bit: %s", level, shifted[0, :3].tolist())
+    with device:
+        rng = np.random.default_rng(5)
+        x = rng.uniform(-2, 2, (3, 7)).astype(np.float32)  # seven columns in a tile of eight
+        bias = rng.uniform(-1, 1, 7).astype(np.float32)
+        level = f"[device {device.target.arch}]"
+        before = x.copy()
+        shifted = add_row_bias(krn.tensor(x), krn.tensor(bias)).numpy()
+        np.testing.assert_array_equal(shifted, x + bias)
+        log.info("%s the broadcast row bias is returned bit for bit: %s", level, shifted[0, :3].tolist())
 
-    weights = row_softmax[device](krn.tensor(x, device=device)).numpy()
-    spacing = np.spacing(softmax_reference(x).astype(np.float32)).astype(np.float64)
-    error = np.abs(weights.astype(np.float64) - softmax_reference(x))
-    assert np.all(error <= 4 * spacing), float(error.max())
-    np.testing.assert_allclose(weights.sum(axis=1), np.ones(3), rtol=2**-20)
-    log.info("%s the row softmax of seven columns agrees with the float64 reference", level)
-    np.testing.assert_array_equal(x, before)
+        weights = row_softmax(krn.tensor(x)).numpy()
+        spacing = np.spacing(softmax_reference(x).astype(np.float32)).astype(np.float64)
+        error = np.abs(weights.astype(np.float64) - softmax_reference(x))
+        assert np.all(error <= 4 * spacing), float(error.max())
+        np.testing.assert_allclose(weights.sum(axis=1), np.ones(3), rtol=2**-20)
+        log.info("%s the row softmax of seven columns agrees with the float64 reference", level)
+        np.testing.assert_array_equal(x, before)
 
 
 if __name__ == "__main__":

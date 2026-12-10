@@ -27,9 +27,9 @@ def histogram(keys: Vector[T.i32], bins: int, weights: Vector[T.f32] | None = No
     if weights is None:
         counts = device._full(T.i32, bins, 0)
         if count:
-            count_keys[device](keys, counts, launch=Items(count))
+            count_keys(keys, counts, launch=Items(count))
         return counts
     sums = device._full(T.f32, bins, 0)
     if count:
-        sum_keys[device](keys, weights, sums, launch=Items(count))
+        sum_keys(keys, weights, sums, launch=Items(count))
     return sums

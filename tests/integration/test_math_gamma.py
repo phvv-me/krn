@@ -10,37 +10,37 @@ from krn.profile import error_report
 
 @kernel
 def gamma_f32(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.gamma(x[i], method="precise")
 
 
 @kernel
 def gamma_f64(x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.gamma(x[i])
 
 
 @kernel
 def loggamma_f32(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.loggamma(x[i])
 
 
 @kernel
 def loggamma_f64(x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.loggamma(x[i])
 
 
 @kernel
 def gammasgn_f32(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.gammasgn(x[i])
 
 
 @kernel
 def psi_f32(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.psi(x[i])
 
 
@@ -50,13 +50,14 @@ def dtypes(device) -> tuple[type[np.floating], ...]:
 
 def run(device, kernel_fn, name: str, values: np.ndarray) -> np.ndarray | None:
     """The kernel's result on the device, or None when the target refuses `name` by name, which is checked."""
-    out = np.zeros_like(values)
-    try:
-        kernel_fn[device](values, out, launch=Items(values.size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return None
-    return out
+    with device:
+        out = np.zeros_like(values)
+        try:
+            kernel_fn(values, out, launch=Items(values.size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return None
+        return out
 
 
 def sample(seed: int, low: float, high: float, count: int = 2000) -> np.ndarray:

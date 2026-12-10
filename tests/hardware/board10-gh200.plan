@@ -1,0 +1,50 @@
+# Board 10 on Miyabi-G's whole GH200: krn's rows on the landed stack, in board 9's split (its first part's jobs whose
+# folders finished, then the v2 jobs for the rest, the memory ones as resumed), one job a line: the label, the
+# exports, then the pytest selection. tests/hardware/board_batch.py writes the batch.
+0		tests/bench/E_functions
+1		tests/bench/L1_activations
+2		tests/bench/A1_atomic_histogram tests/bench/C1_partial_votes tests/bench/C1_segment_shuffles tests/bench/C2_block_handoff tests/bench/C3_grid_sync
+3		tests/bench/C4_cluster_dsmem tests/bench/F1_dtype_conversions tests/bench/F1_integer_conversions tests/bench/F2_nan_semantics tests/bench/F3_signed_zero_infinity
+4		tests/bench/F4_subnormals_flush tests/bench/F5_integer_division tests/bench/F5_integer_wrap tests/bench/F6_integer_widths tests/bench/F7_packed_float_words
+5		tests/bench/F7_packed_pairs tests/bench/F7_packed_quads tests/bench/F8_fp8_decode tests/bench/F9_fp4_pairs tests/bench/F9_fp6_codes
+6		tests/bench/G2_graph_replay_streams tests/bench/GM_01_vector_add tests/bench/GM_02_prefix_sum tests/bench/GM_03_histogram tests/bench/GM_04_grayscale
+7		tests/bench/GM_05_reduction tests/bench/GM_06_conv1d tests/bench/GM_07_transpose tests/bench/H1_hash_murmur3_xxh32 tests/bench/H2_hash
+8		tests/bench/L1_001_square_matmul
+9		tests/bench/L1_040_layernorm tests/bench/L1_047_sum_over_a_dimension
+12		tests/bench/M1_matmul_f64 tests/bench/M2_mbarrier_phases tests/bench/M3_bulk_copy_tma tests/bench/N2_directed_arithmetic tests/bench/N2_rounding_modes
+13		tests/bench/N4_fast_math_bounds tests/bench/N5_libm_accuracy tests/bench/P1_philox4x32_10_blocks tests/bench/R1_scan_cumsum_inclusive_exclusive
+100		tests/bench/L1_016_matmul_with_transposed_a tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_026_gelu tests/bench/L1_086_conv_depthwise_separable2d
+101		tests/bench/L1_087_conv_pointwise2d tests/bench/L1_088_mingpt_new_gelu tests/bench/L1_089_cumsum tests/bench/L1_097_scaled_dot_product_attention
+102		tests/bench/L1_convolution -k "(L1_054_conv3d_square_input_square_kernel) or (L1_055_conv2d_asymmetric_input_square_kernel)"
+103		tests/bench/L1_convolution -k "(L1_056_conv2d_asymmetric_input_asymmetric_kernel) or (L1_057_conv_transpose2d_square_input_square_kernel)"
+104		tests/bench/L1_convolution -k "(L1_058_conv_transpose3d_asymmetric_input_asymmetric_kernel) or (L1_059_conv3d_asymmetric_input_square_kernel)"
+105		tests/bench/L1_convolution -k "(L1_060_conv3d_square_input_asymmetric_kernel) or (L1_061_conv_transpose3d_square_input_square_kernel)"
+106		tests/bench/L1_convolution -k "(L1_062_conv2d_square_input_asymmetric_kernel) or (L1_063_conv2d_square_input_square_kernel)"
+107		tests/bench/L1_convolution -k "(L1_064_conv_transpose1d) or (L1_065_conv_transpose2d_square_input_asymmetric_kernel)"
+108		tests/bench/L1_convolution -k "(L1_066_conv3d_asymmetric_input_asymmetric_kernel) or (L1_067_conv1d)"
+109		tests/bench/L1_convolution -k "(L1_068_conv_transpose3d_square_input_asymmetric_kernel) or (L1_069_conv_transpose2d_asymmetric_input_asymmetric_kernel)"
+110		tests/bench/L1_convolution -k "(L1_070_conv_transpose3d_asymmetric_input_square_kernel) or (L1_071_conv_transpose2d_asymmetric_input_square_kernel)"
+111		tests/bench/L1_convolution -k "(L1_074_conv_transpose1d_dilated) or (L1_078_conv_transpose2d_asymmetric_input_asymmetric_kernel_padded)"
+112		tests/bench/L1_convolution -k "(L1_080_conv2d_square_input_asymmetric_kernel_dilated_padded) or (L1_050_conv2d_square_input_square_kernel)"
+113		tests/bench/L1_convolution -k "(L1_072_conv_transpose3d_asymmetric_input_asymmetric_kernel_strided_padded_grouped) or (L1_073_conv_transpose3d_asymmetric_input_square_kernel_strided_padded_grouped)"
+114		tests/bench/L1_convolution -k "(L1_075_conv_transpose2d_asymmetric_input_asymmetric_kernel_strided_grouped_padded_dilated) or (L1_076_conv1d_dilated_strided)"
+115		tests/bench/L1_convolution -k "(L1_077_conv_transpose3d_square_input_square_kernel_padded_dilated_strided) or (L1_079_conv_transpose1d_asymmetric_input_square_kernel_padded_strided_dilated)"
+116		tests/bench/L1_convolution -k "(L1_081_conv_transpose2d_asymmetric_input_square_kernel_dilated_padded_strided) or (L1_082_conv_depthwise2d_square_input_square_kernel)"
+117		tests/bench/L1_convolution -k "(L1_083_conv_depthwise2d_square_input_asymmetric_kernel) or (L1_084_conv_depthwise2d_asymmetric_input_square_kernel)"
+118		tests/bench/L1_convolution -k "(L1_085_conv_depthwise2d_asymmetric_input_asymmetric_kernel)"
+119		tests/bench/L1_loss
+120		tests/bench/L1_matmul -k "(L1_002_standard_matmul) or (L1_003_batched_matmul)"
+123		tests/bench/L1_matmul -k "(L1_008_matmul_irregular_shapes) or (L1_009_tall_skinny_matmul)"
+124		tests/bench/L1_matmul -k "(L1_010_3d_tensor_matrix_matmul) or (L1_011_4d_tensor_matrix_matmul)"
+125		tests/bench/L1_matmul -k "(L1_012_matmul_with_diagonal) or (L1_013_matmul_symmetric)"
+126		tests/bench/L1_matmul -k "(L1_014_matmul_upper_triangular) or (L1_015_matmul_lower_triangular)"
+127		tests/bench/L1_normalization
+128		tests/bench/L1_pooling
+129		tests/bench/L1_reduction tests/bench/L1_scan tests/bench/M1_async_copy_pipeline
+130		tests/bench/S3_matmul_2_4 tests/bench/U1_utf8_two_byte_rows
+131		tests/bench/attention_block
+133		tests/bench/flash_attention
+n3		tests/bench/N3_reduction_repeatability
+121	MB_JOB_MEMORY_BYTES=85899345920	tests/bench/L1_matmul -k "(L1_004_matrix_vector_matmul) or (L1_005_matrix_scalar)"
+122	MB_JOB_MEMORY_BYTES=51539607552	tests/bench/L1_matmul -k "(L1_006_matmul_large_k) or (L1_007_matmul_small_k)"
+132	MB_JOB_MEMORY_BYTES=85899345920	tests/bench/axis_operations

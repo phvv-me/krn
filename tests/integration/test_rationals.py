@@ -14,7 +14,7 @@ from ..helpers.rationals import Q32, Q64, fractions, parts, records, sample
 
 @kernel
 def operators(x: Vector[T.q64], y: Vector[T.q64], n: Vector[T.i32], out: Matrix[T.q64], flag: Matrix[T.u1]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = x[i] + y[i]
         out[1, i] = x[i] - y[i]
         out[2, i] = x[i] * y[i]
@@ -31,7 +31,7 @@ def operators(x: Vector[T.q64], y: Vector[T.q64], n: Vector[T.i32], out: Matrix[
 
 @kernel
 def functions(x: Vector[T.q64], y: Vector[T.q64], out: Matrix[T.q64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[0, i] = math.recip(y[i])
         out[1, i] = math.abs(x[i])
         out[2, i] = math.sign(x[i])
@@ -47,7 +47,7 @@ def functions(x: Vector[T.q64], y: Vector[T.q64], out: Matrix[T.q64]) -> None:
 
 @kernel
 def built(n: Vector[T.i32], den: Vector[T.i32], out: Matrix[T.q64], top: Vector[T.i32], low: Vector[T.u32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         value = T.q64(n[i], den[i])
         out[0, i] = value
         out[1, i] = n[i].to(T.q64)
@@ -57,7 +57,7 @@ def built(n: Vector[T.i32], den: Vector[T.i32], out: Matrix[T.q64], top: Vector[
 
 @kernel
 def converted(x: Vector[T.q32], wide: Vector[T.q64], back: Vector[T.q32], real: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         wide[i] = x[i].to(T.q64)
         back[i] = wide[i].to(T.q32)
         real[i] = x[i].to(T.f32)
@@ -65,13 +65,13 @@ def converted(x: Vector[T.q32], wide: Vector[T.q64], back: Vector[T.q32], real: 
 
 @kernel
 def divided(x: Vector[T.q64], y: Vector[T.q64], out: Vector[T.q64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] / y[i]
 
 
 @kernel
 def from_a_float(x: Vector[T.f32], out: Vector[T.q64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i].to(T.q64)
 
 
@@ -85,7 +85,7 @@ def of_tiles(a: Matrix[T.q64], b: Matrix[T.q64], out: Matrix[T.q64], low: Matrix
 
 @kernel
 def by_a_scalar(x: Vector[T.q64], by: T.q64, out: Vector[T.q64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * by + by
 
 
@@ -99,10 +99,11 @@ def test_the_operators_and_the_comparisons_of_fractions_are_exact_on_every_devic
     ]  # fmt: skip
     flags = [[x < y, x <= y, x > y, x >= y, x == y, x != y] for x, y in pairs]
     for device in krn.devices():
-        out, flag = np.zeros((6, len(lefts)), Q64), np.zeros((6, len(lefts)), np.bool_)
-        operators[device](records(lefts), records(rights), n, out, flag)
-        assert [fractions(row) for row in out] == [parts(exact) for exact in want], device.target.arch
-        assert flag.T.tolist() == flags, device.target.arch
+        with device:
+            out, flag = np.zeros((6, len(lefts)), Q64), np.zeros((6, len(lefts)), np.bool_)
+            operators(records(lefts), records(rights), n, out, flag)
+            assert [fractions(row) for row in out] == [parts(exact) for exact in want], device.target.arch
+            assert flag.T.tolist() == flags, device.target.arch
 
 
 def test_the_functions_closed_over_the_fractions_are_exact_on_every_device() -> None:
@@ -116,9 +117,10 @@ def test_the_functions_closed_over_the_fractions_are_exact_on_every_device() -> 
         [max(x, y) for x, y in pairs], [min(x, y) for x, y in pairs], [x if x < y else y for x, y in pairs],
     ]  # fmt: skip
     for device in krn.devices():
-        out = np.zeros((11, len(lefts)), Q64)
-        functions[device](records(lefts), records(rights), out)
-        assert [fractions(row) for row in out] == [parts(exact) for exact in want], device.target.arch
+        with device:
+            out = np.zeros((11, len(lefts)), Q64)
+            functions(records(lefts), records(rights), out)
+            assert [fractions(row) for row in out] == [parts(exact) for exact in want], device.target.arch
 
 
 def test_a_fraction_is_built_in_lowest_terms_with_its_sign_on_the_numerator_on_every_device() -> None:
@@ -126,22 +128,24 @@ def test_a_fraction_is_built_in_lowest_terms_with_its_sign_on_the_numerator_on_e
     dens = np.array([4, -12, -4, 5, 1, 2**10], np.int32)
     exact = [Fraction(int(num), int(den)) for num, den in zip(n, dens, strict=True)]
     for device in krn.devices():
-        out, top, low = np.zeros((2, 6), Q64), np.zeros(6, np.int32), np.zeros(6, np.uint32)
-        built[device](n, dens, out, top, low)
-        assert fractions(out[0]) == parts(exact), device.target.arch
-        assert fractions(out[1]) == [(int(num), 1) for num in n], device.target.arch
-        assert list(zip(top.tolist(), low.tolist(), strict=True)) == parts(exact), device.target.arch
+        with device:
+            out, top, low = np.zeros((2, 6), Q64), np.zeros(6, np.int32), np.zeros(6, np.uint32)
+            built(n, dens, out, top, low)
+            assert fractions(out[0]) == parts(exact), device.target.arch
+            assert fractions(out[1]) == [(int(num), 1) for num in n], device.target.arch
+            assert list(zip(top.tolist(), low.tolist(), strict=True)) == parts(exact), device.target.arch
 
 
 def test_a_fraction_converts_to_another_width_and_to_a_float_on_every_device() -> None:
     values = sample(6, top=100)
     held = records(values, Q32)
     for device in krn.devices():
-        wide, back, real = np.zeros(len(values), Q64), np.zeros(len(values), Q32), np.zeros(len(values), np.float32)
-        converted[device](held, wide, back, real)
-        assert fractions(wide) == parts(values) and fractions(back) == parts(values), device.target.arch
-        quotient = held["num"].astype(np.float32) / held["den"].astype(np.float32)
-        assert np.array_equal(real, quotient), device.target.arch
+        with device:
+            wide, back, real = np.zeros(len(values), Q64), np.zeros(len(values), Q32), np.zeros(len(values), np.float32)
+            converted(held, wide, back, real)
+            assert fractions(wide) == parts(values) and fractions(back) == parts(values), device.target.arch
+            quotient = held["num"].astype(np.float32) / held["den"].astype(np.float32)
+            assert np.array_equal(real, quotient), device.target.arch
 
 
 def test_a_factory_of_fractions_holds_whole_numbers_over_one_on_every_device() -> None:
@@ -155,16 +159,17 @@ def test_a_zero_divisor_and_a_zero_denominator_raise_as_an_integer_division_by_z
     values = [Fraction(1, 2), Fraction(3)]
     n, dens = np.array([5, 3], np.int32), np.array([2, 0], np.int32)
     for device in krn.devices():
-        with pytest.raises(ZeroDivisionError, match="item 1"):
-            built[device](n, dens, np.zeros((2, 2), Q64), np.zeros(2, np.int32), np.zeros(2, np.uint32))
-        with pytest.raises(ZeroDivisionError, match="item 1"):
-            divided[device](records(values), records([Fraction(1), Fraction(0)]), np.zeros(2, Q64))
+        with device:
+            with pytest.raises(ZeroDivisionError, match="item 1"):
+                built(n, dens, np.zeros((2, 2), Q64), np.zeros(2, np.int32), np.zeros(2, np.uint32))
+            with pytest.raises(ZeroDivisionError, match="item 1"):
+                divided(records(values), records([Fraction(1), Fraction(0)]), np.zeros(2, Q64))
 
 
 def test_a_float_does_not_convert_to_a_fraction_and_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(CaptureError, match="a f32 value does not convert to q64"):
-            from_a_float[device](np.zeros(2, np.float32), np.zeros(2, Q64))
+        with device, pytest.raises(CaptureError, match="a f32 value does not convert to q64"):
+            from_a_float(np.zeros(2, np.float32), np.zeros(2, Q64))
 
 
 def test_fraction_arithmetic_on_a_tile_is_the_arithmetic_of_each_element_on_every_device() -> None:
@@ -173,23 +178,25 @@ def test_fraction_arithmetic_on_a_tile_is_the_arithmetic_of_each_element_on_ever
     value = [x * y + x / y - 2 for x, y in pairs]
     least = [min(Fraction(exact_math.floor(x)), -y) for x, y in pairs]
     for device in krn.devices():
-        out, low, flag = np.zeros((8, 8), Q64), np.zeros((8, 8), Q64), np.zeros((8, 8), np.bool_)
-        of_tiles[device](records(lefts).reshape(8, 8), records(rights).reshape(8, 8), out, low, flag)
-        assert fractions(out.reshape(-1)) == parts(value), device.target.arch
-        assert fractions(low.reshape(-1)) == parts(least), device.target.arch
-        assert flag.reshape(-1).tolist() == [x < y for x, y in pairs], device.target.arch
+        with device:
+            out, low, flag = np.zeros((8, 8), Q64), np.zeros((8, 8), Q64), np.zeros((8, 8), np.bool_)
+            of_tiles(records(lefts).reshape(8, 8), records(rights).reshape(8, 8), out, low, flag)
+            assert fractions(out.reshape(-1)) == parts(value), device.target.arch
+            assert fractions(low.reshape(-1)) == parts(least), device.target.arch
+            assert flag.reshape(-1).tolist() == [x < y for x, y in pairs], device.target.arch
 
 
 @pytest.mark.parametrize("factor", [Fraction(2, 3), Fraction(-7, 4), 3], ids=["a-fraction", "a-negative-one", "an-int"])
 def test_a_fraction_scalar_parameter_takes_a_fraction_or_an_integer_on_every_device(factor: Fraction | int) -> None:
     values = sample(9, top=100)
     for device in krn.devices():
-        out = np.zeros(len(values), Q64)
-        by_a_scalar[device](records(values), factor, out)
-        assert fractions(out) == parts([x * factor + factor for x in values]), device.target.arch
+        with device:
+            out = np.zeros(len(values), Q64)
+            by_a_scalar(records(values), factor, out)
+            assert fractions(out) == parts([x * factor + factor for x in values]), device.target.arch
 
 
 def test_a_fraction_argument_whose_part_is_past_the_type_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        with pytest.raises(OverflowError, match="takes i32, and 1099511627776 does not fit"):
-            by_a_scalar[device](np.zeros(2, Q64), Fraction(2**40, 3), np.zeros(2, Q64))
+        with device, pytest.raises(OverflowError, match="takes i32, and 1099511627776 does not fit"):
+            by_a_scalar(np.zeros(2, Q64), Fraction(2**40, 3), np.zeros(2, Q64))

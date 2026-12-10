@@ -1,5 +1,8 @@
+operation = "Normalization"
+case_label = "Layer normalization · three trailing axes"
 # KernelBench level 1, problem 40: LayerNorm over the three trailing dimensions of a float32 batch, normalized_shape
 # (features, dim1, dim2) with eps 1e-5, on uniform values in [0, 1).
+decade_axes = ["batch", "features", "dim1", "dim2"]
 title = "LayerNorm over three trailing dimensions"
 kernelbench_level = 1
 kernelbench_id = 40
@@ -57,7 +60,7 @@ bytes = "8 * batch * features * dim1 * dim2"
 source = "KernelBench level1/40_LayerNorm.py, Model.forward: nn.LayerNorm(normalized_shape=(features, dim1, dim2)), weight 1 and bias 0 at initialization"
 
 [provenance.krn]
-source = "written for krn: the mean and centered sum of squares of one row, one block per row whose 1024 lanes share the row and meet in block reductions"
+source = "krn.la.normalize with center=math.mean and scale=partial(math.rms, eps=1e-5), the library call on a device tensor"
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
@@ -179,7 +182,7 @@ adapted = "written for this version: each sample split over up to 256 threadgrou
 strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
 
 [unsupported]
-taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
 
 [provenance.torch_compile]
 source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
@@ -216,5 +219,7 @@ dim2 = [256, 4096, 65536, 1048576]
 # The number types this example also runs at, beside its inputs' own, and the languages whose version is written
 # once for every one of them.
 [types]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "krn_library", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
+languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]

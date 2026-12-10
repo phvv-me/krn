@@ -18,21 +18,21 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Items, Vector, grid, host, kernel
+from krn import Items, grid, host, kernel
 from krn import types as T
 
 log = logging.getLogger("106_language_chain_keeps_each_failure_site")
 
 
 @kernel
-def affine_chain(x: Vector[T.f32], a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
+def affine_chain(x, a, b, out) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = x[i] * a[i] + b[i]
 
 
 @kernel
-def divided_chain(x: Vector[T.i32], y: Vector[T.i32], out: Vector[T.i32]) -> None:
+def divided_chain(x, y, out) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = (x[i] * 2 + 1) // y[i]  # the division is the step that can fail
@@ -59,45 +59,46 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    rng = np.random.default_rng(11)
-    count = 1000  # ragged: not a multiple of the lane width
-    x = rng.standard_normal(count).astype(np.float32) * 10
-    a = rng.standard_normal(count).astype(np.float32)
-    b = rng.standard_normal(count).astype(np.float32)
-    want = (x * a) + b  # NumPy float32: the product rounds, then the sum rounds
-    level = f"[device {device.target.arch}]"
-    out = krn.zeros(count, dtype=T.f32, device=device)
-    affine_chain[device](
-        krn.tensor(x, device=device),
-        krn.tensor(a, device=device),
-        krn.tensor(b, device=device),
-        out,
-        launch=Items(count),
-    )
-    device.sync()
-    np.testing.assert_array_equal(out.numpy(), want)
-    log.info("%s the chain x * a + b matches NumPy float32 bit for bit on %d ragged values", level, count)
-
-    xi = np.array([3, 4, 5, 6], np.int32)
-    yi = np.array([1, 0, 2, 3], np.int32)  # lane 1 divides by zero
-    out = krn.zeros(4, dtype=T.i32, device=device)
-    name = Path(__file__).name
-    error = delivered(
-        device,
-        ZeroDivisionError,
-        partial(
-            divided_chain[device],
-            krn.tensor(xi, device=device),
-            krn.tensor(yi, device=device),
+    with device:
+        rng = np.random.default_rng(11)
+        count = 1000  # ragged: not a multiple of the lane width
+        x = rng.standard_normal(count).astype(np.float32) * 10
+        a = rng.standard_normal(count).astype(np.float32)
+        b = rng.standard_normal(count).astype(np.float32)
+        want = (x * a) + b  # NumPy float32: the product rounds, then the sum rounds
+        level = f"[device {device.target.arch}]"
+        out = krn.zeros(count, dtype=T.f32)
+        affine_chain(
+            krn.tensor(x),
+            krn.tensor(a),
+            krn.tensor(b),
             out,
-            launch=Items(4),
-        ),
-    )
-    line = line_of("the division is the step that can fail")
-    assert any(f"{name}:{line}:" in note for note in error.__notes__), error.__notes__
-    assert "block 0, thread 1" in error.__notes__, error.__notes__
-    np.testing.assert_array_equal(out.numpy()[[0, 2, 3]], np.array([7 // 1, 11 // 2, 13 // 3], np.int32))
-    log.info("%s the division on line %d names its own step; lanes 0, 2 and 3 kept their results", level, line)
+            launch=Items(count),
+        )
+        device.sync()
+        np.testing.assert_array_equal(out.numpy(), want)
+        log.info("%s the chain x * a + b matches NumPy float32 bit for bit on %d ragged values", level, count)
+
+        xi = np.array([3, 4, 5, 6], np.int32)
+        yi = np.array([1, 0, 2, 3], np.int32)  # lane 1 divides by zero
+        out = krn.zeros(4, dtype=T.i32)
+        name = Path(__file__).name
+        error = delivered(
+            device,
+            ZeroDivisionError,
+            partial(
+                divided_chain,
+                krn.tensor(xi),
+                krn.tensor(yi),
+                out,
+                launch=Items(4),
+            ),
+        )
+        line = line_of("the division is the step that can fail")
+        assert any(f"{name}:{line}:" in note for note in error.__notes__), error.__notes__
+        assert "block 0, thread 1" in error.__notes__, error.__notes__
+        np.testing.assert_array_equal(out.numpy()[[0, 2, 3]], np.array([7 // 1, 11 // 2, 13 // 3], np.int32))
+        log.info("%s the division on line %d names its own step; lanes 0, 2 and 3 kept their results", level, line)
 
 
 if __name__ == "__main__":

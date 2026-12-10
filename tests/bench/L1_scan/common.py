@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from tests.bench.common.py.same_size_inputs import prepare as prepare
+
 
 def cumprod(x: np.ndarray) -> np.ndarray:
     """The running product of each row in float64, the oracle for a float32 scan."""

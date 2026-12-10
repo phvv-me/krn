@@ -21,8 +21,7 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Items, Vector, atomic, grid, host, kernel
-from krn import types as T
+from krn import Items, atomic, grid, host, kernel
 from krn.debug import ComputeSanitizer, Sanitizer, SanitizerTool, ShaderValidation
 
 log = logging.getLogger("405_threads_find_a_bin_outside_the_array_with_the_sanitizer")
@@ -30,28 +29,28 @@ BINS, OUTSIDE = 4, 4
 
 
 @kernel
-def histogram(values: Vector[T.i32], bins: Vector[T.i32]) -> None:
+def histogram(values, bins) -> None:
     i = grid.thread_rank()
     if i < values.shape[0]:
         atomic.add(bins, values[i], 1)
 
 
 @kernel
-def histogram_guarded(values: Vector[T.i32], bins: Vector[T.i32]) -> None:
+def histogram_guarded(values, bins) -> None:
     i = grid.thread_rank()
     if i < values.shape[0] and values[i] < bins.shape[0]:
         atomic.add(bins, values[i], 1)
 
 
 @kernel
-def store_bin(values: Vector[T.i32], bins: Vector[T.i32]) -> None:
+def store_bin(values, bins) -> None:
     i = grid.thread_rank()
     if i < values.shape[0]:
         bins[values[i]] = 1
 
 
 @kernel
-def store_bin_guarded(values: Vector[T.i32], bins: Vector[T.i32]) -> None:
+def store_bin_guarded(values, bins) -> None:
     i = grid.thread_rank()
     if i < values.shape[0] and values[i] < bins.shape[0]:
         bins[values[i]] = 1
@@ -68,8 +67,8 @@ KERNELS = {
 def child(name: str, outside: int) -> None:
     """Run the named kernel on the values 0 and `outside`, as one launch under the sanitizer."""
     device = krn.device()
-    values = krn.tensor(np.array([0, outside], np.int32), device=device)
-    bins = krn.tensor(np.zeros(BINS, np.int32), device=device)
+    values = krn.tensor(np.array([0, outside], np.int32))
+    bins = krn.tensor(np.zeros(BINS, np.int32))
     KERNELS[name](values, bins, launch=Items(2))
     device.sync()
 
@@ -106,8 +105,8 @@ def main() -> None:
     apple = device.target.vendor == "apple"
     tool: SanitizerTool = ShaderValidation() if apple else ComputeSanitizer(Sanitizer.MEMCHECK)
 
-    values = krn.tensor(np.array([0, OUTSIDE], np.int32), device=device)
-    bins = krn.tensor(np.zeros(BINS, np.int32), device=device)
+    values = krn.tensor(np.array([0, OUTSIDE], np.int32))
+    bins = krn.tensor(np.zeros(BINS, np.int32))
     histogram(values, bins, launch=Items(2))
     device.sync()
     assert bins.numpy().tolist() == [1, 0, 0, 0], bins.numpy().tolist()

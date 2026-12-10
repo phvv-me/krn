@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from krn.compiler.ir import Kernel
     from krn.errors import LaunchOrigin
     from krn.exceptions.host import Raised
+    from krn.frontend.geometry import Geometry
     from krn.frontend.kernel import Kernel as Source
     from krn.runtime.api import Device, HostArgument
 
@@ -156,63 +157,36 @@ class Explanation:
         return f"{table}\n\nplanned IL\n{self.planned}" if self.planned else table
 
 
-_KEEP_CHOICES = "ir, source, ptx, cubin, sass, metallib, steps, or all"
+_KEEP_CHOICES = "ir, source, ptx, cubin, sass, metallib, assembly, steps, or None for all"
 
 
 @value
 class Debug:
     keep: frozenset[Artifact] | None = field(default=frozenset(), metadata={"vendors": ("nv", "amd", "apple", "cpu")})
     dump_dir: Path = field(default=Path(), metadata={"vendors": ("nv", "amd", "apple", "cpu")})
-    diagnostics: frozenset[str] = field(default=frozenset(), metadata={"vendors": ("nv", "amd", "apple", "cpu")})
-    decisions: bool = field(default=False, metadata={"vendors": ("nv", "amd", "apple", "cpu")})
 
     def __post_init__(self) -> None:
-        if not isinstance(self.decisions, bool):
-            raise SettingError("debug.decisions", str(self.decisions), "a boolean")
         if self.keep is not None:
             try:
                 object.__setattr__(self, "keep", frozenset(Artifact(value) for value in self.keep))
             except ValueError:
                 raise SettingError("debug.keep", str(self.keep), _KEEP_CHOICES) from None
-        diagnostics = frozenset(self.diagnostics)
-        if diagnostics - {"warnings", "remarks", "remarks{ptxas}", "1", "decisions"}:
-            raise SettingError("debug.diagnostics", str(diagnostics), "warnings,remarks,remarks{ptxas},1 or decisions")
-        object.__setattr__(self, "diagnostics", diagnostics)
+        if not str(self.dump_dir) or "\0" in str(self.dump_dir):
+            raise SettingError("debug.dump_dir", str(self.dump_dir), "a nonempty filesystem path")
         object.__setattr__(self, "dump_dir", Path(self.dump_dir))
-        object.__setattr__(self, "decisions", self.decisions or bool({"1", "decisions"} & diagnostics))
-
-    @classmethod
-    def from_environ(cls, environ: Mapping[str, str] | None = None) -> Self:
-        env = os.environ if environ is None else environ
-        keep = env.get("KRN_DEBUG_KEEP", "")
-        try:
-            artifacts = None if keep == "all" else frozenset(Artifact(name) for name in keep.split(",") if name)
-        except ValueError:
-            raise SettingError("KRN_DEBUG_KEEP", keep, _KEEP_CHOICES) from None
-        diagnostics = frozenset(part for part in env.get("KRN_DEBUG_DIAG", "").split(",") if part)
-        if diagnostics - {"warnings", "remarks", "remarks{ptxas}", "1", "decisions"}:
-            raise SettingError(
-                "KRN_DEBUG_DIAG", env["KRN_DEBUG_DIAG"], "warnings,remarks,remarks{ptxas},1 or decisions"
-            )
-        dump = env.get("KRN_DEBUG_DUMP_DIR", ".")
-        if not dump or "\0" in dump:
-            raise SettingError("KRN_DEBUG_DUMP_DIR", dump, "a nonempty filesystem path")
-        return cls(
-            keep=artifacts,
-            dump_dir=Path(dump),
-            diagnostics=diagnostics,
-            decisions=bool({"1", "decisions"} & diagnostics),
-        )
 
 
 @node
 class Inspection:
-    """The artifacts of one compiled kernel. A missing one is absent, not empty: `KRN_DEBUG_KEEP` says what to build."""
+    """Artifacts selected by `Debug.keep`. A split kernel exposes its launches in execution order through
+    `phases`. Its top-level IR describes the source kernel and its backend artifacts describe the first launch.
+    Each phase has its own legal IL and backend artifacts."""
 
     kernel: str
     artifacts: Mapping[Artifact, str | bytes]
     source_suffix: str
     digest: str
+    phases: tuple[Inspection, ...] = ()
 
     @property
     def ir(self) -> str:
@@ -253,8 +227,7 @@ class Inspection:
             raise AttributeError(f"{self.kernel} has no {kind}; the artifacts are {sorted(self.artifacts)}") from None
 
     def save(self, folder: Path) -> list[Path]:
-        """Write every artifact to `folder/<kernel>-<digest>.<extension>` and return the paths; the SOURCE text takes
-        the backend's `source_suffix`."""
+        """Write the kernel and its phases to `folder/<kernel>-<digest>.<extension>` and return the paths."""
         suffix = {
             Artifact.IR: "ir",
             Artifact.SOURCE: self.source_suffix,
@@ -271,6 +244,8 @@ class Inspection:
                 path.write_bytes(data)
             else:
                 path.write_text(data)
+        for phase in self.phases:
+            paths.extend(phase.save(folder))
         return paths
 
 
@@ -302,6 +277,7 @@ class Snapshot:
     environment: dict[str, str]
     objects: list[dict[str, Json]]
     threads: dict[str, list[str]]
+    settings: str | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=1)
@@ -313,13 +289,16 @@ class Snapshot:
 
 def snapshot() -> Snapshot:
     """The state of this process: interpreter, watched objects, thread stacks."""
+    from .runtime.settings import current_settings
+
     return Snapshot(
         time=time.time(),
         pid=os.getpid(),
         python=sys.version.split()[0],
         free_threaded=not sys._is_gil_enabled(),
         argv=[*sys.argv],
-        environment={key: value for key, value in os.environ.items() if key.startswith("KRN_")},
+        environment={},
+        settings=current_settings().key,
         objects=[obj.describe() for obj in list(_watched)],
         threads={str(ident): [*traceback.format_stack(frame)] for ident, frame in sys._current_frames().items()},
     )
@@ -587,23 +566,24 @@ def capture[R](
     return capture_kernel(kernel, sample, chosen).kernel
 
 
-def emit(kernel: Kernel, target: Target) -> str:
-    """The text the backend a launch of `target` runs on lowers `kernel` to, once that backend admits it. A launch
-    refuses a target its configured backend does not admit; this text does not."""
+def emit(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> str:
+    """Emit the first launch module. For every module of a split kernel use `inspect_kernel(...).phases`.
+    The default geometry is a single item.
+    For a two-block cluster, pass `launch=Blocks(2, threads=128, cluster=(2, 1, 1))`."""
     from krn.compiler import api
 
-    return api.emit(kernel, target)
+    return api.emit(kernel, target, launch=launch)
 
 
 def inspect_kernel(
     kernel: Kernel,
     target: Target,
     *,
+    launch: Geometry | None = None,
     debug: Debug | None = None,
     artifacts: frozenset[Artifact] | None = None,
 ) -> Inspection:
-    """The artifacts of `kernel` for `target`, built by the backend `emit` names for `target`: the ones `debug.keep`
-    names, unless `artifacts` is given. An artifact that backend does not make is refused by name."""
+    """Build the requested artifacts with the same geometry as `emit`. The default selection comes from `debug.keep`."""
     from krn.compiler import api
 
-    return api.inspect_kernel(kernel, target, debug=debug, artifacts=artifacts)
+    return api.inspect_kernel(kernel, target, launch=launch, debug=debug, artifacts=artifacts)

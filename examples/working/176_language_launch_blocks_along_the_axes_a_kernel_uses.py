@@ -14,25 +14,24 @@ import numpy as np
 
 import krn
 from krn import Blocks, Tiles, block, kernel
-from krn import types as T
 
 log = logging.getLogger("176_language_launch_blocks_along_the_axes_a_kernel_uses")
 
 
 @kernel
-def tile_copy(x: T.mf32, out: T.mf32) -> None:
+def tile_copy(x, out) -> None:
     rows, cols = block.tile(4, 8)
     out[rows, cols] = x[rows, cols]
 
 
 @kernel
-def x_only_copy(x: T.mf32, out: T.mf32) -> None:
+def x_only_copy(x, out) -> None:
     rows, cols = block.tile(4), slice(0, 8)
     out[rows, cols] = x[rows, cols]
 
 
 @kernel
-def row_of_block(x: T.vf32, out: T.vf32) -> None:
+def row_of_block(x, out) -> None:
     row = block.index().y
     out[row] = x[row]
 
@@ -41,23 +40,26 @@ def main() -> None:
     values = np.arange(1, 31, dtype=np.float32).reshape(5, 6)
     chunks = np.arange(1, 6, dtype=np.float32)
     for device in krn.devices():
-        out = np.zeros((5, 6), np.float32)
-        tile_copy[device](values, out, launch=Tiles(out.shape, (4, 8)))
-        np.testing.assert_array_equal(out, values, err_msg=str(device))
-        log.info("[device %s] a kernel that tiles both axes copies the ragged matrix", device.target.arch)
-        try:
-            x_only_copy[device](values, np.zeros((5, 6), np.float32), launch=Tiles((5, 6), (4, 8)))
-        except ValueError as error:
-            reason = str(error).split(": ", 1)[-1][:80]
-            log.info(
-                "[device %s] a kernel that tiles only x is refused over two block rows: %s", device.target.arch, reason
-            )
-        else:
-            raise AssertionError(f"{device.target.arch}: the x-only launch over two block rows was not refused")
-        out_rows = np.zeros(5, np.float32)
-        row_of_block[device](chunks, out_rows, launch=Blocks(1, 5, threads=1))
-        np.testing.assert_array_equal(out_rows, chunks, err_msg=str(device))
-        log.info("[device %s] a kernel that reads its block row runs one block per row", device.target.arch)
+        with device:
+            out = np.zeros((5, 6), np.float32)
+            tile_copy(values, out, launch=Tiles(out.shape, (4, 8)))
+            np.testing.assert_array_equal(out, values, err_msg=str(device))
+            log.info("[device %s] a kernel that tiles both axes copies the ragged matrix", device.target.arch)
+            try:
+                x_only_copy(values, np.zeros((5, 6), np.float32), launch=Tiles((5, 6), (4, 8)))
+            except ValueError as error:
+                reason = str(error).split(": ", 1)[-1][:80]
+                log.info(
+                    "[device %s] a kernel that tiles only x is refused over two block rows: %s",
+                    device.target.arch,
+                    reason,
+                )
+            else:
+                raise AssertionError(f"{device.target.arch}: the x-only launch over two block rows was not refused")
+            out_rows = np.zeros(5, np.float32)
+            row_of_block(chunks, out_rows, launch=Blocks(1, 5, threads=1))
+            np.testing.assert_array_equal(out_rows, chunks, err_msg=str(device))
+            log.info("[device %s] a kernel that reads its block row runs one block per row", device.target.arch)
 
 
 if __name__ == "__main__":

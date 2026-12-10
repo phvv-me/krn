@@ -11,13 +11,13 @@ from krn.profile import error_report
 
 @kernel
 def voigt32_each(x: Vector[T.f32], sigma: Vector[T.f32], gamma: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.voigt_profile(x[i], sigma[i], gamma[i])
 
 
 @kernel
 def voigt64_each(x: Vector[T.f64], sigma: Vector[T.f64], gamma: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.voigt_profile(x[i], sigma[i], gamma[i])
 
 
@@ -32,20 +32,21 @@ def grid() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def test_voigt_profile_matches_scipy_on_every_device() -> None:
     x, sigma, gamma = grid()
     for device in krn.devices():
-        x32, s32, g32 = x.astype(np.float32), sigma.astype(np.float32), gamma.astype(np.float32)
-        out = np.zeros_like(x32)
-        voigt32_each[device](x32, s32, g32, out, launch=Items(x32.size))
-        want = sp.voigt_profile(x32.astype(np.float64), s32.astype(np.float64), g32.astype(np.float64))
-        report = error_report(out, want, rtol=5e-3, atol=3e-3, name="voigt_profile f32")
-        assert report.passed, report
-        if Feature.FLOAT64 in device.target.features:
-            out64 = np.zeros_like(x)
-            voigt64_each[device](x, sigma, gamma, out64, launch=Items(x.size))
-            report = error_report(
-                out64, sp.voigt_profile(x, sigma, gamma), rtol=1e-8, atol=1e-5, name="voigt_profile f64"
-            )
+        with device:
+            x32, s32, g32 = x.astype(np.float32), sigma.astype(np.float32), gamma.astype(np.float32)
+            out = np.zeros_like(x32)
+            voigt32_each(x32, s32, g32, out, launch=Items(x32.size))
+            want = sp.voigt_profile(x32.astype(np.float64), s32.astype(np.float64), g32.astype(np.float64))
+            report = error_report(out, want, rtol=5e-3, atol=3e-3, name="voigt_profile f32")
             assert report.passed, report
-        else:
-            with pytest.raises(TargetError, match="is not available on") as refused:
-                voigt64_each[device](x, sigma, gamma, np.zeros_like(x), launch=Items(x.size))
-            assert "voigt_profile" in str(refused.value) and "Instead:" in str(refused.value), str(refused.value)
+            if Feature.FLOAT64 in device.target.features:
+                out64 = np.zeros_like(x)
+                voigt64_each(x, sigma, gamma, out64, launch=Items(x.size))
+                report = error_report(
+                    out64, sp.voigt_profile(x, sigma, gamma), rtol=1e-8, atol=1e-5, name="voigt_profile f64"
+                )
+                assert report.passed, report
+            else:
+                with pytest.raises(TargetError, match="is not available on") as refused:
+                    voigt64_each(x, sigma, gamma, np.zeros_like(x), launch=Items(x.size))
+                assert "voigt_profile" in str(refused.value) and "Instead:" in str(refused.value), str(refused.value)

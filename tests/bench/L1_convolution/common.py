@@ -2,6 +2,7 @@
 stride, padding, dilation and groups, in float64: one einsum over the channels for each kernel tap of each group."""
 
 import itertools
+from math import prod
 
 import numpy as np
 
@@ -65,3 +66,29 @@ def _transposed(
         )
         canvas[(*EVERY, *window)] += np.einsum("ni...,io->no...", v, kernel[(*EVERY, *tap)], optimize=True)
     return canvas[(*EVERY, *(slice(pad, span - pad) for pad, span in zip(pads, spans, strict=True)))]
+
+
+def geometry(x, w, params):
+    rank = len(x.shape) - 2
+    groups = x.shape[1] if params.get("depthwise") else params.get("groups", 1)
+    transposed = params.get("transposed", False)
+    stride, padding, dilation, extra = (
+        tuple(value) if isinstance(value := params.get(name, default), list) else (value,) * rank
+        for name, default in (("stride", 1), ("padding", 0), ("dilation", 1), ("output_padding", 0))
+    )
+    windows = zip(x.shape[2:], w.shape[2:], stride, padding, dilation, extra, strict=True)
+    if transposed:
+        channels = w.shape[1] * groups
+        spatial = ((n - 1) * s - 2 * p + d * (k - 1) + e + 1 for n, k, s, p, d, e in windows)
+    else:
+        channels = w.shape[0]
+        spatial = ((n + 2 * p - d * (k - 1) - 1) // s + 1 for n, k, s, p, d, _ in windows)
+    return (x.shape[0], channels, *spatial), stride, padding, dilation, extra, groups, transposed
+
+
+def prepare(dtype, inputs, **params):
+    from tests.bench.common.py.block_operands import prepare_decoded
+
+    x, w = inputs
+    shape, *_ = geometry(x, w, params)
+    return prepare_decoded(dtype, inputs, prod(shape))

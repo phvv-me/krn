@@ -1,13 +1,6 @@
-from enum import StrEnum, auto
-
 from .._internals.dataclass import value
+from .enums import Provenance
 from .targets import Opaque, Target
-
-
-class Provenance(StrEnum):
-    DOCUMENTED = auto()
-    RECOVERED = auto()
-    UNKNOWN = auto()
 
 
 @value
@@ -42,8 +35,11 @@ OPAQUE: tuple[OpaqueBehavior, ...] = (
         compute=Opaque.WGMMA_FP8,
         provenance=Provenance.RECOVERED,
         documented="PTX ISA gives the wgmma shape and the f32 accumulator type, not how far the partial sums are fused",
-        source="PTX ISA, wgmma; krn note on Tile.mma (frontend/memory.py, promote_every)",
-        recovered="a fused total of about 13 significant bits between promotions to f32 on Hopper",
+        source="PTX ISA, wgmma; krn note on Tile.mma (frontend/memory.py, promote_every); "
+        "cuBLASLt FP8 without FAST_ACCUM",
+        recovered="a fused total of about 13 significant bits between promotions to f32 on Hopper; GH200, 2026-12-04: "
+        "cuBLASLt's FP8 product without FAST_ACCUM, uniform [-1, 1] e4m3 operands, errs by up to 7.9e-3 at K = 512 and "
+        "1.5e-2 at K = 4096, where krn's own kernel errs by 0 and 1.1e-5",
     ),
     OpaqueBehavior(
         name="mma.sync fp8 on Ada",

@@ -1,0 +1,15 @@
+# L1_005 and L1_012 took 1.12 to 1.16 times longer at 1,000 squared with item-digits (PBS 4415971): kept PTX and IL.
+# December 7, 2026; docs/leaderboard-bugs.md.
+name = "krn-check-1207-scalar-keep"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:30:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-1207-scalar-keep"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/scalar-keep"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/scalar-keep && s=${LOCALDIR:-/tmp}/krn-sk && mkdir -p $p && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-sk-$PBS_JOBID && mkdir -p $s/home && echo "local scratch refused, using $s" > $p/scratch.log; }; } && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/e all > $p/stack-e.log 2>&1 && sh tests/hardware/stack.sh $s/g all item-digits > $p/stack-g.log 2>&1 && export PYTHONPATH=tests/bench/harness/src:src:. && for t in e g; do for c in "scalar1000 set:m=1000,n=1000 L1_005_matrix_scalar" "scalar10000 set:m=10000,n=10000 L1_005_matrix_scalar" "diagonal1000 set:n=1000,m=1000 L1_012_matmul_with_diagonal" "scalar100 set:m=100,n=100 L1_005_matrix_scalar"; do set -- $c; (cd $s/$t && KEEP=$p/keep-$t-$1 timeout -k 10 200 python $r/tests/hardware/profile_cell.py tests/bench/L1_matmul/_krn.py $2 float32 gpu 20 $3 > $p/$t-$1.log 2>&1); done; done; for k in 1 2; do for t in e g; do (cd $s/$t && timeout -k 10 200 python $r/tests/hardware/profile_cell.py tests/bench/L1_matmul/_krn.py set:m=1000,n=1000 float32 gpu 20 L1_005_matrix_scalar > $p/again-$k-$t-scalar1000.log 2>&1); done; done; case $s in /work/*) rm -rf $s;; esac; echo done' '''

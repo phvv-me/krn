@@ -24,7 +24,6 @@ from .._internals.cuda.failure import FailureBuffer
 from .._internals.cuda.native_compiler import Build
 from .._internals.cuda.toolchain import route
 from .._internals.dataclass import value
-from .._internals.launch import il_path
 from .._internals.nvvm.flags import DEBUG_INFO, LINEINFO, NO_OPTIMIZATION, libnvvm_flags
 from .._internals.passes import PASSES
 from ..compiler import boundary
@@ -49,7 +48,8 @@ from ..runtime.cuda_launch import FORMATS, LaunchTensor, Number, Value, flatten
 from ..runtime.launcher import Launcher, current_origin
 from ..runtime.settings import current_settings
 from ..types.numbers.scalar import Scalar
-from .backend import Backend, refuse_compile_setting, refuse_other_arch
+from .backend import refuse_compile_setting, refuse_other_arch
+from .compiling import Compiling
 from .lanes import admit_lanes
 from .lowered import Lowered, launch_digest
 from .prepared import Prepared
@@ -58,12 +58,9 @@ from .staged import Staged
 log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from _typeshed import DataclassInstance
-
     from .._internals.cuda.core_stack import CoreStack
     from .._internals.cuda.native_compiler import Build
     from .._internals.cuda.native_kernel import Argument, NativeKernel
-    from .._internals.il import Kernel as IlKernel
     from .._internals.nvvm.module import Module
     from ..compiler.dtypes import Dtype
     from ..compiler.ir import Kernel as IrKernel
@@ -292,7 +289,7 @@ def _holds_tensor(abi: tuple[tuple[str, ParamType], ...]) -> bool:
     )
 
 
-class CudaPythonBackend(Backend):
+class CudaPythonBackend(Compiling[Program]):
     """Compiles each lowered kernel once per key, independent of the device, and launches it on the stream of whichever
     device the stream belongs to."""
 
@@ -303,8 +300,7 @@ class CudaPythonBackend(Backend):
     source_suffix = "ll"
 
     def __init__(self) -> None:
-        self._programs: dict[str, Program] = {}
-        self._programs_lock = threading.Lock()
+        super().__init__()
         self._held_module: ContextVar[tuple[IrKernel, int, Module] | None] = ContextVar(
             "cuda_python_held_module", default=None
         )
@@ -332,13 +328,8 @@ class CudaPythonBackend(Backend):
         threads = plan(kernel, geometry, target).threads
         admit_lanes(kernel, threads, target)
 
-    def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
-        return self._lowered(
-            kernel,
-            target,
-            geometry,
-            lambda threads: il_path.printed(legal, target, threads, lineinfo=True, debug=_debug_build(kernel)),
-        )
+    def _debug(self, kernel: IrKernel) -> bool:
+        return _debug_build(kernel)
 
     def _lowered(
         self, kernel: IrKernel, target: Target, geometry: Geometry, printed: Callable[[int], Module]
@@ -380,23 +371,15 @@ class CudaPythonBackend(Backend):
             *lowered.decisions,
         )
 
-    def compile(self, lowered: Lowered) -> Lowered:
-        self._program(lowered)
-        return lowered
-
-    def _program(self, lowered: Lowered) -> Program:
-        """The program of a lowered kernel, compiled and registered on the first call for its key and kept after. Every
-        launch takes its program here, so a program the table has dropped is compiled again from the lowered text."""
-        with self._programs_lock:
-            if (program := self._programs.get(lowered.key)) is None:
-                program = self._programs[lowered.key] = Program(
-                    key=lowered.key,
-                    cubin=self._build(lowered).cubin,
-                    kernel=lowered.kernel,
-                    traps=breakpoint_sites(lowered.kernel),
-                    dynamic_shared=lowered.dynamic_shared,
-                )
-            return program
+    def _built(self, lowered: Lowered) -> Program:
+        """The program of a lowered kernel, compiled to a cubin."""
+        return Program(
+            key=lowered.key,
+            cubin=self._build(lowered).cubin,
+            kernel=lowered.kernel,
+            traps=breakpoint_sites(lowered.kernel),
+            dynamic_shared=lowered.dynamic_shared,
+        )
 
     def inspect(self, lowered: Lowered, kinds: frozenset[debug.Artifact]) -> dict[debug.Artifact, str | bytes]:
         """The PTX, cubin and SASS of the build the launch uses. SASS finds its tool before the compile, so a missing
@@ -578,12 +561,11 @@ class CudaPythonBackend(Backend):
                 pending = failures.read(current_origin())
             stream.expect(pending)
 
-    def launcher[**P, R, S, **Q](
+    def launcher[**P, R](
         self,
         device: Device,
-        kernel: Kernel[P, R, S, Q],
+        kernel: Kernel[P, R],
         launch: Launch | None = None,
-        configuration: DataclassInstance | None = None,
         type_arguments: Mapping[str, Dtype] | None = None,
     ) -> Launcher[P]:
         if missing := missing_distributions():
@@ -594,7 +576,7 @@ class CudaPythonBackend(Backend):
                 "install the nvidia extra, krn[nvidia] (mb dep install --env krn). CUDA runs only through the NVVM "
                 "route, which has no fallback here, so this launch is refused",
             )
-        return super().launcher(device, kernel, launch, configuration, type_arguments)
+        return super().launcher(device, kernel, launch, type_arguments)
 
     def _build(self, lowered: Lowered, *, sass: Path | None = None) -> Build:
         """The build of the lowered text, held in process memory by its stack and key, so a launch on any device and an

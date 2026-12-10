@@ -121,10 +121,11 @@ def test_every_code_decodes_as_ml_dtypes_on_every_device(request: pytest.Fixture
         codes = _codes(fmt)
         want = codes.astype(np.float32)
         for device in krn.devices():
-            request.node.user_properties.append(("krn.device", device.target.arch))
-            out = np.zeros(codes.size, np.float32)
-            decode[device](codes, out, launch=Items(codes.size))
-            _assert_same_floats(out, want, (NAMES[fmt], device.target.arch))
+            with device:
+                request.node.user_properties.append(("krn.device", device.target.arch))
+                out = np.zeros(codes.size, np.float32)
+                decode(codes, out, launch=Items(codes.size))
+                _assert_same_floats(out, want, (NAMES[fmt], device.target.arch))
 
 
 @pytest.mark.receipt(case="reconcile-narrow", level="device")
@@ -136,10 +137,11 @@ def test_every_float32_value_encodes_as_ml_dtypes_after_saturation_on_every_devi
         values = _inputs(fmt, rng)
         want = _encoded(values, fmt)
         for device in krn.devices():
-            request.node.user_properties.append(("krn.device", device.target.arch))
-            codes = np.zeros(values.size, fmt)
-            encode[device](values, codes, launch=Items(values.size))
-            _assert_same_floats(codes.astype(np.float32), want, (NAMES[fmt], device.target.arch))
+            with device:
+                request.node.user_properties.append(("krn.device", device.target.arch))
+                codes = np.zeros(values.size, fmt)
+                encode(values, codes, launch=Items(values.size))
+                _assert_same_floats(codes.astype(np.float32), want, (NAMES[fmt], device.target.arch))
 
 
 def _mx_reference(x: np.ndarray, fmt: type[np.generic], block: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -175,16 +177,17 @@ def test_mx_quantize_and_dequantize_match_the_ocp_reference_on_every_device(requ
         x = _mx_inputs(rng, 64, 32)
         want_values, want_codes, want_scale = _mx_reference(x, elem, 32)
         for device in krn.devices():
-            request.node.user_properties.append(("krn.device", device.target.arch))
-            codes = np.zeros(x.size, elem)
-            scales = np.zeros(want_scale.size, ml_dtypes.float8_e8m0fnu)
-            quantize[device](x, codes, scales, launch=Items(scales.size))
-            what = (NAMES[elem], device.target.arch)
-            assert np.array_equal(scales.view(np.uint8), want_codes), what
-            _assert_same_floats(codes.astype(np.float32), want_values, what)
-            out = np.zeros(x.size, np.float32)
-            dequantize[device](codes, scales, out, launch=Items(x.size))
-            _assert_same_floats(out, want_values * np.repeat(want_scale, 32), what)
+            with device:
+                request.node.user_properties.append(("krn.device", device.target.arch))
+                codes = np.zeros(x.size, elem)
+                scales = np.zeros(want_scale.size, ml_dtypes.float8_e8m0fnu)
+                quantize(x, codes, scales, launch=Items(scales.size))
+                what = (NAMES[elem], device.target.arch)
+                assert np.array_equal(scales.view(np.uint8), want_codes), what
+                _assert_same_floats(codes.astype(np.float32), want_values, what)
+                out = np.zeros(x.size, np.float32)
+                dequantize(codes, scales, out, launch=Items(x.size))
+                _assert_same_floats(out, want_values * np.repeat(want_scale, 32), what)
 
 
 def _nvfp4_reference(x: np.ndarray, tensor_scale: np.float32) -> tuple[np.ndarray, np.ndarray]:
@@ -210,16 +213,17 @@ def test_nvfp4_quantize_and_dequantize_match_the_nvidia_reference_on_every_devic
     tensor_scale = np.float32(np.max(np.abs(x[np.isfinite(x)]))) / np.float32(448 * 6)
     want_values, want_scale = _nvfp4_reference(x, tensor_scale)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        codes = np.zeros(x.size, ml_dtypes.float4_e2m1fn)
-        scales = np.zeros(want_scale.size, ml_dtypes.float8_e4m3fn)
-        quantize_nvfp4[device](x, codes, scales, tensor_scale, launch=Items(scales.size))
-        what = ("nvfp4", device.target.arch)
-        _assert_same_floats(scales.astype(np.float32), want_scale, what)
-        _assert_same_floats(codes.astype(np.float32), want_values, what)
-        out = np.zeros(x.size, np.float32)
-        dequantize_nvfp4[device](codes, scales, tensor_scale, out, launch=Items(x.size))
-        _assert_same_floats(out, (want_values * np.repeat(want_scale, 16)) * tensor_scale, what)
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            codes = np.zeros(x.size, ml_dtypes.float4_e2m1fn)
+            scales = np.zeros(want_scale.size, ml_dtypes.float8_e4m3fn)
+            quantize_nvfp4(x, codes, scales, tensor_scale, launch=Items(scales.size))
+            what = ("nvfp4", device.target.arch)
+            _assert_same_floats(scales.astype(np.float32), want_scale, what)
+            _assert_same_floats(codes.astype(np.float32), want_values, what)
+            out = np.zeros(x.size, np.float32)
+            dequantize_nvfp4(codes, scales, tensor_scale, out, launch=Items(x.size))
+            _assert_same_floats(out, (want_values * np.repeat(want_scale, 16)) * tensor_scale, what)
 
 
 @pytest.mark.receipt(case="reconcile-narrow", level="device")
@@ -228,14 +232,15 @@ def test_only_a_composed_conversion_warns_naming_its_native_target_on_every_devi
 ) -> None:
     """A conversion the target runs natively stays silent, and every other conversion warns with its native target."""
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        for fmt in FORMATS:
-            with warnings.catch_warnings(record=True) as seen:
-                warnings.simplefilter("always")
-                codes = np.zeros(1, fmt)
-                convert_once[device](np.ones(1, np.float32), codes, launch=Items(1))
-            messages = [str(w.message) for w in seen if issubclass(w.category, PerformanceWarning)]
-            named = f"{NAMES[fmt]} on {device.target.arch}"
-            composed = [message for message in messages if named in message and "native target is" in message]
-            native = converts_natively(device.target, NAMES[fmt])
-            assert bool(composed) is not native, (named, native, messages)
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            for fmt in FORMATS:
+                with warnings.catch_warnings(record=True) as seen:
+                    warnings.simplefilter("always")
+                    codes = np.zeros(1, fmt)
+                    convert_once(np.ones(1, np.float32), codes, launch=Items(1))
+                messages = [str(w.message) for w in seen if issubclass(w.category, PerformanceWarning)]
+                named = f"{NAMES[fmt]} on {device.target.arch}"
+                composed = [message for message in messages if named in message and "native target is" in message]
+                native = converts_natively(device.target, NAMES[fmt])
+                assert bool(composed) is not native, (named, native, messages)

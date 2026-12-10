@@ -24,23 +24,19 @@ INTEGERS = (U32, I32, U16, I16, U8, I8)
 FLOATS = (F32, F16)
 FAST = frozenset({"exp", "exp2", "log2", "sin", "cos", "rsqrt"})
 WHOLE = 0xFFFFFFFF
+PARTIAL_VOTE = "Metal's simdgroup votes cover all 32 lanes, and this one names a partial mask"
+WHOLE_VOTE = "vote across the whole warp, with every lane in the mask"
 
 
-def _whole_warp(op: Op, site: Site, what: str) -> None:
+def _whole_warp(op: Op, site: Site, feature: str, reason: str = PARTIAL_VOTE, instead: str = WHOLE_VOTE) -> None:
     """Metal's simdgroup votes and barrier cover all 32 lanes, so a collective that names a narrower member mask has no
-    form here."""
+    form here, and is refused by name."""
     named = getattr(op, "mask", None)
     if named is None:
         return
     value = site.consts.get(named)
     if value is None or int(value) & WHOLE != WHOLE:
-        raise TargetError(
-            f"{what} under a partial member mask",
-            site.target.arch,
-            "Metal's simdgroup votes cover all 32 lanes, and this one names a partial mask",
-            "vote across the whole warp, with every lane in the mask",
-            span=op.span,
-        )
+        raise TargetError(feature, site.target.arch, reason, instead, span=op.span)
 
 
 def _full_width(op: Op, site: Site) -> bool:
@@ -55,7 +51,8 @@ def _full_width(op: Op, site: Site) -> bool:
 )
 def _shuffle(b: Builder, op: ops.Shuffle, site: Site) -> tuple[Value, ...]:
     """Metal's simd shuffles reach every lane of the 32-lane simdgroup, so a whole-warp shuffle whose lane every lane
-    shares is one of them."""
+    shares is one of them. A member mask needs nothing here: a narrower segment reads only lanes of its own,
+    which are the lanes the mask names."""
     warp = site.target.warp_size
     width = op.width or warp
     lane = convert(b, op.lane, U32)
@@ -103,7 +100,7 @@ def _source(b: Builder, mode: ShuffleMode, lane: Value, warp: int, width: int) -
 @row(ops.Ballot, "apple.simd_ballot", Apple, variants={"group"})
 def _ballot(b: Builder, op: ops.Ballot, site: Site) -> tuple[Value, ...]:
     """Metal's simdgroup ballot is the 64-bit mask of the 32 lanes, taken at the type the ballot asks for."""
-    _whole_warp(op, site, "a warp ballot")
+    _whole_warp(op, site, "a warp ballot under a partial member mask")
     return (convert(b, emit(b, AppleSimdBallot, U64, flag(b, op.pred)), op.results[0].type),)
 
 
@@ -111,7 +108,7 @@ def _ballot(b: Builder, op: ops.Ballot, site: Site) -> tuple[Value, ...]:
 def _vote(b: Builder, op: ops.Vote, site: Site) -> tuple[Value, ...]:
     """`all` is the ballot of the negated flags being empty, `any` the ballot being non-empty, and `eq` the ballot being
     empty or full: exact for the whole warp, the only mask a simdgroup vote covers."""
-    _whole_warp(op, site, f"a warp {op.kind}")
+    _whole_warp(op, site, f"a warp {op.kind} under a partial member mask")
     pred = flag(b, op.pred)
     zero = b.const(0, U64)
     match op.kind:
@@ -166,7 +163,16 @@ def _prefix(b: Builder, op: ops.Scan, site: Site) -> tuple[Value, ...]:
 
 @row(ops.Barrier, "apple.simdgroup_barrier", Apple, variants={"group"})
 def _barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
-    """Metal's simdgroup barrier waits for every lane of the simdgroup, with the device and threadgroup memory flags."""
+    """Metal's simdgroup barrier waits for every lane of the simdgroup, with the device and threadgroup memory flags. A
+    barrier among fewer lanes, as a narrow tile of a cooperative group names, has no form here, and is refused by name.
+    """
+    _whole_warp(
+        op,
+        site,
+        "warp.sync",
+        "Metal's simdgroup barrier waits for every lane of the SIMD group, and this tile names fewer",
+        "sync a tile as wide as the SIMD group (32 lanes), or the whole block with block.sync()",
+    )
     emit_void(b, AppleSimdgroupBarrier)
     return ()
 

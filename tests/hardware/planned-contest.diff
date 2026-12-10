@@ -1,0 +1,211 @@
+--- a/src/krn/lib/lib.py	2026-12-05 19:33:50
++++ b/src/krn/lib/lib.py	2026-12-05 19:42:21
+@@ -5,10 +5,10 @@
+ import warnings
+ import weakref
+ from collections.abc import Callable, Hashable, Mapping, Sequence
++from concurrent.futures import ThreadPoolExecutor
+ from dataclasses import dataclass, field, replace
+ from functools import cache, partial
+ from math import prod
+-from threading import Thread
+ from typing import TYPE_CHECKING, TypeGuard, overload
+ 
+ from .._devices.access import require_stream_owner
+@@ -127,9 +127,7 @@
+     fingerprint: str
+     tune: str = "lazy"
+     seen: dict[str, int] = field(default_factory=dict)
+-    measuring: list[Thread] = field(default_factory=list)
+     measurements: list[Measurement] = field(default_factory=list)
+-    failed: BaseException | None = None
+     choices: dict[tuple[type[Candidate], Problem], Choice] = field(default_factory=dict)
+     declined: dict[tuple[type[Candidate], Problem], dict[str, str]] = field(default_factory=dict)
+     scope: NumericContract = field(default_factory=NumericContract)
+@@ -139,9 +137,6 @@
+         self, kind: type[Candidate[O]], problem: Problem, operands: O, stream: Stream
+     ) -> None:
+         """Choose, then enqueue on `stream`; a candidate that declines while planning is skipped from then on."""
+-        if (failure := self.failed) is not None:
+-            self.failed = None
+-            raise failure
+         problem = self.resolved(problem)
+         layout: list[str] = []
+         try:
+@@ -155,10 +150,7 @@
+     ) -> None:
+         while True:
+             candidate = self.choose(kind, problem, capturing=stream.capturing, operands=operands)
+-            streams = len(self.streams) + (stream not in self.streams)
+-            self._refuse_streams(candidate, problem, streams)
+-            if problem.arithmetic is not None:
+-                self._effective(candidate, problem)
++            self.admit(candidate, problem, stream)
+             try:
+                 candidate.run(problem, operands, stream)
+             except Declined as reason:
+@@ -171,6 +163,13 @@
+                 self.streams.add(stream)
+                 return
+ 
++    def admit(self, candidate: Candidate, problem: Problem, stream: Stream) -> None:
++        """Refuse a launch of `candidate` on `stream` whose contract the streams in use break (`_refuse_streams`) or
++        that does not realize the arithmetic the call asks for (`_effective`)."""
++        self._refuse_streams(candidate, problem, len(self.streams) + (stream not in self.streams))
++        if problem.arithmetic is not None:
++            self._effective(candidate, problem)
++
+     def resolved(self, problem: Problem) -> Problem:
+         """The problem whose requirement is what the scope and that requirement realize together, so every candidate,
+         cache key and adapter reads one contract."""
+@@ -263,11 +262,16 @@
+         *,
+         capturing: bool,
+         operands: O | None = None,
++        planned: bool = False,
+     ) -> Candidate[O]:
+-        """Capability check, the user's filter, the measured winner, then the static preference of the target.
++        """Capability check, the user's filter, the measured winner, then the static preference of the target. The
++        contest that finds the winner is held on the eighth call under `lazy` tuning and the first under `eager`, and
++        the call waits for it.
+ 
+         kind: the class of candidates that run the operation (`MatmulCandidate`, `SpmvCandidate`, `SpmmCandidate`).
+-        problem: as `resolved` gives it, which both callers have done.
++        problem: as `resolved` gives it, which every caller has done.
++        planned: the choice of a plan, which holds the contest at once under either tuning, as a plan is made to be
++        called many times.
+         """
+         order = self.target.library_preference.get(problem.op, ())
+         choice = self.choices.get((kind, problem))
+@@ -288,12 +292,10 @@
+             and len(eligible) > 1
+             and not capturing
+             and not _bit_exact(problem.contract.reproducibility)
+-            and (self.tune == "eager" or (self.tune == "lazy" and seen == 8))
++            and (self.tune == "eager" or (self.tune == "lazy" and (planned or seen == 8)))
+         ):
+-            contest = [*pool, *(c for c in eligible if c.contender)]
+-            thread = Thread(target=self._measured, args=(choice.key, problem, contest, operands), daemon=True)
+-            self.measuring.append(thread)
+-            thread.start()
++            self._contest(choice.key, problem, [*pool, *(c for c in eligible if c.contender)], operands)
++            return self._stored(choice, eligible, problem) or pool[0]
+         return pool[0]
+ 
+     def _stored(self, choice: Choice, eligible: Sequence[Candidate], problem: Problem) -> Candidate | None:
+@@ -385,16 +387,14 @@
+         )
+         return Choice(self.candidates, order, tuple(eligible), tuple(pool), key)
+ 
+-    def _measured[O: OperationOperands](
++    def _contest[O: OperationOperands](
+         self, key: str, problem: Problem, contest: Sequence[Candidate[O]], operands: O
+     ) -> None:
+-        """`_measure` on the thread `choose` starts. A failure would die with that thread, so it is kept instead, and
+-        the caller's thread raises it, with the traceback the measuring thread recorded, at its next launch."""
+-        try:
+-            self._measure(key, problem, contest, operands)
+-        except BaseException as error:
+-            log.exception("lib: a measurement of %s failed on its thread", problem.op)
+-            self.failed = error
++        """`_measure` on a thread of its own that the caller waits for, so the contest's event loop never meets one the
++        caller runs. A contest the caller's calls go on beside shares the interpreter with them: it slowed each call of
++        a 64 by 64 product from 16 to 50 microseconds on a GB10 and was still unsettled after 7000 calls."""
++        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="krn-lib-contest") as pool:
++            pool.submit(self._measure, key, problem, contest, operands).result()
+ 
+     def _measure[O: OperationOperands](
+         self, key: str, problem: Problem, contest: Sequence[Candidate[O]], operands: O
+@@ -437,8 +437,11 @@
+         self, candidate: Candidate[O], problem: Problem, operands: O, stream: Stream, fastest: float | None
+     ) -> float | None:
+         """Milliseconds per call of the best timed window of a candidate, or None if it declines the problem. A
+-        candidate whose first timed call is `FAR` times the `fastest` so far has lost, and its time is that call's: the
+-        windows of a slow candidate on a large problem would hold the device for seconds. One whose warm call has not
++        candidate whose first timed call is `FAR` times the `fastest` so far and past `CONTEST_MILLISECONDS` has lost,
++        and its time is that call's: the windows of a slow candidate on a large problem would hold the device for
++        seconds. A shorter call is mostly its launch's latency, which calls in a row hide, so it is no time a call: a
++        64 by 64 product's first call cut its kernel at 0.2 ms beside cuBLASLt's 0.021 a call in a row, while in a row
++        the kernel takes 0.0064 on a GB10. One whose warm call has not
+         finished `FAR` times the `fastest` after it was queued (`WARM_MILLISECONDS` at least, which a first call may
+         take beyond its work) has lost too, and its time is that wait: the device runs that one call of it and no
+         other, and the contest goes on without waiting for it."""
+@@ -458,7 +461,7 @@
+         probe = stream.record()
+         await probe
+         first = probe.elapsed_since(begin)
+-        if fastest is not None and first > FAR * fastest:
++        if fastest is not None and first > max(FAR * fastest, CONTEST_MILLISECONDS):
+             return first
+         repeats = min(max(int(TUNE_MILLISECONDS / max(first, 1e-3)), 2), 2000)
+         windows = []
+@@ -610,15 +613,24 @@
+ 
+ 
+ def _prepared_portable(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
+-    """The launch of what the dispatcher chooses for the problem, with what that candidate builds on every call made
+-    once (the kernel, its tiling and launch geometry), or the dispatcher's own launch for one that holds none."""
++    """The launch of what the dispatcher chooses for the problem, its contest held and its checks made at once, with
++    what that candidate builds on every call made once (the kernel, its tiling and launch geometry, or the vendor's plan
++    and workspace), or the dispatcher's own launch for one that holds none or declines to."""
+     device = operands.out.device
+     stream = stream or device.launch_stream()
+     dispatch = dispatcher(device.target)
+-    candidate = dispatch.choose(MatmulCandidate, problem, capturing=False, operands=operands)
+-    if (prepare := getattr(candidate, "prepare", None)) is None:
+-        return partial(dispatch.launch, MatmulCandidate, problem, operands, stream)
+-    return prepare(problem, operands, stream)
++    problem = dispatch.resolved(problem)
++    candidate = dispatch.choose(MatmulCandidate, problem, capturing=False, operands=operands, planned=True)
++    if (prepare := getattr(candidate, "prepare", None)) is not None:
++        dispatch.admit(candidate, problem, stream)
++        try:
++            run = prepare(problem, operands, stream)
++        except Declined as reason:
++            log.info("lib: %s cannot prepare %s: %s", candidate.name, problem.op, reason)
++        else:
++            dispatch.streams.add(stream)
++            return run
++    return partial(dispatch.launch, MatmulCandidate, problem, operands, stream)
+ 
+ 
+ @partial(General, key=_class_of, pin=_pinned, prepare=_prepared_portable)
+--- a/src/krn/lang/nv/cublaslt.py	2026-12-05 19:34:02
++++ b/src/krn/lang/nv/cublaslt.py	2026-12-05 19:33:50
+@@ -1,7 +1,7 @@
+ import ctypes
+ import threading
+ import weakref
+-from collections.abc import Mapping
++from collections.abc import Callable, Mapping
+ from contextlib import ExitStack
+ from enum import IntEnum, IntFlag, auto
+ from functools import cache, cached_property
+@@ -670,7 +670,27 @@
+             return str(version())
+         except ImportError, OSError, RuntimeError, AttributeError:
+             return "unavailable"
++
++    def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
++        """The launch of this product with its plan, pointers, workspace and stream handle found once: the call it
++        returns only enqueues the plan and keeps what the plan reads until it completes."""
++        session = _sessions()
++        pointers, stored = _placed(operands)
++        plan = session.plan(problem, pointers, stored)
++        nbytes = plan.result.workspace_size
++        workspace = session.workspace(stream, nbytes) if nbytes else None
++        address = (0, 0) if workspace is None else (libraries.address(workspace), nbytes)
++        handle, queue = session.handle, libraries.handle(stream)
++        held = tuple(
++            each for each in (operands.a, operands.b, operands.out, operands.bias, workspace) if each is not None
++        )
+ 
++        def run() -> None:
++            plan.enqueue(handle, pointers, address, queue)
++            stream.keep(*held)
++
++        return run
++
+     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
+         session = _sessions()
+         pointers, stored = _placed(operands)

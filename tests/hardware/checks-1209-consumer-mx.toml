@@ -1,0 +1,22 @@
+# consumer-mx.diff on the RTX 5080 (pedro-cvlab, ordinal 0 by bus) and the GB10 (gold): the scaled tile test, then the
+# MX matmul cells at the small and mid sizes, with and without the diff.
+name = "krn-check-1209-consumer-mx"
+
+[defaults]
+walltime = "01:00:00"
+env = "krn"
+
+[vars]
+cells = '''for d in "" consumer-mx; do t=$s/tree-${d:-base} && sh tests/hardware/stack.sh $t all $d > $o/stack-${d:-base}.log 2>&1 && (cd $t && KRN_HARDWARE=1 timeout -k 10 900 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q tests/integration/test_scaled_tile_product.py > $o/integration-${d:-base}.log 2>&1; echo "integration exit $?" >> $o/integration-${d:-base}.log; PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 2400 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_001_square_matmul tests/bench/L1_matmul --bench-languages krn -k "(small or mid) and (mxfp4 or mxfp6 or mxfp8) and sm_" -q -W ignore --timeout 600 --bench-json $o/${d:-base}/ --bench-session cmx:krn:1:0 > $o/bench-${d:-base}.log 2>&1); done'''
+
+[[jobs]]
+name = "krn-check-1209-consumer-mx-5080"
+target = "pedro-cvlab"
+fetch = "krn/krn.py/evidence/bench/checks-1209/consumer-mx/5080"
+command = '''sh -c 'export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 && r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/consumer-mx/5080 && s=${TMPDIR:-/tmp}/krn-cmx && mkdir -p $o $s && cd $r && {{ vars.cells }}' '''
+
+[[jobs]]
+name = "krn-check-1209-consumer-mx-gb10"
+target = "gold"
+fetch = "krn/krn.py/evidence/bench/checks-1209/consumer-mx/gb10"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/consumer-mx/gb10 && s=${TMPDIR:-/tmp}/krn-cmx && mkdir -p $o $s && cd $r && {{ vars.cells }}' '''

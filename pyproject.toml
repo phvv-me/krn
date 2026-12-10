@@ -32,7 +32,7 @@ dependencies = [
 krn = "krn.profile.bench.host:default_host"
 
 [project.optional-dependencies]
-# Extras are opt-in; platform markers cannot detect hardware. `krn.hw.report(System.detect())` names the extras a machine needs.
+# Extras are opt-in; platform markers cannot detect hardware. `krn.hw.report(System())` names the extras a machine needs.
 nvidia = [
   "cuda-core>=1.2,<2; sys_platform == 'linux'",
   # libNVVM, nvJitLink and cuda-bindings move together: libNVVM 13.5 emits PTX 9.5, which nvJitLink 13.4 refuses.
@@ -109,6 +109,7 @@ bench = [
 ]
 # The CPU backend (`krn.backends.cpu`): llvmlite compiles the host's LLVM IR in process, so the host CPU is a device.
 cpu = ["llvmlite>=0.50,<1"]
+secure = ["cryptography>=50"]
 dev = [
   "cyclopts>=5.3.2,<6",
   "ruff>=0.17.3",
@@ -193,7 +194,7 @@ ignore = [
 
 [tool.pyrefly]
 project-includes = ["src", "tests", "examples"]
-search-path = ["src", ".", "src/stubs"]
+search-path = ["src", ".", "src/stubs", "tests/bench/harness/src"]
 # torch (an extra) and kbench (the private harness; PyPI's kbench is another project): checked where installed
 ignore-missing-imports = ["torch", "torch.*", "kbench", "kbench.*"]
 project-excludes = [
@@ -202,6 +203,9 @@ project-excludes = [
   "tests/typing/*_bad.py",
   # the leaderboard's harness is a package of its own with its own checker settings (tests/bench/harness/pyproject.toml)
   "tests/bench/harness/**",
+  # each hardware probe runs on the patch chain its job spec applies to a copy, never on this tree's src, and imports
+  # the anatomy's SASS reader from the PYTHONPATH the job sets
+  "tests/hardware/**",
   # competitor versions import toolchains this environment lacks; they run in their own environments
   # the modules those versions share, which import the same frameworks
   "tests/bench/common/py/**",
@@ -566,7 +570,7 @@ bad-argument-type = false
 
 [tool.ty.environment]
 python-version = "3.14"
-extra-paths = ["src/stubs", ".", "src"]
+extra-paths = ["src/stubs", ".", "src", "tests/bench/harness/src"]
 
 # torch and kbench, as for pyrefly above: checked where installed, skipped by the public CI.
 [tool.ty.analysis]
@@ -928,6 +932,8 @@ exclude = [
   "src/krn/lib/lib_kernels.py",
   "tests/typing/*_bad.py",
   "tests/bench/harness",
+  # each hardware probe runs on the patch chain its job spec applies to a copy, as for pyrefly above
+  "tests/hardware",
   # the modules those versions share, which import the same frameworks
   "tests/bench/common/py/**",
   "tests/bench/*/_triton.py",
@@ -955,13 +961,13 @@ exclude = [
 addopts = "--import-mode=importlib -q -ra --strict-markers"
 testpaths = ["tests/examples", "tests/integration", "tests/properties"]
 python_files = ["test_*.py"]
-pythonpath = ["src", "."]
+pythonpath = ["src", ".", "tests/bench/harness/src"]
 timeout = 300
 markers = [
-  "hardware: needs a card or a host probe, so it runs with KRN_HARDWARE=1; every test in tests/integration and tests/properties is one",
+  "hardware: needs a card or a host probe, so it runs with --hardware; every test in tests/integration and tests/properties is one",
   "cuda: executes on an NVIDIA CUDA device",
   "requires(backend, feature, dtype, memory, isa, arch): what the test needs from the machine, checked at setup; see tests/helpers/marks.py",
-  "release: builds, installs or runs the release artifacts; requires KRN_RELEASE=1",
+  "release: builds, installs or runs the release artifacts; requires --release or --release-index VERSION",
 ]
 
 

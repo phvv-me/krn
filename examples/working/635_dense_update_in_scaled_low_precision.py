@@ -21,25 +21,18 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import Const, Matrix, block, empty, kernel, pipelined, struct, zeros
+from krn import Matrix, block, empty, kernel, pipelined, zeros
 from krn import types as T
 
 log = logging.getLogger("635_dense_update_in_scaled_low_precision")
 
 
-@struct
-class Tiling:
-    bm: Const[int] = 16
-    bn: Const[int] = 16
-    bk: Const[int] = 8
-
-
 @kernel
-def update(t: Tiling, c, u, w, scale_u: T.f32, scale_v: T.f32) -> Matrix[T.f32]:
+def update(c, u, w, scale_u: T.f32, scale_v: T.f32, bm=16, bn=16, bk=8) -> Matrix[T.f32]:
     out = empty((c.shape[0], c.shape[1]), dtype=T.f32)
-    rows, cols = block.tile(t.bm, t.bn)
-    acc = zeros(T.f32, t.bm, t.bn)
-    for ks in pipelined(u.shape[1], t.bk):
+    rows, cols = block.tile(bm, bn)
+    acc = zeros(T.f32, bm, bn)
+    for ks in pipelined(u.shape[1], bk):
         acc += u[rows, ks].to(T.f32) @ w[ks, cols].to(T.f32)
     out[rows, cols] = c[rows, cols] - acc * (scale_u * scale_v)
     return out
@@ -52,7 +45,7 @@ def main() -> None:
     tiny_u = np.array([[1, 2], [3, 4]], e4m3)
     tiny_v = np.array([[5, 7], [6, 8]], e4m3)
     tiny_c = np.full((2, 2), 100, np.float32)
-    tiny = update(Tiling(bm=2, bn=2, bk=1), tiny_c, tiny_u, np.ascontiguousarray(tiny_v.T), 0.5, 2.0).numpy()
+    tiny = update(tiny_c, tiny_u, np.ascontiguousarray(tiny_v.T), 0.5, 2.0, bm=2, bn=2, bk=1).numpy()
     np.testing.assert_array_equal(tiny, [[81, 78], [57, 50]])
     log.info("%s C = 100, scales 0.5 and 2: [[81, 78], [57, 50]] as the sketch expects", level)
 
@@ -62,7 +55,7 @@ def main() -> None:
     v = rng.integers(-4, 5, (n, k)).astype(np.float32).astype(e4m3)
     c = rng.integers(-100, 101, (m, n)).astype(np.float32)
     scale_u, scale_v = 0.5, 4.0
-    got = update(Tiling(), c, u, np.ascontiguousarray(v.T), scale_u, scale_v).numpy()
+    got = update(c, u, np.ascontiguousarray(v.T), scale_u, scale_v).numpy()
     want = c.astype(np.float64) - (u.astype(np.float64) @ v.astype(np.float64).T) * (scale_u * scale_v)
     error = float(np.abs(got - want).max())
     assert error == 0.0, error

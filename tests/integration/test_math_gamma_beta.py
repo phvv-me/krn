@@ -12,31 +12,31 @@ from krn.profile import error_report
 
 @kernel
 def gammaln_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.gammaln(x[i])
 
 
 @kernel
 def gammainc_each(a: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.gammainc(a[i], x[i])
 
 
 @kernel
 def gammaincc_each(a: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.gammaincc(a[i], x[i])
 
 
 @kernel
 def betainc_each(a: Vector[T.f32], b: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.betainc(a[i], b[i], x[i])
 
 
 @kernel
 def betaincc_each(a: Vector[T.f32], b: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.betaincc(a[i], b[i], x[i])
 
 
@@ -48,12 +48,13 @@ def grid(low: float, high: float, n: int, seed: int) -> np.ndarray:
 def launched(device, kernel_fn, name: str, *arrays: np.ndarray) -> bool:
     """Launch over the first array. True when it ran; False when the target refuses `name` by name, which is checked to
     name the feature and its way out. No numeric result is claimed for a refused name."""
-    try:
-        kernel_fn[device](*arrays, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return False
-    return True
+    with device:
+        try:
+            kernel_fn(*arrays, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return False
+        return True
 
 
 def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float, atol: float) -> None:
@@ -126,95 +127,96 @@ def test_special_values_match_scipy_on_every_device() -> None:
 def test_float64_is_refused_by_name_where_the_target_lacks_it(name: str) -> None:
     kernel_fn, operands = (_f64_gammainc, 2) if name == "gammainc" else (_f64_betainc, 3)
     for device in krn.devices():
-        if Feature.FLOAT64 in device.target.features:
-            continue
-        inputs = [np.ones(4, np.float64)] * operands
-        with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
-            kernel_fn[device](*inputs, np.zeros(4, np.float64), launch=Items(4))
-        assert "Instead:" in str(refused.value), str(refused.value)
+        with device:
+            if Feature.FLOAT64 in device.target.features:
+                continue
+            inputs = [np.ones(4, np.float64)] * operands
+            with pytest.raises(TargetError, match=r"is not available on .*: f64 operands") as refused:
+                kernel_fn(*inputs, np.zeros(4, np.float64), launch=Items(4))
+            assert "Instead:" in str(refused.value), str(refused.value)
 
 
 @kernel
 def _f64_gammainc(a: Vector[T.f64], x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.gammainc(a[i], x[i])
 
 
 @kernel
 def _f64_betainc(a: Vector[T.f64], b: Vector[T.f64], x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.betainc(a[i], b[i], x[i])
 
 
 @kernel
 def gammaincinv_each(a: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.gammaincinv(a[i], y[i])
 
 
 @kernel
 def gammainccinv_each(a: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.gammainccinv(a[i], y[i])
 
 
 @kernel
 def betaincinv_each(a: Vector[T.f32], b: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.betaincinv(a[i], b[i], y[i])
 
 
 @kernel
 def betaln_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.betaln(a[i], b[i])
 
 
 @kernel
 def beta_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.beta(a[i], b[i])
 
 
 @kernel
 def gammasgn_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.gammasgn(x[i])
 
 
 @kernel
 def rgamma_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.rgamma(x[i])
 
 
 @kernel
 def poch_each(z: Vector[T.f32], m: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(z.shape[0]):
+    for i in items(z):
         out[i] = math.poch(z[i], m[i])
 
 
 @kernel
 def powm1_each(x: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.powm1(x[i], y[i])
 
 
 @kernel
 def binom_each(n: Vector[T.f32], k: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.binom(n[i], k[i])
 
 
 @kernel
 def multigammaln_each(a: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.multigammaln(a[i], 3)
 
 
 @kernel
 def agm_each(a: Vector[T.f32], b: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.agm(a[i], b[i])
 
 
@@ -311,19 +313,19 @@ def test_multigammaln_matches_scipy_on_every_device() -> None:
 
 @kernel
 def digamma_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.digamma(x[i])
 
 
 @kernel
 def zeta_each(s: Vector[T.f32], q: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(s.shape[0]):
+    for i in items(s):
         out[i] = math.zeta(s[i], q[i])
 
 
 @kernel
 def polygamma_each(n: Vector[T.f32], x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(n.shape[0]):
+    for i in items(n):
         out[i] = math.polygamma(n[i], x[i])
 
 
@@ -362,7 +364,7 @@ def test_digamma_zeta_and_polygamma_match_scipy_on_every_device() -> None:
 
 @kernel
 def gamma_symbol_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.Γ(x[i])
 
 
@@ -370,9 +372,10 @@ def test_the_gamma_symbol_gives_factorials_on_every_device() -> None:
     x = np.arange(2, 10, dtype=np.float32)
     factorials = np.array([1, 2, 6, 24, 120, 720, 5040, 40320], np.float32)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        gamma_symbol_each[device](x, out, launch=Items(x.shape[0]))
-        np.testing.assert_allclose(out, factorials, rtol=1e-5, err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros_like(x)
+            gamma_symbol_each(x, out, launch=Items(x.shape[0]))
+            np.testing.assert_allclose(out, factorials, rtol=1e-5, err_msg=str(device.target.arch))
 
 
 def test_digamma_special_values_match_scipy_on_every_device() -> None:
@@ -386,33 +389,34 @@ def test_digamma_special_values_match_scipy_on_every_device() -> None:
 
 @kernel
 def zetac_each(s: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(s.shape[0]):
+    for i in items(s):
         out[i] = math.zetac(s[i])
 
 
 @kernel
 def zetac64_each(s: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(s.shape[0]):
+    for i in items(s):
         out[i] = math.zetac(s[i])
 
 
 @kernel
 def betainccinv_each(a: Vector[T.f32], b: Vector[T.f32], y: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.betainccinv(a[i], b[i], y[i])
 
 
 @kernel
 def betainccinv64_each(a: Vector[T.f64], b: Vector[T.f64], y: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = math.betainccinv(a[i], b[i], y[i])
 
 
 def refused_by_name(name: str, kernel_fn, device, *arrays: np.ndarray) -> None:
     """The target refuses `name` by name and gives its remedy, as every refusal must."""
-    with pytest.raises(TargetError, match="is not available on") as refused:
-        kernel_fn[device](*arrays, launch=Items(arrays[0].size))
-    assert name in str(refused.value) and "Instead:" in str(refused.value), str(refused.value)
+    with device:
+        with pytest.raises(TargetError, match="is not available on") as refused:
+            kernel_fn(*arrays, launch=Items(arrays[0].size))
+        assert name in str(refused.value) and "Instead:" in str(refused.value), str(refused.value)
 
 
 def test_zetac_matches_scipy_on_every_device() -> None:
@@ -447,23 +451,24 @@ def test_zetac_matches_scipy_on_every_device() -> None:
         np.float64,
     )
     for device in krn.devices():
-        s32 = s.astype(np.float32)
-        out = np.zeros_like(s32)
-        zetac_each[device](s32, out, launch=Items(s32.size))
-        report = error_report(out, sp.zetac(s32.astype(np.float64)), rtol=5e-6, atol=1e-6, name="zetac f32")
-        assert report.passed, report
-        if Feature.FLOAT64 in device.target.features:
-            out64 = np.zeros_like(s)
-            zetac64_each[device](s, out64, launch=Items(s.size))
-            report = error_report(out64, sp.zetac(s), rtol=1e-13, atol=1e-13, name="zetac f64")
+        with device:
+            s32 = s.astype(np.float32)
+            out = np.zeros_like(s32)
+            zetac_each(s32, out, launch=Items(s32.size))
+            report = error_report(out, sp.zetac(s32.astype(np.float64)), rtol=5e-6, atol=1e-6, name="zetac f32")
             assert report.passed, report
-            large = np.array([-100.5, -150.5, -200.5, -250.5], np.float64)
-            out_large = np.zeros_like(large)
-            zetac64_each[device](large, out_large, launch=Items(large.size))
-            report = error_report(out_large, sp.zetac(large), rtol=3e-13, name="zetac f64 large negative")
-            assert report.passed, report
-        else:
-            refused_by_name("zetac", zetac64_each, device, s, np.zeros_like(s))
+            if Feature.FLOAT64 in device.target.features:
+                out64 = np.zeros_like(s)
+                zetac64_each(s, out64, launch=Items(s.size))
+                report = error_report(out64, sp.zetac(s), rtol=1e-13, atol=1e-13, name="zetac f64")
+                assert report.passed, report
+                large = np.array([-100.5, -150.5, -200.5, -250.5], np.float64)
+                out_large = np.zeros_like(large)
+                zetac64_each(large, out_large, launch=Items(large.size))
+                report = error_report(out_large, sp.zetac(large), rtol=3e-13, name="zetac f64 large negative")
+                assert report.passed, report
+            else:
+                refused_by_name("zetac", zetac64_each, device, s, np.zeros_like(s))
 
 
 def test_betainccinv_matches_scipy_on_every_device() -> None:
@@ -475,16 +480,17 @@ def test_betainccinv_matches_scipy_on_every_device() -> None:
     )
     a, b, y = (grid.ravel() for grid in grids)
     for device in krn.devices():
-        a32, b32, y32 = a.astype(np.float32), b.astype(np.float32), y.astype(np.float32)
-        out = np.zeros_like(a32)
-        betainccinv_each[device](a32, b32, y32, out, launch=Items(a32.size))
-        want = sp.betainccinv(a32.astype(np.float64), b32.astype(np.float64), y32.astype(np.float64))
-        report = error_report(out, want, rtol=1e-5, name="betainccinv f32")
-        assert report.passed, report
-        if Feature.FLOAT64 in device.target.features:
-            out64 = np.zeros_like(a)
-            betainccinv64_each[device](a, b, y, out64, launch=Items(a.size))
-            report = error_report(out64, sp.betainccinv(a, b, y), rtol=1e-13, name="betainccinv f64")
+        with device:
+            a32, b32, y32 = a.astype(np.float32), b.astype(np.float32), y.astype(np.float32)
+            out = np.zeros_like(a32)
+            betainccinv_each(a32, b32, y32, out, launch=Items(a32.size))
+            want = sp.betainccinv(a32.astype(np.float64), b32.astype(np.float64), y32.astype(np.float64))
+            report = error_report(out, want, rtol=1e-5, name="betainccinv f32")
             assert report.passed, report
-        else:
-            refused_by_name("betainccinv", betainccinv64_each, device, a, b, y, np.zeros_like(a))
+            if Feature.FLOAT64 in device.target.features:
+                out64 = np.zeros_like(a)
+                betainccinv64_each(a, b, y, out64, launch=Items(a.size))
+                report = error_report(out64, sp.betainccinv(a, b, y), rtol=1e-13, name="betainccinv f64")
+                assert report.passed, report
+            else:
+                refused_by_name("betainccinv", betainccinv64_each, device, a, b, y, np.zeros_like(a))

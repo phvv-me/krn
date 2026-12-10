@@ -3,7 +3,7 @@
 Every build keeps its line tables: each instruction gets a `!dbg` location at the Python line of its statement, in NVVM
 on NVIDIA and in AIR on Apple. On NVIDIA libNVVM carries them into the PTX as `.loc` directives, and nvdisasm prints
 them beside the SASS as `//## File` lines; Metal keeps no PTX or SASS. The artifacts a compile keeps are saved under
-their names with `KRN_DEBUG_KEEP` or a `Debug` object, and the saved files are read back here, so the example checks
+their names with a `Debug` object, and the saved files are read back here, so the example checks
 the same kernel at each stage of the build.
 
 Milestone: 5

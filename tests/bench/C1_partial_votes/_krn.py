@@ -33,22 +33,23 @@ def votes(codes: Vector[T.u16], ballots: Vector[T.u64], alls: Vector[T.i32], any
 
 @setup
 def check(data, bench, device):
-    (codes,) = data.inputs
-    threads = 32 * codes.size
-    ballots, alls, anys = (
-        krn.empty(threads, dtype=T.u64, device=device),
-        krn.empty(threads, dtype=T.i32, device=device),
-        krn.empty(threads, dtype=T.i32, device=device),
-    )
-    try:
-        bench(votes[device])(
-            krn.tensor(codes, device=device), ballots, alls, anys, launch=Blocks(threads // 256, threads=256)
+    with device:
+        (codes,) = data.inputs
+        threads = 32 * codes.size
+        ballots, alls, anys = (
+            krn.empty(threads, dtype=T.u64, device=device),
+            krn.empty(threads, dtype=T.i32, device=device),
+            krn.empty(threads, dtype=T.i32, device=device),
         )
-    except TargetError as error:
-        if "partial member mask" not in str(error):
-            raise
-        raise NamedRefusal(
-            f"unsupported on {device.target.arch}: krn refuses the vote by name: {error.reason}"
-        ) from error
-    columns = [ballots.numpy().astype(np.float64), alls.numpy().astype(np.float64), anys.numpy().astype(np.float64)]
-    data.check(np.stack(columns, axis=1))
+        try:
+            bench(votes)(
+                krn.tensor(codes, device=device), ballots, alls, anys, launch=Blocks(threads // 256, threads=256)
+            )
+        except TargetError as error:
+            if "partial member mask" not in str(error):
+                raise
+            raise NamedRefusal(
+                f"unsupported on {device.target.arch}: krn refuses the vote by name: {error.reason}"
+            ) from error
+        columns = [ballots.numpy().astype(np.float64), alls.numpy().astype(np.float64), anys.numpy().astype(np.float64)]
+        data.check(np.stack(columns, axis=1))

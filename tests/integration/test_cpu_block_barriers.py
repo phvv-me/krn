@@ -46,9 +46,10 @@ def test_a_barrier_orders_each_blocks_shared_writes_before_its_reads_on_every_de
     x = np.arange(BLOCKS * THREADS, dtype=np.float32)
     expected = x.reshape(BLOCKS, THREADS)[:, ::-1].reshape(-1)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        reverse_each_block[device](x, out, launch=Blocks(BLOCKS, threads=THREADS))
-        np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros_like(x)
+            reverse_each_block(x, out, launch=Blocks(BLOCKS, threads=THREADS))
+            np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
 
 
 def test_two_barriers_in_sequence_keep_each_round_separate_on_every_device() -> None:
@@ -57,18 +58,20 @@ def test_two_barriers_in_sequence_keep_each_round_separate_on_every_device() -> 
     after_round_one = np.roll(rows, -1, axis=1) + 1
     expected = np.roll(after_round_one, -2, axis=1).reshape(-1)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        two_rounds_of_shift[device](x, out, launch=Blocks(BLOCKS, threads=THREADS))
-        np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros_like(x)
+            two_rounds_of_shift(x, out, launch=Blocks(BLOCKS, threads=THREADS))
+            np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
 
 
 def test_a_shared_array_belongs_to_one_block_even_when_blocks_run_at_once() -> None:
     expected = np.repeat(np.arange(BLOCKS, dtype=np.int32), THREADS)
     for device in krn.devices():
-        for _ in range(5):
-            out = np.zeros(BLOCKS * THREADS, np.int32)
-            block_stamp[device](out, launch=Blocks(BLOCKS, threads=THREADS))
-            np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
+        with device:
+            for _ in range(5):
+                out = np.zeros(BLOCKS * THREADS, np.int32)
+                block_stamp(out, launch=Blocks(BLOCKS, threads=THREADS))
+                np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
 
 
 @kernel
@@ -91,6 +94,7 @@ def test_a_two_phase_block_sum_through_shared_memory_is_exact_on_every_device() 
     x = np.arange(BLOCKS * THREADS, dtype=np.int32) * 3 - 17
     expected = x.reshape(BLOCKS, THREADS).sum(axis=1, dtype=np.int32)
     for device in krn.devices():
-        out = np.zeros(BLOCKS, np.int32)
-        block_sum_through_shared[device](x, out, launch=Blocks(BLOCKS, threads=THREADS))
-        np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))
+        with device:
+            out = np.zeros(BLOCKS, np.int32)
+            block_sum_through_shared(x, out, launch=Blocks(BLOCKS, threads=THREADS))
+            np.testing.assert_array_equal(out, expected, err_msg=str(device.target.arch))

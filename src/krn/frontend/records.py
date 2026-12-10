@@ -1,7 +1,9 @@
 import sys
 from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING, cast, dataclass_transform
+from types import NoneType, UnionType
+from typing import TYPE_CHECKING, Literal, cast, dataclass_transform, get_args, get_origin
 
+from .._internals.annotations import Annotation, evaluated
 from ..types.numbers.scalar import Scalar
 
 if TYPE_CHECKING:
@@ -31,7 +33,23 @@ def holds_numbers_only(value: DataclassInstance) -> bool:
     return all(isinstance(getattr(value, field.name), bool | int | float | Scalar) for field in fields(value))
 
 
-type Const[T] = T
+def folded(annotation: Annotation) -> bool:
+    """Whether a struct field of this annotation folds into the kernel at capture: a bool, a mode (`Literal[0, 1, 2]`),
+    a number type (`type[F]`) or an optional value (`int | None`). The compiler's `FieldDef.is_const` reads the same
+    rule from the source."""
+    origin = get_origin(annotation)
+    if annotation is bool or origin in (type, Literal):
+        return True
+    return origin is UnionType and NoneType in get_args(annotation)
+
+
+def holds_settings(struct: type[DataclassInstance]) -> bool:
+    """Whether a struct holds settings only, numbers and number types, so it configures a kernel rather than carrying
+    its data."""
+    module = sys.modules[struct.__module__]
+    return all(
+        (annotation := evaluated(field.type, module)) in (int, float) or folded(annotation) for field in fields(struct)
+    )
 
 
 @dataclass(frozen=True, slots=True, eq=False, repr=False)

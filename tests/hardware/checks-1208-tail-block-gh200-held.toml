@@ -1,0 +1,20 @@
+# `tail-block` and `bounded-unroll` against the stack on a whole GH200 and its 72 Grace cores, alternating in one
+# job on the held line. On a quarter GH200 (checks-1208-tail-block-gh200-mig.toml, PBS 4425942) L1_047 at 1,000
+# cubed reads 7.45 ms in float32 with every loop unrolled whole, 11.3 with the bound alone and 5.87 with both
+# diffs, and on the M4 Pro's CPU the same fold runs 1.85 times faster without the tail's test in every block. Two
+# trees, the stack and the stack with both diffs: L1_047 at 1,000 cubed on the GPU and at batch=100 on Grace, twice
+# each in turn, then L1_094_mse_loss at batch=10000, L1_034_instance_norm and L1_035_group_norm at batch=10, and
+# L1_023_softmax, once each. Written on December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-check-1208-tail-block-gh200-held"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+walltime = "00:28:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-1208-tail-block-gh200-held"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/tail-block-gh200-held"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/tail-block-gh200-held && s=${LOCALDIR:-/tmp}/krn-tail-held && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/whole all > $o/stack-whole.log 2>&1 && sh tests/hardware/stack.sh $s/tail all tail-block bounded-unroll > $o/stack-tail.log 2>&1 && run() { cd $s/$1 && mkdir -p $o/$2-$1$3 && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 $4 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov $5 --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/$2-$1$3/ --bench-session tail:$1:$3:0 > $o/$2-$1$3.log 2>&1; echo "$2 $1 $3 exit $?"; } && for round in 1 2; do for side in whole tail; do run $side sums $round 120 "tests/bench/L1_047_sum_over_a_dimension --bench-set batch=1000,dim1=1000,dim2=1000 --bench-places sm_90a"; run $side grace $round 100 "tests/bench/L1_047_sum_over_a_dimension --bench-set batch=100,dim1=1000,dim2=1000 --bench-places neon"; done; done; for side in whole tail; do run $side loss 1 90 "tests/bench/L1_loss --bench-problem L1_094_mse_loss --bench-set batch=10000 --bench-places sm_90a"; run $side instance 1 80 "tests/bench/L1_normalization --bench-problem L1_034_instance_norm --bench-set batch=10 --bench-places sm_90a"; run $side group 1 80 "tests/bench/L1_normalization --bench-problem L1_035_group_norm --bench-set batch=10 --bench-places sm_90a"; run $side softmax 1 150 "tests/bench/L1_023_softmax --bench-places sm_90a"; done' '''

@@ -7,7 +7,7 @@ COPY_TILE = {False: (64, 64), True: (32, 64)}
 
 @kernel
 def copy_vector[E: T.Scalar](x: Vector[E], out: Vector[E]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = x[i]
 
 
@@ -19,7 +19,7 @@ def copy_matrix[E: T.Scalar](x: Matrix[E], out: Matrix[E], height: int, width: i
 
 @kernel
 def copy_cube[E: T.Scalar](x: Tensor[E, T.L[3]], out: Tensor[E, T.L[3]]) -> None:
-    for i, j, k in items(out.shape[0], out.shape[1], out.shape[2]):
+    for i, j, k in items(out):
         out[i, j, k] = x[i, j, k]
 
 

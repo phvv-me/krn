@@ -16,7 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Vector, items, kernel, struct
+from krn import items, kernel, struct
 from krn import types as T
 
 log = logging.getLogger("668_dense_call_a_kernel_method_on_a_struct")
@@ -41,14 +41,14 @@ class ShiftedGain(Gain):
 
 
 @kernel
-def apply_gain(x: Vector[T.f32], out: Vector[T.f32], gain: Gain) -> None:
-    for i in items(x.shape[0]):
+def apply_gain(x, out, gain: Gain) -> None:
+    for i in items(x):
         out[i] = gain.apply(x[i])
 
 
 @kernel
-def apply_shifted(x: Vector[T.f32], out: Vector[T.f32], gain: ShiftedGain) -> None:
-    for i in items(x.shape[0]):
+def apply_shifted(x, out, gain: ShiftedGain) -> None:
+    for i in items(x):
         out[i] = gain.apply(x[i])
 
 
@@ -56,18 +56,18 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
     values = np.array([2, 3, -1], np.float32)
-    x = krn.tensor(values, device=device)
+    x = krn.tensor(values)
 
-    out = krn.empty((3,), dtype=T.f32, device=device)
-    apply_gain[device](x, out, Gain(factor=3.0))
+    out = krn.empty((3,), dtype=T.f32)
+    apply_gain(x, out, Gain(factor=3.0))
     np.testing.assert_array_equal(out.numpy(), values * 3)
 
-    out = krn.empty((3,), dtype=T.f32, device=device)
-    apply_shifted[device](x, out, ShiftedGain(factor=2.0, shift=1.0))
+    out = krn.empty((3,), dtype=T.f32)
+    apply_shifted(x, out, ShiftedGain(factor=2.0, shift=1.0))
     np.testing.assert_array_equal(out.numpy(), values * 2 + 1)
 
-    out = krn.empty((3,), dtype=T.f32, device=device)
-    apply_shifted[device](x, out, ShiftedGain(factor=5.0, shift=1.0))
+    out = krn.empty((3,), dtype=T.f32)
+    apply_shifted(x, out, ShiftedGain(factor=5.0, shift=1.0))
     np.testing.assert_array_equal(out.numpy(), values * 5 + 1)
     log.info("%s Gain and the overriding ShiftedGain agree with numpy; a changed factor reaches the next launch", level)
 

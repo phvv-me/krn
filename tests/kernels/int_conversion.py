@@ -15,11 +15,11 @@ def below_one_minus(word: T.u32) -> T.u1:
 
 @kernel
 def mask_folded(x: Vector[T.u32], out: Vector[T.u1]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = below_folded(x[i])
 
 
 @kernel
 def mask_one_minus(x: Vector[T.u32], out: Vector[T.u1]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = below_one_minus(x[i])

@@ -1,0 +1,15 @@
+# item-digits with its block cap at the target's `resident_blocks`, against stack.txt's tree, where names are carried.
+# December 7, 2026; docs/leaderboard-bugs.md.
+name = "krn-check-1207-resident-cap"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:30:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-1207-resident-cap"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/resident-cap"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/resident-cap && s=${LOCALDIR:-/tmp}/krn-rc && mkdir -p $p/e $p/g && { mkdir -p $s/home 2>/dev/null || { s=/work/xg25g007/x10537/tmp/krn-rc-$PBS_JOBID && mkdir -p $s/home && echo "local scratch refused, using $s" > $p/scratch.log; }; } && export TMPDIR=$s HOME=$s/home && df -h $s > $p/disk.log && cd $r && sh tests/hardware/stack.sh $s/e all > $p/stack-e.log 2>&1 && sh tests/hardware/stack.sh $s/g all item-digits products-chunks > $p/stack-g.log 2>&1 && export PYTHONPATH=tests/bench/harness/src:src:. && for t in e g; do (cd $s/$t && timeout -k 10 300 python $r/tests/hardware/items_unroll.py gpu 10000 - > $p/unroll-$t-10000.log 2>&1; timeout -k 10 200 python $r/tests/hardware/items_unroll.py gpu 1000 - > $p/unroll-$t-1000.log 2>&1); done; o=0; for t in e g; do (cd $s/$t && timeout -k 10 540 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul tests/bench/C4_cluster_dsmem -k "sm_90 and not mxfp and not nvfp and not bfloat16 and (L1_005 or L1_012 or L1_014 or L1_015 or C4)" --bench-languages krn,krn_library --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $p/$t/ --bench-session check1207rc:krn:1:$o > $p/bench-$t.log 2>&1); o=$((o + 1)); done; (cd $s/g && timeout -k 10 200 python $r/tests/hardware/profile_cell.py tests/bench/attention_block/_krn.py set:tokens=10000 float16 gpu 5 projected_prefill > $p/projected-g.log 2>&1); df -h $s >> $p/disk.log; case $s in /work/*) rm -rf $s;; esac; echo done' '''

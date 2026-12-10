@@ -1,6 +1,8 @@
+operation = "Elementwise math"
 # Correctness folder N5: the precise libm sine, krn.math.sin, over float32 values in [-1000, 1000]. Each device must stay
 # within the ULP bound its sin docstring states (math/__init__.py). Arguments beyond this range are outside the folder:
 # on apple_m4 the results above 3 ULP lie at 16188.6 <= |x| <= 1.0382e34, which the docstring states apart.
+decade_axes = ["n"]
 title = "Sine within the ULP bound each device states, over a normal range: the precise row, per device"
 topics = ["libm", "accuracy", "ulp", "sine"]
 seed = 20261113
@@ -62,3 +64,8 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input, torch.sin as the body; a fixed Config of 512-element tiles and 8 warps (E1_exp's); no autotuning"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32"
+
+[types]
+names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+languages = ["krn"]

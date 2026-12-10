@@ -113,8 +113,11 @@ def int_base_float_power(e: Vector[T.f32], out: Vector[T.f32]) -> None:
 def test_a_store_in_an_if_on_a_tile_is_refused_by_name_on_every_device() -> None:
     x = np.ones((5, 256), np.float32)
     for device in krn.devices():
-        with pytest.raises(CaptureError, match="an `if` on a tile selects values, so its arms only assign names"):
-            tile_mask_in_if[device](x, np.zeros_like(x))
+        with (
+            device,
+            pytest.raises(CaptureError, match="an `if` on a tile selects values, so its arms only assign names"),
+        ):
+            tile_mask_in_if(x, np.zeros_like(x))
 
 
 def test_an_integer_base_with_a_float_exponent_advises_converting_the_base_on_every_device() -> None:

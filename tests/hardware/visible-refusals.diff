@@ -1,0 +1,38 @@
+# hw/devices/nv.py's _visible dropped a CUDA ordinal that cuda.core could not open without a word, so its card was
+# listed hidden and nothing said why (found reading the Thor's discovery, Thor jobs 14 to 23). It now logs a warning
+# naming the ordinal and the driver's refusal; the card stays hidden, so the other cards still open.
+diff -ruN a/src/krn/hw/devices/nv.py b/src/krn/hw/devices/nv.py
+--- a/src/krn/hw/devices/nv.py	2026-12-09 10:30:58
++++ b/src/krn/hw/devices/nv.py	2026-12-09 10:31:31
+@@ -1,3 +1,4 @@
++import logging
+ import threading
+ from collections.abc import Callable
+ from dataclasses import replace
+@@ -45,7 +46,9 @@
+     canonical_pci,
+ )
+ 
++logger = logging.getLogger(__name__)
+ 
++
+ def _optional[T](read: Callable[[], T]) -> T | None:
+     try:
+         return read()
+@@ -83,12 +86,14 @@
+ 
+ 
+ def _visible(device_type: type[CoreDevice], count: int) -> dict[str, list[tuple[int, CoreDevice]]]:
+-    """Visible CUDA ordinals by PCI bus. Multiple MIG instances can share one physical bus address."""
++    """Visible CUDA ordinals by PCI bus. Multiple MIG instances can share one physical bus address; an ordinal that
++    cuda.core cannot open stays out, its card listed as hidden, and the warning names the driver's refusal."""
+     devices: dict[str, list[tuple[int, CoreDevice]]] = {}
+     for ordinal in range(count):
+         try:
+             device = device_type(ordinal)
+-        except RuntimeError, ValueError:
++        except (RuntimeError, ValueError) as error:
++            logger.warning("CUDA lists ordinal %d, which cuda.core cannot open, so it is hidden: %s", ordinal, error)
+             continue
+         devices.setdefault(canonical_pci(device.pci_bus_id), []).append((ordinal, device))
+     return devices

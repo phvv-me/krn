@@ -22,17 +22,17 @@ log = logging.getLogger("190_language_return_a_mask")
 
 
 @kernel
-def positive(x: T.vf32) -> T.vu1:
+def positive(x) -> T.vu1:
     out = empty_like(x, dtype=T.u1)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] > 0.0
     return out
 
 
 @kernel
-def window(x: T.vf32) -> T.vu1:
+def window(x) -> T.vu1:
     out = empty_like(x, dtype=T.u1)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = (x[i] > -1.0) & (x[i] < 1.0)
     return out
 

@@ -45,13 +45,14 @@ def _broadcast(values: np.ndarray, lanes: np.ndarray) -> np.ndarray:
 def test_a_literal_lane_broadcasts_lane_five_of_each_simdgroup_on_every_apple_device() -> None:
     x = _values(43)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "air.simd_broadcast.i32" in repr(capture(broadcast_literal, target=device.target).body), device
-        out = np.zeros_like(x)
-        broadcast_literal[device](x, out, launch=Blocks(1, threads=FULL))
-        expected = _broadcast(x, np.full(FULL // WIDTH, 5))
-        assert np.array_equal(out, expected), (device, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "air.simd_broadcast.i32" in repr(capture(broadcast_literal, target=device.target).body), device
+            out = np.zeros_like(x)
+            broadcast_literal(x, out, launch=Blocks(1, threads=FULL))
+            expected = _broadcast(x, np.full(FULL // WIDTH, 5))
+            assert np.array_equal(out, expected), (device, out[:4], expected[:4])
 
 
 def test_a_typed_i16_lane_broadcasts_the_lane_each_simdgroup_names_on_every_apple_device() -> None:
@@ -59,10 +60,11 @@ def test_a_typed_i16_lane_broadcasts_the_lane_each_simdgroup_names_on_every_appl
     named = np.array([9, 27])
     lanes = np.repeat(named, WIDTH).astype(np.int16)
     for device in krn.devices():
-        if not isinstance(device.target, Apple):
-            continue
-        assert "air.simd_broadcast.i32" in repr(capture(broadcast_typed, target=device.target).body), device
-        out = np.zeros_like(x)
-        broadcast_typed[device](x, lanes, out, launch=Blocks(1, threads=FULL))
-        expected = _broadcast(x, named)
-        assert np.array_equal(out, expected), (device, out[:4], expected[:4])
+        with device:
+            if not isinstance(device.target, Apple):
+                continue
+            assert "air.simd_broadcast.i32" in repr(capture(broadcast_typed, target=device.target).body), device
+            out = np.zeros_like(x)
+            broadcast_typed(x, lanes, out, launch=Blocks(1, threads=FULL))
+            expected = _broadcast(x, named)
+            assert np.array_equal(out, expected), (device, out[:4], expected[:4])

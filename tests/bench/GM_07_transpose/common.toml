@@ -1,5 +1,7 @@
+operation = "Transpose"
 # GPU MODE problem 7, Transpose: the transpose of an m by n float32 matrix, out[j, i] = x[i, j]. kb is 4096 by 4096,
 # mid 512 by 4096, small 37 by 50 (ragged). kernelbench_level = 0 means "not a KernelBench level".
+decade_axes = ["m", "n"]
 title = "Matrix transpose"
 kernelbench_level = 0
 kernelbench_id = 7
@@ -52,3 +54,12 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "hl.tile over both axes and out[tile_n, tile_m] = x[tile_m, tile_n].T, static_shapes, a fixed Config of 16 by 64 tiles and 4 warps, the fastest of 16 to 128 a side by 4 or 8 warps at 4096 by 4096 on the RTX 4090, ties within 1% to the smaller tile, then fewer warps; the ragged edges masked by the compiler; no autotuning"
 strictness = "exact: a float32 move with no arithmetic"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+
+[provenance.krn]
+source = "Native floating inputs retain their dtype. The four packed formats decode on device into FP32 inside each timed call."

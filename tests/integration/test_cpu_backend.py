@@ -43,21 +43,24 @@ def barrier_after_store(x):
 def test_elementwise_plus_one_matches_numpy_on_every_device() -> None:
     x = np.random.default_rng(0).standard_normal(1000).astype(np.float32)
     for device in krn.devices():
-        np.testing.assert_array_equal(add_one[device](x).numpy(), x + np.float32(1))
+        with device:
+            np.testing.assert_array_equal(add_one(x).numpy(), x + np.float32(1))
 
 
 def test_the_example_fixture_gives_two_three_four_on_every_device() -> None:
     x = np.array([1, 2, 3], np.float32)
     for device in krn.devices():
-        np.testing.assert_array_equal(add_one[device](x).numpy(), np.array([2, 3, 4], np.float32))
+        with device:
+            np.testing.assert_array_equal(add_one(x).numpy(), np.array([2, 3, 4], np.float32))
 
 
 def test_a_serial_sum_over_a_loop_is_exact_on_every_device() -> None:
     x = np.array([1, 2, 3], np.float32)
     for device in krn.devices():
-        out = np.zeros(1, np.float32)
-        total[device](x, out, launch=Blocks(1, threads=1))
-        assert out[0] == np.float32(6)
+        with device:
+            out = np.zeros(1, np.float32)
+            total(x, out, launch=Blocks(1, threads=1))
+            assert out[0] == np.float32(6)
 
 
 def test_the_cpu_receipt_pins_the_host_the_jit_compiles_for() -> None:
@@ -86,7 +89,8 @@ def test_a_block_barrier_runs_on_the_cpu_as_a_phase_boundary() -> None:
     if not cpu:
         pytest.skip("the host CPU is not a listed device here")
     x = np.array([1, 2, 3, 4], np.float32)
-    np.testing.assert_array_equal(barrier_after_store[cpu[0]](x, launch=Blocks(1, threads=4)).numpy(), x)
+    with cpu[0]:
+        np.testing.assert_array_equal(barrier_after_store(x, launch=Blocks(1, threads=4)).numpy(), x)
 
 
 def _ordered(values: np.ndarray) -> np.ndarray:
@@ -97,13 +101,13 @@ def _ordered(values: np.ndarray) -> np.ndarray:
 
 @kernel
 def exp10_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp10(x[i])
 
 
 @kernel
 def exp10_f64(x: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp10(x[i])
 
 
@@ -116,7 +120,8 @@ def test_exp10_on_the_cpu_is_within_its_measured_bound_of_float64() -> None:
     rng = np.random.default_rng(11)
     x = rng.uniform(-40, 40, 1 << 16).astype(np.float32)
     out = np.zeros(x.size, np.float32)
-    exp10_each[cpu[0]](x, out, launch=Items(x.size))
+    with cpu[0]:
+        exp10_each(x, out, launch=Items(x.size))
     with np.errstate(over="ignore"):
         reference = np.power(np.float64(10.0), x.astype(np.float64)).astype(np.float32)
     finite = np.isfinite(reference)
@@ -133,12 +138,13 @@ def test_exp10_on_float64_follows_the_host_under_the_name_it_exports_and_is_refu
     x = np.array([-300.0, -1.5, 0.0, 0.25, 2.0, 7.0])
     out = np.zeros_like(x)
     if exports("exp10") or exports("__exp10"):
-        exp10_f64[cpu[0]](x, out, launch=Items(x.size))
+        with cpu[0]:
+            exp10_f64(x, out, launch=Items(x.size))
         reference = np.power(np.float64(10.0), x)
         assert np.all(np.abs(out - reference) <= 2 * np.spacing(reference)), (out, reference)
     else:
-        with pytest.raises(TargetError, match="exports no exp10"):
-            exp10_f64[cpu[0]](x, out, launch=Items(x.size))
+        with cpu[0], pytest.raises(TargetError, match="exports no exp10"):
+            exp10_f64(x, out, launch=Items(x.size))
 
 
 def test_one_compiled_kernel_launched_with_other_shapes_from_one_thread_and_from_threads_is_exact() -> None:
@@ -151,14 +157,16 @@ def test_one_compiled_kernel_launched_with_other_shapes_from_one_thread_and_from
     rng = np.random.default_rng(7)
     for n in (1, 2, 3, 17, 255, 256, 257, 1000, 4096):
         x = rng.standard_normal(n).astype(np.float32)
-        np.testing.assert_array_equal(add_one[device](x).numpy(), x + np.float32(1))
+        with device:
+            np.testing.assert_array_equal(add_one(x).numpy(), x + np.float32(1))
 
     def worker(seed: int) -> bool:
         local = np.random.default_rng(seed)
         for _ in range(20):
             x = local.standard_normal(int(local.integers(1, 3000))).astype(np.float32)
-            if not np.array_equal(add_one[device](x).numpy(), x + np.float32(1)):
-                return False
+            with device:
+                if not np.array_equal(add_one(x).numpy(), x + np.float32(1)):
+                    return False
         return True
 
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -167,7 +175,7 @@ def test_one_compiled_kernel_launched_with_other_shapes_from_one_thread_and_from
 
 @kernel
 def expf(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp(x[i])
 
 
@@ -175,6 +183,7 @@ def test_a_kernel_named_as_the_libm_function_it_calls_runs_on_every_device() -> 
     """A host module declares `expf` to call it, so the launch enters the kernel by a name of its own."""
     x = np.array([0.0, 1.0, -2.5, 10.0], np.float32)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        expf[device](x, out)
-        np.testing.assert_allclose(out, np.exp(x.astype(np.float64)), rtol=3e-7)
+        with device:
+            out = np.zeros_like(x)
+            expf(x, out)
+            np.testing.assert_allclose(out, np.exp(x.astype(np.float64)), rtol=3e-7)

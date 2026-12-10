@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from tests.bench.common.py.same_size_inputs import prepare as prepare
+
 
 def reference(x: np.ndarray) -> np.ndarray:
     """The transpose, copied exactly: a float32 move has no rounding."""

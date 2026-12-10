@@ -1,0 +1,26 @@
+diff -ru a/src/krn/_internals/il/print/spellings.py b/src/krn/_internals/il/print/spellings.py
+--- a/src/krn/_internals/il/print/spellings.py	2026-12-05 23:15:03
++++ b/src/krn/_internals/il/print/spellings.py	2026-12-05 23:15:03
+@@ -121,8 +121,8 @@
+ 
+ @spells("nv.cluster_sync")
+ def _cluster_sync(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+-    function.call("llvm.nvvm.barrier.cluster.arrive", "void", ())
+-    function.call("llvm.nvvm.barrier.cluster.wait", "void", ())
++    function.call("llvm.nvvm.barrier.cluster.arrive.aligned", "void", ())
++    function.call("llvm.nvvm.barrier.cluster.wait.aligned", "void", ())
+     return ""
+ 
+ 
+diff -ru a/src/krn/_internals/nvvm/synchronization.py b/src/krn/_internals/nvvm/synchronization.py
+--- a/src/krn/_internals/nvvm/synchronization.py	2026-12-05 23:15:03
++++ b/src/krn/_internals/nvvm/synchronization.py	2026-12-05 23:15:03
+@@ -58,7 +58,7 @@
+         return "0"
+ 
+     def _cluster(self, phase: str) -> None:
+-        self.function.call(f"llvm.nvvm.barrier.cluster.{phase}", "void", ())
++        self.function.call(f"llvm.nvvm.barrier.cluster.{phase}.aligned", "void", ())
+ 
+     def _fence(self, order: str, scope: str) -> None:
+         self.function.dialect.fence(self.function, order, scope)

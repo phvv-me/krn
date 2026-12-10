@@ -24,7 +24,7 @@ def _jnjnp_zero[F: fp](c: F, width: F, tol: F) -> F:
 @kernel
 def _jnjnp_nodes[F: fp](index: Vector[F], width: F, tol: F):
     z_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         z_out[i] = _jnjnp_zero(index[i], width, tol)
     return z_out
 

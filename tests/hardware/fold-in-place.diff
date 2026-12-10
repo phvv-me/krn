@@ -1,0 +1,11 @@
+--- a/src/krn/_internals/il/passes/tiles.py	2026-12-05 22:22:14
++++ b/src/krn/_internals/il/passes/tiles.py	2026-12-05 22:22:14
+@@ -622,7 +622,7 @@
+             consumer = _result(reader.site.op)
+             decided = self.verdicts.get(consumer.id) if consumer is not None else None
+             hop = reader.access
+-            if decided is not None and decided.home == "table":
++            if decided is not None and decided.home == "table" and not isinstance(reader.site.op, ops.TileReduce):
+                 hop = Access.FOLD
+             in_place &= hop is Access.IN_PLACE
+             many |= hop is Access.MANY

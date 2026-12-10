@@ -3,6 +3,8 @@
 import numpy as np
 from scipy.special import erf
 
+from tests.bench.common.py.elementwise import prepare as prepare
+
 
 def reference(x: np.ndarray) -> np.ndarray:
     """x * (1 + erf(x / sqrt 2)) / 2 in float64: the true value up to the input's float32 rounding."""

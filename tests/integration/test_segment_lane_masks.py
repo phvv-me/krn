@@ -43,18 +43,21 @@ def expected(x: np.ndarray, lanes: int, mode: str) -> np.ndarray:
 
 def check(shuffle, mode: str) -> None:
     for device in krn.devices():
-        lanes = device.target.warp_size
-        if lanes < WIDTH:
-            with pytest.raises(CaptureError, match="width"):
-                shuffle[device](
-                    np.zeros(2 * lanes, np.int32), np.zeros(2 * lanes, np.int32), launch=Blocks(1, threads=2 * lanes)
-                )
-            continue
-        threads = 2 * lanes
-        x = np.arange(threads, dtype=np.int32) * 37 + 11
-        out = np.zeros(threads, np.int32)
-        shuffle[device](x, out, launch=Blocks(1, threads=threads))
-        np.testing.assert_array_equal(out, expected(x, lanes, mode), err_msg=f"per-lane {mode} on {device}")
+        with device:
+            lanes = device.target.warp_size
+            if lanes < WIDTH:
+                with pytest.raises(CaptureError, match="width"):
+                    shuffle(
+                        np.zeros(2 * lanes, np.int32),
+                        np.zeros(2 * lanes, np.int32),
+                        launch=Blocks(1, threads=2 * lanes),
+                    )
+                continue
+            threads = 2 * lanes
+            x = np.arange(threads, dtype=np.int32) * 37 + 11
+            out = np.zeros(threads, np.int32)
+            shuffle(x, out, launch=Blocks(1, threads=threads))
+            np.testing.assert_array_equal(out, expected(x, lanes, mode), err_msg=f"per-lane {mode} on {device}")
 
 
 def test_a_per_lane_shfl_xor_mask_reads_the_partner_lane_on_every_device() -> None:

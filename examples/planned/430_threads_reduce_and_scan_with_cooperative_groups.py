@@ -50,7 +50,7 @@ def main() -> None:
     padded[: values.size] = values
     out = np.zeros_like(values)
     try:
-        tile_sums[device](values, out, launch=LAUNCH)
+        tile_sums(values, out, launch=LAUNCH)
     except CaptureError as refusal:  # a tile larger than the warp needs shared memory, and a CPU warp is one lane
         assert device.target.warp_size == 1 and "target warp size 1" in str(refusal), str(refusal)
         log.info("%s tiles of eight lanes are refused before any launch: a CPU warp is one lane", level)
@@ -59,7 +59,7 @@ def main() -> None:
         log.info("%s tile sums over eight lanes match NumPy on %d values", level, values.size)
 
     out = np.zeros_like(values)
-    block_scan[device](values, out, launch=LAUNCH)
+    block_scan(values, out, launch=LAUNCH)
     np.testing.assert_array_equal(out, np.cumsum(padded.reshape(5, 64), axis=1).reshape(-1)[: values.size])
     log.info("%s block scans over 64 threads match NumPy", level)
 

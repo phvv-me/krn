@@ -31,7 +31,7 @@ log = logging.getLogger("105_language_write_elementwise_array_kernels")
 @kernel
 def add(x: T.vf32, y: T.vf32) -> T.vf32:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] + y[i]
     return out
 
@@ -39,7 +39,7 @@ def add(x: T.vf32, y: T.vf32) -> T.vf32:
 @kernel
 def square_root(x: T.vf32) -> T.vf32:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i])
     return out
 

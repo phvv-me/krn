@@ -1,0 +1,21 @@
+# What one call of the scans costs on the Hopper. Board 15 has L1_089_cumsum in float32 at 11 us from 1 by 1 to 1,000
+# by 1,000 and 259 us at 10,000 by 10,000 (a kernel whose declared `cumsum(1)` the compiler splits), and the
+# library's scans of the same rows at twice to seven times that: cumprod 22 and 670 us, the reverse and the exclusive
+# cumsum 23 and 712 to 716, the masked cumsum 76 and 1,010, where Triton reads 14 to 16 and 234 to 353. All 20 cells
+# of the four are lost. tests/hardware/profile_cell.py on the GPU for the five problems at three sizes in float32:
+# the steady time, the kernels with their device time and the host time by module, so the launches, the device work
+# and the host work of a call are read rather than guessed. The stack's 112 lines on a quarter GH200. Written on
+# December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-15.
+name = "krn-check-1208-scan-call-profile-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-scan-call-profile-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/scan-call-profile-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/scan-call-profile-gh200-mig && s=${LOCALDIR:-/tmp}/krn-scan-call && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home LINES=16 && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for c in "L1_089_cumsum -" "L1_scan L1_090_cumprod" "L1_scan L1_091_cumsum_reverse" "L1_scan L1_092_cumsum_exclusive" "L1_scan L1_093_masked_cumsum"; do set -- $c; q=$2; [ $q = - ] && q=; for z in "batch=1,length=1 1000" "batch=1000,length=1000 1000" "batch=10000,length=10000 100"; do set -- $1 $2 $z; timeout -k 10 110 python $r/tests/hardware/profile_cell.py tests/bench/$1/_krn.py set:$3 - gpu $4 $q > $o/$1-$2-$3.log 2>&1; echo "$1 $2 $3 exit $?"; grep -E "us a call|kernel|launch" $o/$1-$2-$3.log | cut -c1-220 | head -12; done; done; cat "$o/L1_scan-L1_091_cumsum_reverse-batch=1,length=1.log" 2>/dev/null | cut -c1-240 | head -70' '''

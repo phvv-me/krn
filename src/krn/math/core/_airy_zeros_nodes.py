@@ -21,7 +21,7 @@ def _airy_zeros_nodes[F: fp](index: Vector[F], first: F):
     zp_out = empty_like(index)
     value_out = empty_like(index)
     slope_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         z, zp, value, slope = _airy_zero_row(index[i] + 1.0, first)
         z_out[i] = z
         zp_out[i] = zp

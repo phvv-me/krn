@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Vector, empty_like, fp, items, kernel, math, operation
 from ._characteristic_value import _characteristic_value
 
@@ -89,7 +90,7 @@ def _periodic_at[F: fp](x: F, q: F, base: F, special: F, shift_sign: F, n: F, si
 def _periodic_nodes[F: fp](index: Vector[F], q: F, base: F, special: F, shift_sign: F, n: F, sine: F, q_max: F):
     value_out = empty_like(index)
     slope_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         value, slope = _periodic_at(index[i], q, base, special, shift_sign, n, sine)
         outside = index[i] * 0.0 / (index[i] * 0.0)
         invalid = math.abs(q) > q_max
@@ -101,10 +102,9 @@ def _periodic_nodes[F: fp](index: Vector[F], q: F, base: F, special: F, shift_si
 def _periodic(
     x, q: float, base: float, special: float, shift_sign: float, n: int, sine: float, m: int, dtype: type, device
 ):
-    values = np.asarray(x, dtype=dtype)
-    q_low, m_max = (0.1, 10) if dtype is np.float64 else (1.0, 8)
-    q_max = 20.0 if (m <= m_max and q_low <= q <= 20.0) else -1.0
-    scalars = (dtype(q), dtype(base), dtype(special), dtype(shift_sign), dtype(n), dtype(sine), dtype(q_max))
-    if device is None:
+    with device or Device.current():
+        values = np.asarray(x, dtype=dtype)
+        q_low, m_max = (0.1, 10) if dtype is np.float64 else (1.0, 8)
+        q_max = 20.0 if (m <= m_max and q_low <= q <= 20.0) else -1.0
+        scalars = (dtype(q), dtype(base), dtype(special), dtype(shift_sign), dtype(n), dtype(sine), dtype(q_max))
         return _periodic_nodes(values, *scalars)
-    return _periodic_nodes[device](values, *scalars)

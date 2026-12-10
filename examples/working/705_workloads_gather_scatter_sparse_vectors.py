@@ -32,32 +32,32 @@ class SpVec:
 
 
 @kernel
-def gather(y: Vector[T.f32], x: SpVec) -> None:
+def gather(y, x: SpVec) -> None:
     for k in items(x.values.shape[0]):
         x.values[k] = y[x.indices[k]]
 
 
 @kernel
-def scatter(x: SpVec, y: Vector[T.f32]) -> None:
+def scatter(x: SpVec, y) -> None:
     for k in items(x.values.shape[0]):
         y[x.indices[k]] = x.values[k]
 
 
 @kernel
-def scale(beta: T.f32, y: Vector[T.f32]) -> None:
-    for i in items(y.shape[0]):
+def scale(beta: T.f32, y) -> None:
+    for i in items(y):
         y[i] = beta * y[i]
 
 
 @kernel
-def axpy(alpha: T.f32, x: SpVec, y: Vector[T.f32]) -> None:
+def axpy(alpha: T.f32, x: SpVec, y) -> None:
     """y += alpha x. The indices of a sparse vector are distinct, so no two threads meet in a cell."""
     for k in items(x.values.shape[0]):
         y[x.indices[k]] = math.fma(alpha, x.values[k], y[x.indices[k]])
 
 
 @kernel
-def spvv(x: SpVec, y: Vector[T.f32], result: Vector[T.f32]) -> None:
+def spvv(x: SpVec, y, result) -> None:
     for k in items(x.values.shape[0]):
         atomic.add(result, 0, x.values[k] * y[x.indices[k]])
 
@@ -75,22 +75,22 @@ def main() -> None:
     positions = np.sort(rng.choice(N, ENTRIES, replace=False)).astype(np.uint32)
 
     sparse = SpVec(krn.tensor(positions), krn.tensor(np.zeros(ENTRIES, np.float32)))
-    gather[device](x, sparse)
+    gather(x, sparse)
     check("gather", sparse.values.numpy(), x[positions])
 
     dense = np.zeros(N, np.float32)
-    scatter[device](sparse, dense)
+    scatter(sparse, dense)
     expected = np.zeros(N, np.float32)
     expected[positions] = x[positions]
     check("scatter", dense, expected)
 
     xs = x.copy()  # scale and axpy update their vector in place, and x is still the reference below
-    scale[device](0.5, xs)
-    axpy[device](2.0, sparse, xs)
+    scale(0.5, xs)
+    axpy(2.0, sparse, xs)
     check("axpy", xs, 0.5 * x + 2.0 * expected)
 
     result = np.zeros(1, np.float32)
-    spvv[device](sparse, xs, result)
+    spvv(sparse, xs, result)
     check("spvv", result, np.array([np.dot(x[positions], (0.5 * x + 2.0 * expected)[positions])]))
     log.info("%s gather, scatter, axpy and spvv agree with numpy on %d entries of %d", level, ENTRIES, N)
 

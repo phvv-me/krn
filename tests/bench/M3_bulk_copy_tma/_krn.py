@@ -3,21 +3,29 @@ one bulk copy on an mbarrier, then every thread reads its own element. The resul
 common.py.
 
 A bulk copy is cp.async.bulk, a descriptor-free bulk transfer on sm_90a and the consumer Blackwell targets. Descriptor-
-driven TMA (tensor maps) is not printed and stays open (manager ruling 2026-11-13). Apple and
-the CPU have no bulk copy, so the copy is refused by name at capture, naming bulk.copy as NVIDIA only; the row is
-unsupported. The first refusal the kernel meets on those targets is its mbarrier.init, which is also NVIDIA only.
-tests/integration/test_async_feature_refusals.py asserts the bulk.copy refusal alone, and WarpSpecialized's refusal.
+driven TMA (tensor maps) is not printed and stays open (manager ruling 2026-11-13). The benchmark consults the
+compiler's bulk.copy entry before staging inputs. The integration tests exercise capture's hardware refusal directly.
 """
 
-import numpy as np
+from functools import partial
+
 from kbench import setup
 from kbench.plugin import NamedRefusal
 
 import krn
-from krn import Blocks, Vector, block, grid, kernel, shared_array, thread
+from krn import Blocks, Vector, block, catalog, grid, items, kernel, math, shared_array, thread
 from krn import types as T
-from krn.errors import TargetError
 from krn.lang.nv import bulk, mbarrier
+from tests.bench.common.py.block_operands import measure, place_inputs
+
+
+@kernel
+def stage_words[E: T.fp](values: Vector[E], words: Vector[T.i32]) -> None:
+    for i in items(words):
+        if i < values.shape[0]:
+            words[i] = math.floor(values[i].to(T.f32)).to(T.i32)
+        else:
+            words[i] = 0
 
 
 @kernel
@@ -28,23 +36,28 @@ def bulk_copy_tile(x: Vector[T.i32], out: Vector[T.i32]) -> None:
     b = block.index().x
     if t == 0:
         mbarrier.init(bar[0], 1)
+        thread.fence_proxy_async()
     block.sync()
     if t == 0:
         mbarrier.arrive_expect_tx(bar[0], 1024)
         bulk.copy(tile[0], x[b * 256], 1024, bar[0])
     mbarrier.wait_parity(bar[0], 0)
     block.sync()
-    out[grid.thread_rank()] = tile[t]
+    i = grid.thread_rank()
+    if i < out.shape[0]:
+        out[i] = tile[t]
 
 
 @setup
 def check(data, bench, device):
-    (values,) = data.inputs
-    x = krn.tensor(np.floor(values).astype(np.int32).reshape(-1), device=device)
-    out = krn.empty(x.shape[0], dtype=T.i32, device=device)
-    try:
-        bench(bulk_copy_tile[device])(x, out, launch=Blocks(x.shape[0] // 256, threads=256))
-    except TargetError as error:
-        assert "NVIDIA only" in str(error) and device.target.arch in str(error), str(error)
-        raise NamedRefusal(f"unsupported on {device.target.arch}: {error.reason}") from error
-    data.check(out.numpy().astype(np.float64))
+    entry = catalog.BY_NAME["bulk.copy"]
+    if not entry.available_on(device.target):
+        raise NamedRefusal(f"{entry.name} is unavailable on {device.target.arch}. {entry.note}")
+    with device:
+        (values,), unpack = place_inputs(data, device)
+        blocks = (values.shape[0] + 255) // 256
+        words = krn.empty(blocks * 256, dtype=T.i32, device=device)
+        out = krn.empty(values.shape, dtype=T.i32, device=device)
+        stages = (*unpack, partial(stage_words, values, words))
+        measure(bench, stages, bulk_copy_tile, words, out, launch=Blocks(blocks, threads=256))
+        data.check(out.numpy())

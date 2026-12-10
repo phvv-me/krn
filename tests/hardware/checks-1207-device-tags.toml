@@ -1,0 +1,15 @@
+# The device tags (roadmap #hw-probe-tags) and the linear cross entropy stages on a whole GH200 and its Grace, on the
+# full stack (docs/leaderboard-bugs.md, December 7).
+name = "krn-check-1207-device-tags"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+walltime = "00:35:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-device-tags"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/device-tags"
+command = '''sh -c 'set -e && o=$PWD/krn/krn.py/evidence/bench/checks-1207/device-tags && mkdir -p $o && rm -rf $o/* && s=${LOCALDIR:-/tmp}/krn-tags && mkdir -p $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/t all > $o/stack.log 2>&1 && cd $s/t && set +e && HOME=$s/home PYTHONPATH=src:. timeout -k 10 1200 python -W ignore tests/hardware/device/tags.py $o/tags-gh200.json > $o/tags.log 2>&1; echo "tags exit=$?" >> $o/tags.log; HOME=$s/home PYTHONPATH=src:. timeout -k 10 600 python -W ignore tests/hardware/lce_stages.py 1 100 2000 > $o/lce-stages.log 2>&1; echo "stages exit=$?" >> $o/lce-stages.log' '''

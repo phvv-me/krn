@@ -1,0 +1,15 @@
+# A fused product and log-sum-exp for one token of the linear cross entropy folder (`fused_head.py`) on a quarter GH200
+# (2g.24gb), against cuBLASLt's product and the folder's pass on the same slice, at a few slab heights and block widths.
+name = "krn-check-1207-fused-head"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:20:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-mig-fused-head"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/fused-head"
+command = '''sh -c 'set -e && o=$PWD/krn/krn.py/evidence/bench/checks-1207/fused-head && mkdir -p $o && rm -rf $o/* && s=${LOCALDIR:-/tmp}/krn-fused && mkdir -p $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/t all linear-cross-entropy > $o/stack.log 2>&1 && cp tests/hardware/fused_head.py $s/t/tests/hardware/ && cd $s/t && nvidia-smi -L > $o/gpu.txt && set +e && HOME=$s/home PYTHONPATH=src:.:tests/bench/linear_cross_entropy:tests/bench/harness/src timeout -k 10 900 python tests/hardware/fused_head.py bfloat16 float16 > $o/probe.log 2>&1; echo "exit=$?" >> $o/probe.log' '''

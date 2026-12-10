@@ -1,5 +1,7 @@
+operation = "Matrix multiplication"
 # KernelBench level 1, problem 16: C = A.T @ B with A stored as (K, M) and B as (K, N), float32, at KernelBench's
 # M = 2048, K = 8192, N = 4096.
+decade_axes = ["m", "k", "n"]
 title = "Matrix multiplication with a transposed first operand"
 kernelbench_level = 1
 kernelbench_id = 16
@@ -189,7 +191,7 @@ adapted = "as L1_001 behind the same backend shim; A is read from its stored (M,
 strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
 
 [unsupported]
-taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
 
 [provenance.torch_compile]
 source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
@@ -225,3 +227,9 @@ revision = "bb27be436099b36559bae15a307c94d76b12e902"
 license = "Apache-2.0"
 adapted = "Matmul(a.T, b, c) on torch CUDA tensors with c as the inplace output and beta 0.0; a is the torch .T view of the (K, M) operand, a strided column-major operand that cuBLASLt reads in place; planned once before the timed call, the timed region is execute() alone; not a context manager, since the plugin times the call after the body"
 strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: exact float32, no TF32 (nvmath's float32 default is the same type, so the setting pins it); alpha 1.0, beta 0.0; no copy of the transposed operand is made on the GPU"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn", "nvmath"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

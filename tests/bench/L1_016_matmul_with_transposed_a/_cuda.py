@@ -1,16 +1,11 @@
-"""C = A.T @ B in numba-cuda with A stored as (K, M): each tile of A is loaded along M so the global reads stay
+"""C = A.T @ B in Numba-CUDA-MLIR with A stored as (K, M): each tile of A is loaded along M so the global reads stay
 coalesced, and the block reads the staged tile through its transpose. The fast_matmul example of numba-cuda's doc
 tests with the operand read as its transpose."""
 
 import numpy as np
 import pytest
-
-try:
-    from numba_cuda_mlir import cuda
-except ImportError:
-    from numba import cuda
-
 from kbench import setup
+from numba_cuda_mlir import cuda
 
 TILE = 32
 
@@ -45,6 +40,6 @@ def matmul_at(a_t, b):
 @setup
 def check(data, bench):
     if not cuda.is_available():
-        pytest.skip("unsupported: numba-cuda needs a CUDA device here")
+        pytest.skip("unsupported: Numba-CUDA-MLIR needs a CUDA device here")
     a_t, b = data.inputs
     data.check(bench(matmul_at)(cuda.to_device(a_t), cuda.to_device(b)).copy_to_host())

@@ -9,7 +9,7 @@ from .launch_rule import launch_rule
 def _lqn_nodes[F: fp](index: Vector[F], x: F):
     q_out = empty_like(index)
     qd_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         k = index[i]
         q, q_prev = _q_degree_pair(k, x, index.shape[0])
         qd = 1.0 / (1.0 - x * x) if k < 0.5 else k * (x * q - q_prev) / (x * x - 1.0)

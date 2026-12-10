@@ -1,5 +1,6 @@
-from ... import Tensor, block, kernel, zeros
+from ... import Tensor, kernel, zeros
 from ... import types as T
+from ..tiles import coordinates
 from .constants import ROWS, STEP, TILE
 from .window import Window
 
@@ -30,16 +31,24 @@ def advanced(value, carry, end, start):
 
 @kernel
 def products[E: T.fp](
-    x: Tensor[E, T.L[6]], w: Tensor[E, T.L[6]], out: Tensor[E, T.L[6]], window: Window, high: int, wide: int, step: int
+    x: Tensor[E, T.L[6]],
+    w: Tensor[E, T.L[6]],
+    out: Tensor[E, T.L[6]],
+    window: Window,
+    high: int,
+    wide: int,
+    step: int,
+    first: T.i64,
 ) -> None:
     """The products over the taps, one output tile a block: `high` filters by `wide` columns of one output row, `step`
     channels a product."""
-    position, plane = block.index().z, out.shape[3] * out.shape[4]
     tiles = (w.shape[4] + high - 1) // high
+    tx, ty, position = coordinates(first, (out.shape[5] + wide - 1) // wide, out.shape[1] * tiles)
+    plane = out.shape[3] * out.shape[4]
     image, depth, row = position // plane, position // out.shape[4] % out.shape[3], position % out.shape[4]
-    group, filters = block.index().y // tiles, block.index().y % tiles * high
+    group, filters = ty // tiles, ty % tiles * high
     column, base_d, base_h = (
-        block.index().x * wide,
+        tx * wide,
         depth * window.scale_d + window.offset_d,
         row * window.scale_h + window.offset_h,
     )
@@ -51,7 +60,7 @@ def products[E: T.fp](
     tap_d, tap_h, tap_w, channel = first_d, first_h, 0, 0
     total = zeros(high, wide)
     steps = (x.shape[2] + step - 1) // step
-    for _ in range((end_d - first_d) * (end_h - first_h) * w.shape[3] * steps):
+    for _ in range(max(0, end_d - first_d) * max(0, end_h - first_h) * w.shape[3] * steps):
         weights = w[
             group,
             tap_d + window.flip * (w.shape[1] - 1 - 2 * tap_d),
@@ -71,11 +80,14 @@ def products[E: T.fp](
 
 
 @kernel
-def depthwise[E: T.fp](x: Tensor[E, T.L[5]], w: Tensor[E, T.L[4]], out: Tensor[E, T.L[5]], window: Window) -> None:
+def depthwise[E: T.fp](
+    x: Tensor[E, T.L[5]], w: Tensor[E, T.L[4]], out: Tensor[E, T.L[5]], window: Window, first: T.i64
+) -> None:
     """Each channel's weight at each tap times its shifted input, one tile of rows by columns a block."""
-    position, planes = block.index().z, out.shape[1] * out.shape[2]
+    tx, ty, position = coordinates(first, (out.shape[4] + TILE - 1) // TILE, (out.shape[3] + ROWS - 1) // ROWS)
+    planes = out.shape[1] * out.shape[2]
     image, channel, depth = position // planes, position // out.shape[2] % out.shape[1], position % out.shape[2]
-    row, column = block.index().y * ROWS, block.index().x * TILE
+    row, column = ty * ROWS, tx * TILE
     base_d = depth * window.scale_d + window.offset_d
     first_d, end_d = first_tap(base_d, window.dilation_d), end_tap(base_d, window.dilation_d, x.shape[2], w.shape[1])
     tap_d, tap_h, tap_w = first_d, 0, 0
@@ -92,11 +104,11 @@ def depthwise[E: T.fp](x: Tensor[E, T.L[5]], w: Tensor[E, T.L[4]], out: Tensor[E
 
 
 @kernel
-def pointwise[E: T.fp](x: Tensor[E, T.L[4]], w: Tensor[E, T.L[3]], out: Tensor[E, T.L[4]]) -> None:
+def pointwise[E: T.fp](x: Tensor[E, T.L[4]], w: Tensor[E, T.L[3]], out: Tensor[E, T.L[4]], first: T.i64) -> None:
     """A 1 x 1 convolution over (images, groups, channels, pixels), one product a block."""
     tiles = (w.shape[1] + TILE - 1) // TILE
-    image, group = block.index().z, block.index().y // tiles
-    filters, pixel = block.index().y % tiles * TILE, block.index().x * TILE
+    tx, ty, image = coordinates(first, (out.shape[3] + TILE - 1) // TILE, out.shape[1] * tiles)
+    group, filters, pixel = ty // tiles, ty % tiles * TILE, tx * TILE
     total = zeros(TILE, TILE)
     for channel in range(0, x.shape[2], STEP):
         weights = w[group, filters : filters + TILE, channel : channel + STEP]

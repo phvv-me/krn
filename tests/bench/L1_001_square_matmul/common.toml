@@ -1,4 +1,6 @@
+operation = "Matrix multiplication"
 # KernelBench level 1, problem 1: the square product C = A @ B of two float32 N x N matrices, N = 2048 * 2 = 4096.
+decade_axes = ["m", "k", "n"]
 title = "Square matrix multiplication"
 kernelbench_level = 1
 kernelbench_id = 1
@@ -67,7 +69,8 @@ bytes = "4 * (m * k + k * n + m * n)"
 source = "KernelBench level1/1_Square_matrix_multiplication_.py, Model.forward: torch.matmul(A, B)"
 
 [provenance.krn]
-source = "lib.matmul(a, b), the library route: one host call on device tensors"
+source = "Prepared krn matrix product for FP32, FP16 and BF16, matching the nvmath execution-only timing. Scalar FP8/FP4 retain their layout and widening costs."
+strictness = "For block formats the timed call decodes packed A rows and B columns on device and executes an FP32-output product. MX uses exact BF16 scratch when its code range fits. NVFP4 uses FP32 scratch. The FP64 oracle uses the independently rounded lane values."
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
@@ -189,7 +192,7 @@ adapted = "the launch and thread indexing of vadd.jl behind a backend shim (Meta
 strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
 
 [unsupported]
-taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
 
 [provenance.torch_compile]
 source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
@@ -209,11 +212,6 @@ adapted = "the untuned matmul kernel with @triton.autotune over the tutorial's 1
 strictness = "input_precision ieee for the dots; fp32 accumulator; no fast-math switch; the tile sizes change the fp32 summation order of the dot, within the folder's tolerance"
 tuning = "16 configs: the tutorial's 8 tiles and its 8 marked for fp8, num_stages 2 to 5 and num_warps 2 to 8, keyed by M, N and K; tuned once per shape in the first call, outside timing; a config the card cannot fit is dropped by Triton"
 
-[provenance.krn_autotune]
-source = "the written kernel of _krn.py with its tile, K step, stage count and block size as arguments"
-adapted = "13 schedules, the ones that came first for some card, type and shape in the sweeps of 2026-11-30; each is compiled and timed over three calls on the problem's own operands before the timed call, and the fastest runs"
-strictness = "strict by default; operands multiply in their stored type, a float under 16 bits through the matrix unit in float16, which holds each of its values; the tile sizes change the fp32 summation order of the dot, within the folder's tolerance"
-
 [provenance.helion_autotune]
 source = "https://github.com/pytorch/helion"
 path = "examples/matmul.py"
@@ -229,7 +227,7 @@ path = "examples/linalg/advanced/matmul/example04_stateful_torch.py (plan and ex
 revision = "bb27be436099b36559bae15a307c94d76b12e902"
 license = "Apache-2.0"
 adapted = "Matmul(a, b, c) on torch CUDA tensors with c as the inplace output and beta 0.0, planned once before the timed call; the timed region is execute() alone; the object is not a context manager, since the plugin times the call after the body, so it is freed by garbage collection"
-strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: exact float32, no TF32 (nvmath's float32 default is the same type, so the setting pins it); alpha 1.0, beta 0.0; cuBLASLt reads the operands in place with no copy"
+strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: 32-bit accumulation without TF32, operands and output in their declared float32, float16 or bfloat16 dtype; alpha 1.0, beta 0.0; cuBLASLt reads the operands in place with no copy"
 
 # The scaling grid (`--bench-grid`): the three extents of the product, from a skinny 128-row product to 8192 by 4096 by 4096, every combination that fits the device memory, so each
 # language's time is read over both the shape and the bytes.
@@ -241,5 +239,7 @@ n = [1024, 4096]
 # The number types this example also runs at, beside its inputs' own, and the languages whose version is written
 # once for every one of them.
 [types]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "krn_library", "krn_autotune", "torch", "torch_compile", "triton", "triton_autotune"]
+languages = ["krn", "nvmath", "torch", "torch_compile", "triton", "triton_autotune"]

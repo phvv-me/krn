@@ -388,8 +388,12 @@ def as_dtype[V](element: Dtype | Sketch | V) -> Dtype:
 
 
 class Arithmetic(StrEnum):
-    """STRICT is the rule: the same type stays and wraps, a literal adopts the type, and any mix of two types is an
-    error that names both. The owner chose it on 2026-10-31."""
+    """STRICT is the rule: the same type stays and wraps, a literal adopts the type, two integers of one signedness or
+    two floats where one holds the other join in the wider, and any other mix (signedness, int and float, floats
+    neither of which holds the other) is an error that names the conversion, since only there could a value change.
+    The owner chose a strict rule on 2026-10-31 and asked on 2026-11-27 and 2026-12-01 that the compiler infer every
+    conversion it can read ("we should not be opening ourselves to mistakes when the compiler is the one that knows
+    how to do it best")."""
 
     LOSSLESS = auto()
     STRICT = auto()
@@ -403,7 +407,17 @@ class Arithmetic(StrEnum):
             return a
         if a.is_py or b.is_py:
             return self._adopt(a, b)
-        return self._widen(a, b) if self is Arithmetic.LOSSLESS else None
+        return self._widen(a, b) if self is Arithmetic.LOSSLESS else self._holder(a, b)
+
+    @staticmethod
+    def _holder(a: Dtype, b: Dtype) -> Dtype | None:
+        """The one of two types that holds every value of the other, the wider of two standard integers of one
+        signedness or of two floats nested in each other, or None."""
+        if a.is_int and b.is_int and a.standard and b.standard and a.kind is b.kind:
+            return a if a.bits > b.bits else b
+        if a.is_float and b.is_float:
+            return a if a.holds(b) else b if b.holds(a) else None
+        return None
 
     @staticmethod
     def _adopt(a: Dtype, b: Dtype) -> Dtype | None:

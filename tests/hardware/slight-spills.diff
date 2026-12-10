@@ -1,0 +1,121 @@
+# `CoreCompiler._fullest` relinks a kernel a block more a multiprocessor at a time and refuses the first relink
+# that spills, so a kernel ptxas gave many registers stays at the few blocks those leave. `bounded-unroll` keeps
+# the unroll metadata off the row norms' outer loop; the IL is the same and the SASS holds the same instructions an
+# element, but the link went from 61 registers and 8 blocks of 128 threads to 203 and 2, and L1_038's float32 norm
+# over 10,000 rows of 65,535 on a quarter GH200 from 18.4 to 48.4 ms (PBS 4433246 to 4433257, 4433322).
+# tests/hardware/forced_blocks.py links a kernel for a given count whatever it spills:
+#   L1_038 float32 (PBS 4433517): 2 blocks 48.1 ms (203 registers), 3 34.5 (168, 8 spilled bytes), 4 25.0 (128, 88),
+#   5 23.9 (96, 200), 6 23.2 (80, 280), 8 19.5 (64, 248), 12 15.5 (40, 112), 16 13.5 (32, 16).
+#   L1_039 float16: 2 blocks 23.5 ms (211), 3 22.4 (168, 40), 4 21.0 (128, 24), 5 20.7 (96, 56), 6 18.3 (80, 80),
+#   8 14.2 (64, 88), 12 9.7 (40, 56), 16 8.2 (32, 40).
+#   L1_036's norm over 64 features, 128 threads, on the held whole GH200: 2 blocks 118.6 us (211), 3 99.6 (168, no
+#   spill, the build's own), 4 95.3 (128, 168), 5 116.0 (96, 328), 6 137.2 (80, 448), 8 139.7 (64, 488), 12 178.3
+#   (40, 744), 16 191.9 (32, 824).
+#   The pooling kernel of 256 threads with `narrow-item-parts` (PBS 4433530): 2 blocks 1,656 us (126), 3 1,403 (80,
+#   80), 4 1,395 (64, 112), 6 1,909 (40, 248); the stack's own holds 3 without a spill, 1,428.
+# So a spill does not have one price. The row norms fit 32 registers with 16 and 40 spilled bytes, and the 203 were
+# ptxas filling its budget; the norm over features needs them and spills more at every tighter bound.
+# `starved-blocks.diff`, the first form, took a starved kernel to half the threads whatever it spilled: the row
+# norms 48.2 to 19.7 ms and 38.0 to 15.1, and L1_036 324 to 477 us (PBS 4433650), so it is not listed.
+# Now a kernel the search leaves with at most a quarter of a multiprocessor's threads (`STARVED`) tries the relink
+# for every thread and then for half, and takes the first that spills at most `SLIGHT` (128) bytes more and holds
+# more blocks: two relinks at most. The sweep of December 6 stays as it was: its kernels are not starved (512
+# threads reach half without a spill; the transpose held 9 blocks of 128). `_bounded` is the relink for a count.
+diff -ruN a/src/krn/_internals/cuda/core_compiler.py b/src/krn/_internals/cuda/core_compiler.py
+--- a/src/krn/_internals/cuda/core_compiler.py	2026-12-08 21:08:43
++++ b/src/krn/_internals/cuda/core_compiler.py	2026-12-08 21:10:54
+@@ -1,6 +1,6 @@
+ import re
+ from collections.abc import Sequence
+-from functools import cache
++from functools import cache, partial
+ from pathlib import Path
+ 
+ from cuda.bindings import nvjitlink, nvvm
+@@ -16,6 +16,8 @@
+ 
+ BOUND = re.compile(r"^\.maxntid (\d+), 1, 1$", re.MULTILINE)
+ REPORT = re.compile(r"used (\d+) registers, .*?(\d+) stack, (\d+) bytes smem, .*?(\d+) bytes lmem")
++SLIGHT = 128  # the bytes a starved kernel's relink may spill: 112 gained a pooling kernel 16% and 328 cost a norm 16%
++STARVED = 4  # a kernel whose blocks hold at most one part in this many of a multiprocessor's threads (`_fullest`)
+ 
+ 
+ class CoreCompiler(NativeCompiler):
+@@ -29,8 +31,8 @@
+         """The PTX and cubin of the printed NVVM `text`, compiled by libNVVM under `flags`.
+ 
+         `flags` are the libNVVM options the kernel's numerics select, which the backend also keeps in the cache key. The
+-        cubin links that PTX, bounded to the most blocks a multiprocessor holds without a spill, so both come from one
+-        build."""
++        cubin links that PTX, bounded to the blocks a multiprocessor should hold of it (`_fullest`), so both come from
++        one build."""
+         functions = header_link.called(text)
+         if functions:
+             kernel = self._compiled(header_link.marked(text), (*flags, header_link.LINK_TIME))
+@@ -43,6 +45,17 @@
+         linked = self._linked(text, ptx, options)
+         return linked.build if debug else self._fullest(text, linked, options, shared).build
+ 
++    def _bounded(self, text: str, linked: Linked, options: LinkerOptions, blocks: int) -> Linked:
++        """`linked`'s PTX linked again for `blocks` a multiprocessor, or `linked` where nvJitLink refuses.
++
++        A function linked apart keeps its own registers, which the entry's smaller bound refuses: an f128 function's
++        126 against the 80 of two blocks."""
++        ptx = BOUND.sub(rf"\g<0>\n.minnctapersm {blocks}", linked.build.ptx)
++        try:
++            return self._linked(text, ptx, options)
++        except nvjitlink.nvJitLinkError:
++            return linked
++
+     def _compiled(self, text: str, flags: Sequence[str]) -> bytes:
+         """What libNVVM compiles `text` to under `flags`: PTX, or link-time IR where they ask for it. libdevice joins
+         the program: the printer calls its `__nv_*` functions, and an unlinked call reaches nvJitLink."""
+@@ -87,25 +100,37 @@
+         warps hide: the float32 transpose's blocks of 128 took 233 µs at 9 blocks and 56 registers and 254 µs at 13
+         and 32, while every kernel of the sweep was within 2% of its best unspilled time by half
+         (tests/hardware/occupancy/blocks_sweep.py, krn-check-1206-blocks-sweep). `shared` is the dynamic shared bytes
+-        of a block."""
++        of a block.
++
++        A kernel left with at most a quarter of the threads is starved of warps to hide its loads behind, and takes the
++        relink for every thread, or else for half, that spills at most `SLIGHT` bytes more. A slight spill at the
++        tightest bound says the registers were ptxas filling its budget and not the kernel's need: L1_038's row norm
++        of 128 threads held 2 blocks at 203 registers and took 48.1 ms over 10,000 rows of 65,535 on a quarter GH200,
++        and 13.5 at 16 blocks, 32 registers and 16 spilled bytes, where L1_036's norm over features spills 824 bytes
++        at 16 blocks and went from 100 to 192 µs (tests/hardware/forced_blocks.py, PBS 4433517 and the held GH200)."""
+         bound = BOUND.search(linked.build.ptx)
+         if self.multiprocessor is None or bound is None or not linked.registers:
+             return linked
+         threads, smem = int(bound[1]), shared + linked.shared
+         ceiling = self.multiprocessor.half(threads, smem)
++        resident = partial(self.multiprocessor.resident, threads, smem)
+         fullest = linked
+-        while (blocks := self.multiprocessor.resident(threads, smem, fullest.registers)) < ceiling:
+-            ptx = BOUND.sub(rf"\g<0>\n.minnctapersm {blocks + 1}", linked.build.ptx)
+-            try:
+-                trial = self._linked(text, ptx, options)
+-            except nvjitlink.nvJitLinkError:
+-                # A function linked apart keeps its own registers, which the entry's smaller bound refuses: an f128
+-                # function's 126 against the 80 of two blocks.
++        while (blocks := resident(fullest.registers)) < ceiling:
++            trial = self._bounded(text, linked, options, blocks + 1)
++            if trial.local > linked.local or resident(trial.registers) <= blocks:
+                 break
+-            if trial.local > linked.local or self.multiprocessor.resident(threads, smem, trial.registers) <= blocks:
+-                break
+             fullest = trial
+-        return fullest
++        if blocks * threads * STARVED > self.multiprocessor.threads:
++            return fullest
++        crowded = (
++            self._bounded(text, linked, options, count)
++            for count in dict.fromkeys((self.multiprocessor.full(threads, smem), ceiling))
++            if count > blocks
++        )
++        return next(
++            (trial for trial in crowded if trial.local - linked.local <= SLIGHT and resident(trial.registers) > blocks),
++            fullest,
++        )
+ 
+     def _linked(self, text: str, ptx: str, options: LinkerOptions) -> Linked:
+         """The cubin of `ptx`, linked with the wrappers of the functions of more than 64 bits `text` calls."""

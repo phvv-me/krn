@@ -39,7 +39,7 @@ def lanes_i8x4(
     distance: Vector[T.u8x4],
     negation: Vector[T.i8x4],
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         sat_add[i] = simd.saturating_add(a[i], b[i])
         sat_sub[i] = simd.saturating_sub(a[i], b[i])
         top[i] = simd.max(a[i], b[i])
@@ -60,7 +60,7 @@ def lanes_u8x4(
     average: Vector[T.u8x4],
     negation: Vector[T.u8x4],
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         sat_add[i] = simd.saturating_add(a[i], b[i])
         sat_sub[i] = simd.saturating_sub(a[i], b[i])
         top[i] = simd.max(a[i], b[i])
@@ -81,7 +81,7 @@ def lanes_i16x2(
     distance: Vector[T.u16x2],
     negation: Vector[T.i16x2],
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         sat_add[i] = simd.saturating_add(a[i], b[i])
         sat_sub[i] = simd.saturating_sub(a[i], b[i])
         top[i] = simd.max(a[i], b[i])
@@ -102,7 +102,7 @@ def lanes_u16x2(
     average: Vector[T.u16x2],
     negation: Vector[T.u16x2],
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         sat_add[i] = simd.saturating_add(a[i], b[i])
         sat_sub[i] = simd.saturating_sub(a[i], b[i])
         top[i] = simd.max(a[i], b[i])
@@ -114,13 +114,13 @@ def lanes_u16x2(
 
 @kernel
 def scalar_add(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = simd.saturating_add(a[i], b[i])
 
 
 @kernel
 def signed_average(a: Vector[T.i8x4], b: Vector[T.i8x4], out: Vector[T.i8x4]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         out[i] = simd.avg(a[i], b[i])
 
 
@@ -182,7 +182,7 @@ def main() -> None:
     count = a.size
 
     out = {name: np.zeros(count, np.uint32) for name in ("add", "sub", "top", "bottom", "distance", "neg")}
-    lanes_i8x4[device](
+    lanes_i8x4(
         a, b, out["add"], out["sub"], out["top"], out["bottom"], out["distance"], out["neg"], launch=Items(count)
     )
     check("saturating_add", out["add"], a, b, 8, True, level)
@@ -194,7 +194,7 @@ def main() -> None:
     log.info("%s i8x4: saturating add and subtract, max, min, distance and negation agree on %d words", level, count)
 
     avg = np.zeros(count, np.uint32)
-    lanes_u8x4[device](
+    lanes_u8x4(
         a, b, out["add"], out["sub"], out["top"], out["bottom"], out["distance"], avg, out["neg"], launch=Items(count)
     )
     check("saturating_add", out["add"], a, b, 8, False, level)
@@ -207,7 +207,7 @@ def main() -> None:
     log.info("%s u8x4: the seven functions agree on %d words, the average rounds up", level, count)
 
     out16 = {name: np.zeros(count, np.uint32) for name in ("add", "sub", "top", "bottom", "distance", "neg")}
-    lanes_i16x2[device](
+    lanes_i16x2(
         a,
         b,
         out16["add"],
@@ -227,7 +227,7 @@ def main() -> None:
     log.info("%s i16x2: the six signed functions agree on %d words", level, count)
 
     avg16 = np.zeros(count, np.uint32)
-    lanes_u16x2[device](
+    lanes_u16x2(
         a,
         b,
         out16["add"],

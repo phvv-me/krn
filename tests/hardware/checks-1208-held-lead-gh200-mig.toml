@@ -1,0 +1,24 @@
+# `held-lead` on a quarter GH200: tests/hardware/profile_cell.py for layer norm of one float32 value and of 10 to the
+# 4th on Grace, alone and after the cells of mxfp8, float16 and bfloat16 (`BEFORE`), in the tree of stack.txt's 117
+# lines (`t117`) and in that tree with the diff (`hl`), then on the Hopper; and the integration files that reach held
+# library calls in the tree with the diff. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-17.
+name = "krn-check-1208-held-lead-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-held-lead-profile-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/held-lead-gh200-mig/profile"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/held-lead-gh200-mig/profile && s=${LOCALDIR:-/tmp}/krn-held-lead && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home LINES=10 && cd $r && sh tests/hardware/stack.sh $s/t117 all > $p/stack-t117.log 2>&1 && sh tests/hardware/stack.sh $s/hl all held-lead > $p/stack-hl.log 2>&1 && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && for kind in cpu gpu; do for size in set:batch=1,features=1,dim1=1,dim2=1 set:batch=10,features=10,dim1=10,dim2=10; do for t in t117 hl; do cd $s/$t && timeout -k 10 200 python $r/tests/hardware/profile_cell.py tests/bench/L1_040_layernorm/_krn.py $size - $kind 2000 > $p/$kind.$size.$t.alone.log 2>&1; echo "$kind $size $t alone exit $? $(grep -a -o "[0-9.]* us a call, the best" $p/$kind.$size.$t.alone.log)"; BEFORE=mxfp8,float16,bfloat16 BEFORE_CALLS=200 timeout -k 10 200 python $r/tests/hardware/profile_cell.py tests/bench/L1_040_layernorm/_krn.py $size - $kind 2000 > $p/$kind.$size.$t.fourth.log 2>&1; echo "$kind $size $t fourth exit $? $(grep -a -o "[0-9.]* us a call, the best" $p/$kind.$size.$t.fourth.log)"; done; done; done' '''
+
+[[jobs]]
+name = "krn-check-1208-held-lead-integration-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/held-lead-gh200-mig/integration"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/held-lead-gh200-mig/integration && s=${LOCALDIR:-/tmp}/krn-held-lead-int && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all held-lead > $p/stack.log 2>&1 && cd $s/tree && KRN_HARDWARE=1 timeout -k 10 1560 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 tests/integration/test_normalize.py tests/integration/test_tensor_reductions.py tests/integration/test_tensor_scans.py tests/integration/test_whole_tensor_reduce.py tests/integration/test_linalg_names.py tests/integration/test_library_struct_arguments.py tests/integration/test_repeated_launch.py tests/integration/test_reductions.py tests/integration/test_math_functions.py tests/integration/test_convolution.py $(ls tests/integration/test_attention*.py tests/integration/test_library*.py tests/integration/test_lib_*.py 2>/dev/null | sort -u) > $p/integration.log 2>&1; echo "integration exit $?" >> $p/exits.txt; cat $p/exits.txt; grep -a "^FAILED\|^ERROR" $p/integration.log | cut -c1-200 | head -30; tail -3 $p/integration.log' '''

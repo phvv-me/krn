@@ -15,7 +15,7 @@ from .verify import problems
 @dataclass(slots=True)
 class Steps:
     """The IL of one kernel after each step of its pipeline, to read what a pass did without reading device code.
-    With `KRN_DEBUG_KEEP=steps` each step that changed the kernel writes `NN-<step>.il` under
+    When `debug.keep` includes steps, each step that changed the kernel writes `NN-<step>.il` under
     `<dump dir>/<kernel>.steps/`, so two files diff to one pass's work, and `steps.txt` lists every step with its
     milliseconds, whether it changed the kernel, what its stage's verifier finds in it (the problems themselves in
     `NN-<step>.problems`; a pass in the middle of the pipeline may leave some for a later pass), and the refusal that

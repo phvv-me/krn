@@ -17,14 +17,14 @@ from functools import partial
 import numpy as np
 
 import krn
-from krn import Items, Vector, grid, host, kernel, math
+from krn import Items, grid, host, kernel, math
 from krn import types as T
 
 log = logging.getLogger("226_numerics_ceiling_division_on_every_device")
 
 
 @kernel
-def ceil_div(a: Vector[T.i32], b: Vector[T.i32], out: Vector[T.i32]) -> None:
+def ceil_div(a, b, out) -> None:
     i = grid.thread_rank()
     if i < a.shape[0]:
         out[i] = math.cdiv(a[i], b[i])
@@ -46,27 +46,28 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    minimum = -(2**31)
-    level = f"[device {device.target.arch}]"
-    a = np.array([9, 8, -7, 7], np.int32)
-    b = np.array([4, 4, 3, -1], np.int32)
-    out = krn.zeros(4, dtype=T.i32, device=device)
-    ceil_div[device](krn.tensor(a, device=device), krn.tensor(b, device=device), out, launch=Items(4))
-    device.sync()
-    want = np.array([-(-x // y) for x, y in zip(a.tolist(), b.tolist(), strict=True)], np.int32)
-    np.testing.assert_array_equal(out.numpy(), want)
-    log.info("%s cdiv: 9/4 -> 3, 8/4 -> 2, -7/3 -> -2, 7/-1 -> -7: %s", level, out.numpy().tolist())
+    with device:
+        minimum = -(2**31)
+        level = f"[device {device.target.arch}]"
+        a = np.array([9, 8, -7, 7], np.int32)
+        b = np.array([4, 4, 3, -1], np.int32)
+        out = krn.zeros(4, dtype=T.i32)
+        ceil_div(krn.tensor(a), krn.tensor(b), out, launch=Items(4))
+        device.sync()
+        want = np.array([-(-x // y) for x, y in zip(a.tolist(), b.tolist(), strict=True)], np.int32)
+        np.testing.assert_array_equal(out.numpy(), want)
+        log.info("%s cdiv: 9/4 -> 3, 8/4 -> 2, -7/3 -> -2, 7/-1 -> -7: %s", level, out.numpy().tolist())
 
-    a = np.array([5, minimum, 1, 2], np.int32)
-    b = np.array([2, -1, 1, 2], np.int32)
-    out = krn.zeros(4, dtype=T.i32, device=device)
-    error = delivered(
-        device,
-        OverflowError,
-        partial(ceil_div[device], krn.tensor(a, device=device), krn.tensor(b, device=device), out, launch=Items(4)),
-    )
-    assert "i32 division overflows" in str(error), str(error)
-    log.info("%s the smallest i32 over -1 fails its lane: %s", level, str(error))
+        a = np.array([5, minimum, 1, 2], np.int32)
+        b = np.array([2, -1, 1, 2], np.int32)
+        out = krn.zeros(4, dtype=T.i32)
+        error = delivered(
+            device,
+            OverflowError,
+            partial(ceil_div, krn.tensor(a), krn.tensor(b), out, launch=Items(4)),
+        )
+        assert "i32 division overflows" in str(error), str(error)
+        log.info("%s the smallest i32 over -1 fails its lane: %s", level, str(error))
 
 
 if __name__ == "__main__":

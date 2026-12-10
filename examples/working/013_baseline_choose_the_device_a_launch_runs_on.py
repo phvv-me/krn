@@ -1,11 +1,11 @@
-"""Choose the executing device by launch, then scope, then the resident inputs, then the startup default
+"""Choose the executing device by the resident inputs, then the scope, then the startup default
 
 A launch runs on the device its arguments live on when one device holds them, and krn never copies an array to another
-device. Two residents on two devices, with no explicit choice, are refused as an inference the program must settle. A
-launch names its device, and a scope names it for a block, and each one refuses a resident of the other device by name
-with both refs and the fix. An explicit launch wins over a scope. With no resident the launch takes the startup
-default, which `run.target` picks: a CPU target is the host CPU, a GPU target its GPU, and a target that no visible
-device has is refused with the visible architectures.
+device. A call names no device. Two residents on two devices are refused as an inference the program must settle. A
+scope names the device for a block: host arrays run on it, and a resident of the other device is refused by name with
+both refs and the fix. With no resident and no scope the launch takes the startup default, which `run.target` picks: a
+CPU target is the host CPU, a GPU target its GPU, and a target that no visible device has is refused with the visible
+architectures.
 
 Milestone: 0
 Topics: device selection, placement, scopes, residents, startup default
@@ -25,8 +25,8 @@ log = logging.getLogger("013_baseline_choose_the_device_a_launch_runs_on")
 
 
 @kernel
-def add_two(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+def add_two(x, out) -> None:
+    for i in items(x):
         out[i] = x[i] + 2
 
 
@@ -35,16 +35,16 @@ def main() -> None:
     cpu = next(device for device in krn.devices() if device.kind == "cpu")
     source = np.arange(8, dtype=np.float32)
     on_gpu, on_cpu, out = (
-        krn.tensor(source, device=gpu),
+        krn.tensor(source),
         krn.tensor(source, device=cpu),
-        krn.empty((8,), dtype=T.f32, device=gpu),
+        krn.empty((8,), dtype=T.f32),
     )
 
     add_two(on_gpu, out)
     np.testing.assert_array_equal(out.numpy(), source + 2)
     log.info("[inspect] one resident on %s: the launch runs there", gpu.token)
 
-    if gpu.token == cpu.token:  # KRN_TARGET=neon makes the CPU the default, so both residents sit on one device
+    if gpu.token == cpu.token:  # a CPU target pin makes the CPU the default, so both residents sit on one device
         log.info(
             "[inspect] the default is the CPU %s: both residents are on it, the cross-device refusals do not apply",
             gpu.token,
@@ -70,18 +70,11 @@ def main() -> None:
             else:
                 raise AssertionError(f"scope {scope.token} accepted a resident of another device")
 
-        try:
-            add_two[gpu](on_cpu, out)
-        except PlacementError as error:
-            assert cpu.token in str(error) and gpu.token in str(error), str(error)
-            log.info("[inspect] an explicit launch on %s with a CPU resident: refused", gpu.token)
-        else:
-            raise AssertionError("an explicit launch accepted a resident of another device")
-
+    host_out = np.zeros_like(source)
     with cpu:
-        add_two[gpu](on_gpu, out)
-    np.testing.assert_array_equal(out.numpy(), source + 2)
-    log.info("[device %s] the explicit launch wins over the scope of %s", gpu.target.arch, cpu.token)
+        add_two(source, host_out)
+    np.testing.assert_array_equal(host_out, source + 2)
+    log.info("[device %s] host arrays under the scope of %s run there", cpu.target.arch, cpu.token)
 
     with gpu:
         add_two(on_gpu, out)
@@ -95,14 +88,17 @@ def main() -> None:
     assert krn.device().token == gpu.token
     log.info("[inspect] run.target %s starts on the CPU, %s on the GPU", cpu.target.arch, gpu.target.arch)
 
+    absent = next(
+        arch for arch in ("sm_90a", "sm_120a", "apple_m4") if arch not in {d.target.arch for d in krn.devices()}
+    )
     try:
-        with configure(run=Run(target="sm_90a")):
+        with configure(run=Run(target=absent)):
             krn.device()
     except DeviceLookupError as error:
-        assert "sm_90a" in str(error), str(error)
-        log.info("[inspect] run.target sm_90a: refused, names the architecture")
+        assert absent in str(error), str(error)
+        log.info("[inspect] run.target %s, which no visible device has: refused, names the architecture", absent)
     else:
-        raise AssertionError("run.target sm_90a found a device")
+        raise AssertionError(f"run.target {absent} found a device")
 
 
 if __name__ == "__main__":

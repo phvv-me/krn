@@ -6,7 +6,9 @@ steps must reproduce exactly. Blocks are independent, so the reference is one cu
 
 import numpy as np
 
+from tests.bench.common.py.same_size_inputs import prepare as prepare
+
 
 def reference(values: np.ndarray) -> np.ndarray:
-    """The inclusive scan along each block's row, flattened, as float64."""
-    return np.cumsum(np.floor(values).astype(np.int64), axis=1).reshape(-1).astype(np.float64)
+    """The inclusive scan along each block's row, flattened, as int64."""
+    return np.cumsum(np.floor(values).astype(np.int64), axis=1).reshape(-1)

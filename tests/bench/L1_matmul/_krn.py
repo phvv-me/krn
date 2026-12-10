@@ -1,95 +1,88 @@
-"""KernelBench level 1, the products of a matrix in krn as written kernels. The product of two matrices is a tiled
-GEMM: 128 by 128 output tiles that walk K in steps of 16 into a float32 accumulator, leading axes of A flattened
-into rows. A batch of products and a kept triangle sum each output element on a thread; a vector is a row a block,
-its lanes striding the row and meeting in a block reduction; a diagonal and a scalar scale each element."""
+from functools import partial
 
+import numpy as np
 from kbench import setup
 
 import krn
-from krn import Blocks, Matrix, T, Tensor, Tiles, Vector, block, cg, items, kernel, pipelined, zeros
+from krn import Matrix, T, Vector, items, kernel, lib
+from tests.bench.common.py.block_operands import measure, place_inputs
+from tests.bench.common.py.block_products import product_plan
+from tests.bench.L1_matmul.common import matrix_shapes
 
-TILE = 128
-LANES = 512
 TRIANGLES = {"upper": 1, "lower": -1}
 
 
 @kernel
-def matmul(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]):
-    rows, cols = block.tile(TILE, TILE)
-    acc = zeros(TILE, TILE)
-    for ks in pipelined(a.shape[1], 16):
-        acc += a[rows, ks] @ b[ks, cols]
-    out[rows, cols] = acc
+def keep(out: Matrix[T.f32], side: T.i64) -> None:
+    for r, c in items(out):
+        if (c - r) * side < 0:
+            out[r, c] = 0.0
 
 
 @kernel
-def batched(a: Tensor[T.f32, T.L[3]], b: Tensor[T.f32, T.L[3]], out: Tensor[T.f32, T.L[3]]) -> None:
-    for p, r, c in items(out.shape[0], out.shape[1], out.shape[2]):
-        total = 0.0
-        for k in range(a.shape[2]):
-            total += a[p, r, k] * b[p, k, c]
-        out[p, r, c] = total
+def rows_scaled[E: T.fp](a: Vector[E], b: Matrix[E], out: Matrix[T.f32]) -> None:
+    for r, c in items(out):
+        out[r, c] = a[r].to(T.f32) * b[r, c].to(T.f32)
 
 
 @kernel
-def triangle(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32], side: T.i64) -> None:
-    """The entries of a @ b on the diagonal and on its `side`, 1 above and -1 below; the others are zero."""
-    for r, c in items(out.shape[0], out.shape[1]):
-        total = 0.0
-        if (c - r) * side >= 0:
-            for k in range(a.shape[1]):
-                total += a[r, k] * b[k, c]
-        out[r, c] = total
+def scaled[E: T.fp](a: Matrix[E], out: Matrix[T.f32], scale: T.f32) -> None:
+    for r, c in items(a):
+        out[r, c] = a[r, c].to(T.f32) * scale
 
 
-@kernel
-def matvec(a: Matrix[T.f32], x: Vector[T.f32], y: Matrix[T.f32], lanes: int) -> None:
-    r, lane = block.index().x, block.thread_rank()
-    total = 0.0
-    for k in range(lane, a.shape[1], lanes):
-        total += a[r, k] * x[k]
-    total = cg.this_thread_block().reduce(total, cg.plus)
-    if lane == 0:
-        y[r, 0] = total
+def triangle(plan, side):
+    out = plan()
+    keep(out, side)
+    return out
 
 
-@kernel
-def rows_scaled(a: Vector[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]) -> None:
-    for r, c in items(out.shape[0], out.shape[1]):
-        out[r, c] = a[r] * b[r, c]
+def batch(plans):
+    for plan in plans:
+        plan()
 
 
-@kernel
-def scaled(a: Matrix[T.f32], out: Matrix[T.f32], scale: T.f32) -> None:
-    for r, c in items(a.shape[0], a.shape[1]):
-        out[r, c] = a[r, c] * scale
+def plan_for(a, b, device):
+    left, right = (krn.tensor(x, device=device) for x in (a, b))
+    out = krn.empty((a.shape[0], b.shape[1]), dtype=T.f32, device=device)
+    return lib.plan_matmul(left, right, out=out)
 
 
 @setup
 def check(data, bench, device):
     a, *rest = data.inputs
-    params = data.params
-    if not rest:
-        out = krn.empty(a.shape, dtype=T.f32, device=device)
-        bench(scaled)(krn.tensor(a, device=device), out, params["scalar"])
+    if not rest or data.params.get("diagonal"):
+        held, unpack = place_inputs(data, device)
+        out = krn.empty(held[-1].shape, dtype=T.f32, device=device)
+        if rest:
+            measure(bench, unpack, rows_scaled, *held, out)
+        else:
+            measure(bench, unpack, scaled, held[0], out, data.params["scalar"])
         data.check(out.numpy())
         return
     (b,) = rest
-    held = krn.tensor(b, device=device)
-    if params.get("diagonal"):
-        out = krn.empty(b.shape, dtype=T.f32, device=device)
-        bench(rows_scaled)(krn.tensor(a, device=device), held, out)
-    elif b.ndim == 1:
-        out = krn.empty((a.shape[0], 1), dtype=T.f32, device=device)
-        bench(matvec)(krn.tensor(a, device=device), held, out, LANES, launch=Blocks(a.shape[0], threads=LANES))
-    elif b.ndim == 3:
-        out = krn.empty((*a.shape[:2], b.shape[2]), dtype=T.f32, device=device)
-        bench(batched)(krn.tensor(a, device=device), held, out)
-    elif side := TRIANGLES.get(params.get("triangle", "")):
-        out = krn.empty((a.shape[0], b.shape[1]), dtype=T.f32, device=device)
-        bench(triangle)(krn.tensor(a, device=device), held, out, side)
+    if b.ndim == 3:
+        if not data.encoded:
+            left, right = (krn.tensor(x, device=device) for x in (a, b))
+            out = krn.empty((*a.shape[:-1], b.shape[-1]), dtype=T.f32, device=device)
+            data.check(bench(lib.matmul)(left, right, out=out).numpy())
+            return
+        plans, unpack = [], []
+        for encoded in data.encoded:
+            decode, plan = product_plan(encoded, a.shape[1:], b.shape[1:], device)
+            unpack.extend(decode)
+            plans.append(plan)
+        measure(bench, unpack, batch, plans)
+        data.check(np.stack([plan.out.numpy() for plan in plans]))
+        return
+    left_shape, right_shape, out_shape = matrix_shapes(a.shape, b.shape)
+    if data.encoded:
+        unpack, plan = product_plan(
+            data.encoded, left_shape, right_shape, device, symmetric=data.params.get("symmetric", False)
+        )
     else:
-        flat = krn.tensor(a.reshape(-1, a.shape[-1]), device=device)
-        out = krn.empty((flat.shape[0], b.shape[1]), dtype=T.f32, device=device)
-        bench(matmul)(flat, held, out, launch=Tiles(out.shape, (TILE, TILE)))
-    data.check(out.numpy().reshape(*a.shape[: a.ndim - 1], -1) if b.ndim == 2 and not params else out.numpy())
+        unpack, plan = (), plan_for(a.reshape(left_shape), b.reshape(right_shape), device)
+    side = TRIANGLES.get(data.params.get("triangle", ""))
+    run = partial(triangle, plan, side) if side else plan
+    result = measure(bench, unpack, run)
+    data.check(result.numpy().reshape(out_shape))

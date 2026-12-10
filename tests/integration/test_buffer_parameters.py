@@ -51,7 +51,7 @@ def sum_forty(
     a39: Vector[T.f32],
     out: Vector[T.f32],
 ) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = (
             a00[i]
             + a01[i]
@@ -101,6 +101,7 @@ def test_forty_vector_parameters_sum_elementwise_on_every_device() -> None:
     inputs = [rng.standard_normal(N).astype(np.float32) for _ in range(40)]
     want = np.sum(np.stack(inputs).astype(np.float64), axis=0)
     for device in krn.devices():
-        out = np.zeros(N, np.float32)
-        sum_forty[device](*inputs, out, launch=Items(N))
-        np.testing.assert_allclose(out.astype(np.float64), want, rtol=1e-5, atol=1e-4)
+        with device:
+            out = np.zeros(N, np.float32)
+            sum_forty(*inputs, out, launch=Items(N))
+            np.testing.assert_allclose(out.astype(np.float64), want, rtol=1e-5, atol=1e-4)

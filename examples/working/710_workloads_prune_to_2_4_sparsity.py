@@ -17,7 +17,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, Vector, items, kernel, math, struct
+from krn import Matrix, items, kernel, math, struct
 from krn import types as T
 
 log = logging.getLogger("710_workloads_prune_to_2_4_sparsity")
@@ -38,7 +38,7 @@ def beats(a: T.f32, b: T.f32, tie: T.u1) -> T.u32:
 
 
 @kernel
-def prune_24(weights: Matrix[T.f32], packed: Packed24) -> None:
+def prune_24(weights, packed: Packed24) -> None:
     """Keep the two largest magnitudes of every group of four along a row, and say where they were."""
     groups = weights.shape[1] // 4
     for t in items(weights.shape[0] * groups):
@@ -61,8 +61,8 @@ def prune_24(weights: Matrix[T.f32], packed: Packed24) -> None:
 
 
 @kernel
-def spmv_24(packed: Packed24, x: Vector[T.f32], y: Vector[T.f32]) -> None:
-    for i in items(y.shape[0]):
+def spmv_24(packed: Packed24, x, y) -> None:
+    for i in items(y):
         total = 0.0
         for k in range(packed.values.shape[1]):
             total = math.fma(packed.values[i, k], x[k // 2 * 4 + T.u32(packed.where[i, k])], total)
@@ -87,14 +87,14 @@ def main() -> None:
     packed_values, packed_where, pruned = prune_reference(weights)
 
     packed = Packed24(krn.tensor(np.zeros((16, 16), np.float32)), krn.tensor(np.zeros((16, 16), np.uint8)))
-    prune_24[device](weights, packed)
+    prune_24(weights, packed)
     np.testing.assert_allclose(packed.values.numpy(), packed_values, rtol=1e-4, atol=1e-4)
     np.testing.assert_array_equal(packed.where.numpy(), packed_where)
     log.info("%s 16x32 weights pruned to 2:4: values agree with numpy, and every code names the kept position", level)
 
     v = rng.standard_normal(32).astype(np.float32)
     out = np.zeros(16, np.float32)
-    spmv_24[device](packed, v, out)
+    spmv_24(packed, v, out)
     np.testing.assert_allclose(out, pruned @ v, rtol=1e-4, atol=1e-4)
     log.info("%s the packed 2:4 product agrees with numpy on the pruned matrix", level)
 

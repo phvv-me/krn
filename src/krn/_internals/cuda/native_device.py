@@ -1,5 +1,7 @@
 from abc import ABC, abstractmethod
 
+import numpy as np
+
 from .dlpack import Lease
 from .native_buffer import NativeBuffer
 from .native_stream import NativeStream
@@ -42,14 +44,25 @@ class NativeDevice(ABC):
         device's default pool, which refuses a stream that is capturing a graph."""
 
     @abstractmethod
+    def release(self) -> None:
+        """Return to the system the memory the default pool reserves for no live buffer. Only frees the host has
+        observed through a synchronization count as unused."""
+
+    @abstractmethod
+    def return_freed(self) -> None:
+        """Make the default pool give the memory of freed buffers back to the system at each synchronization, as a
+        device whose memory is the host's RAM needs: a byte the pool keeps is a byte the host cannot use."""
+
+    @abstractmethod
     def allocate_graph(self, nbytes: int, stream: NativeStream) -> NativeBuffer:
         """Device memory of `nbytes` for a graph captured on `stream`, freed when the buffer is released. The graph's
         own resource, the one a capturing stream allocates from."""
 
     @abstractmethod
-    def adopt(self, address: int, nbytes: int, owner: Lease) -> NativeBuffer:
-        """Device memory of `nbytes` at `address` that another exporter allocated: addressed, never freed here.
-        `owner` is the lease on the exporter's tensor, which keeps the memory alive while the buffer is held."""
+    def adopt(self, address: int, nbytes: int, owner: Lease | np.ndarray) -> NativeBuffer:
+        """Memory of `nbytes` at `address` that another exporter allocated: addressed, never freed here. `owner` keeps
+        it alive while the buffer is held: the lease on the exporter's tensor, or the host array a device that shares
+        host memory reads in place."""
 
     @abstractmethod
     def pinned(self, nbytes: int) -> int:

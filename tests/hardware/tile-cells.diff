@@ -1,0 +1,31 @@
+--- a/src/krn/_internals/il/passes/tiles.py
++++ b/src/krn/_internals/il/passes/tiles.py
+@@ -1705,16 +1705,21 @@
+     def cells(
+         self, made: ops.MakeView, op: ops.TileLoad | ops.TileStore, coords: tuple[Value, ...], skip: int | None = None
+     ) -> tuple[Value, list[Value]]:
+-        """The linear element index of the tile's element at `coords`, and the conditions under which it lies inside the
+-        tensor: every cell below its extent, and below the stop of a bounded slice."""
+-        extents = iter(range(len(coords)))
++        """The tile element's linear index at `coords`, and the conditions that keep it inside the tensor.
++
++        Each cell lies below its extent, and below the stop of a bounded slice. The squeezed axes, which no coordinate
++        moves, come first in both, so every element of the tile shares one value for their part and adds only its own.
++        """
++        moving = iter(coords)
++        offsets = [None if squeezed else self.cast(next(moving), I64) for squeezed in op.squeezed]
+         where = self.index64(made.offset)
+         inside: list[Value] = []
+-        for axis, start in enumerate(op.starts):
+-            first = self.index64(start)
+-            cell = first if op.squeezed[axis] else self.arith(Arith.ADD, first, self.cast(coords[next(extents)], I64))
++        for axis in sorted(range(len(offsets)), key=lambda axis: offsets[axis] is not None):
++            start, cell = op.starts[axis], self.index64(op.starts[axis])
++            if (offset := offsets[axis]) is not None:
++                cell = self.arith(Arith.ADD, cell, offset)
+             if axis != skip and not self.known_inside(
+-                start, 1 if op.squeezed[axis] else op.extents[axis], made.extents[axis]
++                start, 1 if offset is None else op.extents[axis], made.extents[axis]
+             ):
+                 inside.append(self.arith(Arith.LT, cell, self.index64(made.extents[axis])))
+                 if not self.nonnegative(start):

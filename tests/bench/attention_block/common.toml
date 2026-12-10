@@ -1,0 +1,42 @@
+operation = "Attention"
+seed = 20261204
+topics = ["attention", "QKV projection", "prefill"]
+decade_axes = ["tokens"]
+extent_multiple = { hidden = 128 }
+minimum_extent = { tokens = 1, hidden = 128 }
+sizes.small = { tokens = 100, hidden = 256, projections = 3 }
+sizes.kb = { tokens = 1024, hidden = 2048, projections = 3 }
+sizes.wide = { tokens = 1024, hidden = 4096, projections = 3 }
+inputs.x = { shape = ["tokens", "hidden"], dtype = "float32", distribution = "uniform", low = -1.0, high = 1.0 }
+inputs.qkv = { shape = ["hidden", "projections", "hidden"], dtype = "float32", distribution = "uniform", low = -0.015625, high = 0.015625 }
+inputs.out = { shape = ["hidden", "hidden"], dtype = "float32", distribution = "uniform", low = -0.015625, high = 0.015625 }
+check = { batch = "tokens", full_inputs = true, samples = 8, max_whole_ops = 50000000 }
+tolerance = { atol = 0.0005, rtol = 0.002 }
+work = { unit = "FLOP", ops = "8 * tokens * hidden ** 2 + 4 * tokens ** 2 * hidden", bytes = "4 * (4 * hidden ** 2 + 10 * tokens * hidden)" }
+types.names = ["float16", "bfloat16"]
+types.languages = ["krn", "mlx", "torch"]
+types.encoded = ["mxfp8"]
+types.by_language.krn = ["mxfp8"]
+implementations.krn = "KRN projections and attention, with cooperative FP16 projection on eligible M4 shapes"
+implementations.mlx = "MLX GPU projections and fused attention"
+implementations.torch = "PyTorch projections and scaled dot-product attention"
+comparisons.mlx = { targets = ["apple"] }
+comparisons.torch = { targets = ["cpu", "apple", "nv"] }
+
+[problems.projected_prefill]
+title = "Attention block · QKV and output projections"
+params = { causal = false }
+
+[problems.projected_causal_prefill]
+title = "Causal attention block · QKV and output projections"
+params = { causal = true }
+work.ops = "8 * tokens * hidden ** 2 + 2 * tokens * (tokens + 1) * hidden"
+
+[sources]
+"_krn.py" = [
+    "../../../src/krn/lib/attention.py", "../../../src/krn/lib/tiles.py",
+    "../../../src/krn/lib/lib.py", "../../../src/krn/lib/lib_ours.py", "../../../src/krn/lib/lib_kernels.py",
+    "../../../src/krn/layout.py", "../../../src/krn/lib/tensor_copy.py",
+    "../../../src/krn/lang/nv/cublas.py", "../../../src/krn/lang/nv/cublaslt.py",
+    "../../../src/krn/lang/apple/npu.py", "../../../src/krn/lang/apple/mps.py", "../../../src/krn/_internals/apple/ane.py",
+]

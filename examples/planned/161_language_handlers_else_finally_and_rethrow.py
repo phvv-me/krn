@@ -223,68 +223,78 @@ def expect(device: host.Device, error_class: type[BaseException], launch: partia
 
 def main() -> None:
     for device in krn.devices():
-        level = f"[device {device.target.arch}]"
-        x = krn.tensor(np.array([2, 0, 4, 8], np.float32), device=device)  # lane 1 fails; the others do not
+        with device:
+            level = f"[device {device.target.arch}]"
+            x = krn.tensor(np.array([2, 0, 4, 8], np.float32), device=device)  # lane 1 fails; the others do not
 
-        y, count = krn.zeros(LANES, dtype=T.f32, device=device), krn.zeros(LANES, dtype=T.i32, device=device)
-        all_parts[device](x, y, count, launch=Items(LANES))
-        device.sync()
-        np.testing.assert_array_equal(y.numpy(), np.array([2, -1, 2, 2], np.float32))
-        np.testing.assert_array_equal(count.numpy(), np.ones(LANES, np.int32))
-        log.info("%s try, except, else and finally: %s, finally once per lane", level, y.numpy().tolist())
-
-        for name, kernel_fn in [
-            ("tuple handler", tuple_handler),
-            ("subclass match", subclass_match),
-            ("nested", nested),
-        ]:
-            y = krn.zeros(LANES, dtype=T.f32, device=device)
-            kernel_fn[device](x, y, launch=Items(LANES))
-            device.sync()
-            np.testing.assert_array_equal(y.numpy(), np.array([1, -1, 1, 1], np.float32))
-            log.info("%s %s recovered lane 1: %s", level, name, y.numpy().tolist())
-
-        y = krn.zeros(LANES, dtype=T.f32, device=device)
-        error = expect(device, ValueError, partial(unmatched[device], x, y, launch=Items(LANES)))
-        assert str(error) == "unmatched zero", str(error)
-        np.testing.assert_array_equal(y.numpy(), np.array([1, 0, 1, 1], np.float32))
-        log.info("%s unmatched error delivered bare; the other lanes kept their writes: %s", level, y.numpy().tolist())
-
-        y = krn.zeros(LANES, dtype=T.f32, device=device)
-        error = expect(device, ValueError, partial(else_raises[device], x, y, launch=Items(LANES)))
-        assert str(error) == "in else", str(error)
-        np.testing.assert_array_equal(y.numpy(), np.array([2, -1, 2, 0], np.float32))
-        log.info("%s an error in else skipped its own handler: lane 3 wrote nothing", level)
-
-        y = krn.zeros(LANES, dtype=T.f32, device=device)
-        error = expect(device, ValueError, partial(bare_rethrow[device], x, y, launch=Items(LANES)))
-        assert str(error) == "rethrown zero", str(error)
-        line = next(n for n, text in enumerate(Path(__file__).read_text().splitlines(), 1) if "rethrown zero" in text)
-        assert any(f"{Path(__file__).name}:{line}:" in note for note in error.__notes__), error.__notes__
-        log.info("%s bare rethrow kept the original raise at line %d", level, line)
-
-        y = krn.zeros(LANES, dtype=T.f32, device=device)
-        error = expect(device, RuntimeError, partial(wrap_context[device], x, y, launch=Items(LANES)))
-        assert str(error) == "wrapped" and isinstance(error.__context__, ValueError), error.__context__
-        y = krn.zeros(LANES, dtype=T.f32, device=device)
-        error = expect(device, RuntimeError, partial(wrap_from[device], x, y, launch=Items(LANES)))
-        assert str(error) == "wrapped" and str(error.__cause__) == "zero", error.__cause__
-        y = krn.zeros(LANES, dtype=T.f32, device=device)
-        error = expect(device, RuntimeError, partial(wrap_none[device], x, y, launch=Items(LANES)))
-        assert error.__cause__ is None and error.__suppress_context__, error
-        log.info("%s raise in a handler: context, from e and from None all as Python sets them", level)
-
-        for name, kernel_fn, error_class, text in [
-            ("raise in handler", finally_after_handler_raise, RuntimeError, "in handler"),
-            ("raise in finally", finally_raises, KeyError, "finally"),
-            ("bare raise in finally", finally_reraises, ValueError, "body"),
-            ("bare raise, nothing pending", finally_without_pending, RuntimeError, "No active exception to reraise"),
-        ]:
             y, count = krn.zeros(LANES, dtype=T.f32, device=device), krn.zeros(LANES, dtype=T.i32, device=device)
-            error = expect(device, error_class, partial(kernel_fn[device], x, y, count, launch=Items(LANES)))
-            assert text in str(error) or text in error.args, error
+            all_parts(x, y, count, launch=Items(LANES))
+            device.sync()
+            np.testing.assert_array_equal(y.numpy(), np.array([2, -1, 2, 2], np.float32))
             np.testing.assert_array_equal(count.numpy(), np.ones(LANES, np.int32))
-            log.info("%s %s: %s, finally ran once on every lane", level, name, error)
+            log.info("%s try, except, else and finally: %s, finally once per lane", level, y.numpy().tolist())
+
+            for name, kernel_fn in [
+                ("tuple handler", tuple_handler),
+                ("subclass match", subclass_match),
+                ("nested", nested),
+            ]:
+                y = krn.zeros(LANES, dtype=T.f32, device=device)
+                kernel_fn(x, y, launch=Items(LANES))
+                device.sync()
+                np.testing.assert_array_equal(y.numpy(), np.array([1, -1, 1, 1], np.float32))
+                log.info("%s %s recovered lane 1: %s", level, name, y.numpy().tolist())
+
+            y = krn.zeros(LANES, dtype=T.f32, device=device)
+            error = expect(device, ValueError, partial(unmatched, x, y, launch=Items(LANES)))
+            assert str(error) == "unmatched zero", str(error)
+            np.testing.assert_array_equal(y.numpy(), np.array([1, 0, 1, 1], np.float32))
+            log.info(
+                "%s unmatched error delivered bare; the other lanes kept their writes: %s", level, y.numpy().tolist()
+            )
+
+            y = krn.zeros(LANES, dtype=T.f32, device=device)
+            error = expect(device, ValueError, partial(else_raises, x, y, launch=Items(LANES)))
+            assert str(error) == "in else", str(error)
+            np.testing.assert_array_equal(y.numpy(), np.array([2, -1, 2, 0], np.float32))
+            log.info("%s an error in else skipped its own handler: lane 3 wrote nothing", level)
+
+            y = krn.zeros(LANES, dtype=T.f32, device=device)
+            error = expect(device, ValueError, partial(bare_rethrow, x, y, launch=Items(LANES)))
+            assert str(error) == "rethrown zero", str(error)
+            line = next(
+                n for n, text in enumerate(Path(__file__).read_text().splitlines(), 1) if "rethrown zero" in text
+            )
+            assert any(f"{Path(__file__).name}:{line}:" in note for note in error.__notes__), error.__notes__
+            log.info("%s bare rethrow kept the original raise at line %d", level, line)
+
+            y = krn.zeros(LANES, dtype=T.f32, device=device)
+            error = expect(device, RuntimeError, partial(wrap_context, x, y, launch=Items(LANES)))
+            assert str(error) == "wrapped" and isinstance(error.__context__, ValueError), error.__context__
+            y = krn.zeros(LANES, dtype=T.f32, device=device)
+            error = expect(device, RuntimeError, partial(wrap_from, x, y, launch=Items(LANES)))
+            assert str(error) == "wrapped" and str(error.__cause__) == "zero", error.__cause__
+            y = krn.zeros(LANES, dtype=T.f32, device=device)
+            error = expect(device, RuntimeError, partial(wrap_none, x, y, launch=Items(LANES)))
+            assert error.__cause__ is None and error.__suppress_context__, error
+            log.info("%s raise in a handler: context, from e and from None all as Python sets them", level)
+
+            for name, kernel_fn, error_class, text in [
+                ("raise in handler", finally_after_handler_raise, RuntimeError, "in handler"),
+                ("raise in finally", finally_raises, KeyError, "finally"),
+                ("bare raise in finally", finally_reraises, ValueError, "body"),
+                (
+                    "bare raise, nothing pending",
+                    finally_without_pending,
+                    RuntimeError,
+                    "No active exception to reraise",
+                ),
+            ]:
+                y, count = krn.zeros(LANES, dtype=T.f32, device=device), krn.zeros(LANES, dtype=T.i32, device=device)
+                error = expect(device, error_class, partial(kernel_fn, x, y, count, launch=Items(LANES)))
+                assert text in str(error) or text in error.args, error
+                np.testing.assert_array_equal(count.numpy(), np.ones(LANES, np.int32))
+                log.info("%s %s: %s, finally ran once on every lane", level, name, error)
 
 
 if __name__ == "__main__":

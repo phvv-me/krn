@@ -4,7 +4,7 @@ before it in a second."""
 
 from kbench import setup
 
-import krn
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 def prefix_sum(x):
@@ -13,5 +13,5 @@ def prefix_sum(x):
 
 @setup
 def check(data, bench, device):
-    (x,) = data.inputs
-    data.check(bench(prefix_sum)(krn.tensor(x, device=device)).numpy())
+    (x,), unpack = place_inputs(data, device)
+    data.check(measure(bench, unpack, prefix_sum, x).numpy())

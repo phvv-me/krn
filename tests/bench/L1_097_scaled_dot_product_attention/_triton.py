@@ -15,6 +15,8 @@ import triton.language as tl
 from kbench import setup
 from kbench.tensors import hold, to_numpy
 
+from tests.bench.common.py.triton_grid import grids, tile_id
+
 BLOCK_M, BLOCK_N, BLOCK_E, WARPS, STAGES = 16, 16, 128, 4, 2
 
 
@@ -31,10 +33,13 @@ def attention_kernel(
     BLOCK_M: tl.constexpr,
     BLOCK_N: tl.constexpr,
     BLOCK_E: tl.constexpr,
+    ROW_TILES: tl.constexpr,
+    FIRST: tl.constexpr,
 ):
-    base = tl.program_id(1).to(tl.int64) * seq * EMB  # the (batch, head) slice; 2**31 elements and more fit in int64
-    queries = tl.program_id(0) * BLOCK_M + tl.arange(0, BLOCK_M)
-    offs_n = tl.arange(0, BLOCK_N)
+    tile = tile_id(FIRST)
+    base = (tile // ROW_TILES) * seq * EMB
+    queries = (tile % ROW_TILES) * BLOCK_M + tl.arange(0, BLOCK_M)
+    offs_n = tl.arange(0, BLOCK_N).to(tl.int64)
     offs_e = tl.arange(0, BLOCK_E)
     dims = tl.arange(0, HEAD)
     m_i = tl.zeros([BLOCK_M], dtype=tl.float32) - float("inf")
@@ -67,21 +72,25 @@ def attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor
     batch, heads, seq, emb = q.shape
     head = max(16, triton.next_power_of_2(emb))  # a dot takes no side below 16
     o = torch.empty_like(q)
-    attention_kernel[(triton.cdiv(seq, BLOCK_M), batch * heads)](
-        o,
-        q,
-        k,
-        v,
-        seq,
-        math.log2(math.e) / math.sqrt(emb),
-        EMB=emb,
-        HEAD=head,
-        BLOCK_M=BLOCK_M,
-        BLOCK_N=BLOCK_N,
-        BLOCK_E=min(BLOCK_E, head),
-        num_warps=WARPS,
-        num_stages=STAGES,
-    )
+    row_tiles = triton.cdiv(seq, BLOCK_M)
+    for grid, first in grids(row_tiles * batch * heads):
+        attention_kernel[grid](
+            o,
+            q,
+            k,
+            v,
+            seq,
+            math.log2(math.e) / math.sqrt(emb),
+            EMB=emb,
+            HEAD=head,
+            BLOCK_M=BLOCK_M,
+            BLOCK_N=BLOCK_N,
+            BLOCK_E=min(BLOCK_E, head),
+            ROW_TILES=row_tiles,
+            FIRST=first,
+            num_warps=WARPS,
+            num_stages=STAGES,
+        )
     return o
 
 

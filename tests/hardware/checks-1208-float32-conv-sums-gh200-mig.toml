@@ -1,0 +1,45 @@
+# `tests/hardware/float32-conv-sums.diff` on a quarter GH200: no cuDNN plan takes a matrix unit, so a half type's
+# convolution accumulates in float32 (float16's FFT tiling where the shape has one, else the widened float32 plan).
+# The probe job runs tests/hardware/conv_half_ulps.py on the two problems boards 9 to 12 failed, in both half types,
+# and names the body and the algorithm now taken. The four kbench jobs time the L1_convolution folder's float16 and
+# bfloat16 cells on sm_90a with the diff and without it, one resumable session each, to say which cells change
+# status and what the diff costs. The slice holds 24 GB, so `widened_plan` declines there above 3 GB of float32
+# copies and the largest cells end `capacity`; a whole node decides those. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-check-1208-float32-conv-sums-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-float32-conv-sums-probe-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/probe"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/probe && s=${LOCALDIR:-/tmp}/krn-conv-sums-probe && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all float32-conv-sums > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=src:. && for c in "10 L1_056 float16" "10 L1_056 bfloat16" "100 L1_058 bfloat16" "100 L1_058 float16" "100 L1_056 float16"; do timeout -k 10 420 python $r/tests/hardware/conv_half_ulps.py gpu $c >> $p/ulps.log 2>&1; echo "$c exit $?" >> $p/exits.txt; done; grep "conv-half-ulps\|takes" $p/ulps.log | cut -c1-330; cat $p/exits.txt' '''
+
+[[jobs]]
+name = "krn-check-1208-float32-conv-sums-after-f16-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/after-f16"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/after-f16 && s=${LOCALDIR:-/tmp}/krn-conv-sums-af16 && mkdir -p $o $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all float32-conv-sums > $o/stack.log 2>&1 && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution --bench-places sm_90a -k float16 --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session convsums:after:1:0' '''
+
+[[jobs]]
+name = "krn-check-1208-float32-conv-sums-after-bf16-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/after-bf16"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/after-bf16 && s=${LOCALDIR:-/tmp}/krn-conv-sums-abf16 && mkdir -p $o $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all float32-conv-sums > $o/stack.log 2>&1 && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution --bench-places sm_90a -k bfloat16 --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session convsums:after:1:1' '''
+
+[[jobs]]
+name = "krn-check-1208-float32-conv-sums-before-f16-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/before-f16"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/before-f16 && s=${LOCALDIR:-/tmp}/krn-conv-sums-bf16 && mkdir -p $o $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution --bench-places sm_90a -k float16 --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session convsums:before:1:0' '''
+
+[[jobs]]
+name = "krn-check-1208-float32-conv-sums-before-bf16-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/before-bf16"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1208/float32-conv-sums-gh200-mig/before-bf16 && s=${LOCALDIR:-/tmp}/krn-conv-sums-bbf16 && mkdir -p $o $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution --bench-places sm_90a -k bfloat16 --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session convsums:before:1:1' '''

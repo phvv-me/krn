@@ -57,12 +57,13 @@ def test_method_on_a_tile_and_in_place_on_a_tensor_matches_numpy_on_every_device
     with np.errstate(invalid="ignore", over="ignore"):
         want = reference(x.astype(np.float64))
     for device in krn.devices():
-        out = np.zeros_like(x)
-        tile[device](x, out)
-        _check(out, want, f"tile {name} on {device}")
-        stored = x.copy()
-        tensor[device](stored)
-        _check(stored, want, f"tensor {name}_ on {device}")
+        with device:
+            out = np.zeros_like(x)
+            tile(x, out)
+            _check(out, want, f"tile {name} on {device}")
+            stored = x.copy()
+            tensor(stored)
+            _check(stored, want, f"tensor {name}_ on {device}")
 
 
 @pytest.mark.parametrize("name", ["round", "round_away"])
@@ -73,18 +74,20 @@ def test_ties_round_as_numpy_on_every_device(name: str) -> None:
     x[1, :5] = np.array([0.5, 1.5, 2.5, -0.5, -2.5], np.float32)
     want = reference(x.astype(np.float64))
     for device in krn.devices():
-        out = np.zeros_like(x)
-        tile[device](x, out)
-        _check(out, want, f"tile {name} ties on {device}")
+        with device:
+            out = np.zeros_like(x)
+            tile(x, out)
+            _check(out, want, f"tile {name} ties on {device}")
 
 
 def test_where_with_a_callable_condition_matches_numpy_on_every_device() -> None:
     x = _matrix()
     want = np.where(x < -1.0, x, 2.0)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.tile_where_callable[device](x, out)
-        _check(out, want, f"tile where(lambda) on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.tile_where_callable(x, out)
+            _check(out, want, f"tile where(lambda) on {device}")
 
 
 def test_where_with_a_literal_first_takes_the_type_of_the_array_on_every_device() -> None:
@@ -92,9 +95,10 @@ def test_where_with_a_literal_first_takes_the_type_of_the_array_on_every_device(
     x = _matrix()
     want = np.where(x > 0.0, 2.0, x)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.where_literal_first[device](x, out)
-        _check(out, want, f"where with a literal first on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.where_literal_first(x, out)
+            _check(out, want, f"where with a literal first on {device}")
 
 
 def test_a_where_of_two_python_integers_takes_the_type_of_the_tile_beside_it_on_every_device() -> None:
@@ -102,9 +106,10 @@ def test_a_where_of_two_python_integers_takes_the_type_of_the_tile_beside_it_on_
     conversion to it once printed a widening of 64 bits to 32 that no compiler takes."""
     x = np.random.default_rng(17).integers(-9, 28, (8, 8), dtype=np.int32)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        callers.where_of_two_integers[device](x, out)
-        np.testing.assert_array_equal(out, np.abs(x), err_msg=f"where of 2 integers on {device}")
+        with device:
+            out = np.zeros_like(x)
+            callers.where_of_two_integers(x, out)
+            np.testing.assert_array_equal(out, np.abs(x), err_msg=f"where of 2 integers on {device}")
 
 
 def test_a_checked_arm_of_where_runs_only_on_the_lanes_that_take_it_on_every_device() -> None:
@@ -115,9 +120,10 @@ def test_a_checked_arm_of_where_runs_only_on_the_lanes_that_take_it_on_every_dev
     d[0, :6] = 0
     want = np.where(d != 0, n // np.where(d != 0, d, 1), 0)
     for device in krn.devices():
-        out = np.zeros_like(n)
-        callers.where_checked_quotient[device](n, d, out)
-        np.testing.assert_array_equal(out, want, err_msg=f"where with a checked quotient on {device}")
+        with device:
+            out = np.zeros_like(n)
+            callers.where_checked_quotient(n, d, out)
+            np.testing.assert_array_equal(out, want, err_msg=f"where with a checked quotient on {device}")
 
 
 def test_the_taken_checked_arm_of_where_still_raises_overflow_on_every_device() -> None:
@@ -127,13 +133,14 @@ def test_the_taken_checked_arm_of_where_still_raises_overflow_on_every_device() 
     d = np.full((5, 250), 2, np.int32)
     e = np.zeros((5, 250), np.int32)
     for device in krn.devices():
-        out = np.zeros_like(n)
-        callers.where_both_checked_quotients[device](n, d, e, out)
-        np.testing.assert_array_equal(out, n // d, err_msg=f"where with two checked arms on {device}")
-        n[0, 0], d[0, 0] = np.iinfo(np.int32).min, -1
-        with pytest.raises(OverflowError):
-            callers.where_both_checked_quotients[device](n, d, e, out)
-        n[0, 0], d[0, 0] = 7, 2
+        with device:
+            out = np.zeros_like(n)
+            callers.where_both_checked_quotients(n, d, e, out)
+            np.testing.assert_array_equal(out, n // d, err_msg=f"where with two checked arms on {device}")
+            n[0, 0], d[0, 0] = np.iinfo(np.int32).min, -1
+            with pytest.raises(OverflowError):
+                callers.where_both_checked_quotients(n, d, e, out)
+            n[0, 0], d[0, 0] = 7, 2
 
 
 HALF = {
@@ -151,9 +158,10 @@ def test_a_half_precision_method_matches_numpy_on_every_device(name: str) -> Non
     x = np.random.default_rng(3).uniform(-3.0, 3.0, (5, 250)).astype(np.float16)
     want = reference(x.astype(np.float64))
     for device in krn.devices():
-        out = np.zeros_like(x)
-        kernel[device](x, out)
-        _check(out.astype(np.float32), want, f"half {name} on {device}", rtol=2e-3, atol=1e-3)
+        with device:
+            out = np.zeros_like(x)
+            kernel(x, out)
+            _check(out.astype(np.float32), want, f"half {name} on {device}", rtol=2e-3, atol=1e-3)
 
 
 INTEGER = {
@@ -169,6 +177,7 @@ def test_an_integer_method_matches_numpy_on_every_device(name: str) -> None:
     x = np.random.default_rng(5).integers(-9, 28, (5, 250), dtype=np.int32)
     want = reference(x)
     for device in krn.devices():
-        out = np.zeros_like(x)
-        kernel[device](x, out)
-        np.testing.assert_array_equal(out, want, err_msg=f"integer {name} on {device}")
+        with device:
+            out = np.zeros_like(x)
+            kernel(x, out)
+            np.testing.assert_array_equal(out, want, err_msg=f"integer {name} on {device}")

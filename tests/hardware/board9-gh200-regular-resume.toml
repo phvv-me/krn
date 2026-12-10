@@ -1,0 +1,21 @@
+# Board 9 shards 134 and 135 resumed on regular-g a second time, for an hour and a half, with their rows materialized
+# first so that --bench-resume finds them (docs/leaderboard-bugs.md, December 7).
+name = "krn-board9-gh200-regular-resume"
+
+[defaults]
+target = "miyabi-g"
+queue = "regular-g"
+walltime = "01:30:00"
+mem_gb = 100
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-134-resume2"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 5160 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_001_square_matmul --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:134' '''
+
+[[jobs]]
+name = "krn-board9-gh200-v2-bench-135-resume2"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/board9/gh200-bench"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/bench/board9/gh200-bench && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 5160 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_016_matmul_with_transposed_a --bench-languages cuda,cupy,cute,cutile,flash_attn1,flash_attn2,flash_attn3,flex_attention,helion,helion_autotune,jax,numba,numpy,nvmath,pallas,quack,taichi,tilelang,tilus,torch,torch_compile,triton,triton_autotune,warp --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 600 --bench-json evidence/bench/board9/gh200-bench/ --bench-session board9:bench:1:135' '''
+

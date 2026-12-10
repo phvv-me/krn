@@ -27,7 +27,7 @@ log = logging.getLogger("012_baseline_check_each_device_with_testing_helpers")
 
 @kernel
 def scale_and_shift(x: T.vf32, out: T.vf32) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * 3 + 1
 
 
@@ -69,22 +69,23 @@ def check_each_device() -> None:
 
 @testing.on_each_device
 def main(device: host.Device) -> None:
-    level = testing.label(device)
-    tiny = np.array([0.0, 1.0, 2.0], np.float32)
-    out = krn.empty((3,), dtype=T.f32, device=device)
-    scale_and_shift[device](krn.tensor(tiny, device=device), out)
-    testing.assert_close(out, tiny.astype(np.float64) * 3 + 1, dtype=T.f32)
-    log.info("%s 3x + 1 on [0, 1, 2] is %s", level, out.numpy().tolist())
+    with device:
+        level = testing.label(device)
+        tiny = np.array([0.0, 1.0, 2.0], np.float32)
+        out = krn.empty((3,), dtype=T.f32)
+        scale_and_shift(krn.tensor(tiny), out)
+        testing.assert_close(out, tiny.astype(np.float64) * 3 + 1, dtype=T.f32)
+        log.info("%s 3x + 1 on [0, 1, 2] is %s", level, out.numpy().tolist())
 
-    source = np.random.default_rng(7).standard_normal(300).astype(np.float32)  # seed 7
-    out = krn.empty((300,), dtype=T.f32, device=device)
-    scale_and_shift[device](krn.tensor(source, device=device), out)
-    testing.assert_close(out, source.astype(np.float64) * 3 + 1, dtype=T.f32)
-    log.info("%s 300 normal floats (seed 7) agree with float64 at float32 precision", level)
+        source = np.random.default_rng(7).standard_normal(300).astype(np.float32)  # seed 7
+        out = krn.empty((300,), dtype=T.f32)
+        scale_and_shift(krn.tensor(source), out)
+        testing.assert_close(out, source.astype(np.float64) * 3 + 1, dtype=T.f32)
+        log.info("%s 300 normal floats (seed 7) agree with float64 at float32 precision", level)
 
-    with testing.refuses(TypeError, match=re.escape("its argument is f64")):
-        scale_and_shift[device](source.astype(np.float64), out)
-    log.info("%s a float64 array passed to the float32 parameter is refused before launch", level)
+        with testing.refuses(TypeError, match=re.escape("its argument is f64")):
+            scale_and_shift(source.astype(np.float64), out)
+        log.info("%s a float64 array passed to the float32 parameter is refused before launch", level)
 
 
 if __name__ == "__main__":

@@ -1,21 +1,25 @@
-from dataclasses import replace
 from functools import cached_property, partial
 from math import prod
 from typing import TYPE_CHECKING
 
-from ... import Tensor, Tiles, empty
+from ... import Tensor, empty, zeros
 from ... import types as T
+from ..._internals.arithmetic import ceildiv
 from ..._internals.cuda import libraries
 from ..._internals.dataclass import value
 from ...facts.targets import NV, Apple
 from ...lang.apple import mpsgraph
 from ...lang.nv import cudnn
+from ...layout import layout_of
+from ...runtime.api import place
 from ..candidates import Declined
 from ..general import General
 from ..lib import matmul
+from ..tiles import launches
 from .constants import ROWS, TILE
 from .kernels import depthwise, pointwise, products
 from .problem import Problem
+from .strided import forward_index, strided, transposed_index
 from .window import Window
 
 if TYPE_CHECKING:
@@ -36,6 +40,32 @@ class Call[E: T.fp]:
     conv: Conv
     x: Tensor[E]
     w: Tensor[E]
+
+    def __post_init__(self) -> None:
+        if self.rank not in (1, 2, 3) or len(self.w.shape) != len(self.x.shape):
+            raise ValueError(f"Conv requires one to three matching spatial axes, got {self.x.shape} and {self.w.shape}")
+        if self.x.dtype != self.w.dtype:
+            raise TypeError(f"Conv requires matching input and filter dtypes, got {self.x.dtype} and {self.w.dtype}")
+        groups = self.conv.groups
+        channels = self.x.shape[1]
+        expected = self.w.shape[0] if self.conv.transposed else self.w.shape[1] * groups
+        if (
+            min(groups, channels, self.filters) < 1
+            or channels != expected
+            or channels % groups
+            or self.filters % groups
+        ):
+            raise ValueError(
+                f"Conv has incompatible channels for {groups} groups: input {self.x.shape}, filter {self.w.shape}"
+            )
+        if min(*self.stride, *self.dilation, *self.taps) < 1 or min(self.padding) < 0:
+            raise ValueError("Conv requires positive strides, dilations and filter extents, and nonnegative padding")
+        if self.conv.transposed:
+            extra = _per_axis(self.conv.output_padding, self.rank, 0)
+            if any(e < 0 or e >= max(s, d) for e, s, d in zip(extra, self.stride, self.dilation, strict=True)):
+                raise ValueError(
+                    "Conv output padding on each axis must be nonnegative and less than stride or dilation"
+                )
 
     @cached_property
     def dilation(self) -> tuple[int, ...]:
@@ -76,11 +106,16 @@ class Call[E: T.fp]:
         return _per_axis(tuple(self.w.shape[2:]), self.rank, 1)
 
     @cached_property
+    def dense(self) -> bool:
+        """Whether both operands can be flattened in their logical row-major order for a tiled or library product."""
+        return all(layout.contiguous and layout.row_major for layout in (layout_of(self.x), layout_of(self.w)))
+
+    @cached_property
     def product(self) -> bool:
         """Whether the call is one matrix product an image: a float32 1 x 1 convolution of one group, of stride 1 and
         no padding, not transposed. The image as (channels, positions) is then the right operand as it lies."""
         plain = self.conv.groups == 1 and not self.conv.transposed and self.x.dtype == T.f32
-        return plain and self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0)
+        return plain and self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0) and self.dense
 
     @cached_property
     def problem(self) -> Problem:
@@ -102,13 +137,14 @@ class Call[E: T.fp]:
 
     def _launch_depthwise(self, out: Tensor[E]) -> None:
         images, channels = self.x.shape[:2]
-        depthwise[self.x.device](
-            self.x.reshape(images, channels, *self.spatial),
-            self.w.reshape(channels, *self.taps),
-            out.reshape(images, channels, *self.sizes),
-            self._window(tuple(-p for p in self.padding), flip=False),
-            launch=Tiles((images * channels * self.sizes[0], self.sizes[1], self.sizes[2]), (1, ROWS, TILE)),
-        )
+        depth, height, width = self.sizes
+        count = images * channels * depth * ceildiv(height, ROWS) * ceildiv(width, TILE)
+        x = self.x.reshape(images, channels, *self.spatial)
+        w = self.w.reshape(channels, *self.taps)
+        result = out.reshape(images, channels, *self.sizes)
+        window = self._window(tuple(-p for p in self.padding), flip=False)
+        for first, grid in launches(count, self.x.device.adapter.limits.max_grid):
+            depthwise(x, w, result, window, first, launch=grid)
 
     def _launch_pointwise(self, out: Tensor[E]) -> None:
         images, channels = self.x.shape[:2]
@@ -118,12 +154,11 @@ class Call[E: T.fp]:
             weights = self.w.reshape(groups, inner, outer).transpose(0, 2, 1)
         else:
             weights = self.w.reshape(groups, outer, inner)
-        pointwise[self.x.device](
-            self.x.reshape(images, groups, inner, pixels),
-            weights,
-            out.reshape(images, groups, outer, pixels),
-            launch=Tiles((images, groups * -(-outer // TILE) * TILE, pixels), (1, TILE, TILE)),
-        )
+        count = images * groups * ceildiv(outer, TILE) * ceildiv(pixels, TILE)
+        x = self.x.reshape(images, groups, inner, pixels)
+        result = out.reshape(images, groups, outer, pixels)
+        for first, grid in launches(count, self.x.device.adapter.limits.max_grid):
+            pointwise(x, weights, result, first, launch=grid)
 
     def _launch_products(self, out: Tensor[E]) -> None:
         images, channels = self.x.shape[:2]
@@ -140,17 +175,28 @@ class Call[E: T.fp]:
         (high, wide, step), threads = REGISTERS if registers else UNIT
         if registers:
             step = min(step, inner)
-        rows = groups * -(-outer // high) * high
-        tiles = Tiles((images * self.sizes[0] * self.sizes[1], rows, self.sizes[2]), (1, high, wide))
-        products[self.x.device](
+        depth, height, width = self.sizes
+        count = images * depth * height * groups * ceildiv(outer, high) * ceildiv(width, wide)
+        x = self.x.reshape(images, groups, inner, *self.spatial)
+        result = out.reshape(images, groups, outer, *self.sizes)
+        window = self._window(offsets, flip=self.conv.transposed)
+        for first, grid in launches(count, self.x.device.adapter.limits.max_grid, threads):
+            products(x, weights, result, window, high, wide, step, first, launch=grid)
+
+    def _launch_strided(self, out: Tensor[E]) -> None:
+        images, channels = self.x.shape[:2]
+        groups = self.conv.groups
+        inner, outer = channels // groups, self.filters // groups
+        if self.conv.transposed:
+            weights = self.w.reshape(groups, inner, outer, *self.taps).transpose(0, 2, 1, 3, 4, 5)
+        else:
+            weights = self.w.reshape(groups, outer, inner, *self.taps)
+        strided(
             self.x.reshape(images, groups, inner, *self.spatial),
             weights,
             out.reshape(images, groups, outer, *self.sizes),
-            self._window(offsets, flip=self.conv.transposed),
-            high,
-            wide,
-            step,
-            launch=replace(tiles.blocks, threads=threads),
+            self._window(self.padding, flip=False),
+            transposed_index if self.conv.transposed else forward_index,
         )
 
     def _window(self, offsets: tuple[int, ...], *, flip: bool) -> Window:
@@ -164,23 +210,25 @@ class Call[E: T.fp]:
     def own(self, out: Tensor[E]) -> None:
         """krn's own kernel for these arguments, the depthwise, the pointwise or the general one."""
         channels = self.x.shape[1]
-        if self.stride[2] != 1 or (self.conv.transposed and self.stride != (1, 1, 1)):
-            raise NotImplementedError(
-                f"krn.lib.convolution.Conv: stride {self.stride[3 - self.rank :]} reads every stride-th input column "
-                f"{'of a transposed convolution ' if self.conv.transposed else ''}through a strided tile read, which "
-                "the IL does not build yet; stride 1 along the last axis (along every axis when transposed) is built"
-            )
-        if self.conv.groups == channels == self.filters and not self.conv.transposed and self.stride[1] == 1:
-            self._launch_depthwise(out)
-        elif self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0):
-            self._launch_pointwise(out)
-        else:
-            self._launch_products(out)
+        with self.x.device:
+            if self.stride[2] != 1 or (self.conv.transposed and self.stride != (1, 1, 1)) or not self.dense:
+                self._launch_strided(out)
+            elif self.conv.groups == channels == self.filters and not self.conv.transposed and self.stride[1] == 1:
+                self._launch_depthwise(out)
+            elif self.taps == self.stride == (1, 1, 1) and self.padding == (0, 0, 0):
+                self._launch_pointwise(out)
+            else:
+                self._launch_products(out)
 
     def run(self) -> Tensor[E]:
         """The output, from the fastest body of `convolved` on the device."""
-        images = self.x.shape[0]
-        out = empty((images, self.filters, *self.sizes[3 - self.rank :]), dtype=self.x.dtype, device=self.x.device)
+        shape = (self.x.shape[0], self.filters, *self.sizes[3 - self.rank :])
+        if 0 in shape or 0 in self.spatial:
+            device = place((self.x, self.w))
+            if 0 in shape:
+                return empty(shape, dtype=self.x.dtype, device=device)
+            return zeros(shape, dtype=self.x.dtype, device=device)
+        out = empty(shape, dtype=self.x.dtype, device=self.x.device)
         convolved(self, out)
         return out
 
@@ -200,6 +248,10 @@ def cudnn_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
     """cuDNN's convolution, forward or as its backward data pass."""
     if not cudnn.takes(call.x):
         raise Declined(f"cuDNN has no convolution of {call.x.dtype.__name__} in this environment")
+    if not call.dense:
+        raise Declined("the cuDNN convolution descriptors require dense row-major inputs and filters")
+    if any(prod(tensor.shape) >= 1 << 31 for tensor in (call.x, call.w, out)):
+        raise Declined("cuDNN convolution descriptors require fewer than 2**31 elements per tensor")
     cudnn.convolve(call.x, call.w, out, call.problem, call.x.device.launch_stream())
 
 
@@ -227,4 +279,6 @@ def mpsgraph_plan[E: T.fp](call: Call[E], out: Tensor[E]) -> None:
 def _per_axis(value: Axes, rank: int, fill: int) -> tuple[int, ...]:
     """An int, or one int per spatial axis, as three: the missing leading axes take `fill`."""
     values = (value,) * rank if isinstance(value, int) else tuple(value)
+    if len(values) != rank:
+        raise ValueError(f"Conv expected {rank} spatial values, got {values}")
     return (*(fill,) * (3 - rank), *values)

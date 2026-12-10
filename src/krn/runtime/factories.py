@@ -5,20 +5,18 @@ import numpy as np
 from .._devices.allocation import Route
 from ..compiler.dtypes import from_sketch, to_sketch
 from ..errors import TargetError, require_aligned
-from ..frontend.memory import HOST_FACTORIES, DeviceArg, SupportsDLPack, Tensor
+from ..frontend.memory import HOST_FACTORIES, DeviceArg, Shape, SupportsDLPack, Tensor, shape_dims
 from ..frontend.tile import Rank
-from ..hw.enums import DeviceKind
 from ..types.numbers.floating import Selector, f32
 from ..types.numbers.integer import i64, u1
 from ..types.numbers.scalar import Scalar
 from . import api
 from .api import Device
-from .arguments import card_dtype, require_dims
+from .arguments import card_dtype
 from .interop import ArrayExport, Nested, Request, Source, host_array, read_export
 
 type ArrayLike = Tensor | np.ndarray | Nested
 type Element = type[Scalar] | Selector
-type Shape = int | tuple[int, ...]
 
 
 def _target(device: DeviceArg) -> Device:
@@ -49,17 +47,12 @@ def _inferred(value: bool | int | float) -> type[Scalar]:
             return f32
 
 
-def _dims(shape: Shape) -> tuple[int, ...]:
-    """The dims of a shape given as one int or a tuple, checked as ints."""
-    return require_dims((shape,) if isinstance(shape, int) else tuple(shape))
-
-
 def _filled(shape: Shape, fill: bool | int | float, element: Element, target: Device) -> Tensor:
     """A tensor of `shape` holding `fill`, built on the host and copied to `target` once."""
     resolved = _resolve(element, target)
     value = from_sketch(resolved).literal(fill, "krn.full: the value")
     held = target._numpy_dtype(resolved)
-    return target._upload(_paired(np.full(_dims(shape), value, dtype=_part(held)), held), route=Route.FACTORY)
+    return target._upload(_paired(np.full(shape_dims(shape), value, dtype=_part(held)), held), route=Route.FACTORY)
 
 
 def _part(held: np.dtype) -> np.dtype:
@@ -79,7 +72,7 @@ def _paired(values: np.ndarray, held: np.dtype) -> np.ndarray:
 
 def _allocated(shape: Shape, element: Element, target: Device) -> Tensor:
     """Uninitialized memory of `shape` on `target`."""
-    return target._empty(_resolve(element, target), *_dims(shape))
+    return target._empty(_resolve(element, target), *shape_dims(shape))
 
 
 def _like(x: ArrayLike, dtype: Element | None, target: Device) -> tuple[tuple[int, ...], Element]:
@@ -123,8 +116,8 @@ def _unshared_reason(array: np.ndarray, target: Device, view: SupportsDLPack | N
     """Why the host array cannot be a view on `target`, for the refusal that copy=False raises."""
     if not array.flags.c_contiguous:
         return "the array is strided, and a device tensor is dense"
-    if target.kind is not DeviceKind.CPU:
-        return f"{target.token} cannot share host memory, which only the CPU device shares"
+    if not target.shares_host:
+        return f"{target.token} cannot share host memory: its kernels read only their own memory at full speed"
     if view is None:
         return "the object exposes no DLPack producer, so its memory cannot be shared"
     if array.dtype.kind not in _DLPACK_KINDS:

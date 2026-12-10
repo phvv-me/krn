@@ -2,9 +2,8 @@
 
 from kbench import setup
 
-import krn
-from krn import T, kernel, math
-from krn.lib.maps import each
+from krn import kernel, math
+from tests.bench.common.py.elementwise import check_each
 
 SCALE = 1.0507009873554805
 ALPHA = 1.6732632423543772
@@ -67,8 +66,4 @@ FUNCTIONS = {
 
 @setup
 def check(data, bench, device):
-    (x,) = data.inputs
-    held = krn.tensor(x, device=device).reshape(-1)
-    y = krn.empty(held.shape, dtype=held.dtype, device=device)
-    bench(each)(held, y, fn=FUNCTIONS[data.params["function"]], acc=T.f32)
-    data.check(y.numpy().reshape(x.shape))
+    check_each(data, bench, device, FUNCTIONS[data.params["function"]])

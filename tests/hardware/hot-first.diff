@@ -1,0 +1,116 @@
+# A kernel keeps four hot launches (`Placed.hots`) and a call asks them in order. One that took a call of other
+# tensors of the same views (`Match.SIMILAR`) held those tensors and stayed where it was, behind the hot launches
+# made since, so every later call of those tensors paid their refusals first, 2.6 to 3.3 us each on Grace. In a
+# kbench session the second float32 user of a kernel is such a caller (mxfp8 decodes to float32): in 19 folders the
+# smallest float32 cell on the Hopper cost 2.6 to 6.6 us more than the float16 one (L1_089: 11.1 against 6.0).
+# tests/hardware/launch_paths.py counted it (PBS 4427185): 32,232 refusals for 10,742 calls in the mxfp8 cell of a
+# one-value session, and 36,072 / 26,164 / 25,276 / 18,658 in the float32 cells at 1 / 10 / 100 / 1,000 squared of a
+# whole-folder session. `Hot.take` now says how it matched, and a hot launch that takes a call of other tensors goes
+# first (`Placed.lead`), as one made for the call would. A call of the very tensors keeps the order, so argument
+# lists that alternate still meet their own.
+# - The M4 Pro, one place a session, L1_089 at one value: the mxfp8 cell's refusals go from 14,343 to 9 on the GPU
+#   and from 54,480 to 9 on the CPU, whose cell goes from 11.5 to 7.28 us; the other cells read the same.
+# - Grace, kbench sessions in turn twice (PBS 4427236, L1_089 and GM_05, 48 cells): the float32 cells read 0.54 to
+#   0.91 of their time (L1_089 at one value 9.9 to 5.3 us, GM_05 9.7 to 6.3), the median cell 0.999, none slower.
+# - The Hopper, quarter GH200s, sessions in turn twice. L1_089, L1_040 and GM_07 on a 2g slice (PBS 4427233): the
+#   median float32 cell 0.694, 7 of 13 faster in both rounds (L1_089 11.5 to 11.7 us down to 6.5 to 7.0, GM_07 10.0
+#   to 10.6 down to 6.1 to 6.7), L1_040 in mxfp8 at 10 to the 4th 37.7 to 38.1 down to 26.2 to 27.1. GM_05, GM_06 and
+#   L1_047 on a 1g slice (PBS 4427234): the median float32 cell 0.633, 15 of 17 faster (9 to 10 us down to 6).
+# - Two mxfp8 cells read slower with this diff alone: GM_07 at 100 by 100, 11.3 to 12.1 us up to 15.6 to 16.6, and
+#   GM_06 at 100,000 values, 22.9 to 23.4 up to 26.1 to 26.2. Their `decode` calls are now taken by a hot launch an
+#   earlier folder's cell made, which kept that cell's other values and so compared every call by value (PBS 4427388
+#   and 4427481). hot-values.diff, the next line, ends that; the two belong together.
+# Every integration test: the M4 Pro exits 1 by the one replay test that fails on the stack before
+# (`test_the_kept_receipts_of_every_machine_replay_here_in_another_process`); of six jobs on quarter GH200s (PBS
+# 4427885, 4427887, 4427888, 4427892, 4427894, 4427895) five exit 0 and one exits 1 by the same one test. ruff,
+# pyrefly and ty pass; against the tree before, the rules gate adds `lead` to the existing member-count finding of
+# `Placed` (20 to 21). Written on December 8, 2026.
+diff -ruN a/src/krn/frontend/kernel.py b/src/krn/frontend/kernel.py
+--- a/src/krn/frontend/kernel.py	2026-12-08 09:44:17
++++ b/src/krn/frontend/kernel.py	2026-12-08 09:44:37
+@@ -151,11 +151,13 @@
+         **kwargs: Keyword,
+     ) -> Return | None:
+         """Launch on the device these arguments place it on, evaluating the body's iteration space on them."""
+-        if receipts.session() is None:
+-            for hot in self._placed.hots:
+-                if hot.take(args, launch, kwargs):
+-                    return None
+-        return self._launch(self._placed, args, launch, kwargs)
++        placed = self._placed
++        for hot in placed.hots if receipts.session() is None else ():
++            if took := hot.take(args, launch, kwargs):
++                if took is Match.SIMILAR:
++                    placed.lead(hot)
++                return None
++        return self._launch(placed, args, launch, kwargs)
+ 
+     def __get__(self, instance: DataclassInstance | None, owner: type | None = None) -> Kernel[..., R]:
+         """A kernel defined in a struct binds the receiver as its first argument, as a method does.
+@@ -502,6 +504,15 @@
+             self.kernel.recents = (Recent(held, rest, launcher, values), *self.kernel.recents[: RECENTS - 1])
+         return launcher
+ 
++    def lead(self, hot: Hot) -> None:
++        """Put first a hot launch that took a call of other tensors, as one made for the call would be.
++
++        A call asks the hot launches in order, and each that refuses costs it microseconds: a bench cell whose
++        tensors the fourth one took paid three refusals a call (L1_089 on the Hopper, 21.6 us against 11.8).
++        """
++        if self.hots[0] is not hot:
++            self.hots = (hot, *(other for other in self.hots if other is not hot))
++
+     def _warm(self, recent: Recent, call: Call) -> None:
+         """Make the hot launch of a call the kept prepared launch just served.
+ 
+@@ -575,7 +586,9 @@
+             return cast("Return", active.launched(self, args, launch, kwargs))
+         kwargs = self._sized(kwargs)
+         for hot in self.hots:
+-            if hot.take(args, launch, kwargs):
++            if took := hot.take(args, launch, kwargs):
++                if took is Match.SIMILAR:
++                    self.lead(hot)
+                 return cast("Return", None)
+         return cast("Return", self.run(args, launch, kwargs))
+ 
+diff -ruN a/src/krn/runtime/launcher.py b/src/krn/runtime/launcher.py
+--- a/src/krn/runtime/launcher.py	2026-12-08 09:44:17
++++ b/src/krn/runtime/launcher.py	2026-12-08 09:44:30
+@@ -394,18 +394,22 @@
+             self._tensors, self._refs = self._spent
+             self._queue(operands, known=2)  # this method and the held call's
+ 
+-    def take(self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]) -> bool:
+-        """Queue the pinned launch when this call matches the held one in its context, else return False."""
++    def take(
++        self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]
++    ) -> Match | None:
++        """Queue the pinned launch when this call matches the held one in its context, and say how it matched.
++
++        None for a call it does not take. SIMILAR is a call of other tensors, which it holds from then on."""
+         values = (*args, *kwargs.values()) if kwargs else args
+         if not self._shaped(values, launch, kwargs):
+-            return False
++            return None
+         with self._lock:
+             if (match := self._match(values)) is None or not self.current():
+-                return False
++                return None
+             operands = args if self._replay is None else self._replay.operands(values)
+             if match is Match.SIMILAR:
+                 if not self._pinned.takes(operands):
+-                    return False
++                    return None
+                 self._pinned.hold(operands)
+                 self._tensors = tuple(
+                     (at, weakref.ref(value), view, value.view)
+@@ -416,7 +420,7 @@
+             self._queue(operands, known=3)  # this method, `take` and the kernel's call
+         if (recording := held_call.get()) is not None:
+             recording.launched(self, operands)
+-        return True
++        return match
+ 
+     def takes(self, operands: tuple[HostArgument, ...]) -> bool:
+         """Whether the pinned launch takes `operands`, tensors of the views of its own (`Pinned.takes`)."""

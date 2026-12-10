@@ -17,6 +17,7 @@ from typing import ClassVar
 
 from ._values import value
 from .callee import Callee
+from .capacity import CPUAllocation
 from .protocol import Flush, Protocol
 
 
@@ -25,6 +26,7 @@ class Harness:
     """What timed a row besides the version itself.
 
     protocol: the thresholds and caps of the run.
+    cpu_allocation: the affinity, quota and usable CPU count for a measured CPU call, when known.
     flush, flush_bytes: what the flush before each sample did, and over how many bytes; None for a child process,
     which flushes on its own.
     guard: the class of the guard that waits or reads the device between samples, None for none.
@@ -47,13 +49,15 @@ class Harness:
     timer: str | None
     synchronize: str | None
     code: str
+    cpu_allocation: CPUAllocation | None = None
 
     @classmethod
-    def of(cls, protocol: Protocol, callee: Callee) -> Harness:
+    def of(cls, protocol: Protocol, callee: Callee, *, cpu_allocation: CPUAllocation | None = None) -> Harness:
         """The harness that `protocol` times `callee` under, in this process."""
         clock = callee.clock
         return cls(
             protocol=protocol,
+            cpu_allocation=cpu_allocation,
             flush=callee.flush_kind,
             flush_bytes=callee.flush_bytes,
             guard=callee.guard_name,
@@ -84,7 +88,7 @@ class Harness:
 
 
 def _name(thing: type | Callable[[], None]) -> str:
-    return f"{thing.__module__}.{thing.__qualname__}"
+    return f"{thing.__module__}.{getattr(thing, '__qualname__', type(thing).__qualname__)}"
 
 
 @cache
@@ -104,6 +108,7 @@ def source_digest() -> str:
 # language, the child processes and the drivers that time inside them, and the plugin that drives them
 TIMING_SOURCES = (
     "callee.py",
+    "child.py",
     "derive.py",
     "drivers/child.jl",
     "drivers/driver.jl",

@@ -1,5 +1,6 @@
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from functools import cache, partial
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import Dtype
@@ -376,8 +377,6 @@ class _Checker:
         self.levels: list[Level] = []
         self.guards: list[tuple[Value, ...]] = []
         self.loops: list[bool] = []
-        self.divergent_block: frozenset[Value] = frozenset()
-        self.divergent_group: frozenset[Value] = frozenset()
         self.functions = {f.name: f for f in kernel.functions}
         self.top = False
         self.frags_ok = any(cls in direct for cls in _FRAG_OPS)
@@ -493,8 +492,7 @@ class _Checker:
         self.loops = []
         seeds = () if is_kernel else params
         workspaces = [w.ptr for w in self.kernel.workspaces] if is_kernel else []
-        self.divergent_block = divergent_values(body, seeds, block=True, workspaces=workspaces)
-        self.divergent_group = divergent_values(body, seeds, block=False, workspaces=workspaces)
+        self.divergent = cache(partial(divergent_values, body, seeds, workspaces=workspaces))
         for parameter in params:
             self.define(name, parameter)
         for workspace in self.kernel.workspaces if is_kernel else ():
@@ -751,7 +749,8 @@ class _Checker:
             self.problem(op.head, f"the index {op.index} has type {op.index.type}, not an integer", op.span)
         if pointer and self.one_result(op):
             result = op.results[0].type
-            if result != pointer.dtype and not (isinstance(result, VecType) and result.dtype == pointer.dtype):
+            vector = isinstance(result, VecType) and result.dtype == pointer.dtype and not pointer.dtype.sub_byte
+            if result != pointer.dtype.widened and not vector:
                 self.problem(op.head, f"loads {result} through {pointer}", op.span)
 
     def op_Store(self, op: ops.Store) -> None:
@@ -791,6 +790,9 @@ class _Checker:
         self.alloc(op, Space.LOCAL)
 
     def op_Barrier(self, op: ops.Barrier) -> None:
+        if op.mask is not None and (op.scope is not BarrierScope.GROUP or not _is_int(op.mask.type)):
+            problem = f"names the lanes {op.mask} of {op.mask.type}: only a group barrier names lanes, by an integer"
+            self.problem(op.head, problem, op.span)
         divergent = {
             BarrierScope.BLOCK: (Level.BLOCK, Level.GROUP, Level.ELEMENTS),
             BarrierScope.GROUP: (Level.GROUP, Level.ELEMENTS),
@@ -832,7 +834,9 @@ class _Checker:
     def divergent_guard(self, group: bool) -> Value | None:
         """The first value among the enclosing conditions and loop bounds that may differ between the threads of a
         block (or, with `group`, of a group)."""
-        divergent = self.divergent_group if group else self.divergent_block
+        if not any(self.guards):
+            return None
+        divergent = self.divergent(block=not group)
         return next((v for guard in self.guards for v in guard if v in divergent), None)
 
     def op_Atomic(self, op: ops.Atomic) -> None:
@@ -902,6 +906,8 @@ class _Checker:
     def op_Shuffle(self, op: ops.Shuffle) -> None:
         if not _is_int(op.lane.type):
             self.problem(op.head, f"the lane {op.lane} has type {op.lane.type}, not an integer", op.span)
+        if op.mask is not None and not _is_int(op.mask.type):
+            self.problem(op.head, f"the member mask {op.mask} has type {op.mask.type}, not an integer", op.span)
         if self.one_result(op) and op.results[0].type != op.x.type:
             self.problem(op.head, f"yields {op.results[0].type} from {op.x.type}", op.span)
 

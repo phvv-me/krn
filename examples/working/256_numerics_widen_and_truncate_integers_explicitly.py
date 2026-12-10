@@ -23,21 +23,21 @@ log = logging.getLogger("256_numerics_widen_and_truncate_integers_explicitly")
 
 
 @kernel
-def widened_pair_sum(x: T.vu32, y: T.vu32, out: T.vu64) -> None:
+def widened_pair_sum(x, y, out) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = T.u64(x[i]) + T.u64(y[i])
 
 
 @kernel
-def wrapped_pair_sum(x: T.vu32, y: T.vu32, out: T.vu32) -> None:
+def wrapped_pair_sum(x, y, out) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = x[i] + y[i]
 
 
 @kernel
-def low_byte(x: T.vu32, out: T.vu8) -> None:
+def low_byte(x, out) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = T.u8(x[i])
@@ -49,29 +49,30 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    big = [2**32 - 1, 2**32 - 2, 3, 2**31]
-    x = np.array(big, np.uint32)
-    y = np.array([2**32 - 1, 5, 4, 2**31], np.uint32)
-    out = krn.zeros(4, dtype=T.u64, device=device)
-    widened_pair_sum[device](krn.tensor(x, device=device), krn.tensor(y, device=device), out, launch=Items(4))
-    device.sync()
-    want = [a + b for a, b in zip(big, y.tolist(), strict=True)]
-    assert out.numpy().tolist() == want, (out.numpy().tolist(), want)
-    log.info("%s u64(x) + u64(y) keeps every sum exact: %s", level, out.numpy().tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        big = [2**32 - 1, 2**32 - 2, 3, 2**31]
+        x = np.array(big, np.uint32)
+        y = np.array([2**32 - 1, 5, 4, 2**31], np.uint32)
+        out = krn.zeros(4, dtype=T.u64)
+        widened_pair_sum(krn.tensor(x), krn.tensor(y), out, launch=Items(4))
+        device.sync()
+        want = [a + b for a, b in zip(big, y.tolist(), strict=True)]
+        assert out.numpy().tolist() == want, (out.numpy().tolist(), want)
+        log.info("%s u64(x) + u64(y) keeps every sum exact: %s", level, out.numpy().tolist())
 
-    wrapped = krn.zeros(4, dtype=T.u32, device=device)
-    wrapped_pair_sum[device](krn.tensor(x, device=device), krn.tensor(y, device=device), wrapped, launch=Items(4))
-    device.sync()
-    assert wrapped.numpy().tolist() == [(a + b) % 2**32 for a, b in zip(big, y.tolist(), strict=True)]
-    log.info("%s the same sum in u32 wraps: %s", level, wrapped.numpy().tolist())
+        wrapped = krn.zeros(4, dtype=T.u32)
+        wrapped_pair_sum(krn.tensor(x), krn.tensor(y), wrapped, launch=Items(4))
+        device.sync()
+        assert wrapped.numpy().tolist() == [(a + b) % 2**32 for a, b in zip(big, y.tolist(), strict=True)]
+        log.info("%s the same sum in u32 wraps: %s", level, wrapped.numpy().tolist())
 
-    values = np.array([300, 255, 256, 2**32 - 1], np.uint32)
-    low = krn.zeros(4, dtype=T.u8, device=device)
-    low_byte[device](krn.tensor(values, device=device), low, launch=Items(4))
-    device.sync()
-    assert low.numpy().tolist() == [v & 0xFF for v in values.tolist()], low.numpy().tolist()
-    log.info("%s u8(x) keeps the low byte: %s", level, low.numpy().tolist())
+        values = np.array([300, 255, 256, 2**32 - 1], np.uint32)
+        low = krn.zeros(4, dtype=T.u8)
+        low_byte(krn.tensor(values), low, launch=Items(4))
+        device.sync()
+        assert low.numpy().tolist() == [v & 0xFF for v in values.tolist()], low.numpy().tolist()
+        log.info("%s u8(x) keeps the low byte: %s", level, low.numpy().tolist())
 
 
 if __name__ == "__main__":

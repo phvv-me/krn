@@ -48,6 +48,7 @@ METAL_TYPE = {
     "<2 x i64>": "long2",
     "<2 x i8>": "char2",
     "<2 x half>": "half2",
+    "<2 x bfloat>": "bfloat2",
     "<2 x float>": "float2",
 }
 STORED_BYTES = {

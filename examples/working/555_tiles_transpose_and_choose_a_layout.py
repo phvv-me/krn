@@ -20,14 +20,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, block, kernel
+from krn import block, kernel
 from krn import types as T
 
 log = logging.getLogger("555_tiles_transpose_and_choose_a_layout")
 
 
 @kernel
-def double_matrix(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
+def double_matrix(x, out) -> None:
     rows, cols = block.tile(16, 16)
     out[rows, cols] = x[rows, cols] * 2
 
@@ -39,10 +39,10 @@ def main() -> None:
     inputs = (np.arange(6, dtype=np.float32).reshape(2, 3), rng.standard_normal((19, 13)).astype(np.float32))
 
     for a in inputs:
-        x = krn.tensor(a, device=device)
+        x = krn.tensor(a)
         view, dense = x.T, x.T.copy()
-        through_view = krn.empty(view.shape, dtype=T.f32, device=device)
-        through_copy = krn.empty(dense.shape, dtype=T.f32, device=device)
+        through_view = krn.empty(view.shape, dtype=T.f32)
+        through_copy = krn.empty(dense.shape, dtype=T.f32)
         double_matrix(view, through_view)
         double_matrix(dense, through_copy)
         np.testing.assert_array_equal(through_view.numpy(), 2 * a.T)

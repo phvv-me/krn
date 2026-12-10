@@ -11,7 +11,7 @@ from .test_scan_layouts import LAYOUTS, SIZES, laid_out
 
 @kernel
 def flag_below_half(x: Vector[T.f32], flags: Vector[T.i32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         if x[i] < 0.5:
             flags[i] = 1
         else:
@@ -20,7 +20,7 @@ def flag_below_half(x: Vector[T.f32], flags: Vector[T.i32]) -> None:
 
 @kernel
 def scatter_kept(x: Vector[T.f32], flags: Vector[T.i32], offsets: Vector[T.i32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         if flags[i] != 0:
             out[offsets[i]] = x[i]
 
@@ -44,24 +44,26 @@ def scatter_kept_rows(x: Matrix[T.f32], flags: Vector[T.i32], offsets: Vector[T.
 
 def compact(device: Device, x: Tensor) -> np.ndarray:
     """The elements of the vector `x` below 0.5, in order, on `device`."""
-    n = x.shape[0]
-    flags = krn.empty(n, dtype=T.i32, device=device)
-    flag_below_half[device](x, flags, launch=Items(n))
-    inclusive = flags.cumsum(axis=0)
-    out = krn.empty(int(inclusive.numpy()[-1]), dtype=T.f32, device=device)
-    scatter_kept[device](x, flags, flags.cumsum(axis=0, exclusive=True), out, launch=Items(n))
-    return out.numpy()
+    with device:
+        n = x.shape[0]
+        flags = krn.empty(n, dtype=T.i32, device=device)
+        flag_below_half(x, flags, launch=Items(n))
+        inclusive = flags.cumsum(axis=0)
+        out = krn.empty(int(inclusive.numpy()[-1]), dtype=T.f32, device=device)
+        scatter_kept(x, flags, flags.cumsum(axis=0, exclusive=True), out, launch=Items(n))
+        return out.numpy()
 
 
 def compact_rows(device: Device, x: Tensor) -> np.ndarray:
     """The rows of the matrix `x` whose first element is below 0.5, whole and in order, on `device`."""
-    n = x.shape[0]
-    flags = krn.empty(n, dtype=T.i32, device=device)
-    flag_rows_below_half[device](x, flags, launch=Items(n))
-    inclusive = flags.cumsum(axis=0)
-    out = krn.empty((int(inclusive.numpy()[-1]), x.shape[1]), dtype=T.f32, device=device)
-    scatter_kept_rows[device](x, flags, flags.cumsum(axis=0, exclusive=True), out, launch=Items(n))
-    return out.numpy()
+    with device:
+        n = x.shape[0]
+        flags = krn.empty(n, dtype=T.i32, device=device)
+        flag_rows_below_half(x, flags, launch=Items(n))
+        inclusive = flags.cumsum(axis=0)
+        out = krn.empty((int(inclusive.numpy()[-1]), x.shape[1]), dtype=T.f32, device=device)
+        scatter_kept_rows(x, flags, flags.cumsum(axis=0, exclusive=True), out, launch=Items(n))
+        return out.numpy()
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)

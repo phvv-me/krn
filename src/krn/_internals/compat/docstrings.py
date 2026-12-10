@@ -13,10 +13,10 @@ import cyclopts
 from ..dataclass import value
 from ..forms import underlying
 from . import Feature, Hardware, Matrix, Status, Support, loads
+from .model import DEFAULT_MATRIX
 
 ROOT = Path(__file__).resolve().parents[4]
 PACKAGE = ROOT / "src" / "krn"
-DEFAULT_MATRIX = ROOT.parent / "krn.dev" / "data" / "compat" / "matrix.json"
 MARKER = "Supported on (generated):"
 MAX_LINES = 8
 VENDORS = {"nv": "NVIDIA", "apple": "Apple", "amd": "AMD", "intel": "Intel", "cpu": "CPU"}

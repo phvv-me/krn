@@ -20,7 +20,7 @@ def ranks(out: Vector[T.u64], lane: Vector[T.u32], block_rank: Vector[T.u32], th
 
 @kernel
 def items_cover(out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = 1
 
 
@@ -35,33 +35,36 @@ def napping(out: Vector[T.u32]) -> None:
 def test_grid_and_block_ranks_are_the_launch_arithmetic_at_sizes_over_one_block_on_every_device() -> None:
     for n in (256, 300, 1000, 1025):
         for device in krn.devices():
-            grank = np.zeros(n, np.uint64)
-            lane = np.zeros(n, np.uint32)
-            block_rank = np.zeros(n, np.uint32)
-            threads = np.zeros(n, np.uint32)
-            ranks[device](grank, lane, block_rank, threads, launch=Items(n))
-            size = int(threads[0])
-            index = np.arange(n)
-            assert (grank == index).all(), (n, device.target.arch)
-            assert (lane == index % size).all(), (n, device.target.arch)
-            assert (block_rank == index // size).all(), (n, device.target.arch)
+            with device:
+                grank = np.zeros(n, np.uint64)
+                lane = np.zeros(n, np.uint32)
+                block_rank = np.zeros(n, np.uint32)
+                threads = np.zeros(n, np.uint32)
+                ranks(grank, lane, block_rank, threads, launch=Items(n))
+                size = int(threads[0])
+                index = np.arange(n)
+                assert (grank == index).all(), (n, device.target.arch)
+                assert (lane == index % size).all(), (n, device.target.arch)
+                assert (block_rank == index // size).all(), (n, device.target.arch)
 
 
 def test_an_items_loop_handles_every_item_exactly_once_at_sizes_over_one_block_on_every_device() -> None:
     for n in (300, 1000, 1025):
         for device in krn.devices():
-            out = np.zeros(n, np.uint32)
-            items_cover[device](out, launch=Items(n))
-            assert (out == 1).all(), (n, device.target.arch, np.nonzero(out != 1)[0][:5])
+            with device:
+                out = np.zeros(n, np.uint32)
+                items_cover(out, launch=Items(n))
+                assert (out == 1).all(), (n, device.target.arch, np.nonzero(out != 1)[0][:5])
 
 
 def test_a_sleep_returns_and_the_kernel_stores_its_result_on_every_device() -> None:
     n = 300
     for device in krn.devices():
-        out = np.zeros(n, np.uint32)
-        if isinstance(device.target, Apple):
-            with pytest.raises(TargetError, match="sleep is not available on apple"):
-                napping[device](out, launch=Items(n))
-            continue
-        napping[device](out, launch=Items(n))
-        assert (out == np.arange(n, dtype=np.uint32)).all(), device.target.arch
+        with device:
+            out = np.zeros(n, np.uint32)
+            if isinstance(device.target, Apple):
+                with pytest.raises(TargetError, match="sleep is not available on apple"):
+                    napping(out, launch=Items(n))
+                continue
+            napping(out, launch=Items(n))
+            assert (out == np.arange(n, dtype=np.uint32)).all(), device.target.arch

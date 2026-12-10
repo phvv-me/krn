@@ -16,7 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, block, kernel, rng
+from krn import block, kernel, rng
 from krn import types as T
 
 log = logging.getLogger("475_threads_drop_elements_with_philox")
@@ -27,9 +27,7 @@ MASK = 0xFFFFFFFF
 
 
 @kernel
-def dropout_tiles(
-    x: Matrix[T.f32], index: Matrix[T.u32], seed: T.u32, keep_below: T.u32, keep: T.f32, y: Matrix[T.f32]
-) -> None:
+def dropout_tiles(x, index, seed: T.u32, keep_below: T.u32, keep: T.f32, y) -> None:
     rows, cols = block.tile(32, 32)
     y[rows, cols] = rng.dropout(x[rows, cols], index[rows, cols], seed, keep_below, keep)
 
@@ -55,7 +53,7 @@ def main() -> None:
     keep_below = np.uint32(round((1 - P) * 2**32))
     keep = np.float32(1 - P)
     y = np.zeros((ROWS, COLS), np.float32)
-    dropout_tiles[device](x, index, np.uint32(SEED), keep_below, keep, y)
+    dropout_tiles(x, index, np.uint32(SEED), keep_below, keep, y)
 
     want = np.zeros((ROWS, COLS), np.float32)
     kept = 0

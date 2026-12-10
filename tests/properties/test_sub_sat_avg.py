@@ -9,7 +9,7 @@ from krn import types as T
 
 @kernel
 def lanes_i8(a: Vector[T.i8], b: Vector[T.i8], total: Vector[T.i8], clamped: Vector[T.i8], mid: Vector[T.i8]) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         total[i] = math.saturating_add(a[i], b[i])
         clamped[i] = math.saturating_sub(a[i], b[i])
         mid[i] = math.avg(a[i], b[i])
@@ -19,7 +19,7 @@ def lanes_i8(a: Vector[T.i8], b: Vector[T.i8], total: Vector[T.i8], clamped: Vec
 def lanes_u16(
     a: Vector[T.u16], b: Vector[T.u16], total: Vector[T.u16], clamped: Vector[T.u16], mid: Vector[T.u16]
 ) -> None:
-    for i in items(a.shape[0]):
+    for i in items(a):
         total[i] = math.saturating_add(a[i], b[i])
         clamped[i] = math.saturating_sub(a[i], b[i])
         mid[i] = math.avg(a[i], b[i])
@@ -39,10 +39,11 @@ def check_lanes(lanes: krn.Kernel, dtype: type[np.integer], pairs: list[tuple[in
         [(x + y + 1) // 2 for x, y in pairs],
     )
     for device in krn.devices():
-        outs = [np.zeros_like(a) for _ in want]
-        lanes[device](a, b, *outs, launch=Items(a.size))
-        for got, expect in zip(outs, want, strict=True):
-            np.testing.assert_array_equal(got, expect)
+        with device:
+            outs = [np.zeros_like(a) for _ in want]
+            lanes(a, b, *outs, launch=Items(a.size))
+            for got, expect in zip(outs, want, strict=True):
+                np.testing.assert_array_equal(got, expect)
 
 
 @settings(max_examples=20, deadline=None)

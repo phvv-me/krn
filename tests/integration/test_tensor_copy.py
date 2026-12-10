@@ -75,8 +75,9 @@ def test_a_tile_read_from_a_transposed_matrix_is_staged_in_shared_memory_where_a
     is exact."""
     host = np.random.default_rng(5).integers(-100, 100, size=(96, 160)).astype(np.float32)
     for device in krn.devices():
-        view, out = krn.tensor(host, device=device).T, krn.tensor(np.zeros(host.T.shape, np.float32), device=device)
-        copy_tile[device](view, out, 32, 32)
-        np.testing.assert_array_equal(out.numpy(), host.T)
-        said = [what for _, what, _ in copy_tile.explain(view, out, 32, 32).decisions if "read along" in what]
-        assert bool(said) == (device.target.warp_size > 1), (device.target.arch, said)
+        with device:
+            view, out = krn.tensor(host, device=device).T, krn.tensor(np.zeros(host.T.shape, np.float32), device=device)
+            copy_tile(view, out, 32, 32)
+            np.testing.assert_array_equal(out.numpy(), host.T)
+            said = [what for _, what, _ in copy_tile.explain(view, out, 32, 32).decisions if "read along" in what]
+            assert bool(said) == (device.target.warp_size > 1), (device.target.arch, said)

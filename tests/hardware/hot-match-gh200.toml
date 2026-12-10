@@ -1,0 +1,20 @@
+# krn's held launch on GH200 without and with hot-match.diff, in turn twice on one node (a b a b): every diff that
+# waits for replicate 1 (the chain, gold-regressions, narrow-index, index-affine, stage-pad, elements-unroll, banks) on
+# both sides, and b/ adds hot-match (a held call matches by identity in C, and one count of operation-table changes
+# stands for its stamp). The maps and GELUs in float32 at every decade, where a call is host time
+# (board-campaigns.md, the launch floor).
+
+# A results path links back to the mirror, so the command empties it and never removes it.
+name = "krn-check-1206-hot-match"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-hot-match"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1206/hot-match"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1206/hot-match && rm -rf $o/* && mkdir -p $o && s=${LOCALDIR:-/tmp} && stack="held-form rows-grid line-tiles hot-views serial-scan between-replicates default-replay planned-contest rules-cleanup tile-cells max-extremum tensor-rank softmax-exact fold-in-place wide-lines line-offset gb10-clusters c2-scan c3-columns m3-host-words c4-flip staged-valid broadcast-view register-run affine-markstein fallback-warning lib-call product-plans trip-runs waves line-totals line-grid row-opening fresh-output held-failures tile-reads nvdisasm-silent factory-refusal replay-keys gold-regressions narrow-index index-affine stage-pad elements-unroll banks" && for side in a b; do k=$s/krn-hm-$side && rm -rf $k && mkdir -p $k && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && (cd $k && for d in $stack; do patch -p1 -s < tests/hardware/$d.diff || echo "patch $d failed"; done && if [ $side = b ]; then patch -p1 -s < tests/hardware/hot-match.diff || echo "patch hot-match failed"; fi); done && for round in 1 2; do for side in a b; do mkdir -p $o/$side-$round && cd $s/krn-hm-$side && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 420 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/E_functions tests/bench/N4_fast_math_bounds tests/bench/N5_libm_accuracy tests/bench/L1_026_gelu tests/bench/L1_088_mingpt_new_gelu -k "(E1_cos or E1_exp or N4_ or N5_ or L1_026 or L1_088) and not (E1_cosh or E1_exp2 or E1_expm1 or float16 or bfloat16 or float8 or float6 or float4 or mxfp or nvfp)" --bench-languages krn --bench-places sm_90a --bench-size decades --bench-run-seconds 2 --timeout 200 -q -W ignore --bench-json $o/$side-$round/ > $o/$side-$round/pytest.log 2>&1; echo "$side-$round pytest_exit=$?"; cd - > /dev/null; done; done' '''

@@ -37,26 +37,29 @@ def tile_broadcast(a: Matrix[T.f32], b: Matrix[T.f32], out: Matrix[T.f32]) -> No
 def test_tile_add_subtract_and_multiply_match_numpy_on_every_device() -> None:
     a, b = VALUES.astype(np.float64), OTHER.astype(np.float64)
     for device in krn.devices():
-        for label, fn, want in (("add", tile_add, a + b), ("subtract", tile_subtract, a - b)):
-            out = np.zeros((5, 6), np.float32)
-            fn[device](VALUES, OTHER, out, launch=Tiles(out.shape, (4, 8)))
-            np.testing.assert_allclose(out, want, rtol=1e-6, atol=1e-6, err_msg=f"{label} on {device}")
+        with device:
+            for label, fn, want in (("add", tile_add, a + b), ("subtract", tile_subtract, a - b)):
+                out = np.zeros((5, 6), np.float32)
+                fn(VALUES, OTHER, out, launch=Tiles(out.shape, (4, 8)))
+                np.testing.assert_allclose(out, want, rtol=1e-6, atol=1e-6, err_msg=f"{label} on {device}")
 
 
 def test_a_transposed_tile_operand_is_aligned_by_view_on_every_device() -> None:
     stored = np.ascontiguousarray(OTHER.T)
     want = VALUES.astype(np.float64) * OTHER.astype(np.float64)
     for device in krn.devices():
-        out = np.zeros((5, 6), np.float32)
-        tile_multiply_by_transposed[device](VALUES, stored, out, launch=Tiles(out.shape, (4, 8)))
-        np.testing.assert_allclose(out, want, rtol=1e-6, atol=1e-6, err_msg=str(device))
+        with device:
+            out = np.zeros((5, 6), np.float32)
+            tile_multiply_by_transposed(VALUES, stored, out, launch=Tiles(out.shape, (4, 8)))
+            np.testing.assert_allclose(out, want, rtol=1e-6, atol=1e-6, err_msg=str(device))
 
 
 def test_a_broadcast_tile_is_refused_by_name_at_capture_on_every_device() -> None:
     for device in krn.devices():
-        out = np.zeros((5, 6), np.float32)
-        with pytest.raises(CaptureError, match=r"would broadcast"):
-            tile_broadcast[device](VALUES, OTHER, out, launch=Tiles(out.shape, (4, 8)))
+        with device:
+            out = np.zeros((5, 6), np.float32)
+            with pytest.raises(CaptureError, match=r"would broadcast"):
+                tile_broadcast(VALUES, OTHER, out, launch=Tiles(out.shape, (4, 8)))
 
 
 def test_host_add_matches_numpy_on_every_device() -> None:

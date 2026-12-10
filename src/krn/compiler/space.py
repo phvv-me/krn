@@ -9,11 +9,10 @@ import numpy as np
 
 from .. import Tensor
 from .._internals.arithmetic import ceildiv
-from ..errors import Span
 from ..frontend.geometry import Blocks, Items, Tiles
 from ..frontend.memory import Space
 from ..types.numbers.scalar import Scalar
-from .dtypes import PY_INT
+from .dtypes import I64, PY_INT
 from .ir import (
     Assign,
     Atomic,
@@ -23,6 +22,7 @@ from .ir import (
     Const,
     Dim,
     Expr,
+    If,
     Intrinsic,
     Kernel,
     Load,
@@ -38,14 +38,17 @@ from .ir import (
     TileStore,
     Unary,
     Var,
+    While,
 )
 from .signature import collective
-from .validity import EmptyMean, children, walk
+from .validity import EmptyMean, bodies, children, walk
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 ITEM_GRID = "items().grid"
+
+type Branches = tuple[tuple[Expr, bool], ...]
 
 type Number = np.generic | Scalar | int | float | complex | Fraction
 type Operand = Tensor | np.ndarray | Number | Mapping[str, Operand] | DataclassInstance
@@ -134,6 +137,8 @@ def spelled(value: Expr) -> str:
             return ".".join(path)
         case Const(value=constant):
             return str(constant)
+        case Select(cond=cond, then=first, orelse=second):
+            return f"({spelled(first)} if {spelled(cond)} else {spelled(second)})"
         case Cast(operand=inner):
             return spelled(inner)
         case Binary(op=op, lhs=left, rhs=right):
@@ -143,7 +148,7 @@ def spelled(value: Expr) -> str:
 
 def iteration_space(
     body: tuple[Stmt, ...],
-    loops: Sequence[tuple[Expr, Var, tuple[Expr, ...], int]],
+    loops: Sequence[tuple[Expr, Var, tuple[tuple[Var, Expr], ...], tuple[Expr, ...], int]],
     parameters: Collection[str],
     shapes: Mapping[str, tuple[Expr, ...]],
     exact: Collection[str] = (),
@@ -151,7 +156,28 @@ def iteration_space(
     """The axes of a captured body: one strided axis for each `items` loop, as long as its count and the parameter
     tensors its variable indexes whole, one tile axis for each grid axis and tile size that slices a tensor."""
     definitions = single_assignments(body)
-    indexed = item_indexes(body, parameters)
+    indexed: defaultdict[str, dict[Expr, None]] = defaultdict(dict)
+    if loops:
+        owners = {
+            var: (var, *(coordinate for coordinate, _ in components))
+            for _, var, components, _, _ in loops
+            if var.name not in exact
+        }
+        limits = {
+            index: closed(limit, definitions)
+            for count, item, components, _, _ in loops
+            for index, limit in ((item, count), *components)
+        }
+        for index, dim, branches in item_indexes(body, parameters, owners):
+            if index not in limits:
+                continue
+            required: Expr = dim
+            limit = limits[index]
+            if dim != limit and index.name not in exact:
+                for cond, truth in reversed(branches):
+                    first, second = (required, limit) if truth else (limit, required)
+                    required = Select(PY_INT, cond, first, second, span=dim.span)
+            indexed[index.name][required] = None
     items = dict.fromkeys(
         Axis(
             "x",
@@ -161,8 +187,13 @@ def iteration_space(
             exact=var.name in exact,
             counts=tuple(closed(each, definitions) for each in counts),
             run=run,
+            component_extents=tuple(
+                (closed(limit, definitions), *other)
+                for coordinate, limit in components
+                if (other := tuple(dim for dim in indexed[coordinate.name] if dim != limit))
+            ),
         )
-        for count, var, counts, run in loops
+        for count, var, components, counts, run in loops
     )
     stored: defaultdict[tuple[str, int], dict[Expr, None]] = defaultdict(dict)
     loaded: defaultdict[tuple[str, int], dict[Expr, None]] = defaultdict(dict)
@@ -272,22 +303,40 @@ def extent(kernel: Kernel, axis: Axis, arguments: Mapping[str, Operand]) -> int:
     """How long `axis` is on these arguments. A tile's tensors must agree. An `items` loop covers its count, the first
     extent, and each tensor it indexes must be at least that long, so an access stays in bounds."""
     try:
+        if axis.strided:
+            return item_extent(kernel, axis, arguments)
         readings = [evaluate(each, arguments) for each in axis.extents]
     except Unreadable as unreadable:
         raise LaunchError(kernel, f"its extent reads {unreadable}, which the host cannot evaluate") from None
-    if axis.strided:
-        covered, *lengths = readings
-        pairs = list(zip(axis.extents[1:], lengths, strict=True))
-        if axis.exact and (mismatched := [(each, length) for each, length in pairs if length != covered]):
-            raise ShapeError(kernel, axis.extents[0], covered, mismatched, exact=True)
-        short = [(each, length) for each, length in pairs if length < covered]
-        if short:
-            raise ShapeError(kernel, axis.extents[0], covered, short)
-        return covered
     if len(set(readings)) > 1:
         lengths = sorted(set(readings))
         raise LaunchError(kernel, f"the tensors it tiles along grid axis {axis.grid} have lengths {lengths}")
     return readings[0]
+
+
+def item_extent(kernel: Kernel, axis: Axis, arguments: Mapping[str, Operand]) -> int:
+    """Check the linear extent of the loop and each coordinate that directly indexes an operand."""
+    covered = evaluate(axis.extents[0], arguments)
+    groups = (axis.extents, *axis.component_extents) if covered > 0 else (axis.extents,)
+    for count, *dimensions in groups:
+        if not dimensions:
+            continue
+        size = covered if count == axis.extents[0] else evaluate(count, arguments)
+        limits = [(dim, evaluate(dim, arguments)) for dim in dimensions]
+        mismatched = [(dim, length) for dim, length in limits if length < size or (axis.exact and length != size)]
+        if mismatched:
+            raise ShapeError(kernel, count, size, mismatched, exact=axis.exact)
+    return covered
+
+
+def check_item_extents(kernel: Kernel, arguments: Mapping[str, Operand]) -> None:
+    """Validate host-readable item bounds even when the launch dimensions are already known."""
+    for axis in kernel.space:
+        if axis.strided and (len(axis.extents) > 1 or axis.component_extents):
+            try:
+                item_extent(kernel, axis, arguments)
+            except Unreadable:
+                continue
 
 
 def check_empty_means(kernel: Kernel, means: Sequence[EmptyMean], values: Sequence[Operand]) -> None:
@@ -374,27 +423,75 @@ def tile_uses(body: tuple[Stmt, ...]) -> Iterator[tuple[TensorRef, tuple[SliceEx
                     yield found.tensor, found.slices, False
 
 
-def item_indexes(body: tuple[Stmt, ...], parameters: Collection[str]) -> defaultdict[str, dict[Dim, None]]:
-    """The dimensions of the parameter tensors each item variable indexes whole: `x[i]` covers the length of `x` along
-    axis 0. A returned array is not a parameter, since the launch allocates it to fit its loop."""
-    indexed: defaultdict[str, dict[Dim, None]] = defaultdict(dict)
-    for tensor, index, span in element_uses(body):
-        if tensor.space is Space.GLOBAL and tensor.path[0] in parameters:
-            for dimension, element in enumerate(index):
-                if isinstance(element, Var):
-                    indexed[element.name][Dim(PY_INT, tensor, dimension, span=span)] = None
-    return indexed
-
-
-def element_uses(body: tuple[Stmt, ...]) -> Iterator[tuple[TensorRef, tuple[Expr, ...], Span]]:
-    """Every scalar element the body stores or loads: the tensor, its index and the span of the access."""
-    for statement in walk(body):
-        if isinstance(statement, Store):
-            yield statement.tensor, statement.index, statement.span
+def item_indexes(
+    body: tuple[Stmt, ...],
+    parameters: Collection[str],
+    owners: Mapping[Var, tuple[Var, ...]],
+    items: tuple[Var, ...] = (),
+    bounded: frozenset[tuple[Var, Dim]] = frozenset(),
+    branches: Branches = (),
+) -> Iterator[tuple[Var, Dim, Branches]]:
+    """Parameter dimensions indexed by a bare variable. A branch proving its loop item fits a dimension can
+    access that dimension without imposing a minimum length on the whole launch."""
+    for statement in body:
+        accesses: list[Store | Load | Atomic] = [statement] if isinstance(statement, Store) else []
         for expression in expressions(statement):
-            for found in nested(expression):
-                if isinstance(found, Load):
-                    yield found.tensor, found.index, found.span
+            accesses.extend(found for found in nested(expression) if isinstance(found, Load | Atomic))
+        for access in accesses:
+            tensor = access.tensor
+            if tensor.space is Space.GLOBAL and tensor.path[0] in parameters:
+                for axis, index in enumerate(access.index):
+                    if isinstance(index, Var):
+                        dim = Dim(PY_INT, tensor, axis, span=access.span)
+                        if (index, dim) not in bounded:
+                            yield index, dim, branches
+        if isinstance(statement, If):
+            host_known = _shape_test(statement.cond, parameters)
+            for branch, truth in ((statement.then, True), (statement.orelse, False)):
+                limits = ((item, dim) for item in items for dim in _item_limits(statement.cond, item, truth))
+                active = (*branches, (statement.cond, truth)) if host_known else branches
+                yield from item_indexes(branch, parameters, owners, items, bounded.union(limits), active)
+        elif isinstance(statement, While) and statement.items is not None:
+            yield from item_indexes(
+                statement.body, parameters, owners, owners.get(statement.items, ()), branches=branches
+            )
+        else:
+            for region in bodies(statement):
+                yield from item_indexes(region, parameters, owners, items, bounded, branches)
+
+
+def _shape_test(test: Expr, parameters: Collection[str]) -> bool:
+    """Whether a branch compares integer literals and immutable argument dimensions readable before launch."""
+    if not isinstance(test, Binary) or test.op not in (Op.LT, Op.LE, Op.EQ, Op.NE, Op.GE, Op.GT):
+        return False
+    for side in (test.lhs, test.rhs):
+        if isinstance(side, Cast) and side.type == I64:
+            side = side.operand
+        if isinstance(side, Dim) and side.tensor.path[0] in parameters:
+            continue
+        if not isinstance(side, Const) or not isinstance(side.value, int):
+            return False
+    return True
+
+
+def _item_limits(test: Expr, item: Var, truth: bool) -> Iterator[Dim]:
+    """Dimensions strictly above the item on this branch. The signed 64-bit coercion of a shape is exact."""
+    if isinstance(test, Unary) and test.op is Op.NOT:
+        yield from _item_limits(test.operand, item, not truth)
+    if isinstance(test, Binary):
+        if test.op is (Op.LAND if truth else Op.LOR):
+            yield from _item_limits(test.lhs, item, truth)
+            yield from _item_limits(test.rhs, item, truth)
+        if test.op is (Op.LT if truth else Op.GE) and test.lhs == item:
+            extent = test.rhs
+        elif test.op is (Op.GT if truth else Op.LE) and test.rhs == item:
+            extent = test.lhs
+        else:
+            return
+        if isinstance(extent, Cast) and extent.type == I64:
+            extent = extent.operand
+        if isinstance(extent, Dim):
+            yield extent
 
 
 def single_assignments(body: tuple[Stmt, ...]) -> dict[str, Expr]:

@@ -101,13 +101,14 @@ def unmatched_scan(x: Vector[T.i32], out: Vector[T.i32]) -> None:
 
 
 def scan_long(device: host.Device, values: np.ndarray, width: int) -> np.ndarray:
-    groups = -(-values.size // width)
-    scanned, totals = np.zeros_like(values), np.zeros(groups, np.int32)
-    scan_groups[device](values, scanned, totals, launch=Blocks(groups, threads=width))
-    offsets, spare = np.zeros(groups, np.int32), np.zeros(1, np.int32)
-    scan_groups[device](totals, offsets, spare, launch=Blocks(1, threads=groups))
-    add_offsets[device](scanned, offsets, launch=Blocks(groups, threads=width))
-    return scanned
+    with device:
+        groups = -(-values.size // width)
+        scanned, totals = np.zeros_like(values), np.zeros(groups, np.int32)
+        scan_groups(values, scanned, totals, launch=Blocks(groups, threads=width))
+        offsets, spare = np.zeros(groups, np.int32), np.zeros(1, np.int32)
+        scan_groups(totals, offsets, spare, launch=Blocks(1, threads=groups))
+        add_offsets(scanned, offsets, launch=Blocks(groups, threads=width))
+        return scanned
 
 
 def main() -> None:
@@ -118,7 +119,7 @@ def main() -> None:
 
     pairs = np.zeros(4, np.int32)
     try:
-        tile_scan[device](values, pairs, launch=ONE_WARP)
+        tile_scan(values, pairs, launch=ONE_WARP)
     except CaptureError as refusal:  # a tile of two lanes needs a warp of two, and a CPU warp is one lane
         assert device.target.warp_size == 1 and "target warp size 1" in str(refusal), str(refusal)
         log.info("%s tiles of two are refused before any launch: a CPU warp is one lane", level)
@@ -127,7 +128,7 @@ def main() -> None:
         log.info("%s tiles of two restart at each pair: %s", level, pairs.tolist())
 
     inclusive, exclusive = np.zeros(4, np.int32), np.zeros(4, np.int32)
-    block_scan[device](values, inclusive, exclusive, launch=ONE_WARP)
+    block_scan(values, inclusive, exclusive, launch=ONE_WARP)
     np.testing.assert_array_equal(inclusive, [3, 4, 8, 9])
     np.testing.assert_array_equal(exclusive, [0, 3, 4, 8])
     log.info("%s block scan: inclusive %s, exclusive %s", level, inclusive.tolist(), exclusive.tolist())
@@ -138,7 +139,7 @@ def main() -> None:
         log.info("%s %d values in groups of %d (%d groups) match numpy.cumsum", level, N, width, -(-N // width))
 
     packed, count = np.zeros(4, np.int32), np.zeros(1, np.int32)
-    compact[device](values, keep, packed, count, launch=ONE_WARP)
+    compact(values, keep, packed, count, launch=ONE_WARP)
     np.testing.assert_array_equal(packed[: count[0]], [3, 4, 1])
     log.info("%s stable compaction: %s", level, packed[: count[0]].tolist())
 

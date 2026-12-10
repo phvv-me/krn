@@ -43,6 +43,7 @@
         "krn": { "type": "string" },
         "tree": { "type": "string" },
         "lock": { "type": "string" },
+        "settings": { "type": "string" },
         "variables": { "type": "array", "items": { "$ref": "#/$defs/pair" } }
       }
     },

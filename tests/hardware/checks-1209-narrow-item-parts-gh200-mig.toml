@@ -1,0 +1,104 @@
+# narrow-item-parts.diff's wide A/B and integration parts on quarter GH200s; roadmap/05-profiling/board-campaigns.md.
+name = "krn-check-1209-narrow-item-parts-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-norm32-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/norm32"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/norm32 && s=${LOCALDIR:-/tmp}/krn-nip-norm32 && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization -k "not mxfp and not nvfp and not float16 and not bfloat16 and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-norm16-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/norm16"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/norm16 && s=${LOCALDIR:-/tmp}/krn-nip-norm16 && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization -k "float16 or bfloat16" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-pool-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/pool"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/pool && s=${LOCALDIR:-/tmp}/krn-nip-pool && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_pooling -k "not mxfp and not nvfp and not float16 and not bfloat16 and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-soft-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/soft"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/soft && s=${LOCALDIR:-/tmp}/krn-nip-soft && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_040_layernorm -k "not mxfp and not nvfp and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-rows-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/rows"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/rows && s=${LOCALDIR:-/tmp}/krn-nip-rows && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_026_gelu tests/bench/L1_088_mingpt_new_gelu tests/bench/GM_07_transpose tests/bench/GM_05_reduction tests/bench/L1_047_sum_over_a_dimension tests/bench/L1_089_cumsum -k "not mxfp and not nvfp and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-int0-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int0"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int0 && s=${LOCALDIR:-/tmp}/krn-nip-int0 && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all narrow-item-parts > $p/stack.log 2>&1 && cd $s/tree && KRN_HARDWARE=1 timeout -k 10 1560 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 $(ls tests/integration/test_*.py | awk "NR % 6 == 0") > $p/integration.log 2>&1; echo "integration exit $?" >> $p/exits.txt; cat $p/exits.txt; grep -a "^FAILED\|^ERROR" $p/integration.log | cut -c1-200 | head -30; tail -3 $p/integration.log' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-int1-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int1"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int1 && s=${LOCALDIR:-/tmp}/krn-nip-int1 && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all narrow-item-parts > $p/stack.log 2>&1 && cd $s/tree && KRN_HARDWARE=1 timeout -k 10 1560 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 $(ls tests/integration/test_*.py | awk "NR % 6 == 1") > $p/integration.log 2>&1; echo "integration exit $?" >> $p/exits.txt; cat $p/exits.txt; grep -a "^FAILED\|^ERROR" $p/integration.log | cut -c1-200 | head -30; tail -3 $p/integration.log' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-int2-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int2"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int2 && s=${LOCALDIR:-/tmp}/krn-nip-int2 && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all narrow-item-parts > $p/stack.log 2>&1 && cd $s/tree && KRN_HARDWARE=1 timeout -k 10 1560 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 $(ls tests/integration/test_*.py | awk "NR % 6 == 2") > $p/integration.log 2>&1; echo "integration exit $?" >> $p/exits.txt; cat $p/exits.txt; grep -a "^FAILED\|^ERROR" $p/integration.log | cut -c1-200 | head -30; tail -3 $p/integration.log' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-int3-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int3"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int3 && s=${LOCALDIR:-/tmp}/krn-nip-int3 && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all narrow-item-parts > $p/stack.log 2>&1 && cd $s/tree && KRN_HARDWARE=1 timeout -k 10 1560 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 $(ls tests/integration/test_*.py | awk "NR % 6 == 3") > $p/integration.log 2>&1; echo "integration exit $?" >> $p/exits.txt; cat $p/exits.txt; grep -a "^FAILED\|^ERROR" $p/integration.log | cut -c1-200 | head -30; tail -3 $p/integration.log' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-int4-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int4"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int4 && s=${LOCALDIR:-/tmp}/krn-nip-int4 && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all narrow-item-parts > $p/stack.log 2>&1 && cd $s/tree && KRN_HARDWARE=1 timeout -k 10 1560 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 $(ls tests/integration/test_*.py | awk "NR % 6 == 4") > $p/integration.log 2>&1; echo "integration exit $?" >> $p/exits.txt; cat $p/exits.txt; grep -a "^FAILED\|^ERROR" $p/integration.log | cut -c1-200 | head -30; tail -3 $p/integration.log' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-int5-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int5"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/int5 && s=${LOCALDIR:-/tmp}/krn-nip-int5 && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all narrow-item-parts > $p/stack.log 2>&1 && cd $s/tree && KRN_HARDWARE=1 timeout -k 10 1560 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 300 $(ls tests/integration/test_*.py | awk "NR % 6 == 5") > $p/integration.log 2>&1; echo "integration exit $?" >> $p/exits.txt; cat $p/exits.txt; grep -a "^FAILED\|^ERROR" $p/integration.log | cut -c1-200 | head -30; tail -3 $p/integration.log' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-loss-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/loss"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/loss && s=${LOCALDIR:-/tmp}/krn-nip-loss && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_loss -k "not mxfp and not nvfp and not float16 and not bfloat16 and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-maps-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/maps"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/maps && s=${LOCALDIR:-/tmp}/krn-nip-maps && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_reduction tests/bench/L1_activations -k "not mxfp and not nvfp and not float16 and not bfloat16 and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-attn-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/attn"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/attn && s=${LOCALDIR:-/tmp}/krn-nip-attn && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/flash_attention tests/bench/attention_block tests/bench/L1_097_scaled_dot_product_attention tests/bench/axis_operations tests/bench/L1_scan -k "not mxfp and not nvfp and not float16 and not bfloat16 and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-conv-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/conv"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/conv && s=${LOCALDIR:-/tmp}/krn-nip-conv && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_convolution tests/bench/L1_086_conv_depthwise_separable2d tests/bench/L1_087_conv_pointwise2d tests/bench/GM_06_conv1d -k "not mxfp and not nvfp and not float16 and not bfloat16 and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''
+
+[[jobs]]
+name = "krn-check-1209-narrow-item-parts-mat-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/mat"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1209/narrow-item-parts-gh200-mig/mat && s=${LOCALDIR:-/tmp}/krn-nip-mat && rm -rf $s && mkdir -p $o $s/home-base $s/home-nip && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/nip all narrow-item-parts > $o/stack-nip.log 2>&1 && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for pass in base nip; do cd $s/$pass && mkdir -p $o/$pass && HOME=$s/home-$pass PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 800 python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul tests/bench/L1_001_square_matmul tests/bench/L1_016_matmul_with_transposed_a tests/bench/E_functions tests/bench/GM_01_vector_add tests/bench/GM_02_prefix_sum tests/bench/GM_03_histogram tests/bench/GM_04_grayscale -k "not mxfp and not nvfp and not float16 and not bfloat16 and not float8 and not float4" --bench-places sm_90a --bench-languages krn,krn_library --timeout 120 -q -W ignore --bench-compile-seconds 60 --bench-json $o/$pass/ --bench-session nip:$pass:1:0 > $o/$pass.log 2>&1; echo "$pass exit $?"; tail -2 $o/$pass.log | cut -c1-200; done; grep -h -o "\"status\": \"[a-z]*\"" $o/*/*.json | sort | uniq -c' '''

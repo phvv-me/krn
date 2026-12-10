@@ -19,11 +19,9 @@ classifiers = [
 # The harness imports no kernel language: torch, cuda-core, PyObjC Metal and the tokenizers are read when they are
 # present, so every environment that runs a language can carry kbench beside its own stack.
 dependencies = [
-  # The floor is NumPy 2.4, not krn's 2.5: the `bench` environment holds numpy below 2.5 for numba-cuda, and kbench
-  # uses nothing newer than that.
   # the narrow float types of the checked inputs (`kbench.data`)
   "ml_dtypes>=0.6,<1",
-  "numpy>=2.4,<3",
+  "numpy>=2.5,<3",
   "pytest>=9.2,<10",
 ]
 
@@ -87,7 +85,7 @@ ignore = [
 
 [tool.pyrefly]
 project-includes = ["src"]
-search-path = ["src", "."]
+search-path = ["src", ".", "../../../src/stubs"]
 # The optional stacks are absent from the gate's environment, so their imports are missing there rather than wrong.
 ignore-missing-imports = [
   "torch", "cuda", "cuda.bindings", "cuda.core", "Metal", "Foundation", "huggingface_hub", "tiktoken", "tokenizers",
@@ -101,12 +99,13 @@ replace-imports-with-any = ["pymc", "pymc.*"]
 [tool.ty.environment]
 python-version = "3.14"
 root = ["src"]
+extra-paths = ["../../../src/stubs"]
 
 [tool.ty.src]
 include = ["src"]
 
 [[tool.ty.overrides]]
-include = ["src/kbench/timers.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/host_julia.py", "src/kbench/languages.py", "src/kbench/profile.py"]
+include = ["src/kbench/timers/cuda.py", "src/kbench/timers/metal.py", "src/kbench/memory.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/host_julia.py", "src/kbench/languages.py", "src/kbench/profile.py"]
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"

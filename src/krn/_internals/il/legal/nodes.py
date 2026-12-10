@@ -292,6 +292,116 @@ class NVBulkLoad(VendorOp):
 
 
 @node
+class NVTmemAlloc(VendorOp):
+    """`tcgen05.alloc.cta_group::1` (one warp): `columns` of tensor memory, whose address it writes at shared `slot`."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_alloc"
+
+    columns: int
+    slot: Value
+
+
+@node
+class NVTmemRelinquish(VendorOp):
+    """`tcgen05.relinquish_alloc_permit` (one warp): this block allocates no more tensor memory."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_relinquish"
+
+
+@node
+class NVTmemDealloc(VendorOp):
+    """`tcgen05.dealloc` (one warp): the `columns` of tensor memory at the address `taddr`."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_dealloc"
+
+    columns: int
+    taddr: Value
+
+
+@node
+class NVTmemDescriptor(VendorOp):
+    """The 64-bit shared memory descriptor of the K-major tile with no swizzling that starts at shared `tile`, whose
+    core matrices of 8 rows by 16 bytes lie `leading` bytes apart along k and `stride` bytes apart along rows."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_descriptor"
+
+    leading: int
+    stride: int
+    tile: Value
+
+
+@node
+class NVTmemMma(VendorOp):
+    """`tcgen05.mma.cta_group::1.kind::f16`: one thread starts `a @ b` of the tiles the descriptors `a` and `b` name,
+    into the tensor memory at `d`, added to what it holds when `accumulate` is not 0. `idesc` is the instruction
+    descriptor (shape and types)."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_mma"
+
+    d: Value
+    a: Value
+    b: Value
+    idesc: Value
+    accumulate: Value
+
+
+@node
+class NVTmemMmaScaled(VendorOp):
+    """`tcgen05.mma.cta_group::1.kind::mxf8f6f4.block_scale.scale_vec::1X`: as `nv.tcgen05_mma` over 8-bit floats, each
+    32 of k scaled by an e8m0 byte of the tensor memory at `scale_a` (one for each row of `a`) and `scale_b` (one for
+    each row of `b`), whose byte the instruction descriptor selects."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_mma_scaled"
+
+    d: Value
+    a: Value
+    b: Value
+    idesc: Value
+    scale_a: Value
+    scale_b: Value
+    accumulate: Value
+
+
+@node
+class NVTmemStore(VendorOp):
+    """`tcgen05.st.32x32b.x1` then `tcgen05.wait::st` (one warp): `word` at the lane and column `taddr` names, one word
+    from each lane of the warp."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_store"
+
+    taddr: Value
+    word: Value
+
+
+@node
+class NVTmemCommit(VendorOp):
+    """`tcgen05.commit`: one arrival at shared `bar` when every earlier `tcgen05.mma` of the thread has completed."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_commit"
+
+    bar: Value
+
+
+@node
+class NVTmemLoad(VendorOp):
+    """`tcgen05.ld.32x32b.x1` then `tcgen05.wait::ld` (one warp): the 32-bit word at the lane and column `taddr` names,
+    as each lane of the warp holds it."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_load"
+
+    taddr: Value
+
+
+@node
+class NVTmemFence(VendorOp):
+    """`tcgen05.fence::after_thread_sync`, or with `before` `tcgen05.fence::before_thread_sync`."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_fence"
+
+    before: bool
+
+
+@node
 class NVClusterSync(VendorOp):
     """`barrier.cluster.arrive` then `barrier.cluster.wait`: every thread of the cluster meets."""
 

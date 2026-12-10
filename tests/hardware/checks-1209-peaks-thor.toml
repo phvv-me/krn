@@ -1,0 +1,12 @@
+# The Thor's sustained copy and product peaks (peaks_probe.py), the denominators of roadmap/.../anatomy/sol.sql.
+name = "krn-check-1209-peaks-thor"
+
+[defaults]
+target = "thor"
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1209-peaks-thor"
+env = "bench"
+fetch = "krn/krn.py/evidence/peaks/thor"
+command = '''sh -c 'cd krn/krn.py && mkdir -p evidence/peaks/thor && python tests/hardware/peaks_probe.py evidence/peaks/thor/peaks.json' '''

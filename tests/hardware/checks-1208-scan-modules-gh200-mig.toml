@@ -1,0 +1,20 @@
+# The kernels of a long row's scan on the Hopper, kept to be read side by side. PBS 4426701 has the compiler's
+# declared `cumsum(1)` (L1_089) at 1,095 us for 10,000 rows of 10,000 float32 on a `MIG 1g.24gb` slice, all device
+# time in one kernel, and the library's row scan (`scan_rows`, one block of 1,024 lanes a row) at 3,048 to 3,236 us
+# for the product, the reverse and the exclusive sum, yet at 1,000 by 1,000 the library's kernel is the faster one
+# (13.4 to 16.5 us of device time against 21.7). tests/hardware/profile_cell.py with `KEEP` for the two at both
+# sizes: each kernel's IL after every pass, its IR and its PTX. The stack's 112 lines on a quarter GH200. Written on
+# December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-15.
+name = "krn-check-1208-scan-modules-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-scan-modules-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/scan-modules-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/scan-modules-gh200-mig && s=${LOCALDIR:-/tmp}/krn-scan-modules && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && for c in "L1_089_cumsum - batch=1000,length=1000 300" "L1_089_cumsum - batch=10000,length=10000 50" "L1_scan L1_091_cumsum_reverse batch=1000,length=1000 300" "L1_scan L1_091_cumsum_reverse batch=10000,length=10000 50"; do set -- $c; q=$2; [ $q = - ] && q=; KEEP=$o/kept-$1-$2-$3 timeout -k 10 200 python $r/tests/hardware/profile_cell.py tests/bench/$1/_krn.py set:$3 - gpu $4 $q > $o/$1-$2-$3.log 2>&1; echo "$1 $2 $3 exit $?"; grep -E "us a call" $o/$1-$2-$3.log | cut -c1-220; grep -E "explain|block|lanes|Blocks|launch" $o/$1-$2-$3.log | cut -c1-240 | head -8; done; find $o -type f | head -60; du -sh $o' '''

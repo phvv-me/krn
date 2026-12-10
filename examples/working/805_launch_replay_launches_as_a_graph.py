@@ -17,7 +17,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, Matrix, Vector, block, kernel, pipelined, struct, zeros
+from krn import Matrix, Vector, block, kernel, pipelined, zeros
 from krn import types as T
 from krn.errors import TargetError
 
@@ -27,34 +27,26 @@ log = logging.getLogger("805_launch_replay_launches_as_a_graph")
 REPLAYS = 3
 
 
-@struct
-class Tiling:
-    bm: Const[int] = 64
-    bn: Const[int] = 64
-    bk: Const[int] = 32
-
-
 @kernel
-def gemm(t: Tiling, a: Matrix[T.f16], b: Matrix[T.f16], c: Matrix[T.f32]) -> None:
-    rows, cols = block.tile(t.bm, t.bn)
-    acc = zeros(T.f32, t.bm, t.bn)
-    for ks in pipelined(a.shape[1], t.bk):
+def gemm(a, b, c, bm=64, bn=64, bk=32) -> None:
+    rows, cols = block.tile(bm, bn)
+    acc = zeros(T.f32, bm, bn)
+    for ks in pipelined(a.shape[1], bk):
         acc += a[rows, ks] @ b[ks, cols]
     c[rows, cols] = acc
 
 
 @kernel
-def bias_gelu(t: Tiling, h: Matrix[T.f32], bias: Vector[T.f32], y: Matrix[T.f16]) -> None:
-    rows, cols = block.tile(t.bm, t.bn)
+def bias_gelu(h, bias, y, bm=64, bn=64) -> None:
+    rows, cols = block.tile(bm, bn)
     v = h[rows, cols].add(bias[cols])
     y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
 
 
 def layer(x: Matrix[T.f16], w: Matrix[T.f16], h: Matrix[T.f32], y: Matrix[T.f16], bias: Vector[T.f32]) -> None:
     """The recorded program: two launches that a plain loop would pay for separately."""
-    t = Tiling()
-    gemm[t](x, w, h)
-    bias_gelu[t](h, bias, y)
+    gemm(x, w, h)
+    bias_gelu(h, bias, y)
 
 
 def main() -> None:
@@ -65,30 +57,21 @@ def main() -> None:
     w_host = (rng.standard_normal((96, 64)) / np.sqrt(96)).astype(np.float16)  # scaled so the logits are of order one
     bias_host = rng.standard_normal(64).astype(np.float32)
     x, w, bias = (
-        krn.tensor(x_host, device=device),
-        krn.tensor(w_host, device=device),
-        krn.tensor(bias_host, device=device),
+        krn.tensor(x_host),
+        krn.tensor(w_host),
+        krn.tensor(bias_host),
     )
-    h, y = krn.empty((128, 64), dtype=T.f32, device=device), krn.empty((128, 64), dtype=T.f16, device=device)
+    h, y = krn.empty((128, 64), dtype=T.f32), krn.empty((128, 64), dtype=T.f16)
 
+    graph = device.graph(layer, x, w, h, y, bias)
+    for _ in range(REPLAYS):
+        graph(x, w, h, y, bias)
     try:
-        graph = device.graph(layer, x, w, h, y, bias)  # records the two launches once, here
-    except TargetError as refusal:  # the CPU backend records no graph, so the same two launches run one after another
-        assert "graph replay on the cpu backend is not available" in str(refusal), str(refusal)
-        log.info("%s graph replay is refused by name: %s", level, refusal.instead)
-        for _ in range(REPLAYS):
-            layer(x, w, h, y, bias)
+        graph(krn.tensor(x_host), w, h, y, bias)
+    except TargetError as refusal:
+        log.info("%s a replay with another batch is refused: %s", level, refusal)
     else:
-        for _ in range(REPLAYS):
-            graph(
-                x, w, h, y, bias
-            )  # each replay runs the recorded launches again on the arguments they were recorded with
-        try:
-            graph(krn.tensor(x_host, device=device), w, h, y, bias)
-        except TargetError as refusal:
-            log.info("%s a replay with another batch is refused: %s", level, refusal)
-        else:
-            raise AssertionError("a replay accepted arguments it was not recorded with")
+        raise AssertionError("a replay accepted arguments it was not recorded with")
 
     pre = x_host.astype(np.float32) @ w_host.astype(np.float32) + bias_host
     want = pre / (1 + np.exp(-SIGMOID_SCALE * pre))

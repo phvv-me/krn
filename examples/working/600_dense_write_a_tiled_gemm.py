@@ -19,25 +19,18 @@ import logging
 import numpy as np
 
 import krn
-from krn import Const, block, empty, kernel, pipelined, struct, zeros
+from krn import block, empty, kernel, pipelined, zeros
 from krn import types as T
 
 log = logging.getLogger("600_dense_write_a_tiled_gemm")
 
 
-@struct
-class Tiling:
-    bm: Const[int] = 128
-    bn: Const[int] = 128
-    bk: Const[int] = 32
-
-
 @kernel
-def matmul(t: Tiling, a, b):
+def matmul(a, b, bm=128, bn=128, bk=32):
     c = empty((a.shape[0], b.shape[1]), dtype=a.dtype)
-    rows, cols = block.tile(t.bm, t.bn)
-    acc = zeros(T.f32, t.bm, t.bn)
-    for ks in pipelined(a.shape[1], t.bk):
+    rows, cols = block.tile(bm, bn)
+    acc = zeros(T.f32, bm, bn)
+    for ks in pipelined(a.shape[1], bk):
         acc += a[rows, ks] @ b[ks, cols]
     c[rows, cols] = acc
     return c
@@ -50,7 +43,7 @@ def main() -> None:
     m, n, k = 50, 38, 70  # none a multiple of a tile: the ragged edge is part of the product
     a_host = rng.standard_normal((m, k)).astype(np.float16)
     b_host = rng.standard_normal((k, n)).astype(np.float16)
-    c = matmul(Tiling(bm=16, bn=16, bk=8), a_host, b_host).numpy()
+    c = matmul(a_host, b_host, bm=16, bn=16, bk=8).numpy()
     want = a_host.astype(np.float32) @ b_host.astype(np.float32)
     np.testing.assert_allclose(c.astype(np.float32), want, rtol=2**-10, atol=1e-3)
     log.info("%s matmul %dx%dx%d (float16 in, float32 accumulate) agrees with numpy", level, m, n, k)

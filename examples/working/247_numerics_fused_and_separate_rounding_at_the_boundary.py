@@ -20,7 +20,6 @@ import numpy as np
 import krn
 from krn import items, kernel
 from krn import math as kmath
-from krn import types as T
 
 log = logging.getLogger("247_numerics_fused_and_separate_rounding_at_the_boundary")
 A = np.array([1 + 2**-23], np.float32)
@@ -29,21 +28,21 @@ C = np.array([-1.0], np.float32)
 
 
 @kernel
-def strict_expression(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
-    for i in items(a.shape[0]):
+def strict_expression(a, b, c, out) -> None:
+    for i in items(a):
         out[i] = a[i] * b[i] + c[i]
 
 
 @kernel
-def stored_product(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
-    for i in items(a.shape[0]):
+def stored_product(a, b, c, out) -> None:
+    for i in items(a):
         product = a[i] * b[i]
         out[i] = product + c[i]
 
 
 @kernel
-def fused(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
-    for i in items(a.shape[0]):
+def fused(a, b, c, out) -> None:
+    for i in items(a):
         out[i] = kmath.fma(a[i], b[i], c[i])
 
 
@@ -53,19 +52,20 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    strict = np.zeros(1, np.float32)
-    strict_expression[device](A, B, C, strict)
-    assert strict[0] == 0.0, f"a * b + c fused: {strict[0]}"
-    stored = np.zeros(1, np.float32)
-    stored_product[device](A, B, C, stored)
-    np.testing.assert_array_equal(stored, strict)
-    log.info("%s a * b + c and the stored product both give %s: two roundings", level, strict[0])
+    with device:
+        level = f"[device {device.target.arch}]"
+        strict = np.zeros(1, np.float32)
+        strict_expression(A, B, C, strict)
+        assert strict[0] == 0.0, f"a * b + c fused: {strict[0]}"
+        stored = np.zeros(1, np.float32)
+        stored_product(A, B, C, stored)
+        np.testing.assert_array_equal(stored, strict)
+        log.info("%s a * b + c and the stored product both give %s: two roundings", level, strict[0])
 
-    once = np.zeros(1, np.float32)
-    fused[device](A, B, C, once)
-    np.testing.assert_array_equal(once, np.array([-(2.0**-46)], np.float32))
-    log.info("%s math.fma gives -2**-46 = %s: one rounding", level, once[0])
+        once = np.zeros(1, np.float32)
+        fused(A, B, C, once)
+        np.testing.assert_array_equal(once, np.array([-(2.0**-46)], np.float32))
+        log.info("%s math.fma gives -2**-46 = %s: one rounding", level, once[0])
 
 
 if __name__ == "__main__":

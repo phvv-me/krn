@@ -19,7 +19,7 @@ ROUTE_NAMES = tuple(route.name for route in routes())
 @kernel
 def affine_each(x: Vector[T.f32]):
     out = empty(x.shape, dtype=x.dtype)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] * 2.0 + 1.0
     return out
 
@@ -27,7 +27,7 @@ def affine_each(x: Vector[T.f32]):
 @kernel
 def prefix_sum(x: Vector[T.i32]):
     out = empty(x.shape, dtype=x.dtype)
-    for i in items(x.shape[0]):
+    for i in items(x):
         acc = T.i32(0)
         for k in range(i + 1):
             acc = acc + x[k]
@@ -90,7 +90,7 @@ def _tie(runs: list[tuple[Device, np.ndarray]], exact: np.ndarray, band: np.ndar
 def _affine(devices: list[Device], route: str | None) -> None:
     x = np.random.default_rng(301).standard_normal(257).astype(np.float32)
     want = x * np.float32(2.0) + np.float32(1.0)
-    runs = [(device, affine_each[device](krn.tensor(x, device=device)).numpy()) for device in devices]
+    runs = [(device, affine_each(krn.tensor(x, device=device)).numpy()) for device in devices]
     _tie(runs, want.astype(np.float64), np.zeros(257), f"affine on {route or 'default'}")
 
 
@@ -98,7 +98,7 @@ def _prefix_sum(devices: list[Device], route: str | None) -> None:
     rng = np.random.default_rng(303)
     for n in (1, 17, 33, 257):
         values = rng.integers(-(2**31), 2**31, n, dtype=np.int64).astype(np.int32)
-        runs = [(device, prefix_sum[device](krn.tensor(values, device=device)).numpy()) for device in devices]
+        runs = [(device, prefix_sum(krn.tensor(values, device=device)).numpy()) for device in devices]
         want = np.cumsum(values, dtype=np.int32)
         _tie(runs, want.astype(np.float64), np.zeros(n), f"prefix sum of {n} on {route or 'default'}")
 
@@ -109,8 +109,7 @@ def _product_integers(devices: list[Device], route: str | None) -> None:
         a = rng.integers(-4, 5, (n, n)).astype(np.float32)
         b = rng.integers(-4, 5, (n, n)).astype(np.float32)
         runs = [
-            (device, product[device](krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy())
-            for device in devices
+            (device, product(krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy()) for device in devices
         ]
         exact = a.astype(np.float64) @ b.astype(np.float64)
         _tie(runs, exact, np.zeros_like(exact), f"{n}x{n} integer product on {route or 'default'}")
@@ -122,8 +121,7 @@ def _product_normal(devices: list[Device], route: str | None) -> None:
         a = rng.standard_normal((k, k)).astype(np.float32)
         b = rng.standard_normal((k, k)).astype(np.float32)
         runs = [
-            (device, product[device](krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy())
-            for device in devices
+            (device, product(krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy()) for device in devices
         ]
         exact = a.astype(np.float64) @ b.astype(np.float64)
         band = float32_band(k + 1, np.abs(a).astype(np.float64) @ np.abs(b).astype(np.float64))
@@ -132,7 +130,7 @@ def _product_normal(devices: list[Device], route: str | None) -> None:
 
 def _row_sum_integers(devices: list[Device], route: str | None) -> None:
     x = np.random.default_rng(309).integers(-4, 5, (17, 33)).astype(np.float32)
-    runs = [(device, row_sum[device](krn.tensor(x, device=device)).numpy()) for device in devices]
+    runs = [(device, row_sum(krn.tensor(x, device=device)).numpy()) for device in devices]
     _tie(runs, x.astype(np.float64).sum(axis=1), np.zeros(17), f"row sums of integers on {route or 'default'}")
 
 
@@ -140,7 +138,7 @@ def _row_sum_normal(devices: list[Device], route: str | None) -> None:
     x = np.random.default_rng(311).standard_normal((17, 257)).astype(np.float32)
     exact = x.astype(np.float64).sum(axis=1)
     band = float32_band(257, np.abs(x).astype(np.float64).sum(axis=1))
-    runs = [(device, row_sum[device](krn.tensor(x, device=device)).numpy()) for device in devices]
+    runs = [(device, row_sum(krn.tensor(x, device=device)).numpy()) for device in devices]
     _tie(runs, exact, band, f"row sums of 257 float32 values on {route or 'default'}")
 
 
@@ -178,12 +176,13 @@ def test_each_route_matches_numpy_on_the_devices_it_admits(name: str, case: str)
 def test_a_route_refuses_each_device_it_does_not_build_by_name(name: str) -> None:
     route = _route(name)
     for device in krn.devices():
-        if route.admits(device.target):
-            continue
-        with configure(backend=name), pytest.raises(TargetError) as refused:
-            affine_each[device](krn.tensor(np.ones(4, np.float32), device=device))
-        message = str(refused.value)
-        assert name in message and device.target.arch in message, message
+        with device:
+            if route.admits(device.target):
+                continue
+            with configure(backend=name), pytest.raises(TargetError) as refused:
+                affine_each(krn.tensor(np.ones(4, np.float32), device=device))
+            message = str(refused.value)
+            assert name in message and device.target.arch in message, message
 
 
 @pytest.mark.parametrize("name", ROUTE_NAMES)
@@ -194,11 +193,12 @@ def test_an_integer_tile_product_runs_in_int32_under_each_route(name: str) -> No
     if not (devices := _admitted(route)):
         pytest.skip(f"route {name} admits no device listed on this machine: the card round runs it")
     for device in devices:
-        for n in (1, 17, 33):
-            operand = krn.tensor(np.ones((n, n), np.int32), device=device)
-            with configure(backend=name):
-                out = integer_product[device](operand, operand).numpy()
-            np.testing.assert_array_equal(out, np.full((n, n), n, np.int32), err_msg=f"{name} {n} on {device}")
+        with device:
+            for n in (1, 17, 33):
+                operand = krn.tensor(np.ones((n, n), np.int32), device=device)
+                with configure(backend=name):
+                    out = integer_product(operand, operand).numpy()
+                np.testing.assert_array_equal(out, np.full((n, n), n, np.int32), err_msg=f"{name} {n} on {device}")
 
 
 def test_two_installed_routes_of_one_device_agree_on_integer_valued_products() -> None:
@@ -207,17 +207,18 @@ def test_two_installed_routes_of_one_device_agree_on_integer_valued_products() -
     b = rng.integers(-4, 5, (33, 33)).astype(np.float32)
     compared, held = 0, []
     for device in krn.devices():
-        names = [route.name for route in routes() if route.admits(device.target) and route.available()]
-        if len(names) < 2:
-            held.append(f"{device.target.arch} has {len(names)} installed route ({', '.join(names) or 'none'})")
-            continue
-        compared += 1
-        outs = []
-        for name in names:
-            with configure(backend=name):
-                outs.append(product[device](krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy())
-        for other in outs[1:]:
-            np.testing.assert_array_equal(other, outs[0], err_msg=f"{names} on {device.target.arch}")
+        with device:
+            names = [route.name for route in routes() if route.admits(device.target) and route.available()]
+            if len(names) < 2:
+                held.append(f"{device.target.arch} has {len(names)} installed route ({', '.join(names) or 'none'})")
+                continue
+            compared += 1
+            outs = []
+            for name in names:
+                with configure(backend=name):
+                    outs.append(product(krn.tensor(a, device=device), krn.tensor(b, device=device)).numpy())
+            for other in outs[1:]:
+                np.testing.assert_array_equal(other, outs[0], err_msg=f"{names} on {device.target.arch}")
     if not compared:
         pytest.skip(
             "no device listed here has two installed routes, so the route-to-route comparison is held: "

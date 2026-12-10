@@ -19,7 +19,7 @@ from collections.abc import Callable
 import numpy as np
 
 import krn
-from krn import Matrix, Vector, items, kernel
+from krn import Vector, items, kernel
 from krn import types as T
 from krn.errors import CaptureError
 
@@ -32,13 +32,13 @@ def row_total(row: Vector[T.f32]) -> T.f32:
 
 
 @kernel
-def sum_row_views(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
+def sum_row_views(x, out) -> None:
     for i in items(x.shape[0]):
         out[i] = row_total(x[i])
 
 
 @kernel
-def sum_row_by_index(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
+def sum_row_by_index(x, out) -> None:
     for i in items(x.shape[0]):
         total = 0.0
         for j in range(x.shape[1]):
@@ -47,7 +47,7 @@ def sum_row_by_index(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
 
 
 @kernel
-def slice_as_vector(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+def slice_as_vector(x, out) -> None:
     for i in items(x.shape[0] - 3):
         out[i] = row_total(x[i : i + 4])
 
@@ -69,25 +69,26 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = np.arange(12, dtype=np.float32).reshape(3, 4)
-    out = np.zeros(3, np.float32)
-    refused(
-        level,
-        "a row view passed to a vector parameter",
-        "pass x and the row index `i` to the helper instead",
-        lambda: sum_row_views[device](x, out),
-    )
-    assert not out.any(), "a refused kernel wrote its output"
-    sum_row_by_index[device](x, out)
-    np.testing.assert_array_equal(out, x.sum(axis=1))
-    log.info("%s passing x and the row index works: %s", level, out.tolist())
-    refused(
-        level,
-        "a slice passed as a vector",
-        "a view of `x[i:i + 4]` cannot be passed as a tensor yet",
-        lambda: slice_as_vector[device](np.zeros(8, np.float32), np.zeros(4, np.float32)),
-    )
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = np.arange(12, dtype=np.float32).reshape(3, 4)
+        out = np.zeros(3, np.float32)
+        refused(
+            level,
+            "a row view passed to a vector parameter",
+            "pass x and the row index `i` to the helper instead",
+            lambda: sum_row_views(x, out),
+        )
+        assert not out.any(), "a refused kernel wrote its output"
+        sum_row_by_index(x, out)
+        np.testing.assert_array_equal(out, x.sum(axis=1))
+        log.info("%s passing x and the row index works: %s", level, out.tolist())
+        refused(
+            level,
+            "a slice passed as a vector",
+            "a view of `x[i:i + 4]` cannot be passed as a tensor yet",
+            lambda: slice_as_vector(np.zeros(8, np.float32), np.zeros(4, np.float32)),
+        )
 
 
 if __name__ == "__main__":

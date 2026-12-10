@@ -14,7 +14,7 @@ SHIFTS = (0, 1, 3, 0, 3, 3, 0)
 
 @kernel
 def copy_into(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
 
 
@@ -37,5 +37,6 @@ def test_card_memory_at_an_address_off_16_bytes_launches_in_turn_with_memory_on_
     out = krn.empty(LENGTH, dtype=T.f32, device=device)
     whole = torch.from_numpy(host).to("cuda")
     for shift in SHIFTS:
-        copy_into[device](krn.asarray(whole[shift : shift + LENGTH], dtype=T.f32, device=device), out)
+        with device:
+            copy_into(krn.asarray(whole[shift : shift + LENGTH], dtype=T.f32, device=device), out)
         np.testing.assert_array_equal(out.numpy(), host[shift : shift + LENGTH], err_msg=f"a copy at shift {shift}")

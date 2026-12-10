@@ -5,13 +5,12 @@ from contextlib import suppress
 from dataclasses import fields, is_dataclass, replace
 from functools import cache
 from math import prod
-from typing import TYPE_CHECKING, get_origin
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.lib.array_utils import byte_bounds
 
 from .._internals.annotations import evaluated
-from .._internals.floats import float_if_exact
 from .._internals.layout import Lowering, PackedDescriptor, ViewDescriptor
 from ..compiler.capture import ConstValue
 from ..compiler.dtypes import (
@@ -55,8 +54,9 @@ from ..compiler.ir import StructType, TensorType
 from ..compiler.narrow import FORMATS
 from ..errors import TargetError, require_aligned
 from ..frontend.memory import Tensor
-from ..frontend.records import Const
+from ..frontend.records import folded, holds_settings
 from ..types.numbers.floating import name_of
+from ..types.numbers.scalar import Scalar
 from .api import HostArgument
 
 try:
@@ -66,8 +66,6 @@ except ImportError:
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
-
-    from ..types.numbers.scalar import Scalar
 
 type Argument = HostArgument
 type Value = int | float | np.ndarray | Mapping[str, Value]
@@ -125,6 +123,8 @@ CARD_NUMPY = NUMPY | (
 )
 CARD_DTYPES = {dtype: proto for proto, dtype in CARD_NUMPY.items() if proto.kind is not Kind.PACKED}
 INT64 = range(-(1 << 63), 1 << 63)
+# the weak kind of a Python number, a bool before the int it subclasses
+WEAK_NUMBERS: dict[type, Dtype] = {bool: PY_BOOL, np.bool_: PY_BOOL, int: PY_INT, float: PY_FLOAT}
 
 
 @cache
@@ -206,48 +206,35 @@ def _buffer_bytes(base: Buffer) -> int | None:
 
 
 @cache
-def _layout(struct: type[DataclassInstance]) -> tuple[tuple[str, bool], ...]:
-    """The fields of a `@struct` class with a flag for the `Const` ones."""
-    module = sys.modules[struct.__module__]
-    return tuple((field.name, get_origin(evaluated(field.type, module)) is Const) for field in fields(struct))
+def struct_fields(struct: type[DataclassInstance]) -> tuple[tuple[str, bool], ...]:
+    """The fields of a `@struct` class with a flag for the folded ones: every field of a struct of settings, and a
+    mode of any struct."""
+    module, settings = sys.modules[struct.__module__], holds_settings(struct)
+    return tuple((field.name, settings or folded(evaluated(field.type, module))) for field in fields(struct))
 
 
 def _int64[T](what: str, value: T) -> T:
-    """A `Const` int that the emitted int64 literal cannot hold is refused before capture. `what` names the refused
+    """A folded int that the emitted int64 literal cannot hold is refused before capture. `what` names the refused
     parameter or field."""
     if type(value) is int and value not in INT64:
         raise TypeError(f"{what} is int, and {value} does not fit a 64-bit integer")
     return value
 
 
-def _consts(argument: DataclassInstance) -> dict[str, ConstValue]:
+def consts_of(argument: DataclassInstance) -> dict[str, ConstValue]:
     owner = type(argument).__name__
     return {
-        name: _int64(f"`Const` field `{owner}.{name}`", getattr(argument, name))
-        for name, const in _layout(type(argument))
+        name: _int64(f"field `{owner}.{name}`", getattr(argument, name))
+        for name, const in struct_fields(type(argument))
         if const
     }
 
 
-def _fold(kernel: str, name: str, kind: type, value: Argument) -> int | float | type:
-    """A `Const` call value as the body folds it: a `Const[float]` folds to a float, refusing an int that a float cannot
-    hold exactly, and any other value must be of the declared kind (a bool is not an int here)."""
-    if kind is type:
-        if not is_sketch_type(value):
-            raise TypeError(f"{kernel}(): `{name}` takes a number type such as T.f32, got {value!r}")
-        return value
-    if not isinstance(value, int | float):
-        got = type(value).__name__
-        raise TypeError(f"{kernel}(): `Const` parameter `{name}` takes an int, float or bool, got {got}")
-    if kind is float and not isinstance(value, bool):
-        if (folded := float_if_exact(value)) is None:
-            raise TypeError(
-                f"{kernel}(): `Const` parameter `{name}` is float, and {value} is not exact as one; pass a float"
-            )
-        return folded
-    if kind is type(value):
-        return _int64(f"{kernel}(): `Const` parameter `{name}`", value)
-    raise TypeError(f"{kernel}(): `Const` parameter `{name}` is {kind.__name__}, but its value is {value!r}")
+def number_type(kernel: str, name: str, value: Argument) -> type:
+    """The number type a `type[X]` parameter takes, refused by name when its argument is no number type."""
+    if not is_sketch_type(value):
+        raise TypeError(f"{kernel}(): `{name}` takes a number type such as T.f32, got {value!r}")
+    return value
 
 
 def card_dtype(dtype: np.dtype, arch: str) -> Dtype:
@@ -312,7 +299,7 @@ def refuse_sub_byte(dtype: Dtype, arch: str, what: str) -> None:
         )
 
 
-def _dtypes(names: Sequence[str], args: Sequence[Argument], arch: str) -> dict[str, Dtype]:
+def dtypes_of(names: Sequence[str], args: Sequence[Argument], arch: str) -> dict[str, Dtype]:
     """Tensor element types by parameter path, including dataclass fields such as `a.values`."""
     found: dict[str, Dtype] = {}
     for name, argument in zip(names, args, strict=True):
@@ -321,26 +308,38 @@ def _dtypes(names: Sequence[str], args: Sequence[Argument], arch: str) -> dict[s
         elif isinstance(argument, Tensor):
             found[name] = from_sketch(argument.dtype)
         elif is_dataclass(argument) and not isinstance(argument, type):
-            layout = [field for field, const in _layout(type(argument)) if not const]
-            found.update(_dtypes([f"{name}.{field}" for field in layout], [getattr(argument, f) for f in layout], arch))
+            layout = [field for field, const in struct_fields(type(argument)) if not const]
+            found.update(
+                dtypes_of([f"{name}.{field}" for field in layout], [getattr(argument, f) for f in layout], arch)
+            )
     return found
 
 
-def _scalars(names: Sequence[str], args: Sequence[Argument]) -> dict[str, Dtype]:
-    """The kind of each top-level Python number argument: a bool, int or float is a weak number of that kind."""
-    found: dict[str, Dtype] = {}
-    for name, argument in zip(names, args, strict=True):
-        match argument:
-            case bool():
-                found[name] = PY_BOOL
-            case int():
-                found[name] = PY_INT
-            case float():
-                found[name] = PY_FLOAT
-    return found
+def scalars_of(names: Sequence[str], args: Sequence[Argument]) -> dict[str, Dtype]:
+    """The weak kind of each top-level Python number argument: a bool, an int or a float.
+
+    A NumPy bool is a bool and a NumPy float64 a float, as Python reads them."""
+    kinds = {name: _weak(argument) for name, argument in zip(names, args, strict=True)}
+    return {name: kind for name, kind in kinds.items() if kind is not None}
 
 
-def _ranks(names: Sequence[str], args: Sequence[Argument]) -> dict[str, int]:
+def numbers_of(names: Sequence[str], args: Sequence[Argument], arch: str) -> dict[str, Dtype]:
+    """The type of each top-level typed number argument, a krn scalar or a NumPy number.
+
+    A NumPy number that is also a Python number (a float64) is weak, so it is not here."""
+    typed = ((name, argument) for name, argument in zip(names, args, strict=True) if _weak(argument) is None)
+    return {
+        name: from_sketch(argument.dtype) if isinstance(argument, Scalar) else card_dtype(argument.dtype, arch)
+        for name, argument in typed
+        if isinstance(argument, Scalar | np.number)
+    }
+
+
+def _weak(argument: Argument) -> Dtype | None:
+    return next((kind for kind_of, kind in WEAK_NUMBERS.items() if isinstance(argument, kind_of)), None)
+
+
+def ranks_of(names: Sequence[str], args: Sequence[Argument]) -> dict[str, int]:
     """The rank of each top-level array argument, host or device."""
     return {
         name: argument.ndim if isinstance(argument, np.ndarray) else len(argument.shape)
@@ -349,8 +348,10 @@ def _ranks(names: Sequence[str], args: Sequence[Argument]) -> dict[str, int]:
     }
 
 
-def _structs(names: Sequence[str], args: Sequence[Argument]) -> dict[str, str]:
-    """The class of each struct argument by parameter name: the format a kernel written for a base class runs on."""
+def structs_of(names: Sequence[str], args: Sequence[Argument]) -> dict[str, str]:
+    """The class of each struct argument by parameter name.
+
+    It is the format a kernel written for a base class runs on."""
     pairs = zip(names, args, strict=True)
     return {name: type(arg).__name__ for name, arg in pairs if is_dataclass(arg) and not isinstance(arg, type)}
 
@@ -361,18 +362,18 @@ def module_classes[R](fn: Callable[..., R]) -> dict[str, type[BaseException]]:
     return {name: value for name, value in namespace if isinstance(value, type) and issubclass(value, BaseException)}
 
 
-def host_extent(argument: Argument, write: bool) -> Extent:
-    """The bytes a host array spans, for the alias check of a launch's arguments."""
+def host_bounds(argument: Argument) -> tuple[int, int]:
+    """The first byte a host array spans and the one past its end, for the alias check of a launch's arguments."""
     if not isinstance(argument, np.ndarray):
         raise TypeError(f"expected a host array, got {type(argument).__name__}")
-    low, high = byte_bounds(argument)
-    return Extent(low, high, write)
+    return byte_bounds(argument)
 
 
 def tensor_extents(
-    kernel: IrKernel, args: Sequence[Argument], extent: Callable[[Argument, bool], Extent] = host_extent
+    kernel: IrKernel, args: Sequence[Argument], bounds: Callable[[Argument], tuple[int, int]] = host_bounds
 ) -> list[tuple[str, Extent]]:
-    """Named extents, including nested structs; CUDA tensors expose a pointer and byte size."""
+    """Named extents, including nested structs, each written where the kernel writes its tensor; `bounds` places an
+    argument in the address space the alias check compares."""
     found: list[tuple[str, Extent]] = []
 
     def visit(path: tuple[str, ...], kind: TensorType | StructType, argument: Argument) -> None:
@@ -381,7 +382,7 @@ def tensor_extents(
                 if isinstance(child, TensorType | StructType):
                     visit((*path, name), child, getattr(argument, name))
         else:
-            found.append((".".join(path), extent(argument, path in kernel.written)))
+            found.append((".".join(path), Extent(*bounds(argument), write=path in kernel.written)))
 
     for (name, kind), argument in zip(kernel.abi, args, strict=True):
         if isinstance(kind, TensorType | StructType):

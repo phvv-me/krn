@@ -1,4 +1,6 @@
+operation = "Prefix scans"
 # KernelBench level 1, problem 89: the cumulative sum along dimension 1 of a float32 batch of 32768 rows, 32768 long.
+decade_axes = ["batch", "length"]
 title = "Cumulative sum along a row"
 kernelbench_level = 1
 kernelbench_id = 89
@@ -172,7 +174,7 @@ adapted = "written for this version: one threadgroup of 256 threads per row in 1
 strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
 
 [unsupported]
-taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
 
 [provenance.torch_compile]
 source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
@@ -211,4 +213,6 @@ length = [256, 4096, 65536, 1048576]
 # once for every one of them.
 [types]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "krn_library", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
+languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune", "helion", "helion_autotune"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

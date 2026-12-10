@@ -28,6 +28,8 @@ def conv1d_kernel(x: torch.Tensor, w: torch.Tensor, taps: hl.constexpr) -> torch
 
 
 def conv1d(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    if x.shape[0] < w.shape[0]:
+        return x[:0]
     return conv1d_kernel(x, w, w.numel())
 
 

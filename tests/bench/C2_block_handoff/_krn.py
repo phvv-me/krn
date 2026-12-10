@@ -6,21 +6,21 @@ The planted variant without the first barrier is refused at capture on every dev
 to add; tests/integration/test_planted_barrier_scan.py asserts that refusal.
 """
 
-import numpy as np
 from kbench import setup
 
 import krn
-from krn import Blocks, Vector, block, grid, kernel, shared_array, thread
+from krn import Blocks, Vector, block, grid, kernel, math, shared_array, thread
 from krn import types as T
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 THREADS = 256
 
 
 @kernel
-def scan_block(x: Vector[T.i32], out: Vector[T.i32]) -> None:
+def scan_block[E: T.fp](x: Vector[E], out: Vector[T.i32]) -> None:
     s = shared_array(T.i32, 256)
     t = thread.index().x
-    s[t] = x[grid.thread_rank()]
+    s[t] = math.floor(x[grid.thread_rank()].to(T.f32)).to(T.i32)
     block.sync()
     for step in range(8):
         offset = 1 << step
@@ -36,8 +36,7 @@ def scan_block(x: Vector[T.i32], out: Vector[T.i32]) -> None:
 
 @setup
 def check(data, bench, device):
-    (values,) = data.inputs
-    x = krn.tensor(np.floor(values).astype(np.int32).reshape(-1), device=device)
-    out = krn.empty(values.size, dtype=T.i32, device=device)
-    bench(scan_block[device])(x, out, launch=Blocks(values.shape[0], threads=THREADS))
-    data.check(out.numpy().astype(np.float64))
+    (x,), unpack = place_inputs(data, device)
+    out = krn.empty(x.shape[0] * x.shape[1], dtype=T.i32, device=device)
+    measure(bench, unpack, scan_block, x.reshape(-1), out, launch=Blocks(x.shape[0], threads=THREADS))
+    data.check(out.numpy())

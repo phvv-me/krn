@@ -24,7 +24,8 @@ def test_the_cases_tie_on_every_nvidia_device_listed(case: str) -> None:
 
 def test_the_integer_tile_product_runs_in_int32_on_every_device() -> None:
     for device in krn.devices():
-        for n in (1, 17, 33):
-            operand = krn.tensor(np.ones((n, n), np.int32), device=device)
-            out = integer_product[device](operand, operand).numpy()
-            np.testing.assert_array_equal(out, np.full((n, n), n, np.int32), err_msg=f"{n} on {device}")
+        with device:
+            for n in (1, 17, 33):
+                operand = krn.tensor(np.ones((n, n), np.int32), device=device)
+                out = integer_product(operand, operand).numpy()
+                np.testing.assert_array_equal(out, np.full((n, n), n, np.int32), err_msg=f"{n} on {device}")

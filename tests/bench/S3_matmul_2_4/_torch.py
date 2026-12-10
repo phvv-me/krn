@@ -1,14 +1,13 @@
-"""KernelBench-style 2:4 structured sparse product in eager PyTorch: the pruned A is compressed once by
-`torch.sparse.to_sparse_semi_structured` (cuSPARSELt), before the timed call, and the timed call is `torch.mm` of the
-compressed A with the dense B, in float16. The dense matmul of the same pruned matrix checks the compressed product
-before it is timed, and the oracle is the common float64 reference.
-"""
+"""PyTorch times the sparse product after cuSPARSELt compression. The independent oracle checks the logical output
+of the padded FP16 or BF16 multiplication."""
 
-import numpy as np
 import torch
 from kbench import setup
 from kbench.plugin import NamedRefusal
+from kbench.tensors import hold, to_numpy
 from torch.sparse import to_sparse_semi_structured
+
+from tests.bench.S3_matmul_2_4.common import pad_tiles
 
 
 def prune_2_4(a: torch.Tensor) -> torch.Tensor:
@@ -24,8 +23,12 @@ def prune_2_4(a: torch.Tensor) -> torch.Tensor:
 def check(data, bench):
     if not torch.cuda.is_available():
         raise NamedRefusal("unsupported: cuSPARSELt through torch needs a CUDA device here")
-    a, b = (torch.as_tensor(array.astype(np.float16), device="cuda") for array in data.inputs)
-    pruned = prune_2_4(a)
-    compressed = to_sparse_semi_structured(pruned)
-    torch.testing.assert_close(torch.mm(compressed, b), torch.mm(pruned, b), rtol=1e-2, atol=1e-2)
-    data.check(bench(torch.mm)(compressed, b).cpu().numpy())
+    a, b = data.inputs
+    if a.dtype.name not in ("float16", "bfloat16"):
+        raise NamedRefusal(f"cuSPARSELt 2:4 requires FP16 or BF16 operands for this comparison, received {a.dtype}")
+    # A 64-wide envelope also fits PyTorch's CUTLASS sparse backend.
+    left, right = pad_tiles(a, b, 64, 64, 8)
+    x, y = (hold(operand, "cuda") for operand in (left, right))
+    compressed = to_sparse_semi_structured(prune_2_4(x))
+    out = bench(torch.mm)(compressed, y)
+    data.check(to_numpy(out)[: a.shape[0], : b.shape[1]])

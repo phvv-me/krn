@@ -60,13 +60,14 @@ from ..regions import Function, Inline, Kernel, Region
 from ..types import FactType, Level, PtrType, VecType, element
 from ..values import Value
 from .access import Access, stored
+from .constants import ELEMENT_PREFIXES
 from .failure import LaneFailure, is_element_raise, trip_count
 from .function import SsaFunction
 from .liveness import barriers_in, crossing
 from .llvm import Types
 from .module import IlModule
 from .operand import Operand, build, element_of, lanes
-from .scalars import ELEMENT_PREFIXES, LegalScalars
+from .scalars import LegalScalars
 from .spellings import SPELLINGS
 
 REGISTERS = {
@@ -370,13 +371,15 @@ class Printer:
         count = self._width(result)
 
         def load() -> str:
+            if ptr.dtype.sub_byte:
+                return self.access.load_packed(ptr.space or 0, ptr.dtype, ptr.text, self._i64(op.index, op.span))
             pointer = self._address(ptr, op.index, ptr.dtype, count, op.span)
             return self.access.load(pointer, ptr.dtype, count, self._alignment(op), op.span)
 
         if self.failure is None:
             self.bind(result, load())
             return
-        zero = "zeroinitializer" if count > 1 else Literal.of(0, ptr.dtype, op.span)
+        zero = "zeroinitializer" if count > 1 else Literal.of(0, ptr.dtype.widened, op.span)
         self.bind(result, self.failure.value_unless_failed(self.types.of(result.type), zero, load))
 
     def _store(self, op: Store) -> None:
@@ -584,12 +587,15 @@ class Printer:
         if op.results:
             self.bind(op.results[0], text)
 
-    def _step(self, op: For) -> int:
-        """The step of a loop, a constant: its sign is what the exit test reads."""
+    def _increasing(self, op: For) -> bool:
+        """A distributed stride has the sign of its source step because every launch dimension is positive."""
         step = self.constants.get(op.step)
-        if not isinstance(step, int) or step == 0:
-            raise Refusal("for", "a loop whose step is not a nonzero constant has no printed exit test", op.span)
-        return step
+        if isinstance(step, int) and step != 0:
+            return step > 0
+        positive = dict(op.attrs).get("step_positive")
+        if step is None and isinstance(positive, bool):
+            return positive
+        raise Refusal("for", "the sign of the nonzero loop step must be known", op.span)
 
     def _for(self, op: For) -> None:
         if op.level.distributed:
@@ -598,7 +604,7 @@ class Printer:
                 "a distributed loop is lowered to index values before the legal stage, and this one was not",
                 op.span,
             )
-        f, step = self.f, self._step(op)
+        f, increasing = self.f, self._increasing(op)
         index, *carried = op.body.args
         suspends = self._suspends(op)
         start = self._i64(op.start, op.span)
@@ -617,13 +623,14 @@ class Printer:
         current = f.load(slot) if counter is None else counter.name
         dtype = element(index.type)
         bound = stop if stop is not None else self._i64(op.stop, op.span)
-        test = f.compute(f"icmp {LOOP_COMPARE[dtype.kind, step > 0]} {COUNTER_TYPE} {current}, {bound}")
+        test = f.compute(f"icmp {LOOP_COMPARE[dtype.kind, increasing]} {COUNTER_TYPE} {current}, {bound}")
         f.emit(f"br i1 {test}, label %{inside}, label %{end}")
         f.open(inside)
         self.bind(index, self.scalars.truncate(I64, I64 if dtype == PY_INT else dtype, current, op.span))
         for argument, phi in zip(carried, phis, strict=True):
             self.bind(argument, phi.name)
-        yielded = self._trip(op, current, start, step, lambda: self._carried(self.region(op.body), len(phis)))
+        yielded = self._trip(op, current, start, lambda: self._carried(self.region(op.body), len(phis)))
+        step = self._i64(op.step, op.span)
         if counter is None:
             f.store(slot, f.compute(f"add {COUNTER_TYPE} {f.load(slot)}, {step}"))
         else:
@@ -635,15 +642,14 @@ class Printer:
         for result, phi in zip(op.results, phis, strict=True):
             self.bind(result, phi.name)
 
-    def _trip(
-        self, op: For, current: str, start: str, step: int, body: Callable[[], tuple[str, ...]]
-    ) -> tuple[str, ...]:
+    def _trip(self, op: For, current: str, start: str, body: Callable[[], tuple[str, ...]]) -> tuple[str, ...]:
         """Prints the body of one trip of `op`."""
         frame = None if self.failure is None else self.failure.frames.get(trip_count(op, self.constants) or 0)
         if self.failure is None or frame is None or op.level is not Level.ELEMENTS:
             return body()
         register = current
-        if start != "0" or step != 1:
+        step = self._i64(op.step, op.span)
+        if start != "0" or step != "1":
             register = self.f.compute(
                 f"sdiv {COUNTER_TYPE} {self.f.compute(f'sub {COUNTER_TYPE} {current}, {start}')}, {step}"
             )

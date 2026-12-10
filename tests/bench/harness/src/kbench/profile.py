@@ -3,6 +3,8 @@ window belongs to the host. On NVIDIA it is CUPTI through mainboard, which recor
 language launched it. A host whose device times a call through a window of its own reports that window's busy time and
 names no kernel. Every other host says why it has no window, and no row is filled with a guess."""
 
+import hashlib
+import re
 from abc import ABC, abstractmethod
 from dataclasses import replace
 from importlib.util import find_spec
@@ -24,6 +26,13 @@ MISSING_MAINBOARD = "mainboard is not installed, so there is no CUPTI window"
 MISSING_CUPTI = "cupti-python is not installed in this environment, so there is no CUPTI window"
 NO_ACTIVITY = "no device activity captured: absent evidence, not proof that nothing ran"
 BUSY_ONLY = "the window names no kernels: busy time only"
+
+
+def artifact_path(receipt: Path, nodeid: str) -> Path:
+    """Give each parametrized pytest item its own portable filename beside its receipt."""
+    label = re.sub(r"[^a-zA-Z0-9_.-]+", "-", nodeid).strip("-")[:120]
+    suffix = hashlib.sha256(nodeid.encode()).hexdigest()[:16]
+    return receipt.with_suffix(".profiles") / f"{label}-{suffix}.json"
 
 
 class ProfileUnavailable(RuntimeError):
@@ -124,6 +133,7 @@ class ProfileFields:
 
     profile_achieved_gb_s: float | None = None
     profile_achieved_tflop_s: float | None = None
+    profile_artifact: str | None = None
     profile_bound: str | None = None
     profile_gap: float | None = None
     profile_gpu_ms: float | None = None

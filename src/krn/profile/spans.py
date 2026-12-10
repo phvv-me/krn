@@ -69,7 +69,7 @@ class Span:
     def _decorate_async[**P, R](func: Callable[P, Awaitable[R]], label: str) -> Callable[P, Coroutine[None, None, R]]:
 
         @functools.wraps(func)
-        async def inner(*args: P.args, **kwargs: P.kwargs) -> R:
+        async def ainner(*args: P.args, **kwargs: P.kwargs) -> R:
             session = _active
             if session is None:
                 return await func(*args, **kwargs)
@@ -80,7 +80,7 @@ class Span:
             finally:
                 session.exit(key, wall_ns=time.perf_counter_ns() - start_ns)
 
-        return inner
+        return ainner
 
     @staticmethod
     def _decorate_async_generator[**P, Y](
@@ -89,7 +89,7 @@ class Span:
         """Plain async-for delegation, not forwarding `asend`/`athrow`, as CPython's fix does."""
 
         @functools.wraps(func)
-        async def inner(*args: P.args, **kwargs: P.kwargs) -> AsyncIterator[Y]:
+        async def ainner(*args: P.args, **kwargs: P.kwargs) -> AsyncIterator[Y]:
             session = _active
             if session is None:
                 async for item in func(*args, **kwargs):
@@ -103,7 +103,7 @@ class Span:
             finally:
                 session.exit(key, wall_ns=time.perf_counter_ns() - start_ns)
 
-        return inner
+        return ainner
 
     @staticmethod
     def _decorate_generator[**P, Y](func: Callable[P, Iterator[Y]], label: str) -> Callable[P, Iterator[Y]]:

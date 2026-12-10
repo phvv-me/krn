@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from tests.bench.common.py.same_size_inputs import prepare as prepare
+
 
 def reference(x: np.ndarray) -> np.ndarray:
     """The prefix sum of each row in float64, so the oracle is the true prefix up to the input's float32 rounding."""

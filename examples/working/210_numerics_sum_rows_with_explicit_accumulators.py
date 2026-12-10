@@ -29,7 +29,7 @@ SEED = 0
 # The type of a reduction keeps only its rank, which a store does not accept, so each kernel adds the result to a zero
 # tile of the output's type before storing it. 0 + s is s, except that -0.0 becomes +0.0; no row here sums to -0.0.
 @kernel
-def row_sum(x: T.mf32, out: T.mf32) -> None:
+def row_sum(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -37,7 +37,7 @@ def row_sum(x: T.mf32, out: T.mf32) -> None:
 
 
 @kernel
-def row_mean(x: T.mf32, out: T.mf32) -> None:
+def row_mean(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].mean(axis=1, keepdims=True)
@@ -45,7 +45,7 @@ def row_mean(x: T.mf32, out: T.mf32) -> None:
 
 
 @kernel
-def row_sum_f16(x: T.mf16, out: T.mf16) -> None:
+def row_sum_f16(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f16, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, D=T.f16)
@@ -53,7 +53,7 @@ def row_sum_f16(x: T.mf16, out: T.mf16) -> None:
 
 
 @kernel
-def row_sum_f32_wide(x: T.mf32, out: T.mf64) -> None:
+def row_sum_f32_wide(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f64, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, Acc=T.f64, D=T.f64)
@@ -61,7 +61,7 @@ def row_sum_f32_wide(x: T.mf32, out: T.mf64) -> None:
 
 
 @kernel
-def row_sum_f32_explicit(x: T.mf32, out: T.mf32) -> None:
+def row_sum_f32_explicit(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, Acc=T.f32, D=T.f32)
@@ -69,7 +69,7 @@ def row_sum_f32_explicit(x: T.mf32, out: T.mf32) -> None:
 
 
 @kernel
-def row_sum_u8(x: T.mu8, out: T.mu32) -> None:
+def row_sum_u8(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.u32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, Acc=T.u32, D=T.u32)
@@ -82,31 +82,31 @@ def main() -> None:
 
     rows = np.array([[1, 2, 3], [4, 5, 6]], np.float32)
     total, mean = np.zeros((2, 1), np.float32), np.zeros((2, 1), np.float32)
-    row_sum[device](rows, total)
-    row_mean[device](rows, mean)
+    row_sum(rows, total)
+    row_mean(rows, mean)
     np.testing.assert_array_equal(total.ravel(), [6, 15])
     np.testing.assert_array_equal(mean.ravel(), [2, 5])
     log.info("%s rows=[[1,2,3],[4,5,6]]: sum=%s mean=%s", level, total.ravel().tolist(), mean.ravel().tolist())
 
     half = np.array([[2048, 1, -2048]], np.float16)
     kept = np.zeros((1, 1), np.float16)
-    row_sum_f16[device](half, kept)
+    row_sum_f16(half, kept)
     np.testing.assert_array_equal(kept.ravel(), [1.0])
     log.info("%s f16 row [2048, 1, -2048], default f32 accumulator: sum=%s", level, kept.ravel().tolist())
 
     pair = np.array([[2.0**24, 1.0]], np.float32)
     rounded = np.zeros((1, 1), np.float32)
-    row_sum[device](pair, rounded)
+    row_sum(pair, rounded)
     np.testing.assert_array_equal(rounded.ravel(), [2.0**24])
     log.info("%s f32 row [2**24, 1], default Acc=f32: sum=%s", level, rounded.ravel().tolist())
     if device.target.has(Feature.FLOAT64):
         wide = np.zeros((1, 1), np.float64)
-        row_sum_f32_wide[device](pair, wide)
+        row_sum_f32_wide(pair, wide)
         np.testing.assert_array_equal(wide.ravel(), [2.0**24 + 1])
         log.info("%s f32 row [2**24, 1], Acc=f64, D=f64: sum=%s", level, wide.ravel().tolist())
     else:
         narrow = np.zeros((1, 1), np.float32)
-        row_sum_f32_explicit[device](pair, narrow)
+        row_sum_f32_explicit(pair, narrow)
         np.testing.assert_array_equal(narrow.ravel(), [2.0**24])
         log.info(
             "%s f32 row [2**24, 1], Acc=f32, D=f32 (no f64 on this target): sum=%s", level, narrow.ravel().tolist()
@@ -114,15 +114,15 @@ def main() -> None:
 
     bytes_ = np.array([[200, 100, 0]], np.uint8)
     widened = np.zeros((1, 1), np.uint32)
-    row_sum_u8[device](bytes_, widened)
+    row_sum_u8(bytes_, widened)
     np.testing.assert_array_equal(widened.ravel(), [300])
     log.info("%s u8 row [200, 100, 0], Acc=u32: sum=%s, a u8 result cannot hold it", level, widened.ravel().tolist())
 
     rng = np.random.default_rng(SEED)
     values = rng.standard_normal((300, 11), dtype=np.float32)
     total, mean = np.zeros((300, 1), np.float32), np.zeros((300, 1), np.float32)
-    row_sum[device](values, total)
-    row_mean[device](values, mean)
+    row_sum(values, total)
+    row_mean(values, mean)
     exact = values.astype(np.float64)
     width = values.shape[1]
     sum_error = np.abs(total.ravel() - exact.sum(axis=1))

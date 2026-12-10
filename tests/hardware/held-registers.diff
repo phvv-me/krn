@@ -1,0 +1,50 @@
+--- a/src/krn/_internals/il/passes/tiles.py
++++ b/src/krn/_internals/il/passes/tiles.py
+@@ -16,7 +16,7 @@
+ from ..context import Context, Facts, Pass, Refusal
+ from ..ops import Axis, BarrierScope, CollectiveScope, CombineOp, IndexKind, Op
+ from ..regions import Decision, Kernel, Region, defs, kernel_ops, uses, walk
+-from ..size import MAX_REGISTERS, SizeClass
++from ..size import HELD_REGISTERS, MAX_REGISTERS, SizeClass
+ from ..types import INDEX, Level, PtrType, Space, TileLayout, TileType, Type, element
+ from ..values import ConstValue, Provenance, Value
+ from ..verify import divergent_values
+@@ -727,11 +727,12 @@
+         fence, order = False, ()
+         if isinstance(op, ops.TileLoad):
+             safe, fence = self._load_safe(site, roots, in_place)
+-            # a load marked `ahead`, or one that several loops read, that fits a thread's registers is issued where it
+-            # is written, not at each reader: a line's two folds then read it once (a layer norm's took two reads)
+-            ahead = (dict(op.attrs).get("ahead", False) or len(roots) > 1) and (
+-                in_place and self.dist(value).registers <= MAX_REGISTERS
+-            )
++            # a load marked `ahead` that fits a thread's registers, or one that several loops read and that fits what
++            # such a tile may hold, is issued where it is written, not at each reader: a line's two folds then read it
++            # once (a layer norm's took two reads)
++            registers = self.dist(value).registers
++            marked = dict(op.attrs).get("ahead", False) and registers <= MAX_REGISTERS
++            ahead = in_place and (marked or (len(roots) > 1 and registers <= HELD_REGISTERS))
+             order = self.transposed(op, roots, in_place=in_place) if not gather else ()
+             if safe and not gather and not ahead and not order:
+                 return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
+@@ -765,7 +766,7 @@
+ 
+     def recomputes(self, site: Site, value: Value, in_place: bool) -> bool:
+         """Whether `value`, which several loops read, is computed again in each, not kept."""
+-        if in_place and self.dist(value).registers <= MAX_REGISTERS:
++        if in_place and self.dist(value).registers <= HELD_REGISTERS:
+             return False
+         return isinstance(site.op, ELEMENTWISE) and self.cost(value) <= RECOMPUTE_OPS
+ 
+--- a/src/krn/_internals/il/size.py
++++ b/src/krn/_internals/il/size.py
+@@ -3,6 +3,9 @@
+ SERIAL_ELEMENTS = 8
+ LANE_ELEMENTS = 8
+ MAX_REGISTERS = 32
++# The values a thread keeps in registers of a tile that several loops read: a line of 20 or 32 held across a log
++# softmax's folds took a kernel from 32 to 72 registers, one block of 512 threads a multiprocessor, on GH200.
++HELD_REGISTERS = 16
+ PER_THREAD = 4
+ 
+ 

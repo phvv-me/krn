@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Tensor, Vector, empty_like, fp, items, kernel, math
 from ._scalars import _scalars
 from ._spheroidal_broadcast import _broadcast
@@ -11,7 +12,7 @@ CV_LIMITS: dict[type, tuple[int, int, float]] = {np.float64: (30, 10, 30.0), np.
 @kernel
 def _cv_nodes[F: fp](c: Vector[F], k0: F, index: F, m: F, s: F, invalid: F, c_max: F):
     value_out = empty_like(c)
-    for i in items(c.shape[0]):
+    for i in items(c):
         c2 = c[i] * c[i]
         lam = _characteristic_value(c2, k0, index, m, s)
         outside = c[i] * 0.0 / (c[i] * 0.0)
@@ -21,10 +22,9 @@ def _cv_nodes[F: fp](c: Vector[F], k0: F, index: F, m: F, s: F, invalid: F, c_ma
 
 
 def _characteristic(m: int, n: int, c, s: float, dtype: type, device) -> Tensor:
-    n_max, m_max, c_max = CV_LIMITS[dtype]
-    (c_v,) = _broadcast(c, dtype=dtype)
-    k0, index, m_f, s_f, _, _, invalid = _scalars(m, n, s, dtype, n_max, m_max)
-    c_limit = dtype(c_max)
-    if device is None:
+    with device or Device.current():
+        n_max, m_max, c_max = CV_LIMITS[dtype]
+        (c_v,) = _broadcast(c, dtype=dtype)
+        k0, index, m_f, s_f, _, _, invalid = _scalars(m, n, s, dtype, n_max, m_max)
+        c_limit = dtype(c_max)
         return _cv_nodes(c_v, k0, index, m_f, s_f, invalid, c_limit)
-    return _cv_nodes[device](c_v, k0, index, m_f, s_f, invalid, c_limit)

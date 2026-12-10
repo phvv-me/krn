@@ -26,8 +26,8 @@ log = logging.getLogger("131_language_return_only_as_the_last_statement")
 
 
 @kernel
-def mid_body_return(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def mid_body_return(x, out) -> None:
+    for i in items(x):
         if x[i] < 0.0:
             return
         out[i] = x[i]
@@ -40,8 +40,8 @@ def clamp_two_returns(v: T.f32) -> T.f32:
 
 
 @kernel
-def uses_clamp_two_returns(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def uses_clamp_two_returns(x, out) -> None:
+    for i in items(x):
         out[i] = clamp_two_returns(x[i])
 
 
@@ -53,15 +53,15 @@ def clamp_return_in_loop(v: T.f32) -> T.f32:
 
 
 @kernel
-def uses_clamp_return_in_loop(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+def uses_clamp_return_in_loop(x, out) -> None:
+    for i in items(x):
         out[i] = clamp_return_in_loop(x[i])
 
 
 @kernel
-def doubled(x: Vector[T.f32]) -> Vector[T.f32]:
+def doubled(x) -> Vector[T.f32]:
     y = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = x[i] * 2.0
     return y
 
@@ -83,27 +83,28 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    x = krn.tensor(np.array([1.0, -2.0], np.float32), device=device)
-    refused(
-        level,
-        "a return inside a loop of an entry kernel",
-        "`return` must be the last statement",
-        lambda: mid_body_return[device](x, krn.zeros(2, dtype=T.f32, device=device)),
-    )
-    refused(
-        level,
-        "a helper with a return in a loop",
-        "`return` must be the last statement",
-        lambda: uses_clamp_return_in_loop[device](x, krn.zeros(2, dtype=T.f32, device=device)),
-    )
-    clamped = krn.zeros(2, dtype=T.f32, device=device)
-    uses_clamp_two_returns[device](x, clamped)
-    np.testing.assert_array_equal(clamped.numpy(), np.array([1.0, 0.0], np.float32))
-    log.info("%s a helper with returns in both arms gives %s", level, clamped.numpy().tolist())
-    result = doubled[device](krn.tensor(np.array([0.5, 1.0, 2.0], np.float32), device=device)).numpy()
-    np.testing.assert_array_equal(result, np.array([1.0, 2.0, 4.0], np.float32))
-    log.info("%s a trailing return of a new array gives %s", level, result.tolist())
+    with device:
+        level = f"[device {device.target.arch}]"
+        x = krn.tensor(np.array([1.0, -2.0], np.float32))
+        refused(
+            level,
+            "a return inside a loop of an entry kernel",
+            "`return` must be the last statement",
+            lambda: mid_body_return(x, krn.zeros(2, dtype=T.f32, device=device)),
+        )
+        refused(
+            level,
+            "a helper with a return in a loop",
+            "`return` must be the last statement",
+            lambda: uses_clamp_return_in_loop(x, krn.zeros(2, dtype=T.f32, device=device)),
+        )
+        clamped = krn.zeros(2, dtype=T.f32)
+        uses_clamp_two_returns(x, clamped)
+        np.testing.assert_array_equal(clamped.numpy(), np.array([1.0, 0.0], np.float32))
+        log.info("%s a helper with returns in both arms gives %s", level, clamped.numpy().tolist())
+        result = doubled(krn.tensor(np.array([0.5, 1.0, 2.0], np.float32))).numpy()
+        np.testing.assert_array_equal(result, np.array([1.0, 2.0, 4.0], np.float32))
+        log.info("%s a trailing return of a new array gives %s", level, result.tolist())
 
 
 if __name__ == "__main__":

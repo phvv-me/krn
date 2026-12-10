@@ -1,7 +1,11 @@
+operation = "Floating-point behavior"
+native_only = true
+fixed_size = "small"
 # Correctness folder N2 (directed arithmetic): float32 add and multiply of 65536 pairs, each rounded toward minus infinity,
 # plus infinity and toward zero, against exact rationals (common.py). The first pair elements are edge values (sum and
 # product exact, a zero product, opposite signs), then seeded uniform draws in [-4, 4], where products are normal float32.
 # NumPy has no directed rounding, so this folder has no NumPy version: the Fraction reference is the only oracle.
+decade_axes = ["pairs"]
 title = "Directed float32 add and multiply of every pair, toward minus infinity, plus infinity and zero, against exact rationals"
 topics = ["directed rounding", "add", "multiply", "exact rationals"]
 seed = 20261113

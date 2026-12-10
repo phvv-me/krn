@@ -45,7 +45,7 @@ def main() -> None:
     a[0, 1] = np.inf  # a block that holds an infinity keeps it in the range
     a[5, 6] = -np.inf
     got, want = np.zeros((4, 4), np.float32), np.zeros((4, 4), np.float32)
-    check[device](a, got, want, launch=Tiles(a.shape, (4, 4)))
+    check(a, got, want, launch=Tiles(a.shape, (4, 4)))
     blocks = a.reshape(4, 2, 4, 2)
     np.testing.assert_array_equal(got, want)
     np.testing.assert_array_equal(got, blocks.max(axis=(1, 3)) - blocks.min(axis=(1, 3)))

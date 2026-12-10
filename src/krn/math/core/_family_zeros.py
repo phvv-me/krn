@@ -7,7 +7,7 @@ from .launch_rule import launch_rule
 @kernel
 def _bessel_zeros_nodes[F: fp](index: Vector[F], order: F, family: F, tol: F):
     z_out = empty_like(index)
-    for i in items(index.shape[0]):
+    for i in items(index):
         z_out[i] = _bessel_zero(index[i] + 1.0, order, family, tol)
     return z_out
 

@@ -40,7 +40,7 @@ def probe(out: Vector[T.u32]) -> None:
 
 @kernel
 def apple_family(out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         match target:
             case targets.Apple():
                 out[i] = target.family
@@ -50,7 +50,7 @@ def apple_family(out: Vector[T.u32]) -> None:
 
 @kernel
 def nv_sm(out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         match target:
             case targets.NV():
                 out[i] = target.sm
@@ -60,21 +60,21 @@ def nv_sm(out: Vector[T.u32]) -> None:
 
 @kernel
 def read_arch(out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         if target.arch == "apple_m4":
             out[i] = 1
 
 
 @kernel
 def compare_to_number(out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         if target.matrix_unit == 3:
             out[i] = 1
 
 
 @kernel
 def store_one(out: Vector[T.u32]) -> None:
-    for i in items(out.shape[0]):
+    for i in items(out):
         out[i] = 1
 
 
@@ -92,61 +92,67 @@ def probe_kernel(tmp_path: Path, expression: str):
 
 def test_the_family_facts_reach_the_kernel_on_every_device() -> None:
     for device in krn.devices():
-        arch = device.target.arch
-        out = np.zeros(4, np.uint32)
-        if isinstance(device.target, targets.Apple):
-            apple_family[device](out)
-            np.testing.assert_array_equal(out, [APPLE_FAMILY[arch]] * 4, err_msg=arch)
-        elif isinstance(device.target, targets.NV):
-            nv_sm[device](out)
-            np.testing.assert_array_equal(out, [NV_SM[arch]] * 4, err_msg=arch)
-        else:
-            apple_family[device](out)
-            np.testing.assert_array_equal(out, [0] * 4, err_msg=arch)
+        with device:
+            arch = device.target.arch
+            out = np.zeros(4, np.uint32)
+            if isinstance(device.target, targets.Apple):
+                apple_family(out)
+                np.testing.assert_array_equal(out, [APPLE_FAMILY[arch]] * 4, err_msg=arch)
+            elif isinstance(device.target, targets.NV):
+                nv_sm(out)
+                np.testing.assert_array_equal(out, [NV_SM[arch]] * 4, err_msg=arch)
+            else:
+                apple_family(out)
+                np.testing.assert_array_equal(out, [0] * 4, err_msg=arch)
 
 
 def test_the_sm_fact_outside_an_nvidia_arm_is_refused_by_name_on_every_device(tmp_path: Path) -> None:
     probe = probe_kernel(tmp_path, "target.sm")
     for device in krn.devices():
-        if isinstance(device.target, targets.NV):
-            continue
-        arch = device.target.arch
-        message = re.escape(f"`target.sm` is not a fact of {arch}: `sm` belongs to NV targets only")
-        with pytest.raises(CaptureError, match=message):
-            probe[device](np.zeros(4, np.uint32))
+        with device:
+            if isinstance(device.target, targets.NV):
+                continue
+            arch = device.target.arch
+            message = re.escape(f"`target.sm` is not a fact of {arch}: `sm` belongs to NV targets only")
+            with pytest.raises(CaptureError, match=message):
+                probe(np.zeros(4, np.uint32))
 
 
 def test_a_class_variable_is_refused_as_a_kernel_fact_on_every_device(tmp_path: Path) -> None:
     probe = probe_kernel(tmp_path, "target._printed_matrix_unit")
     for device in krn.devices():
-        arch = device.target.arch
-        message = re.escape(f"`target._printed_matrix_unit` is not a fact a kernel reads on {arch}")
-        with pytest.raises(CaptureError, match=message):
-            probe[device](np.zeros(4, np.uint32))
+        with device:
+            arch = device.target.arch
+            message = re.escape(f"`target._printed_matrix_unit` is not a fact a kernel reads on {arch}")
+            with pytest.raises(CaptureError, match=message):
+                probe(np.zeros(4, np.uint32))
 
 
 def test_an_unknown_fact_is_refused_by_name_on_every_device(tmp_path: Path) -> None:
     probe = probe_kernel(tmp_path, "target.no_such_fact")
     for device in krn.devices():
-        arch = device.target.arch
-        with pytest.raises(CaptureError, match=re.escape(f"target {arch} has no fact `no_such_fact`")):
-            probe[device](np.zeros(4, np.uint32))
+        with device:
+            arch = device.target.arch
+            with pytest.raises(CaptureError, match=re.escape(f"target {arch} has no fact `no_such_fact`")):
+                probe(np.zeros(4, np.uint32))
 
 
 def test_a_fact_that_is_text_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        arch = device.target.arch
-        message = re.escape(f"`target.arch` is not a number, flag or enum member on {arch}")
-        with pytest.raises(CaptureError, match=message):
-            read_arch[device](np.zeros(4, np.uint32))
+        with device:
+            arch = device.target.arch
+            message = re.escape(f"`target.arch` is not a number, flag or enum member on {arch}")
+            with pytest.raises(CaptureError, match=message):
+                read_arch(np.zeros(4, np.uint32))
 
 
 def test_an_enum_fact_compared_with_a_number_is_refused_by_name_on_every_device() -> None:
     for device in krn.devices():
-        arch = device.target.arch
-        message = re.escape(f"compares a MatrixUnit member with a value that is not one, on {arch}")
-        with pytest.raises(CaptureError, match=message):
-            compare_to_number[device](np.zeros(4, np.uint32))
+        with device:
+            arch = device.target.arch
+            message = re.escape(f"compares a MatrixUnit member with a value that is not one, on {arch}")
+            with pytest.raises(CaptureError, match=message):
+                compare_to_number(np.zeros(4, np.uint32))
 
 
 def test_equal_text_on_two_arches_keys_the_lowered_kernel_differently() -> None:

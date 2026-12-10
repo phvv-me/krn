@@ -767,8 +767,13 @@ class _Lowering(Rewriter):
         takes none: more than one product, operands that are not made of whole tiles of device memory placed by plain
         arithmetic of the counter, or stages that do not fit the block's shared memory. A target with no asynchronous
         copy takes the ring of registers."""
-        asked, step = int(dict(op.attrs).get("stages", 0)), self._constants.get(op.step)
+        attrs = dict(op.attrs)
+        asked, step = int(attrs.get("stages", 0)), self._constants.get(op.step)
         if asked < 2:
+            if attrs.get("pipelined"):
+                self.decisions.append(
+                    Decision("matrix", "stages of the k loop", "each step loads its operands", op.span, value="1")
+                )
             return None
         if any(id(dot) in self._scaled for dot in dots):
             return self._unringed(op, "a block-scaled product stages its codes and its scales as each step comes")
@@ -782,10 +787,9 @@ class _Lowering(Rewriter):
         loads = tuple(inner for inner in made if isinstance(inner, TileLoad))
         if not self.facts.async_copy:
             return self._register_ring(op, dots[0], step, made, late, loads)
-        stored = [_matrix(load.results[0], dots[0]).dtype for load in loads]
-        layouts = [
-            stage_layout(load.extents[0], load.extents[1], dtype) for load, dtype in zip(loads, stored, strict=True)
-        ]
+        tiles = [_matrix(load.results[0], dots[0]) for load in loads]
+        stored = [tile.dtype for tile in tiles]
+        layouts = [stage_layout(tile.shape[0], tile.shape[1], tile.dtype) for tile in tiles]
         sizes = [count * dtype.storage_bytes for (_, count), dtype in zip(layouts, stored, strict=True)]
         product, operands = self._plan(dots[0])[0], (dots[0].lhs, dots[0].rhs)
         results = [load.results[0] for load in loads]
@@ -906,7 +910,10 @@ class _Lowering(Rewriter):
         wanted: set[tuple[Value, ...]] = set()
         todo = [dot.lhs, dot.rhs]
         while todo:
-            if (inner := inside.get(todo.pop())) is None or inner.results in wanted:
+            operand = todo.pop()
+            if operand in op.body.args[1:]:
+                return None
+            if (inner := inside.get(operand)) is None or inner.results in wanted:
                 continue
             if not self._copied_ahead(inner):
                 return None
@@ -929,7 +936,7 @@ class _Lowering(Rewriter):
         if not isinstance(inner, TileLoad):
             return isinstance(inner, Const | Index | Cast | Binary | ViewDim)
         kind = inner.view.type
-        whole = len(inner.extents) == 2 and not any(inner.squeezed)
+        whole = len(_tile_extents(inner)) == 2
         return whole and isinstance(kind, ViewType) and kind.space is Space.GLOBAL
 
     def _slot(self, ring: _Ring, index: int, slot: Value) -> Value:
@@ -939,7 +946,7 @@ class _Lowering(Rewriter):
         if ring.registers:
             rows, cols = (product.m, product.k) if index == 0 else (product.k, product.n)
         else:
-            rows, cols = ring.loads[index].extents
+            rows, cols = _tile_extents(ring.loads[index])
         place = b.mul(slot, self._c(ring.counts[index]))
         return b.make_view(stage.ptr, (self._c(rows), self._c(cols)), (self._c(stage.stride), self._c(1)), place)
 
@@ -961,7 +968,7 @@ class _Lowering(Rewriter):
             remade = {ring.loop.body.args[0]: counter}
             self._again(ring.made, remade)
             for index, load in enumerate(ring.loads):
-                rows, cols = load.extents
+                rows, cols = _tile_extents(load)
                 view, tile = self._slot(ring, index, slot), remade[load.results[0]]
                 attrs = (("zero_invalid", True), ("async", True))
                 b.emit(TileStore(view, (zero, zero), (rows, cols), (False, False), (None, None), tile, attrs=attrs))
@@ -1058,7 +1065,7 @@ class _Lowering(Rewriter):
         of the loop's body they stand for."""
         b, zero = self.builder, self._c(0)
         remade = {
-            load.results[0]: b.tile_load(self._slot(ring, index, slot), (zero, zero), load.extents)
+            load.results[0]: b.tile_load(self._slot(ring, index, slot), (zero, zero), _tile_extents(load))
             for index, load in enumerate(ring.loads)
         }
         self._again(ring.late, remade)
@@ -1395,9 +1402,12 @@ class _Lowering(Rewriter):
         made, tile = self._defs.get(store.view), value.type
         if not (isinstance(made, MakeView) and isinstance(tile, TileType)):
             return None
-        kept = tuple(extent for extent, squeezed in zip(store.extents, store.squeezed, strict=True) if not squeezed)
         plane = len(made.strides) == 2 and not any(store.squeezed)
-        if element(store.view.type) != tile.dtype or kept != tile.shape or not (plane or kind is RouteKind.REGISTERS):
+        if (
+            element(store.view.type) != tile.dtype
+            or _tile_extents(store) != tile.shape
+            or not (plane or kind is RouteKind.REGISTERS)
+        ):
             return None
         if kind is RouteKind.MMA and not all(self._nonnegative(start) for start in store.starts):
             return None
@@ -1667,6 +1677,10 @@ def _all(b: Builder, conditions: list[Value]) -> Value | None:
     for condition in conditions:
         held = condition if held is None else b.binary(Arith.LAND, held, condition)
     return held
+
+
+def _tile_extents(op: TileLoad | TileStore) -> tuple[int, ...]:
+    return tuple(extent for extent, squeezed in zip(op.extents, op.squeezed, strict=True) if not squeezed)
 
 
 def _matrix(operand: Value, op: Dot) -> TileType:

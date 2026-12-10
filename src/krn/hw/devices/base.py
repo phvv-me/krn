@@ -12,7 +12,7 @@ from types import MappingProxyType
 from ..._internals.dataclass import Record, value
 from ...errors import HardwareError
 from ...facts.targets import Dtype, Feature, Intel, Target
-from ..enums import DeviceKind, Evidence, Vendor
+from ..enums import DeviceKind, Evidence, MemoryModel, Vendor
 from ..peaks import PeakRates, resolve
 
 _BRANDS = (("apple", Vendor.APPLE), ("nvidia", Vendor.NV), ("amd", Vendor.AMD), ("intel", Vendor.INTEL))
@@ -43,14 +43,21 @@ def _name_head(name: str) -> str:
 
 @value
 class DeviceMemory:
+    """What the driver says about a device's memory; None is a fact it did not report."""
+
     total: int | None = None
     recommended_working_set: int | None = None
     max_buffer_length: int | None = None
     managed: bool | None = None
     concurrent_managed: bool | None = None
     system_access: bool | None = None
+    host_page_tables: bool | None = None
+    direct_managed_access_from_host: bool | None = None
     host_atomics: bool | None = None
     oversubscription: bool | None = None
+    bus_width_bits: int | None = None
+    clock_mhz: float | None = None
+    ecc: bool | None = None
 
     def __post_init__(self) -> None:
         if self.total is not None and self.total < 0:
@@ -95,6 +102,8 @@ class MemoryAccess:
     explicit: bool
     managed: bool | None = None
     system: bool | None = None
+    host_page_tables: bool | None = None
+    direct_managed_access_from_host: bool | None = None
     coherent: bool | None = None
     concurrent: bool | None = None
     host_atomics: bool | None = None
@@ -166,14 +175,24 @@ class MemoryAccess:
 
 @value
 class DeviceLimits:
+    """The sizes a driver reports for one device; None is a size it did not report. `shared_memory_per_block` is what a
+    kernel gets by default and `shared_memory_per_block_optin` what it gets by asking (NVIDIA's opt-in)."""
+
     compute_units: int | None = None
     subgroup_size: int | None = None
     subgroup_sizes: tuple[int, ...] | None = None
     max_threads_per_block: int | None = None
     max_grid: tuple[int, int, int] | None = None
     shared_memory_per_block: int | None = None
+    shared_memory_per_block_optin: int | None = None
+    shared_memory_per_multiprocessor: int | None = None
+    max_threads_per_multiprocessor: int | None = None
+    l2_bytes: int | None = None
     registers_per_block: int | None = None
     max_clock_mhz: float | None = None
+    registers_per_multiprocessor: int | None = None
+    max_blocks_per_multiprocessor: int | None = None
+    constant_memory: int | None = None
 
 
 @value
@@ -281,6 +300,7 @@ class Adapter(Record, ABC):
     pci: PCILink = PCILink()
     peak_facts: PeakRates = field(default_factory=PeakRates)
     coherence_facts: bool | None = None
+    feature_facts: Mapping[Feature, bool] = field(default_factory=dict, hash=False)
     integrated: bool | None = None
     product_id: int | None = None
     driver: str | None = None
@@ -312,12 +332,38 @@ class Adapter(Record, ABC):
 
     @cached_property
     def coherent(self) -> bool | None:
-        """Whether host memory is a cache-coherent peer; unknown is not false, but a discrete card is not coherent."""
+        """Whether host memory is a cache-coherent peer. Unknown is not false, but a discrete card is not coherent."""
         if self.coherence_facts is not None:
             return self.coherence_facts
         if self.integrated is False:
             return False
         return None
+
+    @cached_property
+    def memory_model(self) -> MemoryModel:
+        """How this device's memory relates to the host's, from what its driver reports.
+
+        The host CPU and a software renderer on it are HOST. An integrated device that its driver reports coherent
+        with the host (Metal's hasUnifiedMemory), or that reads pageable host memory through the host's own page
+        tables, is UNIFIED (NVIDIA GB10 read it at 86% of its own memory's bandwidth). A card with its own memory that
+        reads host pages coherently through those tables is COHERENT (GH200). Anything else is DISCRETE, which copies
+        and is correct everywhere: a card that reaches pageable memory over the bus (Linux HMM) is one, since an RTX
+        4090 read it at 10 GB/s against 900 from its own memory."""
+        memory = self.memory
+        if self.kind in {DeviceKind.CPU, DeviceKind.SOFTWARE}:
+            return MemoryModel.HOST
+        if self.integrated is True and (
+            self.coherent is True or (memory.system_access is True and memory.host_page_tables is True)
+        ):
+            return MemoryModel.UNIFIED
+        if self.integrated is False and memory.host_page_tables is True and self.coherent is True:
+            return MemoryModel.COHERENT
+        return MemoryModel.DISCRETE
+
+    @cached_property
+    def shares_host(self) -> bool:
+        """Whether this device's kernels read host arrays in place at about the speed of its own allocations."""
+        return self.memory_model.shares_host
 
     @cached_property
     def access(self) -> MemoryAccess:
@@ -326,6 +372,8 @@ class Adapter(Record, ABC):
             explicit=self.visible,
             managed=self.memory.managed,
             system=self.memory.system_access,
+            host_page_tables=self.memory.host_page_tables,
+            direct_managed_access_from_host=self.memory.direct_managed_access_from_host,
             coherent=self.coherent,
             concurrent=self.memory.concurrent_managed,
             host_atomics=self.memory.host_atomics,
@@ -377,14 +425,25 @@ class Adapter(Record, ABC):
         return f"{self.vendor.name.lower()}/{self.kind}/{evidence}/{key}"
 
     @cached_property
-    def target(self) -> Target | None:
-        """The target the architecture names. An Intel GPU whose architecture names none resolves by its PCI product."""
+    def row(self) -> Target | None:
+        """The hand-written row the architecture names; an Intel GPU whose architecture names none, by PCI product."""
         if self.architecture is not None:
             with suppress(ValueError, KeyError):
                 return Target.of(self.architecture)
         if self.vendor == Vendor.INTEL and self.product_id is not None:
             return Intel.of_pci(self.product_id)
         return None
+
+    @cached_property
+    def target(self) -> Target | None:
+        """What this device's kernels compile for: its row, corrected by the driver's features, opt-in shared bytes
+        and warp size."""
+        if self.row is None:
+            return None
+        limits = self.limits
+        return self.row.refined(
+            self.feature_facts, shared_bytes=limits.shared_memory_per_block_optin, warp_size=limits.subgroup_size
+        )
 
     @abstractmethod
     def telemetry(self) -> Sensors: ...

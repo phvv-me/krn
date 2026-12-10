@@ -3,7 +3,7 @@ import itertools
 import numpy as np
 
 import krn
-from krn import Const, block, empty, kernel, pipelined, struct, zeros
+from krn import block, empty, kernel, pipelined, struct, zeros
 from krn import types as T
 from krn.runtime.host import Device
 
@@ -14,9 +14,9 @@ EDGES = (1, 15, 16, 17, 127, 129, 257)
 
 @struct
 class Tiling:
-    bm: Const[int] = 16
-    bn: Const[int] = 16
-    bk: Const[int] = 8
+    bm: int = 16
+    bn: int = 16
+    bk: int = 8
 
 
 @kernel
@@ -32,10 +32,11 @@ def matmul(t: Tiling, a, b):
 
 def product(device: Device, tiling: Tiling, a: np.ndarray, b: np.ndarray) -> np.ndarray | None:
     """The device product of a and b, or None when the device refuses the tile kernel by name."""
-    out = []
-    if ran(device, lambda: out.append(matmul[device](tiling, a, b).numpy())):
-        return out[0]
-    return None
+    with device:
+        out = []
+        if ran(device, lambda: out.append(matmul(tiling, a, b).numpy())):
+            return out[0]
+        return None
 
 
 def test_a_tile_matmul_is_exact_at_every_ragged_shape_on_every_device() -> None:

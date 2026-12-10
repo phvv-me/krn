@@ -16,13 +16,13 @@ from krn.errors import CaptureError
 
 @kernel
 def plain(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
 
 
 @kernel
 def printing(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i]
         print(x[i])  # the device print of krn, which a replay would repeat: the refusal this test checks
 

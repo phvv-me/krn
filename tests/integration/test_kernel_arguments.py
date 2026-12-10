@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Const, Kernel, T, Vector, empty_like, items, kernel
+from krn import Kernel, T, Vector, empty_like, items, kernel
 from krn.errors import CaptureError
 
 
@@ -30,14 +30,14 @@ def multiply(v, factor):
 
 
 @kernel
-def add_at(v: T.f32, table, k: Const[int]) -> T.f32:
+def add_at(v: T.f32, table, k: int) -> T.f32:
     return v + table[k]
 
 
 @kernel
 def map_values(x: Vector[T.f32], fn: Kernel[[T.f32], T.f32]) -> Vector[T.f32]:
     y = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = fn(x[i])
     return y
 
@@ -115,7 +115,7 @@ def test_a_bound_method_of_a_struct_kernel_is_refused_by_name() -> None:
 @kernel
 def unannotated(x: Vector[T.f32], fn) -> Vector[T.f32]:
     y = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = fn(x[i])
     return y
 
@@ -123,7 +123,7 @@ def unannotated(x: Vector[T.f32], fn) -> Vector[T.f32]:
 @kernel
 def vector_typed(x: Vector[T.f32], fn: Vector[T.f32]) -> Vector[T.f32]:
     y = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         y[i] = x[i]
     return y
 

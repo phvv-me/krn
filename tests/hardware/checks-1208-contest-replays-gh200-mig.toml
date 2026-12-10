@@ -1,0 +1,20 @@
+# What a held `lib.attention`'s first call does while it times `attended` held by itself, on a quarter GH200: PBS
+# 4426458 read 485 to 580 us a call there for flash_prefill at 100 queries and keys in bfloat16 after a first run of
+# 167 us, in batches of 256 calls, where a call takes 78 us, so the body is not slow and its batch is not short.
+# tests/hardware/held_routes.py with LINES=14 in the stack's 110 lines with `held-attention`: the recordings read and
+# the replays answered or absent (and why) during each body's timing, and the largest functions of those runs.
+# flash_prefill three times and flash_decode at 1,000 keys twice, in bfloat16, a fresh process each. Written on
+# December 8, 2026; roadmap/05-profiling/board-campaigns.md#board-15.
+name = "krn-check-1208-contest-replays-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-contest-replays-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/contest-replays-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/contest-replays-gh200-mig && s=${LOCALDIR:-/tmp}/krn-contest-replays && rm -rf $s && mkdir -p $o $s/home && export TMPDIR=$s HOME=$s/home LINES=14 && cd $r && sh tests/hardware/stack.sh $s/held all held-attention > $o/stack-held.log 2>&1 && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && cd $s/held && for c in "set:queries=100,keys=100 flash_prefill 1" "set:keys=1000 flash_decode 1" "set:queries=100,keys=100 flash_prefill 2" "set:keys=1000 flash_decode 2" "set:queries=100,keys=100 flash_prefill 3"; do set -- $c; timeout -k 10 120 python $r/tests/hardware/held_routes.py krn.lib.attention:attended krn.lib.attention:attention tests/bench/flash_attention/_krn.py $1 bfloat16 gpu 100 $2 > $o/held-$2-$3.log 2>&1; echo "$2 $3 exit $?"; grep -A22 "contest:" $o/held-$2-$3.log | cut -c1-230; grep "attended: .* takes " $o/held-$2-$3.log | cut -c1-230; done' '''

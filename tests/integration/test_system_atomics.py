@@ -10,7 +10,7 @@ from krn.lang.nv import atomic_system
 
 @kernel
 def system_add(x: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         atomic_system.add(out[0], x[i])
 
 

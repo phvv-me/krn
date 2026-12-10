@@ -12,12 +12,13 @@ from krn.profile import error_report
 def launched(device, kernel_fn, name: str, *arrays: np.ndarray) -> bool:
     """Launch over the first array. True when it ran; False when the target refuses `name` by name, which is checked to
     name the feature and its way out. No numeric result is claimed for a refused name."""
-    try:
-        kernel_fn[device](*arrays, launch=Items(arrays[0].size))
-    except TargetError as error:
-        assert name in str(error) and "Instead:" in str(error), str(error)
-        return False
-    return True
+    with device:
+        try:
+            kernel_fn(*arrays, launch=Items(arrays[0].size))
+        except TargetError as error:
+            assert name in str(error) and "Instead:" in str(error), str(error)
+            return False
+        return True
 
 
 def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float) -> None:
@@ -29,43 +30,43 @@ def within(actual: np.ndarray, expected: np.ndarray, label: str, rtol: float) ->
 
 @kernel
 def sindg_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sindg(x[i])
 
 
 @kernel
 def cosdg_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cosdg(x[i])
 
 
 @kernel
 def tandg_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.tandg(x[i])
 
 
 @kernel
 def cotdg_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cotdg(x[i])
 
 
 @kernel
 def cosm1_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.cosm1(x[i])
 
 
 @kernel
 def sinc_each(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sinc(x[i])
 
 
 @kernel
 def radian_each(d: Vector[T.f32], m: Vector[T.f32], s: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(d.shape[0]):
+    for i in items(d):
         out[i] = math.radian(d[i], m[i], s[i])
 
 
@@ -116,13 +117,13 @@ def test_cosm1_sinc_and_radian_match_scipy_on_every_device() -> None:
 
 @kernel
 def diric_each(x: Vector[T.f32], n: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.diric(x[i], n[i])
 
 
 @kernel
 def diric64_each(x: Vector[T.f64], n: Vector[T.f64], out: Vector[T.f64]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.diric(x[i], n[i])
 
 
@@ -133,18 +134,19 @@ def test_diric_matches_scipy_on_every_device() -> None:
     gx, gn = np.meshgrid(xs, np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0, 2.5]))
     x, n = gx.ravel(), gn.ravel()
     for device in krn.devices():
-        x32, n32 = x.astype(np.float32), n.astype(np.float32)
-        out = np.zeros_like(x32)
-        diric_each[device](x32, n32, out, launch=Items(x32.size))
-        want = sp.diric(x32.astype(np.float64), n32.astype(np.float64))
-        report = error_report(out, want, rtol=1e-6, atol=1.0, name="diric f32")
-        assert report.passed, report
-        if Feature.FLOAT64 in device.target.features:
-            out64 = np.zeros_like(x)
-            diric64_each[device](x, n, out64, launch=Items(x.size))
-            report = error_report(out64, sp.diric(x, n), rtol=1e-12, atol=1.0, name="diric f64")
+        with device:
+            x32, n32 = x.astype(np.float32), n.astype(np.float32)
+            out = np.zeros_like(x32)
+            diric_each(x32, n32, out, launch=Items(x32.size))
+            want = sp.diric(x32.astype(np.float64), n32.astype(np.float64))
+            report = error_report(out, want, rtol=1e-6, atol=1.0, name="diric f32")
             assert report.passed, report
-        else:
-            with pytest.raises(TargetError, match="is not available on") as refused:
-                diric64_each[device](x, n, np.zeros_like(x), launch=Items(x.size))
-            assert "diric" in str(refused.value) and "Instead:" in str(refused.value), str(refused.value)
+            if Feature.FLOAT64 in device.target.features:
+                out64 = np.zeros_like(x)
+                diric64_each(x, n, out64, launch=Items(x.size))
+                report = error_report(out64, sp.diric(x, n), rtol=1e-12, atol=1.0, name="diric f64")
+                assert report.passed, report
+            else:
+                with pytest.raises(TargetError, match="is not available on") as refused:
+                    diric64_each(x, n, np.zeros_like(x), launch=Items(x.size))
+                assert "diric" in str(refused.value) and "Instead:" in str(refused.value), str(refused.value)

@@ -65,6 +65,46 @@ refused at registration, and a printer with no dialect branch. Today's printer r
 #### [~] M4. The IR text: keep it or drop it {#ir-text-fate}
 Owner, 2026-11-16: "Yes, let's use lark and drop our custom solutions. Look for more of these opportunities." So the text stays and its reader becomes a Lark grammar. Baseline taken the same day over the 905 kernels the working examples lower: 519 print and read back identically, 376 cannot be printed at all (a returned array has no textual form in grammar 25), 7 change on a round trip and 3 do not parse. `lark>=1.3.1` joined krn's `dev` extra. Built 2026-11-16: `irtext.lark` (146 lines, LALR) and a top-down reader replace the hand-written tokenizer and parser, and `irtext.py` went from 1,552 lines to 1,247, so 159 lines fewer in all. Gates met: the 519 corpus texts still read back and print identically and the same 7 still differ; ruff, pyrefly and ty are clean on the file; of 713 mutated texts the two readers agree on 711 (the new one refuses `keepdims=` with a word that is not a truth value, which the old one read as false). The cost: reading the corpus takes 2.5 s against 0.63 s, about three times slower once the grammar is built, off any launch path. Changed: a syntax error now reads "unexpected `token`" where the old reader said what it expected. Second reader pending. Open after it: the printer's gap for returned arrays, then the grammar file as the source of `docs/ir-grammar.md`. A read-only survey of other hand-written machinery a library could replace runs beside it; its ranked list is weighed before anything is replaced.
 
+### The next abstractions (owner, 2026-12-01) {#ir-next}
+Owner: "How could we improve and organize the design of our compiler further so it is simpler to deal with these
+edge cases? Could we further use lark or other libs to reduce our own code or some more advanced pattern here? What is
+the abstractions necessary for the IL?"
+
+**Why edge cases pile up, as the scan of 2026-11-30 showed.** `y[:, :] = x[:, :].cumprod(1)` failed at `kb` on every
+target because three places each recognize "rows" their own way: `chunks._RowsLoop` needs a rows loop in the source,
+`ChunkPass._row` needs a rank-1 tile along axis 0, and `tiles` stages a scan's operand whole. A new form fell between
+them, and its fix (`passes/rows.py`) is a fourth. The same holds for op kinds: `tiles.ELEMENTWISE`, `rows.MAPS`,
+`chunks.CLONEABLE` and `PURE`, `constants._PURE` and `bridge.CLOSED` are six lists of the same classes, and every new
+op must be added to each by hand. Passes also rebuild the same facts (`made`, `readers`, `defs`) each time.
+
+**The abstractions, in order, each a step that keeps the IL text of the examples unchanged (the text gate):**
+1. **Traits on the op classes.** `Elementwise`, `Pure`, `Effect`, `Declared` (a reduction or a scan), `OnAxis`,
+   `Cloneable`, as class attributes the op declares once; the six lists go, and a pass asks `op.elementwise`. MLIR's
+   op traits and interfaces are the model. The smallest step and the one every later step reads.
+2. **Shared analyses.** The definition map, the readers of each value, dominance and liveness computed once a kernel
+   and cached on it, so a pass reads `uses(kernel)[value]` and nothing rebuilds it.
+3. **Rewrite patterns.** A local rewrite (a flip on both sides of a scan, a cast of a cast, a select of constants) is
+   a pattern registered on the op it matches, applied by one driver to a fixpoint; passes keep only global planning.
+   xDSL's `RewritePattern` and `PatternRewriteWalker` are the design (measured on 2026-11-16 and not taken as a
+   dependency; about 200 lines here).
+4. **The roles of a tile op's axes.** Each tile op states what each axis is to it: parallel, reduced, scanned or
+   gathered (MLIR's `linalg` iterator types). Then two transforms replace the special cases: *distribute* maps the
+   parallel axes of any op to the grid and the blocks (the `rows` step, `_RowsLoop` and the rows half of `chunks`
+   become one), and *split* cuts a reduced or scanned axis into chunks with partials for any associative combine (the
+   phases of `chunks`; MLIR's split reduction).
+5. **Layouts as values.** A tile's distribution over blocks, warps, lanes and registers as a linear layout (Triton's
+   linear layouts of 2024, CuTe's layouts) in place of the `TileLayout` enum, so a product's operand order, a
+   transposing copy and `ldmatrix` read one description.
+6. **The plan record (L1)** as the list of transforms applied with their arguments, which `explain()` prints and `.on`
+   pins: MLIR's transform dialect, kept as data.
+
+**Libraries.** Lark already reads the IL text (M4); capture reads Python's own `ast`, which Lark would not improve.
+Two are worth a measured spike: **egglog** (the successor of egg, with Python bindings) for the algebraic rewrites
+of step 3 and for choosing among equal forms by a cost (a reverse scan, a fused map, a conversion's place), and **z3**,
+already planned for the packed-word proofs (M3), for the index-width proofs of the 32-bit index arithmetic (order
+item 2b: an offset provably below 2**31 from the size class's bounds). Not taken: xDSL as a dependency (8 us an
+operation, measured), MLIR itself (C++, a second LLVM), and a polyhedral library (islpy), heavier than the plans need.
+
 ### What is not known {#ir-levels-open}
 - The cost of L3 in capture, which is 8,445 lines that build trees. It may need to be done function by function behind the L0 verifiers.
 - Whether structured regions are enough for the exception regions of `errors.md`, which use dispatch blocks today.

@@ -12,7 +12,7 @@ from krn import types as T
 
 @kernel
 def unpack_u16x2(words: Vector[T.u16x2], a: Vector[T.f32], b: Vector[T.f32], repacked: Vector[T.u16x2]) -> None:
-    for i in items(words.shape[0]):
+    for i in items(words):
         p, q = math.unpack(words[i])
         a[i] = p.to(T.f32)
         b[i] = q.to(T.f32)
@@ -21,7 +21,7 @@ def unpack_u16x2(words: Vector[T.u16x2], a: Vector[T.f32], b: Vector[T.f32], rep
 
 @kernel
 def unpack_i16x2(words: Vector[T.i16x2], a: Vector[T.f32], b: Vector[T.f32], repacked: Vector[T.i16x2]) -> None:
-    for i in items(words.shape[0]):
+    for i in items(words):
         p, q = math.unpack(words[i])
         a[i] = p.to(T.f32)
         b[i] = q.to(T.f32)
@@ -32,8 +32,9 @@ UNPACKS = ((unpack_u16x2, T.u16x2), (unpack_i16x2, T.i16x2))
 
 
 def _unpack(source, outs, device):
-    for (kernel_fn, _), columns in zip(UNPACKS, outs, strict=True):
-        kernel_fn[device](source, *columns)
+    with device:
+        for (kernel_fn, _), columns in zip(UNPACKS, outs, strict=True):
+            kernel_fn(source, *columns)
 
 
 @setup

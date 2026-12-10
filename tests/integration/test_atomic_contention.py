@@ -28,10 +28,11 @@ def add_to_f32_cells(cells: Vector[T.f32], olds: Vector[T.f32]) -> None:
 
 def contend(device: Device, kernel_fn: Kernel, dtype: type[np.generic]) -> tuple[np.ndarray, np.ndarray] | None:
     """The cell counts and old values of the adds on `device`, or None when the device refuses the kernel by name."""
-    cells, olds = np.zeros(CELLS, dtype), np.zeros(THREADS, dtype)
-    if not ran(device, lambda: kernel_fn[device](cells, olds, launch=Items(THREADS))):
-        return None
-    return cells, olds
+    with device:
+        cells, olds = np.zeros(CELLS, dtype), np.zeros(THREADS, dtype)
+        if not ran(device, lambda: kernel_fn(cells, olds, launch=Items(THREADS))):
+            return None
+        return cells, olds
 
 
 def assert_exact_contention(device: Device, cells: np.ndarray, olds: np.ndarray) -> None:

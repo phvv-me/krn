@@ -1,0 +1,18 @@
+# The L1 and L2 normalizations on the GH200's card at a batch of 10,000, where board 18 reads krn 11.3 to 13.5 ms and
+# 7.5 to 10.9 ms against torch's 2.8 to 4.2 and 2.1 to 2.8 (3.2 to 4.1 times, the folder's only lost sizes):
+# tests/hardware/profile_cell.py on a quarter node for both problems at batches of 1,000 and 10,000 in float32 and
+# float16, the kernels' IL, IR and PTX kept for the largest. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-19.
+name = "krn-check-1208-gpu-norms-profile-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-gpu-norms-profile-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/gpu-norms-profile-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/gpu-norms-profile-gh200-mig && s=${LOCALDIR:-/tmp}/krn-gpu-norms && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home LINES=16 && cd $r && sh tests/hardware/stack.sh $s/tree all > $o/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware && { hostname; nvidia-smi -L; } > $o/node.log 2>&1; cat $o/node.log; for q in L1_038_l1_norm L1_039_l2_norm; do for z in "batch=1000 float32 300" "batch=10000 float32 30" "batch=10000 float16 30"; do set -- $z; t=$2; [ $t = float32 ] && t=-; KEEP= ; [ $1 = batch=10000 ] && export KEEP=$o/kept-$q-$2; timeout -k 10 200 python $r/tests/hardware/profile_cell.py tests/bench/L1_normalization/_krn.py set:$1 $t gpu $3 $q > $o/$q-$1-$2.log 2>&1; echo "$q $1 $2 exit $?"; unset KEEP; grep -E "us a call|kernel|launch|body|chose" $o/$q-$1-$2.log | cut -c1-230 | head -14; done; done; ls $o/kept-L1_038_l1_norm-float32 | head -40' '''

@@ -1,5 +1,5 @@
-from .drain import drain
+from .drain import adrain
 from .slots import Slot, Slots
-from .window import window
+from .window import awindow
 
-__all__ = ["Slot", "Slots", "drain", "window"]
+__all__ = ["Slot", "Slots", "adrain", "awindow"]

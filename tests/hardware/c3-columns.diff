@@ -1,0 +1,69 @@
+--- a/tests/bench/C3_grid_sync/_krn.py
++++ b/tests/bench/C3_grid_sync/_krn.py
+@@ -3,12 +3,14 @@
+ from kbench import setup
+ 
+ import krn
+-from krn import Feature, Items, Vector, grid, items, kernel, math
++from krn import Feature, Items, Vector, atomic, grid, items, kernel, math
+ from krn import types as T
+ from tests.bench.C3_grid_sync.common import THREADS
+ from tests.bench.common.py.block_operands import measure, place_inputs
+ 
++ROWS = 16
+ 
++
+ @kernel
+ def word(value):
+     return math.floor(value.to(T.f32)).to(T.i32) + 1
+@@ -24,19 +26,34 @@
+ 
+ 
+ @kernel
+-def grid_sum[E: T.fp](x: Vector[E], stored: Vector[T.i32], out: Vector[T.i32], width: int) -> None:
++def grid_sum[E: T.fp](x: Vector[E], stored: Vector[T.i32], totals: Vector[T.i32], out: Vector[T.i32], width: int):
++    """Each thread stores its word and the first `width` zero the totals. After the barrier each group of `width`
++    threads sums `ROWS` rows, a position a thread, into the positions' totals; after the second every output reads
++    its total."""
+     start, stride = grid.thread_rank().to(T.i64), grid.num_threads().to(T.i64)
+     chunks = (x.shape[0] + stride - 1) // stride
+     for chunk in range(chunks):
+         i = start + chunk * stride
+         if i < x.shape[0]:
+             stored[i] = word(x[i])
++    if start < width:
++        totals[start] = 0
+     grid.sync()
+-    columns = min(width, out.shape[0])
+-    for group in range((columns + stride - 1) // stride):
+-        lane = start + group * stride
+-        if lane < columns:
+-            write_column(stored, out, lane, width)
++    groups, lanes, column = (x.shape[0] + width * ROWS - 1) // (width * ROWS), max(stride // width, 1), start % width
++    for turn in range((groups + lanes - 1) // lanes):
++        group = start // width + turn * lanes
++        if group < groups and start < lanes * width:
++            total = T.i32(0)
++            for row in range(ROWS):
++                j = (group * ROWS + row) * width + column
++                if j < x.shape[0]:
++                    total += stored[j]
++            atomic.add(totals, column, total)
++    grid.sync()
++    for chunk in range(chunks):
++        i = start + chunk * stride
++        if i < out.shape[0]:
++            out[i] = totals[i % width]
+ 
+ 
+ @kernel
+@@ -56,7 +73,8 @@
+     (x,), unpack = place_inputs(data, device)
+     stored, out = (krn.empty(x.shape, dtype=T.i32, device=device) for _ in range(2))
+     if device.target.has(Feature.GRID_SYNC):
+-        measure(bench, unpack, grid_sum, x, stored, out, THREADS, launch=Items(x.shape[0]))
++        totals = krn.empty(THREADS, dtype=T.i32, device=device)
++        measure(bench, unpack, grid_sum, x, stored, totals, out, THREADS, launch=Items(x.shape[0]))
+     else:
+         measure(bench, (*unpack, partial(publish, x, stored)), read_columns, stored, out, THREADS)
+     data.check(out.numpy())

@@ -367,10 +367,11 @@ def test_an_elementwise_tree_equals_its_numpy_evaluation_on_every_device(
     arrays = _inputs(case)
     kernel_fn = kernels(case, False)
     for device in krn.devices():
-        out = np.zeros((case.rows, case.cols), DTYPES[case.spec.name])
-        launch = partial(kernel_fn[device], *arrays, out, launch=Tiles(out.shape, TILE))
-        if _launch_or_refuse(device, case, False, launch):
-            _check_elementwise(case, out, arrays)
+        with device:
+            out = np.zeros((case.rows, case.cols), DTYPES[case.spec.name])
+            launch = partial(kernel_fn, *arrays, out, launch=Tiles(out.shape, TILE))
+            if _launch_or_refuse(device, case, False, launch):
+                _check_elementwise(case, out, arrays)
 
 
 @settings(max_examples=40, deadline=None)
@@ -381,7 +382,8 @@ def test_a_row_sum_of_a_tree_with_explicit_accumulator_matches_its_evaluation_on
     arrays = _inputs(case)
     kernel_fn = kernels(case, True)
     for device in krn.devices():
-        out = np.zeros((case.rows, 1), DTYPES[case.spec.name])
-        launch = partial(kernel_fn[device], *arrays, out, launch=Tiles((case.rows, case.cols), TILE))
-        if _launch_or_refuse(device, case, True, launch):
-            _check_row_sums(case, out, arrays)
+        with device:
+            out = np.zeros((case.rows, 1), DTYPES[case.spec.name])
+            launch = partial(kernel_fn, *arrays, out, launch=Tiles((case.rows, case.cols), TILE))
+            if _launch_or_refuse(device, case, True, launch):
+                _check_row_sums(case, out, arrays)

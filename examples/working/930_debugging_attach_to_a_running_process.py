@@ -2,7 +2,7 @@
 
 Python 3.14 can attach to a live interpreter without a debugger: `python -m pdb -p PID` for a person, `sys.remote_exec`
 for a program. `debug.attach(pid)` injects a script that calls `debug.snapshot()` in the target and returns a typed
-`Snapshot`: the interpreter and build kind, the `KRN_*` variables, what every watched object reports (a device stream:
+`Snapshot`: the interpreter and build kind, the active krn settings, what every watched object reports (a device stream:
 its queue length, whether a worker drains it, the next task, any sticky error) and the stack of every thread. The OS
 must let you trace the process, the interpreter versions and build kind must match, and the target must reach a safe
 point; a process stuck in a driver call raises `TimeoutError`, and `debug.install()` there arms `kill -USR1 PID` to dump
@@ -28,13 +28,13 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Items, T, Vector, debug, grid, kernel
+from krn import Items, T, debug, grid, kernel
 
 log = logging.getLogger("attach")
 
 
 @kernel
-def saxpy(a: T.f32, x: Vector[T.f32], y: Vector[T.f32]) -> None:
+def saxpy(a: T.f32, x, y) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         y[i] = a * x[i] + y[i]
@@ -44,8 +44,8 @@ async def serve() -> None:
     """The child: launch work on the default stream forever, the way an engine would."""
     device = krn.device()
     x, y = (
-        krn.tensor(np.ones(1 << 16, np.float32), device=device),
-        krn.tensor(np.zeros(1 << 16, np.float32), device=device),
+        krn.tensor(np.ones(1 << 16, np.float32)),
+        krn.tensor(np.zeros(1 << 16, np.float32)),
     )
     debug.install()
     saxpy(0.5, x, y, launch=Items(1 << 16))

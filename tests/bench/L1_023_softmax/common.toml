@@ -1,4 +1,7 @@
+operation = "Softmax"
+case_label = "Matrix · softmax across columns (axis 1)"
 # KernelBench level 1, problem 23: softmax over dimension 1 of a float32 batch of 4096 rows of 393216 uniform values.
+decade_axes = ["batch", "dim"]
 title = "Softmax over each row of a long matrix"
 kernelbench_level = 1
 kernelbench_id = 23
@@ -50,7 +53,7 @@ bytes = "8 * batch * dim"
 source = "KernelBench level1/23_Softmax.py, Model.forward: torch.softmax with dim=1"
 
 [provenance.krn]
-source = "written for krn: the two-pass online softmax with f32 input, one block per row whose 1024 lanes share the row and meet in block reductions"
+source = "krn.la.softmax(x, axis=1), the library call on a device tensor"
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
@@ -172,7 +175,7 @@ adapted = "the row softmax of study example 520 in float32: a strided online max
 strictness = "no @fastmath; Metal and CUDA may contract a multiply-add, not switched off"
 
 [unsupported]
-taichi = "unsupported: taichi 1.7.4 has no Python 3.14 wheel or sdist (cp39 to cp313 only), so it cannot install in bench-metal"
+taichi = "unsupported: taichi 1.7.4 ships wheels for CPython 3.9 to 3.13 only, none for linux-aarch64, and no sdist, so no bench environment (Python 3.14) can install it"
 
 [provenance.torch_compile]
 source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
@@ -210,5 +213,17 @@ dim = [256, 4096, 65536, 1048576]
 # The number types this example also runs at, beside its inputs' own, and the languages whose version is written
 # once for every one of them.
 [types]
+by_language.quack = ["float16", "bfloat16"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
-languages = ["krn", "krn_library", "torch", "torch_compile", "triton", "triton_autotune"]
+languages = ["krn", "torch", "torch_compile", "triton", "triton_autotune"]
+
+
+[implementations]
+quack = "QuACK row softmax"
+
+[provenance.quack]
+source = "https://github.com/Dao-AILab/quack"
+revision = "0.6.5"
+path = "quack/softmax.py"

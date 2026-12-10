@@ -19,7 +19,7 @@ from collections.abc import Callable
 import numpy as np
 
 import krn
-from krn import Matrix, Vector, items, kernel
+from krn import items, kernel
 from krn import types as T
 from krn.errors import CaptureError
 
@@ -27,35 +27,35 @@ log = logging.getLogger("151_language_refuse_partial_slices_reshapes_and_runtime
 
 
 @kernel
-def row_without_bound(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def row_without_bound(x, out) -> None:
+    for i in items(out):
         row = x[i, :]
         out[i] = row.sum()
 
 
 @kernel
-def reshaped(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def reshaped(x, out) -> None:
+    for i in items(out):
         out[i] = x.reshape(-1)[i]
 
 
 @kernel
-def runtime_list(x: Vector[T.f32], n: T.u32, out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def runtime_list(x, n: T.u32, out) -> None:
+    for i in items(out):
         values = [x[j] for j in range(n)]
         out[i] = values[0]
 
 
 @kernel
-def bounded_list(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def bounded_list(x, out) -> None:
+    for i in items(out):
         values = [x[j] for j in range(4)]
         out[i] = values[1] + values[3]
 
 
 @kernel
-def transposed_in_kernel(x: Matrix[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(out.shape[0]):
+def transposed_in_kernel(x, out) -> None:
+    for i in items(out):
         out[i] = x.T[i, 0]
 
 
@@ -76,40 +76,41 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    matrix = np.arange(6, dtype=np.float32).reshape(2, 3)
-    vector = np.array([1, 2, 3, 4, 5], np.float32)
-    level = f"[device {device.target.arch}]"
-    x = krn.tensor(matrix, device=device)
-    sums = krn.zeros(2, dtype=T.f32, device=device)
-    row_without_bound[device](x, sums)
-    np.testing.assert_array_equal(sums.numpy(), matrix.sum(axis=1))
-    log.info("%s x[i, :] without an upper bound is the whole row, summed: %s", level, sums.numpy())
-    refused(
-        level,
-        "x.reshape(-1)",
-        "reshape",
-        lambda: reshaped[device](x, krn.zeros(2, dtype=T.f32, device=device)),
-    )
-    refused(
-        level,
-        "a list of a runtime length",
-        "a list needs a length known at capture",
-        lambda: runtime_list[device](
-            krn.tensor(vector, device=device), np.uint32(3), krn.zeros(2, dtype=T.f32, device=device)
-        ),
-    )
+    with device:
+        matrix = np.arange(6, dtype=np.float32).reshape(2, 3)
+        vector = np.array([1, 2, 3, 4, 5], np.float32)
+        level = f"[device {device.target.arch}]"
+        x = krn.tensor(matrix)
+        sums = krn.zeros(2, dtype=T.f32)
+        row_without_bound(x, sums)
+        np.testing.assert_array_equal(sums.numpy(), matrix.sum(axis=1))
+        log.info("%s x[i, :] without an upper bound is the whole row, summed: %s", level, sums.numpy())
+        refused(
+            level,
+            "x.reshape(-1)",
+            "reshape",
+            lambda: reshaped(x, krn.zeros(2, dtype=T.f32, device=device)),
+        )
+        refused(
+            level,
+            "a list of a runtime length",
+            "a list needs a length known at capture",
+            lambda: runtime_list(
+                krn.tensor(vector, device=device), np.uint32(3), krn.zeros(2, dtype=T.f32, device=device)
+            ),
+        )
 
-    out = krn.zeros(2, dtype=T.f32, device=device)
-    bounded_list[device](krn.tensor(vector, device=device), out)
-    np.testing.assert_array_equal(out.numpy(), np.array([2 + 4, 2 + 4], np.float32))
-    log.info("%s a bounded list comprehension over range(4) is accepted: %s", level, out.numpy().tolist())
+        out = krn.zeros(2, dtype=T.f32)
+        bounded_list(krn.tensor(vector), out)
+        np.testing.assert_array_equal(out.numpy(), np.array([2 + 4, 2 + 4], np.float32))
+        log.info("%s a bounded list comprehension over range(4) is accepted: %s", level, out.numpy().tolist())
 
-    refused(
-        level,
-        "x.T inside a kernel",
-        "has no attribute `T`",
-        lambda: transposed_in_kernel[device](x, krn.zeros(3, dtype=T.f32, device=device)),
-    )
+        refused(
+            level,
+            "x.T inside a kernel",
+            "has no attribute `T`",
+            lambda: transposed_in_kernel(x, krn.zeros(3, dtype=T.f32, device=device)),
+        )
 
 
 if __name__ == "__main__":

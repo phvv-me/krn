@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, TypeIs
 
 import numpy as np
 
+from ._internals.annotations import signature
 from ._internals.dataclass import value
 from .frontend.tensor import Tensor
 from .trees import Pins, Tree, pinned, pinning
@@ -109,7 +110,7 @@ class Session(ABC):
         if pins := self.pins(placed.kernel.name, explained.target, explained.trees):
             with pinning(pins):
                 return self.launched(placed, args, launch, kwargs)
-        names = [name.removeprefix("param ") for name, *_ in explained.signature]
+        names = signature(placed.kernel.fn).parameters  # the IR drops what capture folds, such as a keyed bool
         held = dict(zip(names, args, strict=False)) | dict(kwargs)
         read, written = ({path.split(".")[0] for path in paths} for paths in (explained.reads, explained.writes))
         before = {name: _digest(held[name]) for name in held if name in read or not _is_array(held[name])}

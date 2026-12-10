@@ -1,0 +1,93 @@
+# An items loop over several counts whose body holds a loop divides each item's names out of its index in 64 bits
+# (`item-digits` carries the names instead only where the body holds no loop), and a GPU divides 64 bits in software.
+# L1_042's pooling loops over 64 by 511 by 511 outputs and the kept PTX of its kernel on the GH200 has two `div.s64`
+# and a `rem.s64` an output (PBS 4433257). tests/hardware/pool_forms.py on a quarter GH200 (PBS 4433289, twice
+# alike): the kernel with its window as literals 947 us a call, the same loop over one axis with the three indices
+# divided out in the kernel by two `T.i64` arguments 936, by two `T.u32` 495, and by literals 705.
+# Now the names are divided in 32 bits where every item fits (`Builder.item_parts`): a flag set before the loop says
+# whether the count of items is at most `NARROW_ITEMS` (2**32 - 1), and each item's index and the counts are cast
+# to u32, divided there and widened, or divided in 64 bits as before past that count. `_parts` and `_product` take
+# the type they divide in.
+# The same probe on the M4 Pro at 8 images, the stack against the diff, twice in turn and alike, every output equal.
+# Its GPU: the folder's kernel 2,306 us to 1,466, the window as literals 1,570 to 663, the interior without index
+# tests 1,195 to 286, the separable pair 2,341 to 549. Its CPU: 4,076 to 3,007, 2,969 to 2,294, 2,771 to 2,167 and
+# 2,236 to 1,046. The forms that divide in the kernel are unchanged (1,566, 582 and 1,423 on the GPU).
+diff -ruN a/src/krn/compiler/capture.py b/src/krn/compiler/capture.py
+--- a/src/krn/compiler/capture.py	2026-12-08 20:22:37
++++ b/src/krn/compiler/capture.py	2026-12-08 20:27:00
+@@ -1287,13 +1287,14 @@
+     }
+ )
+ FLAT_INDEX = "items()"
++NARROW_ITEMS = 2**32 - 1  # the most items whose index and counts are divided in 32 bits (`item_parts`)
+ 
+ 
+-def _product(factors: Sequence[Expr], span: Span) -> Expr:
+-    """The product of integer factors, left to right, wrapping as `*` does on i64."""
++def _product(factors: Sequence[Expr], span: Span, dtype: Dtype = I64) -> Expr:
++    """The product of integer factors, left to right, wrapping as `*` does on `dtype`."""
+     product = factors[0]
+     for factor in factors[1:]:
+-        product = Binary(I64, Op.MUL, product, factor, span=span)
++        product = Binary(dtype, Op.MUL, product, factor, span=span)
+     return product
+ 
+ 
+@@ -1305,13 +1306,15 @@
+     return total
+ 
+ 
+-def _parts(flat: Expr, counts: Sequence[Expr], span: Span) -> list[Expr]:
+-    """The index along each count of a row-major flat index: the last count varies fastest."""
++def _parts(flat: Expr, counts: Sequence[Expr], span: Span, dtype: Dtype = I64) -> list[Expr]:
++    """The index along each count of a row-major flat index: the last count varies fastest.
++
++    Each is `dtype`, as `flat` and the counts are."""
+     parts: list[Expr] = []
+     for position, count in enumerate(counts):
+         inner = counts[position + 1 :]
+-        quotient = Binary(I64, Op.DIV, flat, _product(inner, span), span=span) if inner else flat
+-        parts.append(quotient if position == 0 else Binary(I64, Op.MOD, quotient, count, span=span))
++        quotient = Binary(dtype, Op.DIV, flat, _product(inner, span, dtype), span=span) if inner else flat
++        parts.append(quotient if position == 0 else Binary(dtype, Op.MOD, quotient, count, span=span))
+     return parts
+ 
+ 
+@@ -9800,7 +9803,7 @@
+         if carried_names:
+             self.carried_items.add(index.name)
+         start, carried = self.item_digits(index, sized, carried_names, one if runs else stride, node)
+-        bind = tuple(Assign(var, part, span=span) for var, part in bindings)
++        bind = self.item_parts(index, count, sized, bindings, node)
+         step: Stmt = Assign(index, Binary(dtype, Op.WADD, index, one, span=span), span=span)
+         advance: Stmt = Assign(index, Binary(dtype, Op.WADD, index, one if runs else stride, span=span), span=span)
+         moves = (advance, *carried)
+@@ -9825,6 +9828,28 @@
+         on_grid, pair, _ = grid
+         read = While(condition, (*pair, *body, step), span=span, items=index)
+         self.out.append(If(on_grid, (read,), divided, span=span))
++
++    def item_parts(
++        self, index: Var, total: Expr, counts: Sequence[Expr], bindings: Sequence[tuple[Var, Expr]], node: ast.For
++    ) -> tuple[Stmt, ...]:
++        """Statements that divide the names of an items loop over several counts out of each item's index.
++
++        A GPU divides 64 bits in software, so where every item fits 32 bits (a flag set before the loop, since the
++        counts are run-time values) the index and the counts are divided there: an output of L1_042's pooling over 64
++        by 511 by 511 takes two divisions and a remainder, 947 us a call on a quarter GH200 in 64 bits and 495 in 32."""
++        if not bindings:
++            return ()
++        span = self.module.span(node)
++        fits = self.declare(f"{index.name}.narrow", U1, node)
++        most = Const(I64, NARROW_ITEMS, span=span)
++        self.out.append(Assign(fits, Binary(U1, Op.LE, total, most, span=span), span=span))
++        narrowed = _parts(Cast(U32, index, span=span), [Cast(U32, count, span=span) for count in counts], span, U32)
++        narrow = tuple(
++            Assign(var, Cast(I64, part, span=span), span=span)
++            for (var, _), part in zip(bindings, narrowed, strict=True)
++        )
++        wide = tuple(Assign(var, part, span=span) for var, part in bindings)
++        return (If(fits, narrow, wide, span=span),)
+ 
+     def item_digits(
+         self, index: Var, counts: Sequence[Expr], names: Sequence[Var], increment: Expr, node: ast.For

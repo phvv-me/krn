@@ -7,7 +7,7 @@ from krn import types as T
 
 @kernel
 def add_one(x: Vector[T.f32], out: Vector[T.f32]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = x[i] + 1
 
 
@@ -26,12 +26,13 @@ def add_shared_full(x: Matrix[T.f32], out: Matrix[T.f32]) -> None:
 def test_an_eye_with_an_offset_and_a_filled_shared_tile_match_numpy_on_every_device() -> None:
     x = np.random.default_rng(9).standard_normal((8, 16)).astype(np.float32)
     for device in krn.devices():
-        eyed = np.zeros((8, 16), np.float32)
-        write_eye[device](eyed, launch=Tiles(eyed.shape, (8, 16)))
-        np.testing.assert_array_equal(eyed, np.eye(8, 16, 2, dtype=np.float32))
-        added = np.zeros_like(x)
-        add_shared_full[device](x, added, launch=Tiles(x.shape, (8, 16)))
-        np.testing.assert_array_equal(added, np.float32(2.5) + x)
+        with device:
+            eyed = np.zeros((8, 16), np.float32)
+            write_eye(eyed, launch=Tiles(eyed.shape, (8, 16)))
+            np.testing.assert_array_equal(eyed, np.eye(8, 16, 2, dtype=np.float32))
+            added = np.zeros_like(x)
+            add_shared_full(x, added, launch=Tiles(x.shape, (8, 16)))
+            np.testing.assert_array_equal(added, np.float32(2.5) + x)
 
 
 def test_device_tensors_round_trip_each_dtype_and_rank_they_hold() -> None:

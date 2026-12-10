@@ -23,7 +23,7 @@ log = logging.getLogger("211_numerics_frozen_contract_after_scope")
 
 
 @kernel
-def row_sum(x: T.mf32, out: T.mf32) -> None:
+def row_sum(x, out) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -46,26 +46,27 @@ def main() -> None:
 
 
 def check(device: krn.host.Device) -> None:
-    rows = mixed_rows()
-    level = f"[device {device.target.arch}]"
-    out = np.zeros((300, 1), np.float32)
-    with configure(reproducibility=Reproducibility.REPEATABLE):
-        inside_contract = contract_row(row_sum.explain(rows, out))
-        pinned = device.launcher(row_sum).bind(rows, out)
-        inside = [np.zeros((300, 1), np.float32) for _ in range(3)]
-        for repeat in inside:
-            row_sum[device](rows, repeat)
-    for repeat in inside[1:]:
-        np.testing.assert_array_equal(repeat, inside[0])
-    outside_contract = contract_row(row_sum.explain(rows, out))
-    assert "repeatable" in inside_contract and "pinned" in inside_contract, inside_contract
-    assert "native" in outside_contract and "routine" in outside_contract, outside_contract
+    with device:
+        rows = mixed_rows()
+        level = f"[device {device.target.arch}]"
+        out = np.zeros((300, 1), np.float32)
+        with configure(reproducibility=Reproducibility.REPEATABLE):
+            inside_contract = contract_row(row_sum.explain(rows, out))
+            pinned = device.launcher(row_sum).bind(rows, out)
+            inside = [np.zeros((300, 1), np.float32) for _ in range(3)]
+            for repeat in inside:
+                row_sum(rows, repeat)
+        for repeat in inside[1:]:
+            np.testing.assert_array_equal(repeat, inside[0])
+        outside_contract = contract_row(row_sum.explain(rows, out))
+        assert "repeatable" in inside_contract and "pinned" in inside_contract, inside_contract
+        assert "native" in outside_contract and "routine" in outside_contract, outside_contract
 
-    pinned()  # the bound launcher runs after the scope has exited
-    np.testing.assert_array_equal(out, inside[0])
-    log.info("%s inside REPEATABLE: %s", level, inside_contract)
-    log.info("%s outside it: %s", level, outside_contract)
-    log.info("%s the launcher made inside the scope runs under its contract and repeats its bits", level)
+        pinned()  # the bound launcher runs after the scope has exited
+        np.testing.assert_array_equal(out, inside[0])
+        log.info("%s inside REPEATABLE: %s", level, inside_contract)
+        log.info("%s outside it: %s", level, outside_contract)
+        log.info("%s the launcher made inside the scope runs under its contract and repeats its bits", level)
 
 
 if __name__ == "__main__":

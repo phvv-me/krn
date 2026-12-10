@@ -13,7 +13,7 @@ def _sh_jacobi_nodes[F: fp](index: Vector[F], alpha: F, beta: F):
     x_out = empty_like(index)
     w_out = empty_like(index)
     scale = math.exp(-(alpha + beta + 1.0) * 0.6931471805599453)
-    for i in items(index.shape[0]):
+    for i in items(index):
         x = _jacobi_root(n, alpha, beta, nf, index[i])
         x_out[i] = (1.0 + x) * 0.5
         w_out[i] = _jacobi_weight(n, alpha, beta, nf, x) * scale

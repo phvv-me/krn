@@ -18,31 +18,31 @@ NO_FLOAT64 = "f64 is not available on"
 
 @kernel
 def exp_each[X: T.Q](x: Vector[X], out: Vector[X]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.exp(x[i])
 
 
 @kernel
 def log_each[X: T.Q](x: Vector[X], out: Vector[X]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.log(x[i])
 
 
 @kernel
 def sqrt_each[X: T.Q](x: Vector[X], out: Vector[X]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sqrt(x[i])
 
 
 @kernel
 def sin_each[X: T.Q](x: Vector[X], out: Vector[X]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.sin(x[i])
 
 
 @kernel
 def tanh_each[X: T.Q](x: Vector[X], out: Vector[X]) -> None:
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = math.tanh(x[i])
 
 
@@ -76,23 +76,30 @@ def test_a_function_of_a_fraction_is_a_fraction_within_a_step_of_its_value_on_ev
         held = np.array([found is not None for found in exact])
         x = drawn[held]
         for device in krn.devices():
-            out = np.zeros_like(x)
-            if bits == 64 and not device.target.has(Feature.FLOAT64):
-                with pytest.raises(TargetError, match=NO_FLOAT64):
-                    route[device](x, out)
-                continue
-            route[device](x, out)
-            assert (out["den"] > 0).all(), (device.target.arch, name)
-            for num, den, want in zip(
-                out["num"], out["den"], (found for found in exact if found is not None), strict=True
-            ):
-                off = abs(mpmath.mpf(int(num)) / int(den) - want)
-                assert off <= GATE * abs(want) + step(want, bits), (device.target.arch, name, part.__name__, num, den)
+            with device:
+                out = np.zeros_like(x)
+                if bits == 64 and not device.target.has(Feature.FLOAT64):
+                    with pytest.raises(TargetError, match=NO_FLOAT64):
+                        route(x, out)
+                    continue
+                route(x, out)
+                assert (out["den"] > 0).all(), (device.target.arch, name)
+                for num, den, want in zip(
+                    out["num"], out["den"], (found for found in exact if found is not None), strict=True
+                ):
+                    off = abs(mpmath.mpf(int(num)) / int(den) - want)
+                    assert off <= GATE * abs(want) + step(want, bits), (
+                        device.target.arch,
+                        name,
+                        part.__name__,
+                        num,
+                        den,
+                    )
 
 
 def test_a_value_past_the_numerators_of_a_fraction_raises_on_every_device() -> None:
     x = np.zeros(3, np.dtype([("num", np.int8), ("den", np.uint8)]))
     x["num"], x["den"] = [1, 99, 1], [1, 1, 2]
     for device in krn.devices():
-        with pytest.raises(OverflowError):
-            exp_each[device](x, np.zeros_like(x))
+        with device, pytest.raises(OverflowError):
+            exp_each(x, np.zeros_like(x))

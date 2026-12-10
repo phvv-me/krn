@@ -27,9 +27,9 @@ log = logging.getLogger("145_language_factor_kernels_into_helper_functions")
 
 
 @kernel
-def count_rises(flat: T.vf32, width: T.u32, out: T.vu32) -> None:
+def count_rises(flat, width: T.u32, out) -> None:
     """Per row, how many steps go up: `pairwise` yields each element with its successor inside the row's slice."""
-    for r in items(out.shape[0]):
+    for r in items(out):
         base = r.to(T.u32) * width
         rises = 0
         for a, b in pairwise(flat, base, base + width):
@@ -39,7 +39,7 @@ def count_rises(flat: T.vf32, width: T.u32, out: T.vu32) -> None:
 
 
 @kernel
-def run_lengths(keys: T.vu32, width: T.u32, out: T.mu32) -> None:
+def run_lengths(keys, width: T.u32, out) -> None:
     """Per row, the lengths of the runs of equal adjacent keys: `groupby` yields (key, start, stop) in the row."""
     for r in items(out.shape[0]):
         base = r.to(T.u32) * width
@@ -48,7 +48,7 @@ def run_lengths(keys: T.vu32, width: T.u32, out: T.mu32) -> None:
 
 
 @kernel
-def moving_average(flat: T.vf32, width: T.u32, out: T.mf32) -> None:
+def moving_average(flat, width: T.u32, out) -> None:
     """Per row, the mean of every full window of three elements."""
     for r in items(out.shape[0]):
         base = r.to(T.u32) * width
@@ -64,7 +64,7 @@ def neighbors(x: T.vf32, i: T.u32, width: T.u32) -> Iterator[tuple[T.Idx, T.f32]
 
 
 @kernel
-def numbered(x: T.vf32, count: T.u32, width: T.u32, out: T.mf32) -> None:
+def numbered(x, count: T.u32, width: T.u32, out) -> None:
     """`enumerate` counts beside any loop, here the generator above, and takes a start like Python's."""
     for i in items(count):
         for n, (k, v) in enumerate(neighbors(x, i.to(T.u32), width), 1):
@@ -77,7 +77,7 @@ def apply(f, v: T.f32) -> T.f32:
 
 
 @kernel
-def closures(x: T.vf32, before: T.vf32, after: T.vf32) -> None:
+def closures(x, before, after) -> None:
     """`add` reads the runtime `shift` and the `scale` in force at each call, and the lambda given to `apply` closes
     over `shift` too: rebinding `scale` after the first loop changes what the second loop computes."""
     shift = x[0]
@@ -86,10 +86,10 @@ def closures(x: T.vf32, before: T.vf32, after: T.vf32) -> None:
     def add(v):
         return math.fma(v, scale, shift)
 
-    for i in items(x.shape[0]):
+    for i in items(x):
         before[i] = apply(lambda w: add(w) - shift, x[i])
     scale = 3.0
-    for i in items(x.shape[0]):
+    for i in items(x):
         after[i] = add(x[i])
 
 
@@ -101,34 +101,34 @@ def main() -> None:
     rows, width = 300, 10
     grid_values = rng.standard_normal((rows, width)).astype(np.float32)
     rises = np.zeros(rows, np.uint32)
-    count_rises[device](grid_values.ravel(), width, rises)
+    count_rises(grid_values.ravel(), width, rises)
     np.testing.assert_array_equal(rises, np.sum(np.diff(grid_values, axis=1) > 0, axis=1))
     log.info("%s %-14s agrees with numpy on %d rows", level, "pairwise", rows)
 
     keys = rng.integers(0, 3, (rows, width)).astype(np.uint32)
     lengths = np.zeros((rows, width), np.uint32)
-    run_lengths[device](keys.ravel(), width, lengths)
+    run_lengths(keys.ravel(), width, lengths)
     for row, got in zip(keys.tolist(), lengths, strict=True):
         runs = [len(list(group)) for _, group in itertools.groupby(row)]
         assert got[: len(runs)].tolist() == runs and not got[len(runs) :].any(), (row, got)
     log.info("%s %-14s agrees with itertools on every row", level, "groupby")
 
     averages = np.zeros((rows, width - 2), np.float32)
-    moving_average[device](grid_values.ravel(), width, averages)
+    moving_average(grid_values.ravel(), width, averages)
     windows = np.lib.stride_tricks.sliding_window_view(grid_values, 3, axis=1)
     np.testing.assert_allclose(averages, windows.mean(axis=2), rtol=1e-6, atol=1e-6)
     log.info("%s %-14s agrees with numpy on every row", level, "windowed")
 
     values = rng.standard_normal(320).astype(np.float32)
     windows = np.zeros((300, 5), np.float32)
-    numbered[device](values, 300, 5, windows)
+    numbered(values, 300, 5, windows)
     expected = np.stack([values[i : i + 5] * np.arange(1, 6) for i in range(300)])
     np.testing.assert_allclose(windows, expected, rtol=1e-6, atol=1e-6)
     log.info("%s %-14s agrees with numpy: a generator inside enumerate", level, "enumerate")
 
     x_host = rng.standard_normal(300).astype(np.float32)
     before, after = np.zeros(300, np.float32), np.zeros(300, np.float32)
-    closures[device](x_host, before, after)
+    closures(x_host, before, after)
     np.testing.assert_allclose(before, 2 * x_host, rtol=1e-6, atol=1e-6)
     np.testing.assert_allclose(after, 3 * x_host + x_host[0], rtol=1e-6, atol=1e-6)
     log.info("%s %-14s agrees with numpy: before the rebind, then after it", level, "closures")

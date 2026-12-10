@@ -1,0 +1,20 @@
+# The kernels of L1_094_mse_loss at batch=10000 and L1_034_instance_norm at batch=10 kept as printed module and PTX
+# at three values of `bounded-unroll`'s bound: unbounded, 32,768 and 4,096. The sweep
+# (checks-1208-unroll-bound-sweep-gh200-mig.toml, PBS 4425893) reads the sums at 1,000 cubed fastest unrolled whole
+# (6.5 ms against 9.5 at 4,096) and the loss fastest bounded (float32 9.7 ms unbounded, 4.1 at 32,768, 2.8 at 4,096;
+# float16 5.0, 5.0 and 2.0), so no count of operations serves both, and the modules say what differs between a nest
+# that gains from its whole unroll and one that loses. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-14.
+name = "krn-check-1208-unroll-loss-modules-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1208-unroll-loss-modules-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/unroll-loss-modules-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/unroll-loss-modules-gh200-mig && s=${LOCALDIR:-/tmp}/krn-loss-modules && rm -rf $s && mkdir -p $o $s/home && rm -rf $o/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/unbounded all > $o/stack-unbounded.log 2>&1 && sh tests/hardware/stack.sh $s/b4096 all bounded-unroll > $o/stack-bounded.log 2>&1 && cp -r $s/b4096 $s/b32768 && sed -i "s/^UNROLLED_OPERATIONS = 4096/UNROLLED_OPERATIONS = 32768/" $s/b32768/src/krn/_internals/il/print/printer.py && for side in unbounded b32768 b4096; do for kind in float32 float16; do cd $s/$side && mkdir -p $o/loss-$side-$kind/rows $o/instance-$side-$kind/rows && KEEP_DIR=$o/loss-$side-$kind KEEP_ARTIFACTS=steps,ir,source,ptx PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware timeout -k 10 100 python -m pytest -p keep_plugin --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_loss --bench-problem L1_094_mse_loss --bench-set batch=10000 -k "$kind and not bfloat16" --bench-places sm_90a --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/loss-$side-$kind/rows/ --bench-session modules:$side:1:0 > $o/loss-$side-$kind.log 2>&1; echo "loss $side $kind exit $?"; KEEP_DIR=$o/instance-$side-$kind KEEP_ARTIFACTS=steps,ir,source,ptx PYTHONPATH=tests/bench/harness/src:src:.:$r/tests/hardware timeout -k 10 100 python -m pytest -p keep_plugin --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization --bench-problem L1_034_instance_norm --bench-set batch=10 -k "$kind and not bfloat16" --bench-places sm_90a --bench-languages krn --timeout 300 -q -W ignore --bench-compile-seconds 300 --bench-json $o/instance-$side-$kind/rows/ --bench-session modules:$side:1:1 > $o/instance-$side-$kind.log 2>&1; echo "instance $side $kind exit $?"; for f in $o/loss-$side-$kind/*.ll $o/instance-$side-$kind/*.ll; do echo "$side $kind $(basename $f) $(wc -l < $f) lines $(grep -c unroll.full $f) marks $(wc -l < ${f%.ll}.ptx) ptx"; done; done; done' '''

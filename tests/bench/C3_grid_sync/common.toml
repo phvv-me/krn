@@ -1,8 +1,9 @@
-# Correctness folder C3 (grid sync): every thread stores one value, a grid-wide barrier (grid.sync, through a cooperative
-# launch) orders the stores of all blocks before any read, then every thread sums the value each block stored at its
-# position. Inputs are float32 values in [0, 1024); the host passes their integer parts as int32, so the check is exact.
-# Apple and the CPU have no grid barrier: the version is refused by name and its row is unsupported, never a pass.
-title = "Grid barrier under a cooperative launch: every block reads every block's stores after grid.sync, exact"
+operation = "Thread cooperation"
+# Each thread stores a value. A grid-wide ordering point precedes every read.
+# Every output receives the sum of the values from its position in all blocks, including a last partial block. Inputs are float32 values in [0, 1024); the kernel stores their integer parts plus one as int32, so the check is exact.
+decade_axes = ["items"]
+input_revision = 2
+title = "Grid-wide store and read ordering"
 topics = ["grid sync", "cooperative launch", "barriers", "global memory"]
 seed = 20261113
 
@@ -27,10 +28,10 @@ ops = "8 * items"
 bytes = "12 * items"
 
 [provenance.krn]
-source = "written for krn: each thread stores its value, grid.sync(), then sums the stores of every block at its position"
+source = "On targets with cooperative grid support KRN calls grid.sync() between storing and summing. CPU and Metal use two ordered dispatches. Every target sums each column once and broadcasts its result. Both stages and any MXFP8 decode are timed together."
 
 [provenance.torch]
-source = "written for this folder: the stores (integer part plus one) and the column sum over the blocks by torch ops, tiled with Tensor.repeat; torch has no grid barrier, so the kernel boundary between the add and the sum orders the stores before any read; the integer parts taken on the host, as the krn version takes them"
+source = "written for this folder: the stores (integer part plus one) and the column sum over the blocks by torch ops, tiled with Tensor.repeat; torch has no grid barrier, so the kernel boundary between the add and the sum orders the stores before any read; the comparison prepares padded integer input on the host"
 strictness = "bit exact: int32 sums"
 
 [provenance.triton]
@@ -48,3 +49,9 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "the two-phase form of split_k_barrier.py: a top-level loop stores each integer part plus one, hl.barrier() (Helion's grid-wide barrier, which makes the kernel persistent) orders those stores before any read, and a second top-level loop has each block row sum what every block stored at each position; one block row of 256 items a tile, as the krn version's blocks; a fixed Config with pid_type persistent_blocked and 8 warps, static shapes; no autotuning"
 strictness = "bit exact: int32 sums"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

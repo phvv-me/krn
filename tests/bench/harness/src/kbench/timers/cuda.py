@@ -4,8 +4,8 @@ from ..protocol import Flush
 from .timer import Timer
 
 try:
+    from cuda.bindings import driver as cu
     from cuda.core import Device as CoreDevice
-    from krn.profile.providers.nv.bindings import driver as cu
 except ImportError:  # no cuda-core on this host: the CUDA timer is never selected
     cu = CoreDevice = None
 

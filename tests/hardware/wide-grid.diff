@@ -1,0 +1,230 @@
+# A kernel's plan is cached by its specialization key, which holds each extent's size class but not whether the grid
+# fits the device, and the grid pass folds a grid onto x only for the call a plan is built for, with that call's grid
+# held in the plan. Two faults followed on an NVIDIA GPU, which launches 65,535 blocks along y. A tile kernel called
+# where its grid fits and then, in the same key, where it does not, launched the second call with the first's plan
+# and was refused: board 12 refused M1_async_copy_pipeline at 1,000,000 rows (125,000 blocks along y for
+# `row_sums_staged`) in a session that had run 100,000 rows before, while the size alone passed on the Jetson Thor.
+# And a call past the limit after another past the limit took the first's folded plan with the first's grid: 600,000
+# rows then 1,000,000 launched 75,000 blocks and left the rows after 600,000 unwritten, silently.
+# tests/hardware/grid_key_probe.py on a quarter GH200: without the diff 100,000 rows then 1,000,000 refused and
+# 500,000 then 600,000 refused (PBS 4424241); with a first form of the fix that kept one folded plan a key, 600,000
+# then 1,000,000 was wrong (PBS 4424284). Now `Launcher.planned` takes the plan of the call's exact extents where
+# there is one (`_exact_key`), else the key's plan where the device launches its grid at this call's extents
+# (`_launches`, the check `_admit` makes), else builds one for this call and keeps it under the exact extents; a
+# build whose grid the pass folded is kept under the exact extents too (`il_path.holds_grid`), so a folded plan
+# serves the calls of its extents alone. `explain` reads the trace of the plan that serves the call.
+# With it on a quarter GH200 (PBS 4424429): five orders of 10,000 to 2,000,000 rows all right, the kbench session of
+# M1_async_copy_pipeline at every size exits 0, and 16 integration files exit 0 with the new
+# tests/integration/test_grid_past_device.py on sm_90a and neon (15 exit 0 without the diff, PBS 4424431).
+diff -ruN a/src/krn/_internals/launch/il_path.py b/src/krn/_internals/launch/il_path.py
+--- a/src/krn/_internals/launch/il_path.py	2026-12-07 23:57:05
++++ b/src/krn/_internals/launch/il_path.py	2026-12-07 23:58:26
+@@ -236,6 +236,13 @@
+     )
+ 
+ 
++def holds_grid(launch: il.Kernel | None) -> bool:
++    """Whether the grid pass folded the grid of a lowering's own `launch` onto x.
++
++    Such a launch holds the grid of the call it was built for."""
++    return launch is not None and any((each.pass_name, each.what) == ("grid", GRID_FOLDED) for each in launch.decisions)
++
++
+ def extents(launch: il.Kernel, scalars: Mapping[str, int | float]) -> tuple[tuple[int, ...], tuple[int, ...]]:
+     """The grid (in blocks) and block (in threads) of one launch of a plan for this call, evaluated from `scalars`: the
+     entry scalars by name and each tensor's extents by the ABI names `x_n0`."""
+diff -ruN a/src/krn/runtime/launcher.py b/src/krn/runtime/launcher.py
+--- a/src/krn/runtime/launcher.py	2026-12-07 23:40:57
++++ b/src/krn/runtime/launcher.py	2026-12-07 23:58:26
+@@ -44,7 +44,7 @@
+ from ..compiler.touched import note as note_touched
+ from ..compiler.validity import EmptyMean, empty_mean_extents
+ from ..debug import Explanation
+-from ..errors import INFERRED, LaunchOrigin
++from ..errors import INFERRED, LaunchOrigin, TargetError
+ from ..exceptions.group import origin_at
+ from ..facts.targets import REDUCTION_WARP
+ from ..frontend.geometry import Blocks, Items
+@@ -517,7 +517,8 @@
+         backend, without launching it."""
+         arguments = self.arguments(*args, **kwargs)
+         ir, lowered = self.plan(arguments)
+-        trace = self._traces[self._key(arguments)]
++        key = self._current_key(arguments)
++        trace = self._traces[key]
+         explicit = self.launch is not None
+         values = operands(ir, arguments)
+         geometry = self._geometry(ir, values)
+@@ -535,7 +536,7 @@
+         launch = geometry if lowered.launch is None else _planned_geometry(lowered.launch, _entry_scalars(ir, values))
+         return Explanation(
+             kernel=ir.name,
+-            cache=sha256(repr(self._key(arguments)).encode()).hexdigest()[:16],
++            cache=sha256(repr(key).encode()).hexdigest()[:16],
+             target=self.device.target.arch,
+             space=tuple(map(space_text, ir.space)),
+             geometry={
+@@ -742,26 +743,25 @@
+         return found[0], found[1]
+ 
+     def planned(self, arguments: Mapping[str, HostArgument]) -> Built:
+-        """The plan of `plan`, with the stamp of the operations its capture consulted."""
++        """The plan of `plan`, with the stamp of the operations its capture consulted.
++
++        A key's plan lays the grid out as the kernel tiles it, and serves every call of the key whose grid the device
++        launches that way. A call whose grid it does not (ten times the rows, past the blocks an NVIDIA GPU takes along
++        y) takes a plan built for it, where the grid pass folds the grid onto x. A folded plan holds the grid of the
++        call it was built for, so it serves the calls of those exact extents alone."""
+         self.check(arguments)
+-        base = self._base(arguments)
+-        key = self._key(arguments)
+         with self._lock:
+-            if key not in self._plans or not operation.current(self._plans[key][4]):
+-                with operation.recording() as consulted:
+-                    ir, lowered, trace, keyed = self._build(arguments, self._keyed_values(base, arguments))
+-                stamp = operation.stamp_of(consulted)
+-                self._keyed[base] = tuple(name for name, _ in keyed)
+-                key = self._key(arguments)
+-                self._plans[key] = (ir, lowered, empty_mean_extents(ir), bulk_tensors(ir), stamp)
+-                self._traces[key] = trace
++            key = self._plan_key(arguments)
+             found = self._plans[key]
+         note_touched(found[0])
+         if found[2]:
+             space.check_empty_means(found[0], found[2], tuple(operands(found[0], arguments).values()))
+         check_bulk_views(found[3], arguments)
+         _refuse_adopted(found[0], arguments)
+-        return found
++        if key != self._key(arguments) or self._launches(found, arguments):
++            return found
++        with self._lock:
++            return self._plans[self._build_under(arguments, exact=True)]
+ 
+     def adopt(self, ir: IrKernel, arguments: Mapping[str, HostArgument]) -> dict[str, HostArgument]:
+         """The arguments with each Python number on a scalar parameter converted to that parameter's type by the
+@@ -776,6 +776,58 @@
+         base = self._base(arguments)
+         return base, tuple(self._keyed_values(base, arguments).items())
+ 
++    def _exact_key(self, arguments: Mapping[str, HostArgument]) -> Hashable:
++        """The key of a plan that serves these arguments' extents and numbers alone.
++
++        A plan with a folded grid is one."""
++        exact = tuple(
++            tuple(value.shape) if isinstance(value, np.ndarray | Tensor) else value
++            for value in arguments.values()
++            if isinstance(value, np.ndarray | Tensor | int | float)
++        )
++        return self._key(arguments), exact
++
++    def _plan_key(self, arguments: Mapping[str, HostArgument]) -> Hashable:
++        """The key of the plan these arguments take first, built where there is none.
++
++        It is the plan of their exact extents where there is one, else the plan of their specialization key. The caller
++        holds the lock."""
++        current = self._current_key(arguments)
++        return self._build_under(arguments, exact=False) if current is None else current
++
++    def _current_key(self, arguments: Mapping[str, HostArgument]) -> Hashable | None:
++        """The key of the current plan of these arguments' exact extents, else of their key, if any."""
++        for key in (self._exact_key(arguments), self._key(arguments)):
++            if key in self._plans and operation.current(self._plans[key][4]):
++                return key
++        return None
++
++    def _build_under(self, arguments: Mapping[str, HostArgument], *, exact: bool) -> Hashable:
++        """Build the plan of these arguments, keep it and return its key.
++
++        The key is the one of their exact extents where `exact`, or where the grid pass folded the plan's grid, which
++        then holds the grid of this call; else their specialization key. The caller holds the lock."""
++        base = self._base(arguments)
++        with operation.recording() as consulted:
++            ir, lowered, trace, keyed = self._build(arguments, self._keyed_values(base, arguments))
++        stamp = operation.stamp_of(consulted)
++        self._keyed[base] = tuple(name for name, _ in keyed)
++        folded = exact or il_path.holds_grid(lowered.launch)
++        key = self._exact_key(arguments) if folded else self._key(arguments)
++        self._plans[key] = (ir, lowered, empty_mean_extents(ir), bulk_tensors(ir), stamp)
++        self._traces[key] = trace
++        return key
++
++    def _launches(self, built: Built, arguments: Mapping[str, HostArgument]) -> bool:
++        """Whether the device launches the grid of the plan `built` at these arguments' extents."""
++        ir, lowered = built[0], built[1]
++        values = operands(ir, arguments)
++        try:
++            self.device.require_grid(ir.name, self._launched(ir, lowered, self._geometry(ir, values), values)[1])
++        except TargetError:
++            return False
++        return True
++
+     def _sizes(self, arguments: Mapping[str, HostArgument]) -> tuple[Hashable, ...]:
+         """The size class and chunk count of each extent of each array argument (SPEC ruling 11), never the extent: the
+         IL path plans a long row as chunks, so a plan serves another size only in the same class."""
+@@ -874,14 +926,20 @@
+ 
+         The grid is the one the plan launches where it sets its own, as a folded grid does, and the reduction is a
+         whole-tensor one."""
+-        with snapshot_scope(self.snapshot):
+-            planned = plan(ir, geometry, self.device.target)
+-        launched = planned.grid
+-        if lowered.launch is not None:
+-            own = _planned_geometry(lowered.launch, _entry_scalars(ir, values))
+-            launched = own.x, own.y, own.z
++        planned, launched = self._launched(ir, lowered, geometry, values)
+         self.device.require_grid(ir.name, launched)
+         self._refuse_single_block(ir, planned, values)
++
++    def _launched(
++        self, ir: IrKernel, lowered: Lowered, geometry: Geometry, values: Mapping[str, HostArgument]
++    ) -> tuple[Plan, tuple[int, int, int]]:
++        """The plan of a launch at `geometry` and the grid it launches, the lowering's own where it sets one."""
++        with snapshot_scope(self.snapshot):
++            planned = plan(ir, geometry, self.device.target)
++        if lowered.launch is None:
++            return planned, planned.grid
++        own = _planned_geometry(lowered.launch, _entry_scalars(ir, values))
++        return planned, (own.x, own.y, own.z)
+ 
+     def _refuse_single_block(self, ir: IrKernel, planned: Plan, values: Mapping[str, HostArgument]) -> None:
+         """Refuse a whole-tensor reduction this launch runs in more than one block, and one with no value."""
+diff -ruN a/tests/integration/test_grid_past_device.py b/tests/integration/test_grid_past_device.py
+--- a/tests/integration/test_grid_past_device.py	1970-01-01 09:00:00
++++ b/tests/integration/test_grid_past_device.py	2026-12-07 23:58:26
+@@ -0,0 +1,36 @@
++import numpy as np
++
++import krn
++from krn import Matrix, T, block, kernel
++
++
++@kernel
++def doubled_tiles(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
++    """Twice each 8 by 8 tile of `a`: a grid of an eighth of its rows along y."""
++    rows, cols = block.tile(8, 8)
++    out[rows, cols] = a[rows, cols] + a[rows, cols]
++
++
++@kernel
++def tripled_tiles(a: Matrix[T.f32], out: Matrix[T.f32]) -> None:
++    """Three times each 8 by 8 tile of `a`, with plans of its own."""
++    rows, cols = block.tile(8, 8)
++    out[rows, cols] = a[rows, cols] + a[rows, cols] + a[rows, cols]
++
++
++CALLS = ((doubled_tiles, 2, (60_000, 70_000, 80_000, 60_000, 70_000)), (tripled_tiles, 3, (70_000, 80_000, 60_000)))
++
++
++def test_calls_on_both_sides_of_the_grid_a_device_launches_each_take_a_plan_that_runs_them() -> None:
++    """A device that takes 65,535 blocks along y runs 60,000 to 80,000 tiles of rows in any order.
++
++    A plan built where the grid fits lays one block a tile along y, and one built past the device folds its own grid
++    onto x: the call after takes neither's grid for its own."""
++    rng = np.random.default_rng(0)
++    for device in krn.devices():
++        for tiled, times, order in CALLS:
++            for tiles in order:
++                host = rng.standard_normal((8 * tiles, 8)).astype(np.float32)
++                out = krn.zeros(host.shape, dtype=T.f32, device=device)
++                tiled(krn.tensor(host, device=device), out)
++                np.testing.assert_array_equal(out.numpy(), times * host, err_msg=f"{device}, {tiles} tiles")

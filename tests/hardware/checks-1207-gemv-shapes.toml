@@ -1,0 +1,16 @@
+# The linear cross entropy folder's product at 1 to 16 tokens in its two shapes, into float32 and into the operands'
+# type, on a whole GH200 (tests/hardware/gemv_shapes.py): whether the classes-by-tokens form gets a faster cuBLAS
+# kernel than the 0.27 ms one token's product took into float32 (December 7).
+name = "krn-check-1207-gemv-shapes"
+
+[defaults]
+target = "miyabi-g"
+queue = "held"
+walltime = "00:20:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-check-gh200-gemv-shapes"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/gemv-shapes"
+command = '''sh -c 'set -e && o=$PWD/krn/krn.py/evidence/bench/checks-1207/gemv-shapes && mkdir -p $o && rm -rf $o/* && s=${LOCALDIR:-/tmp}/krn-gemv && mkdir -p $s/home && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/t all > $o/stack.log 2>&1 && cd $s/t && set +e && HOME=$s/home PYTHONPATH=src:. timeout -k 10 900 python -W ignore tests/hardware/gemv_shapes.py 1 2 4 8 16 > $o/shapes.log 2>&1; echo "shapes exit=$?" >> $o/shapes.log' '''

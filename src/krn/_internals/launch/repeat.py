@@ -1,6 +1,7 @@
+import numbers
 import weakref
 from collections.abc import Callable, Hashable, Sequence
-from dataclasses import is_dataclass
+from dataclasses import fields, is_dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -80,8 +81,24 @@ def _is_same(held: Held, given: HostArgument) -> bool:
     if isinstance(held, Binding):
         return held.binds(given)
     if not isinstance(held, tuple):
-        return held == given
+        return matches_kept(held, given)
     return type(given) is held[0] and repr(given) == held[1]
+
+
+def matches_kept(held: Hashable | HostArgument, given: Hashable | HostArgument) -> bool:
+    """Whether a call's value is the kept call's, so its encoded launch serves the call.
+
+    The same object, or one of the same type and value: a float to its sign and bits, so -0.0 is not 0.0, and a struct
+    to its fields' types, so `Norm(ord=2)` is not `Norm(ord=2.0)`. An array is the same only as the very object."""
+    if held is given:
+        return True
+    if type(held) is not type(given) or isinstance(held, np.ndarray | Tensor):
+        return False
+    if isinstance(held, numbers.Real) and isinstance(given, numbers.Real) and not isinstance(held, numbers.Integral):
+        return np.float64(float(held)).tobytes() == np.float64(float(given)).tobytes()
+    if is_dataclass(held) and not isinstance(held, type):
+        return all(matches_kept(getattr(held, f.name), getattr(given, f.name)) for f in fields(held))
+    return held == given
 
 
 def layout_key(arguments: Sequence[HostArgument]) -> tuple[Hashable, ...] | None:

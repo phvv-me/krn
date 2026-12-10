@@ -1,6 +1,6 @@
 """One call that reaches cuBLASLt, hipBLASLt, Metal Performance Shaders or our kernels, whichever ranks first
 
-`lib.matmul(a, b)` is a plain function. On first use `host.System.detect()` identifies the machine, each candidate
+`lib.matmul(a, b)` is a plain function. On first use `host.System()` identifies the machine, each candidate
 says whether it can run the problem, and the survivors are ordered: the user's filter (`krn.configure(lib=...)`), a
 measured winner on disk, the static preference per vendor, and a lazy measurement on the eighth call of a key. A
 refusal carries its reason and never falls back silently, and `lib.explain_matmul` names the candidate and the

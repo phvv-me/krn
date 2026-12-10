@@ -6,9 +6,11 @@ from cuda.bindings import nvvm
 from cuda.core import Program, ProgramOptions
 from cuda.pathfinder import find_bitcode_lib
 
-from ...errors import CompileFailure, first_message
+from ...errors import CompileFailure, TargetError, first_message
+from ..nvvm.flags import LATEST_IR
 from . import header_link
 from .native_compiler import Build, NativeCompiler
+from .toolchain import LIBNVVM, installed
 
 
 class CoreCompiler(NativeCompiler):
@@ -46,12 +48,20 @@ class CoreCompiler(NativeCompiler):
             except nvvm.nvvmError as error:
                 log = bytearray(nvvm.get_program_log_size(program))
                 nvvm.get_program_log(program, log)
-                detail = log.decode(errors="replace").strip()
+                detail = log.decode(errors="replace").rstrip("\0").strip()
+                if f"{LATEST_IR} is an unsupported option" in detail:
+                    raise TargetError(
+                        "the NVVM IR dialect",
+                        self.arch,
+                        f"libNVVM rejected {LATEST_IR} ({LIBNVVM} {installed(LIBNVVM)} installed)",
+                        "use krn[nvidia] from the krn environment (mb run --env krn pytest), "
+                        "and run PyTorch comparisons in the bench environment",
+                    ) from error
                 raise CompileFailure(
                     "the libNVVM compile of the printed IR",
                     self.arch,
                     f"libNVVM refused the printed IR: {first_message(detail)}",
-                    "fix the construct the log names in the printed IR, which KRN_DEBUG_KEEP=source saves",
+                    "fix the construct the log names in the printed IR, which debug.keep saves when it includes source",
                     detail,
                 ) from error
             result = bytearray(nvvm.get_compiled_result_size(program))

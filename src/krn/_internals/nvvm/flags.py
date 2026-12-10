@@ -1,5 +1,6 @@
 LINEINFO = "-generate-line-info"
 DEBUG_INFO = "-g"
+LATEST_IR = "-nvvm-latest"
 NO_OPTIMIZATION = "-opt=0"
 
 
@@ -8,6 +9,6 @@ def libnvvm_flags(arch: str, *, fma: bool, ftz: bool, prec_div: bool, prec_sqrt:
     numerics = {"fma": fma, "ftz": ftz, "prec-div": prec_div, "prec-sqrt": prec_sqrt}
     return (
         f"-arch=compute_{arch.removeprefix('sm_')}",
-        "-nvvm-latest",
+        LATEST_IR,
         *(f"-{name}={int(value)}" for name, value in numerics.items()),
     )

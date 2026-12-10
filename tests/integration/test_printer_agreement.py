@@ -24,9 +24,10 @@ def test_fast_div_is_the_printed_division_on_every_device() -> None:
     a = rng.uniform(0.5, 2.0, N).astype(np.float32)
     b = rng.uniform(0.5, 2.0, N).astype(np.float32)
     for device in krn.devices():
-        out = np.zeros(N, np.float32)
-        kernels.fast_div[device](a, b, out, launch=Items(N))
-        np.testing.assert_allclose(out, a / b, rtol=1e-5, err_msg=device.target.arch)
+        with device:
+            out = np.zeros(N, np.float32)
+            kernels.fast_div(a, b, out, launch=Items(N))
+            np.testing.assert_allclose(out, a / b, rtol=1e-5, err_msg=device.target.arch)
 
 
 def test_a_signed_packed_average_rounds_half_up_on_every_device() -> None:
@@ -38,9 +39,10 @@ def test_a_signed_packed_average_rounds_half_up_on_every_device() -> None:
         for p, q in zip(a, b, strict=True)
     ]
     for device in krn.devices():
-        out = np.zeros(N, np.uint32)
-        kernels.signed_average[device](a, b, out, launch=Items(N))
-        assert out.tolist() == expected, device.target.arch
+        with device:
+            out = np.zeros(N, np.uint32)
+            kernels.signed_average(a, b, out, launch=Items(N))
+            assert out.tolist() == expected, device.target.arch
 
 
 def test_sixteen_bit_packed_lanes_run_on_every_device() -> None:
@@ -56,12 +58,13 @@ def test_sixteen_bit_packed_lanes_run_on_every_device() -> None:
         for p, q in zip(a, b, strict=True)
     ]
     for device in krn.devices():
-        copied = np.zeros(N, np.uint32)
-        kernels.copy_lanes[device](a, copied, launch=Items(N))
-        assert copied.tolist() == a.tolist(), device.target.arch
-        added = np.zeros(N, np.uint32)
-        kernels.saturating_lanes[device](a, b, added, launch=Items(N))
-        assert added.tolist() == saturated, device.target.arch
-        top = np.zeros(N, np.uint32)
-        kernels.maximum_lanes[device](a, b, top, launch=Items(N))
-        assert top.tolist() == largest, device.target.arch
+        with device:
+            copied = np.zeros(N, np.uint32)
+            kernels.copy_lanes(a, copied, launch=Items(N))
+            assert copied.tolist() == a.tolist(), device.target.arch
+            added = np.zeros(N, np.uint32)
+            kernels.saturating_lanes(a, b, added, launch=Items(N))
+            assert added.tolist() == saturated, device.target.arch
+            top = np.zeros(N, np.uint32)
+            kernels.maximum_lanes(a, b, top, launch=Items(N))
+            assert top.tolist() == largest, device.target.arch

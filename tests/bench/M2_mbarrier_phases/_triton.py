@@ -2,7 +2,7 @@
 256 lanes per program, the flat grid of the vector-add tutorial (python/tutorials/01-vector-add.py, revision v3.9.0).
 Triton exposes no mbarrier and no shared memory to a kernel (its mbarriers are Gluon's and the compiler's own); each
 lane keeps its value in a register, so no phase has anything to order, and the two steps stand in for the folder's two
-barrier phases. The integer parts are taken on the host, as the krn version takes them."""
+barrier phases. The integer parts are taken on the host."""
 
 import numpy as np
 import pytest
@@ -16,15 +16,15 @@ THREADS = 256
 
 
 @triton.jit
-def two_phases_kernel(out_ptr, x_ptr, THREADS: tl.constexpr):
+def two_phases_kernel(out_ptr, x_ptr, n, THREADS: tl.constexpr):
     offsets = tl.program_id(0) * THREADS + tl.arange(0, THREADS)
-    doubled = tl.load(x_ptr + offsets) * 2
-    tl.store(out_ptr + offsets, doubled + 1)
+    doubled = tl.load(x_ptr + offsets, mask=offsets < n, other=0) * 2
+    tl.store(out_ptr + offsets, doubled + 1, mask=offsets < n)
 
 
 def two_phases(x: torch.Tensor) -> torch.Tensor:
     out = torch.empty_like(x)
-    two_phases_kernel[(x.numel() // THREADS,)](out, x, THREADS=THREADS, num_warps=8)
+    two_phases_kernel[(triton.cdiv(x.numel(), THREADS),)](out, x, x.numel(), THREADS=THREADS, num_warps=8)
     return out
 
 

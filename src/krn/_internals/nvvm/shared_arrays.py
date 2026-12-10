@@ -2,7 +2,7 @@ from ...compiler.admission import STATIC_SHARED_BYTES
 from ...compiler.capture import BULK_ALIGNMENT
 from .dialect import THREADGROUP_SPACE, Dialect
 
-DYNAMIC = "@krn.dynamic_shared"
+DYNAMIC = "@krn_dynamic_shared"
 
 
 def _aligned(offset: int, align: int) -> int:

@@ -990,10 +990,113 @@ class ClusterMemory(_Intrinsics):
         raise self._kernel_only()
 
 
+class TensorMemory(_Intrinsics):
+    """NVIDIA's fifth-generation tensor cores, `tcgen05` (sm_100a and sm_110a, `Feature.TENSOR_MEMORY`).
+
+    A block owns tensor memory, 128 lanes of 32-bit columns that holds the accumulators. One thread starts a multiply
+    of two tiles of shared memory, which it names by descriptors, and the multiply completes later: `commit` makes an
+    mbarrier of shared memory count its completion, and the threads that read the result wait on that barrier. A
+    kernel on another target is refused by name. The order of a block of 4 warps (128 threads) that multiplies
+    a 128 by K tile with a K by N tile:
+
+    1. one warp `alloc`s columns, a barrier makes the address visible, and the warp ends with `relinquish`;
+    2. the threads store the tiles to shared memory, `thread.fence_proxy_async()` and a barrier follow;
+    3. after `fence_after`, one thread issues `mma` once for each 16 of K, `commit`s, and the rest wait on the barrier;
+    4. after `fence_after`, each warp `load`s its lanes' columns, and a `fence_before` and a barrier precede `dealloc`.
+    """
+
+    def alloc(self, slot: u32, columns: int) -> None:
+        """Allocate `columns` (32, 64, 128, 256 or 512) of tensor memory and write their address to `slot`, an element
+        of a shared array of `u32`. One whole warp calls it."""
+        raise self._kernel_only()
+
+    def relinquish(self) -> None:
+        """Give up the right to allocate, once the block has allocated what it needs. One whole warp calls it."""
+        raise self._kernel_only()
+
+    def dealloc(self, taddr: u32, columns: int) -> None:
+        """Free the `columns` at `taddr`, as many as were allocated, before the kernel ends. One whole warp calls it."""
+        raise self._kernel_only()
+
+    def descriptor[S: Scalar](self, tile: S, leading: int, stride: int) -> u64:
+        """The descriptor of a K-major tile in shared memory with no swizzling, which starts at the element `tile`.
+
+        The tile is made of core matrices of 8 rows by 16 bytes, each one contiguous: `leading` bytes separate the two
+        that are next along k, and `stride` bytes the groups of 8 rows."""
+        raise self._kernel_only()
+
+    def mma(self, d: u32, a: u64, b: u64, idesc: u32, accumulate: u32 | int) -> None:
+        """Start `d (+)= a @ b` of 16 along k: `a` and `b` are descriptors, `d` an address of tensor memory, `idesc` the
+        value of `instruction`, and `accumulate` zero overwrites `d` instead of adding to it. One thread calls it."""
+        raise self._kernel_only()
+
+    def mma_scaled(self, d: u32, a: u64, b: u64, idesc: u32, scale_a: u32, scale_b: u32, accumulate: u32 | int) -> None:
+        """Start `d (+)= (a * scale_a) @ (b * scale_b)` of 32 along k over tiles of 8-bit floats (`kind::mxf8f6f4`).
+
+        `idesc` is the value of `scaled_instruction`. `scale_a` and `scale_b` address one e8m0 byte for each row of
+        `a` and of `b` in tensor memory, put there by `store`: row `r` is lane `r % 32` of column `r // 32` from the
+        address, in all 4 lane partitions, and the byte of its word that the descriptor names holds the scale of this
+        multiply. The other arguments are those of `mma`. One thread calls it."""
+        raise self._kernel_only()
+
+    def store(self, taddr: u32, word: u32) -> None:
+        """Write `word` to the 32-bit column at `taddr` (lane in the bits from 16, column below), each lane of the warp
+        for its own lane, and wait for the write. The whole warp passes the same address, and the 4 warps of a block
+        reach the lanes `32 * (warp % 4)` and up."""
+        raise self._kernel_only()
+
+    def commit(self, bar: u64) -> None:
+        """Make the barrier `bar`, an element of a shared array of `u64` that `mbarrier.init` counted for 1, receive the
+        arrival of the thread's earlier `mma` calls once they complete. One thread calls it."""
+        raise self._kernel_only()
+
+    def load(self, taddr: u32) -> f32:
+        """The 32-bit column at `taddr` (lane in the bits from 16, column below), which each lane of the warp reads
+        for its own lane, as a float32. The 4 warps of a block reach the lanes `32 * (warp % 4)` and up, and the
+        whole warp passes the same address."""
+        raise self._kernel_only()
+
+    def fence_before(self) -> None:
+        """Order the thread's earlier tcgen05 operations before the synchronization that follows."""
+        raise self._kernel_only()
+
+    def fence_after(self) -> None:
+        """Order the tcgen05 operations that follow after the synchronization that came before."""
+        raise self._kernel_only()
+
+    @staticmethod
+    def instruction(m: int, n: int, dtype: type[Scalar]) -> int:
+        """The instruction descriptor of an `m` by `n` multiply of `dtype` (`T.f16` or `T.bf16`) into float32: the
+        argument `idesc` of `mma`. `m` is 64 or 128 and `n` a multiple of 8 up to 256, both tiles K-major."""
+        if m not in (64, 128) or n % 8 or not 8 <= n <= 256:
+            raise ValueError(f"tcgen05 multiplies 64 or 128 rows by 8 to 256 columns in steps of 8, not {m} by {n}")
+        kinds = {"f16": 0, "bf16": 1}
+        if (name := str(from_sketch(dtype))) not in kinds:
+            raise TypeError(f"tcgen05.mma kind::f16 multiplies f16 or bf16 tiles, not {name}")
+        float32 = 1
+        return float32 << 4 | kinds[name] << 7 | kinds[name] << 10 | n >> 3 << 17 | m >> 4 << 24
+
+    @staticmethod
+    def scaled_instruction(m: int, n: int, dtype: type[Scalar], a_byte: int = 0, b_byte: int = 0) -> int:
+        """The instruction descriptor of a 128 by `n` multiply of `dtype` (`T.f8e4m3fn` or `T.f8e5m2`) tiles that each
+        32 of k an e8m0 scale multiplies, into float32: the argument `idesc` of `mma_scaled`. `a_byte` and `b_byte`
+        (0 to 3) name the byte of each scale word that holds the scale of this multiply."""
+        if m != 128 or n % 8 or not 8 <= n <= 256:
+            raise ValueError(f"tcgen05 scales 128 rows by 8 to 256 columns in steps of 8, not {m} by {n}")
+        kinds = {"f8e4m3fn": 0, "f8e5m2": 1}
+        if (name := str(from_sketch(dtype))) not in kinds:
+            raise TypeError(f"tcgen05.mma kind::mxf8f6f4 is spelled here for f8e4m3fn or f8e5m2 tiles, not {name}")
+        e8m0 = 1
+        return (
+            b_byte << 4 | kinds[name] << 7 | kinds[name] << 10 | n >> 3 << 17 | e8m0 << 23 | m >> 7 << 27 | a_byte << 29
+        )
+
+
 atomic_block, atomic_system = ScopedAtomics("atomic_block"), ScopedAtomics("atomic_system")
 cache = CacheHints("cache")
 half2, bfloat162 = FloatPairs("half2"), FloatPairs("bfloat162")
 mbarrier = Barriers("mbarrier")
-async_copy = AsyncCopies("async_copy")
+acopy = AsyncCopies("acopy")
 bulk = BulkCopies("bulk")
 dsmem = ClusterMemory("dsmem")
+tcgen05 = TensorMemory("tcgen05")

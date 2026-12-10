@@ -8,7 +8,7 @@ from ...compiler.dtypes import F32, F64, I32, I64, PY_BOOL, PY_FLOAT, PY_INT, U1
 from ...compiler.plan import Plan, plan
 from ...compiler.space import expressions, joins, nested
 from ...compiler.validity import children, walk
-from ...errors import Span
+from ...errors import Span, TargetError
 from ...facts.targets import Dtype as Format
 from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ...frontend.geometry import Items, Tiles
@@ -74,10 +74,11 @@ EFFECTFUL_PREFIXES = (
     "atomic_block.",
     "atomic_system.",
     "cache.st",
-    "async_copy.",
+    "acopy.",
     "mbarrier.",
     "bulk.",
     "dsmem.",
+    "tcgen05.",
 )
 # The calls of NVIDIA's asynchronous instructions that the legal stage builds by name: for each, the operands that name
 # an element, which the instruction takes by address, and whether it defines a value.
@@ -92,9 +93,20 @@ NV_ELEMENTS: dict[str, tuple[tuple[int, ...], bool]] = {
     "cluster.sync": ((), False),
     "cluster.block_rank": ((), True),
     "cluster.num_blocks": ((), True),
+    "tcgen05.alloc": ((0,), False),
+    "tcgen05.relinquish": ((), False),
+    "tcgen05.dealloc": ((), False),
+    "tcgen05.descriptor": ((0,), True),
+    "tcgen05.mma": ((), False),
+    "tcgen05.mma_scaled": ((), False),
+    "tcgen05.store": ((), False),
+    "tcgen05.commit": ((0,), False),
+    "tcgen05.load": ((), True),
+    "tcgen05.fence_before": ((), False),
+    "tcgen05.fence_after": ((), False),
 }
 REFUSED_PREFIXES = {
-    "async_copy.": "an asynchronous copy waits for the planned ring and nv.cp_async",
+    "acopy.": "an asynchronous copy waits for the planned ring and nv.cp_async",
     "mbarrier.": "this transaction barrier call has no legal row yet",
     "bulk.": "a bulk store has no legal row yet",
     "dsmem.": "a store into distributed shared memory has no legal row yet",
@@ -407,10 +419,12 @@ class Bridge:
         return name
 
     def _whole_bytes(self, ref: ir.TensorRef, span: Span | None) -> None:
+        """A tile reads whole elements, and a packed element shares its byte; one element at a time loads through the
+        packed pointer."""
         if ref.type.dtype.sub_byte:
             raise Refusal(
-                f"an element of {ref.type.dtype}",
-                "it is packed below a byte, so it has no pointer of its own in the IL; read it through a wider tensor",
+                f"a tile of {ref.type.dtype}",
+                "its elements are packed below a byte, so a tile has no whole elements to read",
                 span,
             )
 
@@ -424,7 +438,6 @@ class Bridge:
                     "a block-shared array access", f"the array is flat, and {len(cells)} cells index it", span
                 )
             return self.shared[name], self._value(cells[0])
-        self._whole_bytes(ref, span)
         index = self.params[ir.qualified(ref.offset())]
         for axis, cell in enumerate(cells):
             stride = self.params[ir.qualified(ref.stride(axis))]
@@ -724,6 +737,11 @@ class Bridge:
         match name:
             case "block.num_threads":
                 return self._as(self.threads, self._type(e.type, e.span))
+            case "grid.num_threads" | "grid.num_blocks":
+                type_ = self._type(e.type, e.span)
+                x, y, z = (self._as(self.b.index(IndexKind.GRID_DIM, axis), type_) for axis in Axis)
+                blocks = self.b.mul(self.b.mul(x, y), z)
+                return self.b.mul(blocks, self._as(self.threads, type_)) if name == "grid.num_threads" else blocks
             case "grid.thread_rank":
                 return self._grid_thread_rank(e)
             case "warp.size":
@@ -733,8 +751,7 @@ class Bridge:
                 self.b.emit(ops.Barrier(BarrierScope.DEVICE))
                 return None
             case "warp.sync":
-                self._checked_mask(e, args[:1])
-                self.b.barrier(BarrierScope.GROUP)
+                self.b.barrier(BarrierScope.GROUP, self._members(args[0]))
                 return None
         if name in SHUFFLES:
             return self._shuffle(e, SHUFFLES[name])
@@ -791,14 +808,14 @@ class Bridge:
         return self.b.add(self.b.mul(block, self._as(self.threads, type_)), thread)
 
     def _shuffle(self, e: ir.Intrinsic, mode: ShuffleMode) -> Value:
-        """`warp.shfl*(x, lane, width, mask)`: the width a constant, the mask every lane of it."""
+        """`warp.shfl*(x, lane, width, mask)`: the width a constant, the mask the lanes that take part."""
         x, lane, width, mask = e.args
         if not isinstance(width, ir.Const):
             raise Refusal(
                 f"the shuffle `{e.name}`", "its width is computed at run time; the IL takes a constant width", e.span
             )
-        self._checked_mask(e, (mask,))
-        return self._define(ops.Shuffle(mode, self._value(x), self._value(lane), int(width.value)), e.type, e.span)
+        shuffle = ops.Shuffle(mode, self._value(x), self._value(lane), int(width.value), self._members(mask))
+        return self._define(shuffle, e.type, e.span)
 
     def _among(self, e: ir.Intrinsic) -> tuple[Value, Value]:
         """The votes of `e` among the lanes its run-time mask names, and that mask, as words of 32 bits. Every lane of
@@ -806,7 +823,13 @@ class Bridge:
         of them; a lane outside the mask receives the same word. A one-lane warp has no lanes for a mask to name, and
         its target refuses the vote by name."""
         if self.context.target.warp_size == 1:
-            raise Refusal(f"the collective `{e.name}`", "its mask names lanes, and this target's warp has one", e.span)
+            raise TargetError(
+                f"{e.name} under a partial member mask",
+                self.context.target.arch,
+                "a one-lane warp cannot vote across the lanes named by this mask",
+                "use the unmasked vote on this CPU or run the masked vote on a multi-lane warp",
+                span=e.span,
+            )
         predicate, mask = e.args
         members = self._as(self._value(mask), U32)
         return self.b.binary(ir.Op.AND, self.b.ballot(self._value(predicate)), members), members
@@ -815,6 +838,11 @@ class Bridge:
         """Whether `mask` is a constant that names every lane of a warp, which the IL's group operations assume."""
         full = (1 << self.context.target.warp_size) - 1
         return isinstance(mask, ir.Const) and int(mask.value) in (full, (1 << 64) - 1)
+
+    def _members(self, mask: ir.Expr) -> Value | None:
+        """The lanes a shuffle or a warp barrier names: None for every lane, else the run-time mask, which each target
+        honors or refuses by name (a tile of a cooperative group narrower than the warp computes its own)."""
+        return None if self._full(mask) else self._value(mask)
 
     def _checked_mask(self, e: ir.Intrinsic, masks: tuple[ir.Expr, ...]) -> None:
         for mask in masks:

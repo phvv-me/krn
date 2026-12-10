@@ -39,7 +39,7 @@ from .coordinates import Coordinates
 from .function import Function
 from .literal import Literal
 from .llvm_type import TARGET, ScalarType
-from .math_functions import MathFunctions
+from .math_functions import MUL_HIGH, MathFunctions
 from .memory import Memory
 from .names import llvm_name
 from .narrow_floats import NarrowFloats
@@ -103,7 +103,7 @@ EFFECTFUL_PREFIXES = (
     *COLLECTIVE_PREFIXES,
     *SCOPED_PREFIXES,
     "cache.st",
-    "async_copy.",
+    "acopy.",
     *TRANSACTION_PREFIXES,
     "dsmem.",
 )
@@ -156,7 +156,7 @@ class Scalars:
                 return Literal.of(expr.value, expr.dtype, expr.span)
             case Intrinsic(name=name, args=()) if name in SYNCHRONIZED:
                 return self.synchronization.value(name, expr.span)
-            case Intrinsic(name=name) if name.startswith("async_copy."):
+            case Intrinsic(name=name) if name.startswith("acopy."):
                 return self.asynchrony.value(expr)
             case Intrinsic(name=name) if name.startswith(TRANSACTION_PREFIXES):
                 return self.transactions.value(expr)
@@ -164,7 +164,7 @@ class Scalars:
                 return self.memory.distributed(expr)
             case Intrinsic(args=()) if isinstance(expr.type, Dtype):
                 return self.coordinates.value(expr.name, expr.span)
-            case Intrinsic(name=name, args=args) if name.startswith(("fast.", "libm.", "header.")):
+            case Intrinsic(name=name, args=args) if name in MUL_HIGH or name.startswith(("fast.", "libm.", "header.")):
                 return MathFunctions(self.function).named(name, expr.dtype, tuple(map(self.value, args)), expr.span)
             case Intrinsic(name=name, args=args) if name.startswith("rounded."):
                 return MathFunctions(self.function).rounded(name, tuple(map(self.value, args)))

@@ -1,7 +1,4 @@
 import math
-import os
-import sys
-from annotationlib import ForwardRef
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
@@ -11,9 +8,8 @@ from functools import cached_property, wraps
 from pathlib import Path
 from threading import RLock
 from types import MappingProxyType, TracebackType
-from typing import TYPE_CHECKING, Literal, Self, get_args, get_origin
+from typing import TYPE_CHECKING, Literal
 
-from .._internals.annotations import evaluated, hints
 from .._internals.dataclass import value
 from ..backends import Backend, resolve
 from ..compiler.contract import Invariance, Reproducibility
@@ -23,7 +19,6 @@ from ..errors import TargetError
 from ..facts.portability import Portable
 from ..facts.targets import Target
 from ..frontend.options import Mode as Mode
-from ..frontend.records import Const
 from .compile_options import Opt
 
 if TYPE_CHECKING:
@@ -52,7 +47,6 @@ class Run:
     graphs: bool = field(default=True, metadata=SUPPORTED)
     drain_seconds: float = field(default=60.0, metadata=SUPPORTED)
     variants: Mapping[str, str] = field(default_factory=dict, metadata=SUPPORTED)
-    config: Mapping[str, str] = field(default_factory=dict, metadata=SUPPORTED)
     device: int | str | None = field(default=None, metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
@@ -73,12 +67,7 @@ class Run:
                 raise SettingError("run.target", self.target, "a known target architecture") from None
         if not isinstance(self.graphs, bool):
             raise SettingError("run.graphs", str(self.graphs), "a boolean")
-        for key, item in self.config.items():
-            kernel, dot, name = key.partition(".")
-            if not kernel or not dot or not name or "." in name:
-                raise SettingError("run.config", f"{key}={item}", "kernel.field=value pairs")
         object.__setattr__(self, "variants", MappingProxyType(dict(self.variants)))
-        object.__setattr__(self, "config", MappingProxyType(dict(self.config)))
 
 
 @value
@@ -99,6 +88,8 @@ class Cache:
 
     def __post_init__(self) -> None:
         if self.dir is not None:
+            if not str(self.dir) or "\0" in str(self.dir):
+                raise SettingError("cache.dir", str(self.dir), "a nonempty filesystem path")
             object.__setattr__(self, "dir", Path(self.dir))
         if not isinstance(self.disk, bool):
             raise SettingError("cache.disk", str(self.disk), "a boolean")
@@ -112,7 +103,7 @@ class Cache:
 
     @property
     def path(self) -> Path:
-        """The cache directory: `cache.dir` (which `KRN_CACHE_DIR` seeds), else `~/.cache/krn`."""
+        """The configured cache directory, defaulting to `~/.cache/krn`."""
         return self.dir or Path.home() / ".cache" / "krn"
 
 
@@ -215,7 +206,6 @@ class Warn:
     warn_on_unfilled_warps: bool = field(default=True, metadata=SUPPORTED)
     warn_software_fallback: bool = field(default=True, metadata=SUPPORTED)
     software_fallback_min_instructions: int = field(default=3, metadata=SUPPORTED)
-    warn_strict_atomic_cas: bool = field(default=True, metadata=SUPPORTED)
     warn_denormal_flush: bool = field(default=True, metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
@@ -235,7 +225,6 @@ class Warn:
             "warn_on_unproven_aliasing",
             "warn_on_unfilled_warps",
             "warn_software_fallback",
-            "warn_strict_atomic_cas",
             "warn_denormal_flush",
         ):
             if not isinstance(getattr(self, name), bool):
@@ -270,15 +259,12 @@ class Log:
     capacity: int = field(default=4096, metadata=SUPPORTED)
     args: int = field(default=8, metadata=SUPPORTED)
     transport: Literal["ring", "printf"] = field(default="ring", metadata=SUPPORTED)
-    debug: bool = field(default=False, metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
         _positive("log.capacity", self.capacity)
         _positive("log.args", self.args)
         if self.transport not in ("ring", "printf"):
             raise SettingError("log.transport", str(self.transport), "ring or printf")
-        if not isinstance(self.debug, bool):
-            raise SettingError("log.debug", str(self.debug), "true or false")
 
 
 @value
@@ -380,53 +366,6 @@ class Settings:
                     f"run on a named target, or add {target.arch} to krn.Portable(targets=...)",
                 )
 
-    def configuration[S: DataclassInstance](self, kernel: str, struct: type[S]) -> S:
-        """Construct the defaults, then coerce this kernel's overrides by each field's Const argument."""
-        defaults = struct()
-        resolved = {
-            name: evaluated(hint, sys.modules[base.__module__])
-            for base in reversed(struct.__mro__)
-            for name, hint in hints(base).items()
-        }
-        annotations = {
-            name: hint
-            for name, hint in resolved.items()
-            if not isinstance(hint, ForwardRef) and not any(isinstance(arg, ForwardRef) for arg in get_args(hint))
-        }
-        overrides: dict[str, int | float | bool] = {}
-        for key, text in self.run.config.items():
-            owner, _, name = key.partition(".")
-            if owner != kernel:
-                continue
-            annotation = annotations.get(name)
-            if get_origin(annotation) is not Const:
-                raise SettingError("run.config", f"{key}={text}", f"a Const field of {struct.__name__}")
-            kind = get_args(annotation)[0]
-            try:
-                if kind is bool:
-                    overrides[name] = {"0": False, "1": True, "false": False, "true": True}[text.lower()]
-                elif kind in (int, float):
-                    overrides[name] = kind(text)
-                else:
-                    raise ValueError
-            except ValueError, KeyError:
-                raise SettingError("run.config", f"{key}={text}", f"{kind.__name__} for {key}") from None
-        return replace(defaults, **overrides)
-
-    @classmethod
-    def from_environ(cls, environ: Mapping[str, str] | None = None) -> Self:
-        """Parse seeds explicitly; normal work uses current_settings(), never reparses the environment."""
-        env = os.environ if environ is None else environ
-        target = env.get("KRN_TARGET")
-        try:
-            run = Run(target=target)
-        except ValueError:
-            raise SettingError("KRN_TARGET", target or "", "a known target architecture") from None
-        cache = env.get("KRN_CACHE_DIR")
-        if cache == "" or (cache is not None and "\0" in cache):
-            raise SettingError("KRN_CACHE_DIR", cache, "a nonempty filesystem path")
-        return cls(run=run, cache=Cache(dir=Path(cache) if cache is not None else None), debug=Debug.from_environ(env))
-
 
 _lock = RLock()
 _scoped: ContextVar[Settings | None] = ContextVar("krn_settings", default=None)
@@ -443,7 +382,7 @@ def current_settings() -> Settings:
     try:
         return _published[-1]
     except IndexError:
-        return _seeded
+        return _defaults
 
 
 @contextmanager
@@ -477,6 +416,7 @@ type Value = (
     | bool
     | Path
     | Mapping[str, str]
+    | frozenset[str]
     | Debug
     | Lib
     | Cache
@@ -495,7 +435,7 @@ type Value = (
 )
 
 
-def _canonical(value: Settings | Value | frozenset[str] | tuple[Value, ...]) -> str:
+def _canonical(value: Settings | Value | tuple[Value, ...]) -> str:
     """The text of a settings value with every set and mapping sorted, since a set's repr follows the string hash seed
     and `Debug.keep` would otherwise key the same plan differently in each process."""
     if isinstance(value, frozenset):
@@ -558,6 +498,7 @@ class Configuration:
 FLAT = {
     "cache_dir": "cache.dir",
     "device": "run.device",
+    "target": "run.target",
     "invariance": "numerics.invariance",
     "portable": "numerics.portable",
     "reproducibility": "numerics.reproducibility",
@@ -639,5 +580,5 @@ class Config:
         configure(**{name: value})
 
 
-_seeded = Settings.from_environ()
+_defaults = Settings()
 config = Config()

@@ -1,5 +1,6 @@
 import numpy as np
 
+from ...runtime.api import Device
 from ._base import Tensor, Vector, empty_like, fp, items, kernel, math
 from ._broadcast import _broadcast
 from ._lame_eigenvalue import _lame_eigenvalue
@@ -12,7 +13,7 @@ def _normal_nodes[F: fp](
     h2: Vector[F], k2: Vector[F], nu: F, e1: F, e2: F, qq: F, m: F, index: F, m_sign: F, invalid: F
 ):
     gamma_out = empty_like(h2)
-    for i in items(h2.shape[0]):
+    for i in items(h2):
         h = h2[i]
         kk = k2[i]
         a = _lame_eigenvalue(h, kk, nu, e1, e2, qq, m, index)
@@ -41,9 +42,8 @@ def _normal_nodes[F: fp](
 def ellip_normal(h2, k2, n: int, p: int, dtype: type = np.float64, device=None) -> Tensor:
     """The normalisation constant gamma^p_n at each element of the broadcast of h2 and k2, as
     scipy.special.ellip_normal(h2, k2, n, p), returned flat. NaN outside the validated region (module docstring)."""
-    h2_v, k2_v = _broadcast(h2, k2, dtype=dtype)
-    n_max = 8 if dtype is np.float64 else 5
-    nu, e1, e2, qq, m, index, m_sign, _, invalid = _lame_scalars(n, p, (1, 1), n_max, dtype)
-    if device is None:
+    with device or Device.current():
+        h2_v, k2_v = _broadcast(h2, k2, dtype=dtype)
+        n_max = 8 if dtype is np.float64 else 5
+        nu, e1, e2, qq, m, index, m_sign, _, invalid = _lame_scalars(n, p, (1, 1), n_max, dtype)
         return _normal_nodes(h2_v, k2_v, nu, e1, e2, qq, m, index, m_sign, invalid)
-    return _normal_nodes[device](h2_v, k2_v, nu, e1, e2, qq, m, index, m_sign, invalid)

@@ -1,0 +1,20 @@
+--- a/src/krn/facts/targets.py	2026-12-05 23:28:58
++++ b/src/krn/facts/targets.py	2026-12-05 23:28:58
+@@ -583,7 +583,7 @@
+         ampere = _CORE | {Feature.TENSOR_CORE, Feature.ASYNC_COPY, Feature.GRID_SYNC, Feature.PACKED_LANES}
+         hopper = ampere | {Feature.BULK_COPY, Feature.ASYNC_MMA, Feature.CLUSTERS}
+         datacenter = ampere | {Feature.BULK_COPY, Feature.CLUSTERS, Feature.TENSOR_MEMORY, Feature.FLOAT128}
+-        consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
++        consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128, Feature.CLUSTERS}
+         mx = frozenset({"nvfp4", "mxfp4", "mxfp8"})
+         rows = {
+             "sm_75": (64, turing, _TURING, frozenset(), frozenset()),
+@@ -593,7 +593,7 @@
+             "sm_90a": (227, hopper, _ADA, frozenset(), _NARROW_FP8),
+             "sm_100a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
+             "sm_103a": (227, datacenter, _BLACKWELL, mx, _NARROW_FP8),
+-            "sm_120a": (99, consumer | {Feature.CLUSTERS}, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
++            "sm_120a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8 | _NARROW_FP4),
+             "sm_121a": (99, consumer, _BLACKWELL, mx, _NARROW_FP8),
+             "sm_107a": (327, datacenter, _RUBIN, mx, _NARROW_FP8),
+         }

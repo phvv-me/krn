@@ -1,0 +1,38 @@
+name = "krn-board18-gh200-krn-grace"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-g"
+walltime = "00:30:00"
+mem_gb = 100
+
+[[jobs]]
+name = "krn-board18-gh200-krn-n4-grace"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board18/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board18/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board18 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree work-chunks > $o/logs/n4.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/GM_06_conv1d tests/bench/GM_07_transpose tests/bench/GM_03_histogram tests/bench/H1_hash_murmur3_xxh32 tests/bench/H2_hash tests/bench/L1_047_sum_over_a_dimension tests/bench/C3_grid_sync --bench-places neon --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board18:krn:1:7; c=$?; done; exit $c' '''
+
+[[jobs]]
+name = "krn-board18-gh200-krn-n5-grace"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board18/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board18/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board18 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree work-chunks > $o/logs/n5.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_loss --bench-places neon --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board18:krn:1:8; c=$?; done; exit $c' '''
+
+[[jobs]]
+name = "krn-board18-gh200-krn-n6-grace"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board18/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board18/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board18 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree work-chunks > $o/logs/n6.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_normalization --bench-places neon --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board18:krn:1:9; c=$?; done; exit $c' '''
+
+[[jobs]]
+name = "krn-board18-gh200-krn-n7-grace"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board18/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board18/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board18 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree work-chunks > $o/logs/n7.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_016_matmul_with_transposed_a tests/bench/L1_023_softmax tests/bench/L1_024_log_softmax tests/bench/L1_086_conv_depthwise_separable2d tests/bench/L1_087_conv_pointwise2d tests/bench/M1_async_copy_pipeline --bench-places neon --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board18:krn:1:10; c=$?; done; exit $c' '''
+
+[[jobs]]
+name = "krn-board18-gh200-krn-n8-grace"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/board18/gh200-krn"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/board18/gh200-krn && mkdir -p $o/logs && s=${LOCALDIR:-/tmp}/krn-board18 && mkdir -p $s && export TMPDIR=$s && cd krn/krn.py && sh tests/hardware/stack.sh $s/tree work-chunks > $o/logs/n8.stack.log 2>&1 && mkdir -p $s/home && cd $s/tree && e=$(($(date +%s) + 1560)) && c=75 && while [ $c -eq 75 ] && [ $(date +%s) -lt $e ]; do HOME=$s/home PYTHONPATH=tests/bench/harness/src:src:.  timeout -k 10 $((e - $(date +%s))) python -m pytest --confcutdir=tests/bench -p no:cacheprovider --no-cov tests/bench/L1_matmul tests/bench/L1_001_square_matmul --bench-places neon --bench-languages krn,krn_library --timeout 600 -q -W ignore --bench-resume --bench-compile-seconds 300 --bench-json $o/ --bench-session board18:krn:1:11; c=$?; done; exit $c' '''
+

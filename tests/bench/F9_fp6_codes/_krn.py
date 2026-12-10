@@ -20,8 +20,9 @@ def roundtrip(codes, value, back) -> None:
 
 
 def _roundtrip(formats, device):
-    for source, value, back in formats:
-        roundtrip[device](source, value, back)
+    with device:
+        for source, value, back in formats:
+            roundtrip(source, value, back)
 
 
 @setup

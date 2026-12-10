@@ -1,4 +1,4 @@
-"""Exact GELU in numba-cuda: x times one half times one plus erf of x over root two, in float32 with the device erff.
+"""Exact GELU in Numba-CUDA-MLIR: x/2 times one plus erf of x over root two, in float32 with the device erff.
 The tensor is flattened and walked by a grid-stride loop over 32 blocks per multiprocessor, NVIDIA's "CUDA Pro Tip:
 Write Flexible Kernels with Grid-Stride Loops", so any batch launches on one grid axis (gridDim.y stops at 65535). The
 output buffer is kept between calls of one shape, as a pooled allocator would, so a call pays no cuMemAlloc and no
@@ -9,13 +9,8 @@ from functools import lru_cache
 
 import numpy as np
 import pytest
-
-try:
-    from numba_cuda_mlir import cuda
-except ImportError:
-    from numba import cuda
-
 from kbench import setup
+from numba_cuda_mlir import cuda
 
 HALF = np.float32(0.5)
 ONE = np.float32(1.0)
@@ -51,6 +46,6 @@ def gelu(x):
 @setup
 def check(data, bench):
     if not cuda.is_available():
-        pytest.skip("unsupported: numba-cuda needs a CUDA device here")
+        pytest.skip("unsupported: Numba-CUDA-MLIR needs a CUDA device here")
     (x,) = data.inputs
     data.check(bench(gelu)(cuda.to_device(x)).copy_to_host())

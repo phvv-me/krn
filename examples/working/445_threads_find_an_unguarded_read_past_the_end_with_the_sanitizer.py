@@ -21,8 +21,7 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Blocks, Vector, grid, kernel
-from krn import types as T
+from krn import Blocks, grid, kernel
 from krn.debug import ComputeSanitizer, Sanitizer, SanitizerTool, ShaderValidation
 from krn.errors import KernelErrorGroup
 
@@ -32,13 +31,13 @@ LANES = 6
 
 
 @kernel
-def copy_unguarded(x: Vector[T.i32], out: Vector[T.i32]) -> None:
+def copy_unguarded(x, out) -> None:
     i = grid.thread_rank()
     out[i] = x[i]
 
 
 @kernel
-def copy_guarded(x: Vector[T.i32], out: Vector[T.i32]) -> None:
+def copy_guarded(x, out) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = x[i]
@@ -50,8 +49,8 @@ KERNELS = {"unguarded": copy_unguarded, "guarded": copy_guarded}
 def launch_copy(name: str) -> np.ndarray:
     """Copy `X` into six lanes of a vector filled with -1 by the named kernel, and read the result back."""
     device = krn.device()
-    out = krn.tensor(np.full(LANES, -1, np.int32), device=device)
-    KERNELS[name](krn.tensor(X, device=device), out, launch=Blocks(1, threads=LANES))
+    out = krn.tensor(np.full(LANES, -1, np.int32))
+    KERNELS[name](krn.tensor(X), out, launch=Blocks(1, threads=LANES))
     device.sync()
     return out.numpy()
 

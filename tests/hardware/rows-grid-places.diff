@@ -1,0 +1,83 @@
+# The chunks pass moved a rows loop onto the grid in a kernel that reads its own block's index, so a kernel launched as
+# `Blocks(4)` whose body ends in `for token in range(v.shape[0])` with a tile reduction inside ran with a grid of
+# `v.shape[0]` blocks, each block taking the trip of its own index: block b computed token b only. Every other cell
+# stayed unwritten, silently, on the M4 Pro's GPU (and on any GPU; the CPU kept one block and was right). Explicit
+# block indices are physical and never remapped, so `_RowsLoop.flatten` now declines (the kernel keeps one block a
+# launch block, the decision recorded) when what survives the move still reads the block's place in the grid: its
+# index, the grid's size, its rank or a `grid.` or `cluster.` call. An `items` loop's own layout reads `block.rank`
+# and `grid.dim` for its first row and its step, which the move drops, so an `items` loop over rows still goes onto
+# the grid (checked on its IL). Found writing a fused product and log-sum-exp for few tokens (a block's slab of
+# classifier rows held across a loop over tokens). Made against stack.txt's last line. The new
+# `tests/integration/test_explicit_grid_loops.py` fails without it (9 of 12 cells wrong on the M4 Pro's GPU) and
+# passes with it on the GPU and the CPU. The 41 integration files of rows loops, tiles, scans, reductions and softmax
+# pass on the Mac with it (2,756 passed, 59 expected failures), apart from test_record_replay's kept receipts, whose
+# keys the stack had already changed (docs/leaderboard-bugs.md, December 6 and 7).
+diff -ruN a/src/krn/_internals/il/passes/chunks.py b/src/krn/_internals/il/passes/chunks.py
+--- a/src/krn/_internals/il/passes/chunks.py	2026-12-07 17:03:56
++++ b/src/krn/_internals/il/passes/chunks.py	2026-12-07 17:07:03
+@@ -65,6 +65,9 @@
+ EFFECTS = (TileStore, Store)
+ PURE = (*(kind for kind in CLONEABLE if kind not in (*EFFECTS, TileRaise)), Load)
+ PURE_NAMES = ("libm.", "fast.", "table.", "header.", "grid.", "block.")
++# A block's place in the grid, which a rows loop moved onto the grid would change.
++GRID_PLACES = (IndexKind.BLOCK_ID, IndexKind.GRID_DIM, IndexKind.BLOCK_RANK)
++GRID_NAMES = ("grid.", "cluster.")
+ 
+ 
+ def pure(op: Op) -> bool:
+@@ -180,6 +183,8 @@
+         moved = [op.remap(lambda found: row if found in indices else found) for op in body]
+         keep = {count, *kernel.launch.block}
+         ops = self._live((*kernel.body.ops[:-1], *invariant, *made.ops, *self._once(moved, b)), keep)
++        if any(self._places_block(op) for op in walk(Region((), tuple(ops))) if op not in made.ops):
++            raise Unchunked("it reads its block's place in the grid, which moving its loop onto the grid would change")
+         return replace(kernel, body=Region(kernel.body.args, tuple(ops)), launch=Launch((count,), kernel.launch.block))
+ 
+     @staticmethod
+@@ -259,6 +264,16 @@
+             order.append(op)
+             pending.extend(op.operands())
+         return order[::-1]
++
++    @staticmethod
++    def _places_block(op: Op) -> bool:
++        """Whether `op` reads where its block stands in the grid.
++
++        That is the block's index, the grid's size or a grid call. An `items` loop's own layout reads them too, for its
++        first row and its step, which the rows loop on the grid drops."""
++        if isinstance(op, Index):
++            return op.kind in GRID_PLACES
++        return isinstance(op, Intrinsic) and op.name.startswith(GRID_NAMES)
+ 
+     @staticmethod
+     def _live(ops: tuple[Op, ...], keep: set[Value]) -> list[Op]:
+diff -ruN a/tests/integration/test_explicit_grid_loops.py b/tests/integration/test_explicit_grid_loops.py
+--- a/tests/integration/test_explicit_grid_loops.py	1970-01-01 09:00:00
++++ b/tests/integration/test_explicit_grid_loops.py	2026-12-07 17:05:20
+@@ -0,0 +1,26 @@
++import numpy as np
++
++import krn
++from krn import Blocks, Matrix, T, block, kernel
++
++
++@kernel
++def slab_sums(x: Matrix[T.f32], v: Matrix[T.f32], out: Matrix[T.f32], rows: int) -> None:
++    """Each block's sum of its slab of `x` times each row of `v`.
++
++    The loop over the rows of `v` holds a tile reduction in a kernel that reads its block's index."""
++    first = block.index().x * rows
++    slab = x[first : first + rows, :]
++    for token in range(v.shape[0]):
++        out[token, block.index().x] = (slab * v[token, :]).sum(axis=1).sum()
++
++
++def test_a_loop_with_a_tile_reduction_keeps_the_launch_grid_of_a_kernel_that_reads_its_block_index() -> None:
++    rng = np.random.default_rng(0)
++    x, v = rng.standard_normal((16, 2048)).astype(np.float32), rng.standard_normal((3, 2048)).astype(np.float32)
++    want = (v.astype(np.float64) @ x.astype(np.float64).T).reshape(3, 4, 4).sum(axis=2)
++    for device in krn.devices():
++        out = krn.zeros((3, 4), dtype=T.f32, device=device)
++        launch = Blocks(4, threads=device.target.block_lanes(64))
++        slab_sums(krn.tensor(x, device=device), krn.tensor(v, device=device), out, 4, launch=launch)
++        np.testing.assert_allclose(out.numpy(), want, rtol=1e-4, atol=1e-3, err_msg=str(device))

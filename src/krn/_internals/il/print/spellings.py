@@ -119,6 +119,117 @@ def _bulk_load(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple
     return function.invoke(BULK_LOAD, "void", (*held, ("i64", "0"), ("i1", "false")))
 
 
+def _shared_address(function: SsaFunction, pointer: Operand) -> str:
+    """The 32-bit address of a block-shared pointer, which the tcgen05 instructions take."""
+    return function.compute(f"ptrtoint {pointer.type} {pointer.text} to i32")
+
+
+def _ptx(function: SsaFunction, text: str, constraints: str, *arguments: str) -> str:
+    """The PTX `text` as one inline instruction that LLVM neither drops nor moves across memory, on `arguments` written
+    `type value`. The result is the name of its one output when `constraints` starts with `=`, else empty."""
+    held = ",".join(filter(None, (constraints, "~{memory}")))
+    call = f'asm sideeffect "{text}", "{held}"({", ".join(arguments)})'
+    if not constraints.startswith("="):
+        function.emit(f"call void {call}")
+        return ""
+    return function.compute(f"call i32 {call}")
+
+
+@spells("nv.tcgen05_alloc")
+def _tmem_alloc(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    (slot,) = operands
+    text = f"tcgen05.alloc.cta_group::1.sync.aligned.shared::cta.b32 [$0], {attrs['columns']};"
+    return _ptx(function, text, "r", f"i32 {_shared_address(function, slot)}")
+
+
+@spells("nv.tcgen05_relinquish")
+def _tmem_relinquish(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    return _ptx(function, "tcgen05.relinquish_alloc_permit.cta_group::1.sync.aligned;", "")
+
+
+@spells("nv.tcgen05_dealloc")
+def _tmem_dealloc(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    (taddr,) = operands
+    text = f"tcgen05.dealloc.cta_group::1.sync.aligned.b32 $0, {attrs['columns']};"
+    return _ptx(function, text, "r", f"i32 {taddr.text}")
+
+
+@spells("nv.tcgen05_descriptor")
+def _tmem_descriptor(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """The descriptor of PTX ISA 9.5 (shared memory descriptor layout): start address and the two byte offsets, each
+    `(x & 0x3FFFF) >> 4`, the fixed 0b001 at bit 46, and swizzling mode 0."""
+    (tile,) = operands
+    masked = function.compute(f"and i32 {_shared_address(function, tile)}, {0x3FFFF}")
+    shifted = function.compute(f"lshr i32 {masked}, 4")
+    start = function.compute(f"zext i32 {shifted} to i64")
+    fixed = (int(attrs["leading"]) >> 4 << 16) | (int(attrs["stride"]) >> 4 << 32) | (1 << 46)
+    return function.compute(f"or i64 {start}, {fixed}")
+
+
+@spells("nv.tcgen05_mma")
+def _tmem_mma(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """`kind::f16` takes f16 or bf16 operands by the instruction descriptor, into f32 or f16 accumulators; the
+    accumulate flag is the predicate that keeps what the accumulator holds."""
+    text = (
+        "{ .reg .pred accumulate; setp.ne.b32 accumulate, $4, 0; "
+        "tcgen05.mma.cta_group::1.kind::f16 [$0], $1, $2, $3, accumulate; }"
+    )
+    d, a, b, idesc, accumulate = operands
+    arguments = (f"i32 {d.text}", f"i64 {a.text}", f"i64 {b.text}", f"i32 {idesc.text}", f"i32 {accumulate.text}")
+    return _ptx(function, text, "r,l,l,r,r", *arguments)
+
+
+@spells("nv.tcgen05_mma_scaled")
+def _tmem_mma_scaled(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """`kind::mxf8f6f4` multiplies 8-bit floats, a scale of 1 byte for each 32 of k (`scale_vec::1X`) of each row of
+    the two tiles, which sit in the tensor memory at the two scale addresses."""
+    text = (
+        "{ .reg .pred accumulate; setp.ne.b32 accumulate, $6, 0; "
+        "tcgen05.mma.cta_group::1.kind::mxf8f6f4.block_scale.scale_vec::1X [$0], $1, $2, $3, [$4], [$5], accumulate; }"
+    )
+    d, a, b, idesc, scale_a, scale_b, accumulate = operands
+    arguments = (
+        f"i32 {d.text}",
+        f"i64 {a.text}",
+        f"i64 {b.text}",
+        f"i32 {idesc.text}",
+        f"i32 {scale_a.text}",
+        f"i32 {scale_b.text}",
+        f"i32 {accumulate.text}",
+    )
+    return _ptx(function, text, "r,l,l,r,r,r,r", *arguments)
+
+
+@spells("nv.tcgen05_store")
+def _tmem_store(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """One 32-bit column of the 32 lanes the warp may write (`.32x32b.x1`), and the wait for the write, which the
+    multiply needs before it reads the column."""
+    taddr, word = operands
+    text = "{ tcgen05.st.sync.aligned.32x32b.x1.b32 [$0], {$1}; tcgen05.wait::st.sync.aligned; }"
+    return _ptx(function, text, "r,r", f"i32 {taddr.text}", f"i32 {word.text}")
+
+
+@spells("nv.tcgen05_commit")
+def _tmem_commit(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    (bar,) = operands
+    text = "tcgen05.commit.cta_group::1.mbarrier::arrive::one.shared::cluster.b64 [$0];"
+    return _ptx(function, text, "r", f"i32 {_shared_address(function, bar)}")
+
+
+@spells("nv.tcgen05_load")
+def _tmem_load(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    """One 32-bit column of the 32 lanes the warp may read (`.32x32b.x1`), and the wait for it, which the word needs
+    before any use."""
+    (taddr,) = operands
+    text = "{ tcgen05.ld.sync.aligned.32x32b.x1.b32 {$0}, [$1]; tcgen05.wait::ld.sync.aligned; }"
+    return _ptx(function, text, "=r,r", f"i32 {taddr.text}")
+
+
+@spells("nv.tcgen05_fence")
+def _tmem_fence(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
+    return _ptx(function, f"tcgen05.fence::{'before' if attrs['before'] else 'after'}_thread_sync;", "")
+
+
 @spells("nv.cluster_sync")
 def _cluster_sync(function: SsaFunction, attrs: Mapping[str, Attr], operands: tuple[Operand, ...]) -> str:
     function.call("llvm.nvvm.barrier.cluster.arrive", "void", ())

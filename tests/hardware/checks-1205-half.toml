@@ -1,0 +1,17 @@
+# Six L1 folders' competitor versions at float16 and bfloat16, with half-types.diff applied to a scratch copy. Its run
+# (PBS 4396117) ended three minutes in through kbench's stuck exit (75) on an L1_040 call stuck in native code, with
+# 17 of its 25 GiB in use and the reason swallowed by pytest's capture; checks-1205-half2.toml replaces it on a whole
+# node.
+name = "krn-check-1205-half"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+walltime = "00:30:00"
+mem_gb = 25
+
+[[jobs]]
+name = "krn-check-gh200-half-types"
+env = "bench"
+fetch = "krn/krn.py/evidence/bench/checks-1205/half-types"
+command = '''sh -c 'o=$PWD/krn/krn.py/evidence/bench/checks-1205/half-types && k=${LOCALDIR:-/tmp}/krn-half && rm -rf $k && mkdir -p $k $o && rm -f $o/* && tar -C krn/krn.py --exclude=./evidence --exclude=./.git -cf - . | tar -C $k -xf - && cd $k && patch -p1 -s < tests/hardware/half-types.diff && PYTHONPATH=tests/bench/harness/src:src:. timeout -k 10 1560 python -m pytest --confcutdir=tests/bench -p no:cacheprovider tests/bench/L1_023_softmax tests/bench/L1_026_gelu tests/bench/L1_040_layernorm tests/bench/L1_047_sum_over_a_dimension tests/bench/L1_088_mingpt_new_gelu tests/bench/L1_089_cumsum --bench-languages torch,triton,triton_autotune,helion,helion_autotune,cuda,cupy,cutile,jax --bench-size small -k "float16 or bfloat16" --timeout 600 -q -W ignore -rA --bench-json $o/ > $o/pytest.log 2>&1; grep -cE "^PASSED" $o/pytest.log; grep -E "^(FAILED|ERROR)" $o/pytest.log | cut -c1-200' '''

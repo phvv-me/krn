@@ -1,0 +1,19 @@
+# What a crowded link costs a build on a quarter GH200. The integration part that holds
+# tests/integration/test_math_zeros.py passed in the stack (PBS 4433913) and timed out at 300 s in its airy zeros
+# test with starved-blocks.diff and with slight-spills.diff (PBS 4433669, 4433853), both of which relink a starved
+# kernel up to twice more. This runs the file's airy tests in the stack and with waiting-blocks.diff, each with a
+# cache of its own and no timeout short of 1,200 s, and logs the slowest tests. Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-19.
+name = "krn-check-1208-waiting-blocks-airy-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:30:00"
+
+[[jobs]]
+name = "krn-check-1208-waiting-blocks-airy-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1208/waiting-blocks-airy-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && o=$r/evidence/bench/checks-1208/waiting-blocks-airy-gh200-mig && s=${LOCALDIR:-/tmp}/krn-wb-airy && rm -rf $s && mkdir -p $o $s && rm -rf $o/* && export TMPDIR=$s && cd $r && sh tests/hardware/stack.sh $s/base all > $o/stack-base.log 2>&1 && sh tests/hardware/stack.sh $s/wb all waiting-blocks > $o/stack-wb.log 2>&1 && for t in base wb; do mkdir -p $s/home-$t && cd $s/$t && HOME=$s/home-$t KRN_HARDWARE=1 timeout -k 10 780 python -m pytest --require-hardware --no-cov -p no:cacheprovider -q -W ignore --timeout 760 --durations=6 tests/integration/test_math_zeros.py -k airy > $o/$t.log 2>&1; echo "$t exit $?"; grep -aE "s (call|setup) |passed|failed" $o/$t.log | cut -c1-160; done' '''

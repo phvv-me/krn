@@ -1,10 +1,14 @@
 """KernelBench level 1, problem 86 in krn: `krn.lib.convolution.Conv` twice, a depthwise stage of padding 1 with one
 group a channel, then a pointwise stage."""
 
+from functools import partial
+
 from kbench import setup
 
-import krn
+from krn import T, empty
 from krn.lib.convolution import Conv
+from krn.lib.lib_kernels import widened
+from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 def depthwise_separable(x, depthwise, pointwise):
@@ -13,5 +17,11 @@ def depthwise_separable(x, depthwise, pointwise):
 
 @setup
 def check(data, bench, device):
-    x, depthwise, pointwise = (krn.tensor(a, device=device) for a in data.inputs)
-    data.check(bench(depthwise_separable)(x, depthwise, pointwise).numpy())
+    inputs, unpack = place_inputs(data, device)
+    if inputs[0].dtype != T.f32:
+        scratch = tuple(empty(x.shape, dtype=T.f32, device=device) for x in inputs)
+        unpack = tuple(
+            partial(widened, x.reshape(1, -1), y.reshape(1, -1)) for x, y in zip(inputs, scratch, strict=True)
+        )
+        inputs = scratch
+    data.check(measure(bench, unpack, depthwise_separable, *inputs).numpy())

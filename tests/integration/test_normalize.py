@@ -131,3 +131,34 @@ def test_lines_along_axes_that_are_not_adjacent_runs_are_refused_by_name() -> No
     held = krn.tensor(np.ones((2, 3, 4, 5), np.float32), device=next(krn.devices()))
     with pytest.raises(ValueError, match="axes of a line adjacent"):
         normalize(held, (0, 2))
+
+
+def test_normalize_rejects_axes_outside_the_tensor_and_repeated_axes() -> None:
+    for device in krn.devices():
+        held = krn.ones((2, 3), device=device)
+        for axes in ((2,), (-3,)):
+            with pytest.raises(IndexError, match="out of range"):
+                normalize(held, axes)
+        for axes in (3, 0, (1, -1), ()):
+            with pytest.raises(ValueError, match=r"axes|axis"):
+                normalize(held, axes)
+
+
+def test_normalization_preserves_empty_output_axes_on_every_device() -> None:
+    for device in krn.devices():
+        for shape in ((0, 3, 2), (2, 0, 3), (2, 3, 0)):
+            held = krn.empty(shape, dtype=krn.T.f32, device=device)
+            for result in (normalize(held, (0, 2)), softmax(held), log_softmax(held)):
+                assert result.shape == shape and result.dtype is held.dtype and result.device == device
+
+
+@pytest.mark.parametrize(("rows", "width", "offset"), [(128, 10000, 0), (4, 10000, 100000), (1, 1000000, 1000)])
+def test_layer_normalization_preserves_small_deviations_on_long_rows(rows, width, offset):
+    rng = np.random.default_rng(20261111)
+    x = rng.random((rows, width), dtype=np.float32) * 2 - 1 + np.float32(offset)
+    wide = x.astype(np.float64)
+    centered = wide - wide.mean(axis=1, keepdims=True)
+    expected = centered / np.sqrt((centered**2).mean(axis=1, keepdims=True) + 1e-5)
+    for device in krn.devices():
+        actual = la.normalize(krn.tensor(x, device=device), 1, center=math.mean, scale=partial(math.rms, eps=EPS))
+        np.testing.assert_allclose(actual.numpy(), expected, rtol=1e-4, atol=1e-6)

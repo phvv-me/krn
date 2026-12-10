@@ -1,6 +1,10 @@
+operation = "Floating-point behavior"
+native_only = true
+fixed_size = "small"
 # Correctness folder F3: signed zero and infinity over every float16 pattern (65536 codes, kbench's `codes` distribution).
 # Each row is one pattern and the columns are: copysign(1, x) (the sign bit of x, NaN included), the sign bit itself, and
 # whether x equals zero (both zeros do). Widening to float32 is exact, so the sign and zero tests are exact.
+decade_axes = ["codes"]
 title = "Signed zero and infinity: sign bits, copysign and zero tests over every float16 pattern"
 topics = ["signed zero", "infinity", "copysign", "exhaustive"]
 seed = 20261113

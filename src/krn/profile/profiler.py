@@ -114,7 +114,7 @@ class Profiler:
         wanted = self.collection.features
         if wanted & (self.Feature.DEVICE | self.Feature.ACTIVITY | self.Feature.MARKERS | self.Feature.COUNTERS):
             self.gpus = self.gpus or tuple(
-                device for device in System.detect().visible_adapters if device.kind is DeviceKind.GPU
+                device for device in System().visible_adapters if device.kind is DeviceKind.GPU
             )
             self.sampler.gpu = self._selected()
         if wanted & (self.Feature.MARKERS | self.Feature.ACTIVITY):

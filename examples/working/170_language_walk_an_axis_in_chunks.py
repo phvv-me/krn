@@ -24,7 +24,7 @@ log = logging.getLogger("170_language_walk_an_axis_in_chunks")
 
 
 @kernel
-def plus_one_by_chunks(x: T.vf32) -> T.vf32:
+def plus_one_by_chunks(x) -> T.vf32:
     out = empty_like(x)
     for cs in chunks(x.shape[0], 4):
         out[cs] = x[cs] + 1.0
@@ -32,7 +32,7 @@ def plus_one_by_chunks(x: T.vf32) -> T.vf32:
 
 
 @kernel
-def staged_chunks(x: T.vf32) -> T.vf32:
+def staged_chunks(x) -> T.vf32:
     out = empty_like(x)
     for cs in chunks(x.shape[0], 4, stages=2):
         out[cs] = x[cs] + 1.0

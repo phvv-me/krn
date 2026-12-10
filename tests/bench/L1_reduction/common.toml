@@ -1,3 +1,5 @@
+operation = "Array reductions"
+decade_axes = ["batch", "dim1", "dim2"]
 # KernelBench level 1, the reductions over dimension 1 of a float32 (batch, dim1, dim2) tensor: `params.op` is the
 # mean, the max, the min, or the first index of the max or the min (argmax, argmin, checked exactly as int64). The sum
 # is L1_047, which keeps every language's version.
@@ -132,3 +134,11 @@ atol = 0.0
 [problems.L1_053_min_reduction_over_a_dimension.params]
 op = "min"
 
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+
+[provenance.krn]
+source = "Native floating inputs retain their dtype. The four packed formats decode on device into FP32 inside each timed call."

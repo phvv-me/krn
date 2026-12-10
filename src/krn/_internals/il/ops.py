@@ -416,7 +416,8 @@ class Index(Op):
 @node
 class Load(Op):
     """`ptr[index]`, `index` counting elements of the pointer's dtype. A vector result loads that many consecutive
-    elements. In the portable stage a view is read through `TileLoad`."""
+    elements. A pointer to elements packed below a byte (`Dtype.sub_byte`) loads one element, as its `widened` type. In
+    the portable stage a view is read through `TileLoad`."""
 
     mnemonic: ClassVar[str] = "load"
 
@@ -465,9 +466,13 @@ class AllocLocal(Op):
 
 @node
 class Barrier(Op):
+    """Every thread of `scope` meets here. A group barrier's `mask` names the lanes that meet when they are fewer than
+    the warp (a tile of a cooperative group), computed at run time; None is every lane."""
+
     mnemonic: ClassVar[str] = "barrier"
 
     scope: BarrierScope
+    mask: Value | None = None
 
 
 @node
@@ -527,7 +532,9 @@ class Scan(Op):
 
 @node
 class Shuffle(Op):
-    """`x` as held by another lane of the group: `lane` is the lane (idx), the delta (up, down) or the xor mask."""
+    """`x` as held by another lane of the group: `lane` is the lane (idx), the delta (up, down) or the xor mask.
+    `mask` names the lanes that take part when they are fewer than the warp (a tile of a cooperative group), computed
+    at run time; None is every lane."""
 
     mnemonic: ClassVar[str] = "shuffle"
     stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
@@ -536,6 +543,7 @@ class Shuffle(Op):
     x: Value
     lane: Value
     width: int | None = None
+    mask: Value | None = None
 
 
 @node

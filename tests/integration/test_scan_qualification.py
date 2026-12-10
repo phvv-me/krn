@@ -108,59 +108,63 @@ def _affine_inputs(n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
 def test_block_affine_scan_matches_serial_recurrence_at_every_length(request: pytest.FixtureRequest) -> None:
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        for n in range(1, device.target.warp_size + 2):
-            a, b = _affine_inputs(n, seed=n)
-            out = np.zeros(n, np.int32)
-            affine_states[device](a, b, np.array([H0], np.int32), out, launch=Blocks(1, threads=n))
-            np.testing.assert_array_equal(out, _serial_affine(a, b, H0), err_msg=f"length {n} on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            for n in range(1, device.target.warp_size + 2):
+                a, b = _affine_inputs(n, seed=n)
+                out = np.zeros(n, np.int32)
+                affine_states(a, b, np.array([H0], np.int32), out, launch=Blocks(1, threads=n))
+                np.testing.assert_array_equal(out, _serial_affine(a, b, H0), err_msg=f"length {n} on {device}")
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
 def test_block_affine_scan_carries_state_across_launches(request: pytest.FixtureRequest) -> None:
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        n = device.target.warp_size + 1
-        split = n // 2
-        a, b = _affine_inputs(n, seed=n)
-        first, second = np.zeros(split, np.int32), np.zeros(n - split, np.int32)
-        affine_states[device](a[:split], b[:split], np.array([H0], np.int32), first, launch=Blocks(1, threads=split))
-        affine_states[device](
-            a[split:], b[split:], np.array([first[-1]], np.int32), second, launch=Blocks(1, threads=n - split)
-        )
-        want = _serial_affine(a, b, H0)
-        np.testing.assert_array_equal(np.concatenate([first, second]), want, err_msg=f"carried on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            n = device.target.warp_size + 1
+            split = n // 2
+            a, b = _affine_inputs(n, seed=n)
+            first, second = np.zeros(split, np.int32), np.zeros(n - split, np.int32)
+            affine_states(a[:split], b[:split], np.array([H0], np.int32), first, launch=Blocks(1, threads=split))
+            affine_states(
+                a[split:], b[split:], np.array([first[-1]], np.int32), second, launch=Blocks(1, threads=n - split)
+            )
+            want = _serial_affine(a, b, H0)
+            np.testing.assert_array_equal(np.concatenate([first, second]), want, err_msg=f"carried on {device}")
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
 def test_block_reset_flag_scan_restarts_at_every_flag(request: pytest.FixtureRequest) -> None:
     rng = np.random.default_rng(29)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        for n in range(1, device.target.warp_size + 2):
-            values = rng.integers(-5, 6, n, dtype=np.int32)
-            starts = (rng.random(n) < 0.3).astype(np.int32)
-            out = np.zeros(n, np.int32)
-            restart_block[device](values, starts, out, launch=Blocks(1, threads=n))
-            np.testing.assert_array_equal(out, _serial_restart(values, starts), err_msg=f"length {n} on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            for n in range(1, device.target.warp_size + 2):
+                values = rng.integers(-5, 6, n, dtype=np.int32)
+                starts = (rng.random(n) < 0.3).astype(np.int32)
+                out = np.zeros(n, np.int32)
+                restart_block(values, starts, out, launch=Blocks(1, threads=n))
+                np.testing.assert_array_equal(out, _serial_restart(values, starts), err_msg=f"length {n} on {device}")
 
 
 @pytest.mark.receipt(case="reconcile-reductions", level="device")
 def test_tile_affine_scan_restarts_each_segment(request: pytest.FixtureRequest) -> None:
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        threads = 2 * device.target.warp_size
-        a, b = _affine_inputs(threads, seed=threads)
-        widths = [(affine_tile_warp, device.target.warp_size)]
-        if device.target.warp_size > 1:
-            widths.append((affine_tile_half_warp, device.target.warp_size // 2))
-        for kernel_, width in widths:
-            out = np.zeros(threads, np.int32)
-            kernel_[device](a, b, np.array([H0], np.int32), out, launch=Blocks(1, threads=threads))
-            want = np.concatenate(
-                [_serial_affine(a[s : s + width], b[s : s + width], H0) for s in range(0, threads, width)]
-            )
-            np.testing.assert_array_equal(out, want, err_msg=f"tile {width} on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            threads = 2 * device.target.warp_size
+            a, b = _affine_inputs(threads, seed=threads)
+            widths = [(affine_tile_warp, device.target.warp_size)]
+            if device.target.warp_size > 1:
+                widths.append((affine_tile_half_warp, device.target.warp_size // 2))
+            for kernel_, width in widths:
+                out = np.zeros(threads, np.int32)
+                kernel_(a, b, np.array([H0], np.int32), out, launch=Blocks(1, threads=threads))
+                want = np.concatenate(
+                    [_serial_affine(a[s : s + width], b[s : s + width], H0) for s in range(0, threads, width)]
+                )
+                np.testing.assert_array_equal(out, want, err_msg=f"tile {width} on {device}")
 
 
 def test_a_tile_wider_than_the_warp_is_refused_by_name_on_every_device() -> None:
@@ -173,15 +177,16 @@ def test_a_tile_wider_than_the_warp_is_refused_by_name_on_every_device() -> None
 def test_float_block_scan_of_integers_is_exact_under_native_and_repeatable(request: pytest.FixtureRequest) -> None:
     rng = np.random.default_rng(31)
     for device in krn.devices():
-        request.node.user_properties.append(("krn.device", device.target.arch))
-        for mode in (Reproducibility.NATIVE, Reproducibility.REPEATABLE):
-            for n in range(1, device.target.warp_size + 2):
-                x = rng.integers(-4, 5, n).astype(np.float32)
-                out = np.zeros(n, np.float32)
-                with configure(reproducibility=mode):
-                    plus_block[device](x, out, launch=Blocks(1, threads=n))
-                want = np.cumsum(x.astype(np.float64)).astype(np.float32)
-                np.testing.assert_array_equal(out, want, err_msg=f"{mode} length {n} on {device}")
+        with device:
+            request.node.user_properties.append(("krn.device", device.target.arch))
+            for mode in (Reproducibility.NATIVE, Reproducibility.REPEATABLE):
+                for n in range(1, device.target.warp_size + 2):
+                    x = rng.integers(-4, 5, n).astype(np.float32)
+                    out = np.zeros(n, np.float32)
+                    with configure(reproducibility=mode):
+                        plus_block(x, out, launch=Blocks(1, threads=n))
+                    want = np.cumsum(x.astype(np.float64)).astype(np.float32)
+                    np.testing.assert_array_equal(out, want, err_msg=f"{mode} length {n} on {device}")
 
 
 def test_scan_admission_is_reported_per_reproducibility_mode_on_every_device(request: pytest.FixtureRequest) -> None:

@@ -1,0 +1,76 @@
+diff -ruN a/src/krn/la/lines/chunks.py b/src/krn/la/lines/chunks.py
+--- a/src/krn/la/lines/chunks.py	2026-12-06 03:04:25
++++ b/src/krn/la/lines/chunks.py	2026-12-06 03:04:25
+@@ -24,8 +24,8 @@
+     the maximum and offsets by the log of the sum, so the exact `x - max` comes first."""
+     chunks = parts.shape[1] // PARTS
+     line = block.index().x if chunks == 1 else parts.shape[0] - 1 - block.index().x
+-    part = chunks - 1 - block.index().y
+-    row, piece = line + part // plan.pieces * parts.shape[0], part % plan.pieces
++    piece, run = plan.pieces - 1 - block.index().y, plan.across - 1 - block.index().z
++    row = line + run * parts.shape[0]
+     sums = totals(parts, line, plan)
+     anchor, offset = center_parts(sums, plan)
+     divisor = scale.chunks(parts, line, anchor + offset, plan, sums)
+@@ -100,7 +100,7 @@
+     plan = _plan(count, span, across, write, center, needs)
+     chunks = across * plan.pieces
+     parts = allocate(rows, count // across, chunks)
+-    launch = Blocks(count // across, chunks, threads=LANES)
++    launch = Blocks(count // across, plan.pieces, across, threads=LANES)
+     if chunks == 1:
+         line_block(rows, parts, out, scale, plan, launch=launch)
+         return
+@@ -116,6 +116,7 @@
+     return Plan(
+         chunk=chunk,
+         pieces=-(-span // chunk),
++        across=across,
+         lanes=LANES,
+         length=T.f32(across * span),
+         write=write,
+diff -ruN a/src/krn/la/lines/partials.py b/src/krn/la/lines/partials.py
+--- a/src/krn/la/lines/partials.py	2026-12-06 03:04:25
++++ b/src/krn/la/lines/partials.py	2026-12-06 03:04:25
+@@ -16,13 +16,15 @@
+ 
+ @struct
+ class Plan:
+-    """The chunks of long lines: the values of a chunk, the chunks a matrix row is cut into (a line is one row, or
+-    one row of every stride of lines), the lanes of a block, the line length, the write (`AFFINE`, `EXP` or `LOG`),
+-    the center (a code of `constants`), and the partials the center and the scale read: the shifted sum and sum of
+-    squares, the largest and smallest value, the sum of magnitudes."""
++    """The chunks of long lines: the values of a chunk, the chunks a matrix row is cut into, the rows a line spans (a
++    line is one row, or one row of every stride of lines), the lanes of a block, the line length, the write
++    (`AFFINE`, `EXP` or `LOG`), the center (a code of `constants`), and the partials the center and the scale read: the
++    shifted sum and sum of squares, the largest and smallest value, the sum of magnitudes. A launch is the lines by the
++    pieces by the rows, so a block finds its chunk without a division."""
+ 
+     chunk: int
+     pieces: int
++    across: int
+     lanes: int
+     length: T.f32
+     write: L[0, 1, 2]
+@@ -35,8 +37,8 @@
+ @kernel
+ def chunk_sums[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None:
+     group = cg.this_thread_block()
+-    line, part, lane = block.index().x, block.index().y, block.thread_rank()
+-    row, piece = line + part // plan.pieces * parts.shape[0], part % plan.pieces
++    line, piece, run, lane = block.index().x, block.index().y, block.index().z, block.thread_rank()
++    part, row = run * plan.pieces + piece, line + run * parts.shape[0]
+     shift = x[line, 0].to(T.f32)
+     total, squares, first = 0.0, 0.0, 0.0
+     top, low = -math.inf, math.inf
+@@ -69,8 +71,8 @@
+ @kernel
+ def chunk_peaks[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None:
+     group = cg.this_thread_block()
+-    line, part, lane = block.index().x, block.index().y, block.thread_rank()
+-    row, piece = line + part // plan.pieces * parts.shape[0], part % plan.pieces
++    line, piece, run, lane = block.index().x, block.index().y, block.index().z, block.thread_rank()
++    part, row = run * plan.pieces + piece, line + run * parts.shape[0]
+     top, total = -math.inf, 0.0
+     for column in range(piece * plan.chunk + lane, min((piece + 1) * plan.chunk, x.shape[1]), plan.lanes):
+         value = x[row, column].to(T.f32)

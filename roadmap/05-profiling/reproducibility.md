@@ -36,6 +36,13 @@ decided its bits, and replay a record.
   lowers to a vendor's own routine (Metal's fast exp, libdevice) replays elsewhere only where krn holds a model of
   that routine built from IEEE operations, which `krn.math` has for part of NVIDIA's; else the receipt marks the
   function as bound to its device and a replay elsewhere is refused by name.
+- A scratch array a launch writes before it reads is no input, yet a receipt digests every array the launch reads
+  (`space.reads`) before it runs. Example 298 shows it (2026-12-01): `krn.la`'s `line_block` writes the partials in
+  `parts`, an `empty` buffer, then reads them, so the record and the replay digest two different uninitialized
+  contents and the replay refuses its own receipt (`launch 1 (line_block on apple_m4) read other bits ... in
+  parts`). It passed at HEAD only because the allocator handed back the same bytes; `zeros` in `partials.allocate`
+  makes it pass and costs a fill each launch. The fix is general: the receipt skips an array whose every read follows
+  a store to the same place across a barrier, a fact the capture can compute, and not a fill in the library.
 
 ### The interface {#repro-interface}
 Three names, no modes (built 2026-11-29: `krn.record`, `krn.replay`, `krn.Receipt`, `krn.ReplayMismatch`, and the trees

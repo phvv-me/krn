@@ -1,0 +1,18 @@
+# tests/hardware/async_variants.py on a quarter GH200's GPU at 1, 1,000 and 100,000 rows: M1_async_copy_pipeline's
+# timed kernel, which checks the conversion of each floored element, beside a body that adds the floors as floats
+# and converts each sum once, each with 3 stages and with 1. On the M4 Pro's GPU the checks of each element are most
+# of the kernel's time (72 to 29 us at one row). Written on December 8, 2026;
+# roadmap/05-profiling/board-campaigns.md#board-12.
+name = "krn-check-1207-async-variants-gh200-mig"
+
+[defaults]
+target = "miyabi-g"
+queue = "debug-mig"
+mem_gb = 25
+walltime = "00:20:00"
+
+[[jobs]]
+name = "krn-check-1207-async-variants-gh200-mig"
+env = "krn"
+fetch = "krn/krn.py/evidence/bench/checks-1207/async-variants-gh200-mig"
+command = '''sh -c 'r=$PWD/krn/krn.py && p=$r/evidence/bench/checks-1207/async-variants-gh200-mig && s=${LOCALDIR:-/tmp}/krn-async-variants && rm -rf $s && mkdir -p $p $s/home && rm -rf $p/* && export TMPDIR=$s HOME=$s/home && cd $r && sh tests/hardware/stack.sh $s/tree all > $p/stack.log 2>&1 && cd $s/tree && export PYTHONPATH=tests/bench/harness/src:src:. && timeout -k 10 600 python $r/tests/hardware/async_variants.py 1 1000 100000 > $p/variants.log 2>&1; echo "exit $?" >> $p/variants.log; grep -v "Warning\|acc +=\|out\[rows" $p/variants.log' '''

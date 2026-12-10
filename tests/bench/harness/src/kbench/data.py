@@ -1,16 +1,18 @@
 """The inputs, oracle and tolerance of one example at one size class: what a version file reads as `data`."""
 
+import copy
 import importlib.util
 import math
-import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import cache, partial
 from pathlib import Path
+from types import ModuleType
 
 import ml_dtypes
 import numpy as np
 
 from ._values import value
+from .capacity import host_memory_budget
 from .common import Common, Input, Tolerance
 
 
@@ -27,11 +29,10 @@ class Cost:
 # meets, a double rounding included
 NARROW = frozenset({"float8_e4m3fn", "float8_e5m2", "float4_e2m1fn"})
 NARROW_UNITS = 1.0
-# the float64 copy of the bytes a run moves that a whole-output check may hold: an eighth of the machine's memory,
-# 2 to 8 GiB, since the check holds several arrays of that size; a fixed 2 GiB left a norm or a loss over a 2 GB
-# tensor unchecked on hosts of 62 GB (L1_037, L1_098, 2026-11-24)
+CHECK_ELEMENTS = 1 << 24  # elements compared at a time
 CHUNK_ROWS = 1024  # the rows of a loss's reference at a time, past the whole-output budget
-WHOLE_BYTES = min(max(2 * 2**30, os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 8), 8 * 2**30)
+MAX_WHOLE_BYTES = 8 * 2**30  # a whole reference may use an eighth of the available host RAM, up to 8 GiB
+FINGERPRINT_ELEMENTS = 4096  # the evenly spaced elements of an input that `Data.reused` compares
 # the spacing of each number type at 1 and its smallest step: what a result rounded to the type may be off by
 STEPS = {
     "float32": (2.0**-23, 2.0**-149), "float16": (2.0**-10, 2.0**-24), "bfloat16": (2.0**-7, 2.0**-133),
@@ -42,7 +43,7 @@ STEPS = {
 class Data:
     """One example's arrays at one size class: `inputs` from its seed, `expected` from its float64 reference over
     `rows`, and the tolerance and `work` of the run. Each size class checks the whole output while the float64 copy
-    of the bytes the run moves, its inputs and its output, fits WHOLE_BYTES: the check holds several arrays of the
+    of the bytes the run moves, its inputs and its output, fits the host budget: the check holds several arrays of the
     output's size. Past that, an example with a `[check]` table checks sampled rows, and one without (a total, a
     loss, a product no row sample has an oracle for) has no oracle, so `checked` stays False. Sampling below the
     budget once checked 8 elements of a million-element vector.
@@ -60,13 +61,21 @@ class Data:
         rng = np.random.default_rng(common.seed)
         drawn = (_draw(rng, spec, self.sizes) for spec in common.inputs.values())
         # at a number type of its own, each float input is rounded to the type before the reference reads it
-        self.inputs = tuple(a.astype(np.dtype(dtype)) if dtype and a.dtype.kind == "f" else a for a in drawn)
+        self.encoded = ()
+        if dtype in common.encoded:
+            self.inputs, self.encoded, moved = _loaded(common.folder).prepare(dtype, tuple(drawn), **common.params)
+        else:
+            self.inputs = tuple(a.astype(np.dtype(dtype)) if dtype and a.dtype.kind == "f" else a for a in drawn)
+            moved = common.work.moved(self.sizes, dtype)
         self.checked = False
+        self.empty_shape: tuple[int, ...] | None = None
         self.expected: np.ndarray | None = None
         self.rows: slice | np.ndarray = slice(None)
         self.extent: int | None = None  # the sampled axis's length, which the output's leading axis must have
-        whole = 2 * common.work.nbytes(self.sizes) <= WHOLE_BYTES
-        if size_class == "small" or whole:
+        full_ops = common.check.max_whole_ops if common.check else None
+        if (full_ops is None or common.work.ops(self.sizes) <= full_ops) and 2 * common.work.nbytes(self.sizes) <= min(
+            MAX_WHOLE_BYTES, host_memory_budget() // 8
+        ):
             self.expected = _reference(common)(*self.inputs)
         elif common.check is not None and common.check.mean:
             self.expected = _chunked_mean(common, self.inputs, self.sizes[common.check.batch])
@@ -74,40 +83,67 @@ class Data:
             batch = common.check.batch
             self.extent = self.sizes[batch]
             self.rows = _sample_rows(rng, self.extent, common.check.samples)
-            sampled = [
-                array[self.rows] if spec.shape[:1] == (batch,) else array
-                for spec, array in zip(common.inputs.values(), self.inputs, strict=True)
-            ]
-            self.expected = _reference(common)(*sampled)
-        self.tolerance: Tolerance = common.tolerance if dtype is None else _rounded(common.tolerance, dtype)
+            reference = _reference(common)
+            if common.check.full_inputs:
+                self.expected = reference(*self.inputs, rows=self.rows)
+            else:
+                sampled = (
+                    array[self.rows] if spec.shape[:1] == (batch,) else array
+                    for spec, array in zip(common.inputs.values(), self.inputs, strict=True)
+                )
+                self.expected = reference(*sampled)
+        integer_result = self.expected is not None and self.expected.dtype.kind in "iub"
+        self.tolerance: Tolerance = (
+            common.tolerance
+            if dtype is None or dtype in common.encoded or integer_result
+            else _rounded(common.tolerance.of(dtype), dtype)
+        )
         self.equal_nan = common.check is not None and common.check.equal_nan
-        self.work = Cost(flop=common.work.ops(self.sizes), bytes=common.work.moved(self.sizes, dtype))
+        self.work = Cost(flop=common.work.ops(self.sizes), bytes=moved)
         self.last_error: float | None = None
         self.last_ulp: float | None = None
+        self._drawn = _fingerprint(self.inputs)
+
+    def reused(self) -> Data | None:
+        """This data for the next row of the same problem, size class and type, in another language or on another
+        device: the inputs, encoded operands and reference are shared and the check's findings start clear. None when a
+        version wrote into the inputs it was handed (an in-place op on an array it shares), so they are drawn again.
+
+        A session drew and checked them once a row, so a family of 20 languages and two devices computed each float64
+        reference 40 times; for the GH200's depthwise convolution that was 20 of a row's 25 seconds."""
+        if _fingerprint(self.inputs) != self._drawn:
+            return None
+        other = copy.copy(self)
+        other.checked, other.empty_shape, other.last_error, other.last_ulp = False, None, None, None
+        return other
 
     def _check_narrow(self, actual: np.ndarray, expected: np.ndarray) -> None:
         """Check a narrow output against the reference rounded into its type, within one unit of the type.
 
         A tolerance of a whole step in fp8 or fp4 passed an output of zeros wherever the true values sit below half
-        a step (a long row's softmax), so the reference is rounded into the output's type first. Where that rounding
-        leaves no nonzero value, no output can be told from one that skipped the work, and the cell stays unchecked:
-        its rows read `timed`, never `correct`."""
+        a step (a long row's softmax). A rounded reference with no finite nonzero value can reject wrong outputs,
+        but matching it gives timing evidence only."""
         rounded = self._reference_in(actual, expected)
         sampled = actual.astype(np.float64)
         finite = np.isfinite(rounded)
-        if not np.any(rounded[finite] != 0):
+        # The NaN a format with no infinity holds for an infinite reference is that reference, whatever `equal_nan`
+        # says of the problem's own NaNs (erfinv(±1) in e4m3fn on the GH200, 2026-12-04)
+        both_nan = np.isnan(sampled) & np.isnan(rounded) & (self.equal_nan | np.isinf(expected))
+        if not np.array_equal(np.isfinite(sampled), finite) or not ((sampled == rounded) | both_nan)[~finite].all():
+            raise AssertionError(f"{actual.dtype.name} output differs from the reference at a nonfinite value")
+        if not finite.any():
             return
-        self.checked = True
-        error = np.abs(sampled - rounded)
-        magnitude = np.maximum(np.abs(sampled), np.abs(rounded))  # one code across a binade is one unit
-        units = _units(error[finite], magnitude[finite], actual.dtype)
-        self.last_error = float(np.nanmax(error[finite]))
-        self.last_ulp = float(units.max())
-        if self.last_ulp > NARROW_UNITS or not np.array_equal(np.isfinite(sampled), finite):
+        observed, wanted = sampled[finite], rounded[finite]
+        error = np.abs(observed - wanted)
+        magnitude = np.maximum(np.abs(observed), np.abs(wanted))
+        self.last_error = float(error.max())
+        self.last_ulp = float(_units(error, magnitude, actual.dtype).max())
+        if self.last_ulp > NARROW_UNITS:
             raise AssertionError(
                 f"{actual.dtype.name} output is {self.last_ulp:g} units of its type from the reference rounded into "
-                f"it, past {NARROW_UNITS}, or differs in which elements are finite"
+                f"it, past {NARROW_UNITS}"
             )
+        self.checked = bool(np.any(wanted != 0))
 
     @staticmethod
     def _reference_in(actual: np.ndarray, expected: np.ndarray) -> np.ndarray:
@@ -120,6 +156,16 @@ class Data:
         saturated = np.isinf(expected) & np.isnan(rounded)
         saturated &= sampled == np.copysign(float(ml_dtypes.finfo(actual.dtype).max), expected)
         return np.where(saturated, sampled, rounded)
+
+    @property
+    def empty_work(self) -> bool:
+        """The complete oracle expects an empty output and the workload declares zero traffic and operations."""
+        return (
+            self.expected is not None
+            and not self.expected.size
+            and self.extent is None
+            and self.work.bytes == self.work.flop == 0
+        )
 
     @property
     def loose(self) -> bool:
@@ -135,32 +181,56 @@ class Data:
         marks nothing."""
         if (expected := self.expected) is None:
             return
-        self._require_rows(actual, expected)
-        if actual.dtype.name in NARROW:
-            self._check_narrow(actual[self.rows], expected)
+        sampled = self._sampled(actual, expected)
+        self.empty_shape = sampled.shape if self.empty_work else None
+        if not sampled.size:
+            self.checked = False
             return
+        if actual.dtype.name in NARROW:
+            self._check_narrow(sampled, expected)
+            return
+        if actual.dtype.name in ("float16", "bfloat16") and expected.dtype.kind == "f":
+            limits = ml_dtypes.finfo(actual.dtype)
+            overflow = float(limits.max) + 2.0 ** (limits.maxexp - limits.nmant - 2)
+            if np.fmax.reduce(expected, axis=None) >= overflow or np.fmin.reduce(expected, axis=None) <= -overflow:
+                out_of_range = np.abs(expected.astype(np.float64, copy=False)) >= overflow
+                expected = np.where(out_of_range, np.copysign(np.inf, expected), expected)
         self.checked = True
-        sampled = actual[self.rows].astype(np.float64)
-        self.last_error = float(np.nanmax(np.abs(sampled - expected)))
+        wide = any(t.kind in "iu" and t.itemsize >= 8 for t in (sampled.dtype, expected.dtype))
+        if wide and self.tolerance.atol == self.tolerance.rtol == 0:
+            _require_exact_words(sampled, expected)
+            if sampled.dtype.kind == "f":
+                self._require_signs(sampled, expected, actual.dtype)
+            self.last_error = self.last_ulp = 0.0
+            return
+        with np.errstate(invalid="ignore"):
+            self.last_error = max(
+                float(np.fmax.reduce(np.abs(s.astype(np.float64) - e), axis=None, initial=0.0))
+                for s, e in _chunks(sampled, expected)
+            )
         self.last_ulp = _ulps(sampled, expected, actual.dtype)
-        if not np.allclose(
-            sampled, expected, rtol=self.tolerance.rtol, atol=self.tolerance.atol, equal_nan=self.equal_nan
-        ):
+        close = all(
+            np.allclose(
+                s.astype(np.float64), e, rtol=self.tolerance.rtol, atol=self.tolerance.atol, equal_nan=self.equal_nan
+            )
+            for s, e in _chunks(sampled, expected)
+        )
+        if not close:
             raise AssertionError(
                 f"max abs error {self.last_error:.3g} is outside rtol {self.tolerance.rtol:g}, "
                 f"atol {self.tolerance.atol:g}"
             )
-        self._require_signs(sampled, expected, actual.dtype)
+        for s, e in _chunks(sampled, expected):
+            self._require_signs(s.astype(np.float64), e, actual.dtype)
 
-    def _require_rows(self, actual: np.ndarray, expected: np.ndarray) -> None:
-        """Raise ValueError when a sampled check's rows cannot meet the reference's.
-
-        That is a `[check]` table naming an axis other than the output's leading one."""
-        if self.extent is not None and (actual.shape[0] != self.extent or actual[self.rows].shape != expected.shape):
-            raise ValueError(
-                f"the output of shape {actual.shape} has no rows that meet the reference's {expected.shape}: "
-                f"`[check] batch` must name the output's leading axis, of {self.extent} rows"
-            )
+    def _sampled(self, actual: np.ndarray, expected: np.ndarray) -> np.ndarray:
+        """Select the checked rows once and verify all output axes before comparing values."""
+        if self.extent is not None and (actual.ndim == 0 or actual.shape[0] != self.extent):
+            raise ValueError(f"output shape {actual.shape} needs a leading batch axis of {self.extent} rows")
+        sampled = actual if self.extent is None else actual[self.rows]
+        if sampled.shape != expected.shape:
+            raise ValueError(f"checked output shape {sampled.shape} differs from the reference shape {expected.shape}")
+        return sampled
 
     def _require_signs(self, sampled: np.ndarray, expected: np.ndarray, dtype: np.dtype) -> None:
         """Raise AssertionError when an exact tolerance meets a float zero of the wrong sign.
@@ -174,6 +244,17 @@ class Data:
             and not np.array_equal(np.signbit(sampled[signed]), np.signbit(expected[signed]))
         ):
             raise AssertionError("an exact output differs from the reference in the sign of a zero")
+
+
+def _require_exact_words(actual: np.ndarray, expected: np.ndarray) -> None:
+    """Compare every integer bit, including where a mixed-type NumPy comparison would promote to float64."""
+    chunks = np.nditer((actual, expected), flags=["buffered", "external_loop", "refs_ok"], buffersize=8192)
+    if actual.dtype.kind == expected.dtype.kind:
+        equal = all(np.array_equal(a, b) for a, b in chunks)
+    else:
+        equal = all(np.array_equal(a.astype(object), b.astype(object)) for a, b in chunks)
+    if not equal:
+        raise AssertionError("the output differs from its exact integer reference")
 
 
 def _units(error: np.ndarray, magnitude: np.ndarray, dtype: np.dtype) -> np.ndarray:
@@ -190,18 +271,38 @@ def _ulps(sampled: np.ndarray, expected: np.ndarray, dtype: np.dtype) -> float:
     numbers (a centered value, a logit near its row's maximum) is as exact as its operands, not as its own size. The
     spacing is read from the binary exponent, so the largest finite value has one too. The spacing of an integer or
     boolean output is 1, and an ml_dtypes float (bfloat16, the fp8 and fp4 types) has its own spacing."""
-    finite = np.isfinite(expected) & np.isfinite(sampled)
-    if not finite.any():
+    if not (count := sum(e.size for _, e in _finite(sampled, expected))):
         return 0.0
-    reference = np.abs(expected[finite])
-    error = np.abs(sampled[finite] - expected[finite])
     if dtype.kind not in "fV":
-        return float(error.max())
-    peak = reference.max()
-    typical = peak * np.sqrt(np.mean(np.square(reference / peak))) if peak else 0.0
-    limits = ml_dtypes.finfo(dtype)
-    exponent = np.maximum(np.frexp(np.maximum(reference, typical))[1] - 1, limits.minexp)
-    return float((error / np.ldexp(1.0, exponent - limits.nmant)).max())
+        return float(max(np.abs(s - e).max(initial=0.0) for s, e in _finite(sampled, expected)))
+    peak = max(np.abs(e).max(initial=0.0) for _, e in _finite(sampled, expected))
+    squares = sum(np.square(np.abs(e) / peak).sum() for _, e in _finite(sampled, expected)) if peak else 0.0
+    typical = peak * math.sqrt(squares / count)
+    return float(
+        max(
+            _units(np.abs(s - e), np.maximum(np.abs(e), typical), dtype).max(initial=0.0)
+            for s, e in _finite(sampled, expected)
+        )
+    )
+
+
+def _finite(sampled: np.ndarray, expected: np.ndarray) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """Each chunk's elements where the output and the reference are both finite, the output in float64."""
+    for s, e in _chunks(sampled, expected):
+        kept = np.isfinite(e) & np.isfinite(s)
+        yield s[kept].astype(np.float64), e[kept]
+
+
+def _chunks(sampled: np.ndarray, expected: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+    """`sampled` and `expected` flattened and cut into runs of `CHECK_ELEMENTS`.
+
+    A comparison's float64 copies of a large output then stay small: a 4-D product at `kb` held 46 GB of them whole
+    (silo's OOM kill, 2026-12-01)."""
+    flat, wanted = sampled.reshape(-1), expected.reshape(-1)
+    return [
+        (flat[start : start + CHECK_ELEMENTS], wanted[start : start + CHECK_ELEMENTS])
+        for start in range(0, flat.size, CHECK_ELEMENTS)
+    ]
 
 
 def _rounded(tolerance: Tolerance, dtype: str) -> Tolerance:
@@ -212,19 +313,30 @@ def _rounded(tolerance: Tolerance, dtype: str) -> Tolerance:
 
 def _draw(rng: np.random.Generator, spec: Input, sizes: dict[str, int]) -> np.ndarray:
     """One input drawn at the shape of the size class, from its distribution and range, with its edge values first. The
+    `bits` distribution draws every bit pattern of an integer dtype alike, as hash keys and bytes are. The
     `codes` distribution is not drawn: it holds the bit patterns of its dtype in order, every pattern of a dtype of 16
     bits or fewer, or the inclusive `code_range` of the input, so its shape must have as many elements as there are
     patterns."""
     shape = tuple(sizes[name] for name in spec.shape)
     dtype = np.dtype(spec.dtype)
     match spec.distribution:
-        case "uniform":
+        case "ones":
+            array = np.ones(shape, dtype=dtype)
+        case "zeros":
+            array = np.zeros(shape, dtype=dtype)
+        case "uniform" | "symmetric" | "upper_triangular" | "lower_triangular":
             array = rng.random(shape, dtype=dtype)
             array *= spec.high - spec.low
             array += spec.low
         case "normal":
             array = rng.standard_normal(shape, dtype=dtype)
             np.clip(array, spec.low, spec.high, out=array)
+        case "bits":
+            integer = dtype.type
+            if not issubclass(integer, np.integer) or dtype.kind not in "iu":
+                raise ValueError(f"bits requires an integer dtype, got {dtype}")
+            limits = np.iinfo(integer)
+            array = rng.integers(limits.min, limits.max, shape, dtype=dtype, endpoint=True)
         case "codes":
             if spec.code_range is None and dtype.itemsize > 2:
                 raise ValueError(f"codes without a code_range enumerates a dtype of 16 bits or fewer, not {dtype}")
@@ -235,7 +347,15 @@ def _draw(rng: np.random.Generator, spec: Input, sizes: dict[str, int]) -> np.nd
             array = patterns.reshape(shape).copy()
         case other:
             raise ValueError(f"unknown distribution {other!r}")
-    array.reshape(-1)[: len(spec.edges)] = spec.edges
+    array.reshape(-1)[: len(spec.edges)] = spec.edges[: array.size]
+    if spec.distribution == "symmetric":
+        if array.ndim != 2 or array.shape[0] != array.shape[1]:
+            raise ValueError(f"symmetric matrices require equal sides, got {array.shape}")
+        return (array + array.T) * 0.5
+    if spec.distribution == "upper_triangular":
+        return np.triu(array)
+    if spec.distribution == "lower_triangular":
+        return np.tril(array)
     return array
 
 
@@ -246,17 +366,25 @@ def _sample_rows(rng: np.random.Generator, extent: int, samples: int) -> slice |
     rows is checked whole."""
     if extent <= samples:
         return slice(None)
-    interior = rng.choice(np.arange(1, extent - 1), size=samples - 2, replace=False)
+    interior = 1 + rng.choice(extent - 2, size=samples - 2, replace=False)
     return np.sort(np.concatenate(([0, extent - 1], interior)))
+
+
+def _fingerprint(inputs: tuple[np.ndarray, ...]) -> tuple[bytes, ...]:
+    """The bytes of `FINGERPRINT_ELEMENTS` evenly spaced elements of each input, which any write across an array
+    (an in-place op) changes, NaN payloads and signed zeros included."""
+    return tuple(
+        np.ascontiguousarray(np.ravel(x)[:: max(1, np.size(x) // FINGERPRINT_ELEMENTS)]).tobytes() for x in inputs
+    )
 
 
 def _reference(common: Common) -> Callable[..., np.ndarray]:
     """The `reference` of the common.py beside the toml, with the problem's params as keywords."""
-    return partial(_loaded(common.folder), **common.params)
+    return partial(_loaded(common.folder).reference, **common.params)
 
 
 @cache
-def _loaded(folder: Path) -> Callable[..., np.ndarray]:
+def _loaded(folder: Path) -> ModuleType:
     """The `reference` function of a folder's common.py, imported from its own path, so examples share no module."""
     path = folder / "common.py"
     spec = importlib.util.spec_from_file_location(f"kernelbench_reference_{folder.name}", path)
@@ -264,7 +392,7 @@ def _loaded(folder: Path) -> Callable[..., np.ndarray]:
         raise ImportError(f"cannot load the reference {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.reference
+    return module
 
 
 def _chunked_mean(common: Common, inputs: tuple[np.ndarray, ...], rows: int) -> np.ndarray:

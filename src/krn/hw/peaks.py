@@ -46,12 +46,14 @@ def positive(read: Callable[[], float | None]) -> float | None:
         return None
 
 
-def bandwidth(clock_khz: float | None, bus_bits: float | None) -> PeakRates:
-    """DDR clock * 2 transfers/cycle * bus bits / 8, in decimal GB/s."""
+def bandwidth(clock_khz: float | None, bus_bits: float | None, transfers: int = 2) -> PeakRates:
+    """Memory clock * transfers a cycle * bus bits / 8, in decimal GB/s.
+
+    transfers: 2 for a DDR clock, 1 where the driver reports the transfer rate as the clock."""
     if clock_khz is None or bus_bits is None:
         return PeakRates()
     return PeakRates(
-        memory_bandwidth_gbs=clock_khz * 2 * bus_bits / 8 / 1e6,
+        memory_bandwidth_gbs=clock_khz * transfers * bus_bits / 8 / 1e6,
         memory_bandwidth_source=PeakSource.LIBRARY,
     )
 

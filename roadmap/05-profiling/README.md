@@ -22,6 +22,7 @@
 16. [The test-runner system: owned cards first, preemptible and serverless next](test-runner-system.md)
 17. [Benchmark examples: one folder, one test per language](bench-examples.md)
 18. [Benchmark languages: every example against every language](bench-languages.md)
+    · [Qualitative leaderboard and design trade-offs](language-tradeoffs.md)
 19. [krn benchmark, compatibility and docs survey (2026-11-11)](bench-system-survey.md)
 20. [Hardened benchmarks: precisions and sparsity as variants](bench-variants.md)
 21. [Other kernel benchmarks and leaderboards to port](benchmark-corpus.md)
@@ -35,5 +36,6 @@
 29. [Hardware coverage campaign and automatic hardware tracking](hardware-campaign.md)
 30. [Mainboard and lake: performance and reliability](mainboard-lake-performance.md)
 31. [The schedules of a product, measured](product-schedules.md)
+32. [Kernel anatomy: every language's SASS beside krn's](anatomy.md)
 
 ## [ ] Milestone review {#review-m-profiling .review}
