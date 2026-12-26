@@ -8,7 +8,7 @@ from .._internals.launch import il_path
 from ..backends import Backend, serving
 from ..backends.lowered import Lowered
 from ..debug import Artifact, Debug, Inspection
-from ..errors import SettingError, TargetError
+from ..errors import SettingError
 from ..facts.targets import Target
 from ..frontend.geometry import Geometry, Items
 from ..runtime.constants import FEW_THREADS
@@ -91,41 +91,29 @@ def _inspection(
         for phase in lowered.phases
     ]
     if builds:
-        first, _ = builds[0]
+        first = builds[0]
         inspection = Inspection(
             kernel.name,
             {**first.artifacts, **captured},
             backend.source_suffix,
             lowered.key[:8],
-            tuple(phase for phase, _ in builds),
+            tuple(builds),
         )
     else:
-        build = _build(lowered, backend, asked, captured)
-        inspection, _ = build
-        builds.append(build)
+        inspection = _build(lowered, backend, asked, captured)
     if settings.keep is None or settings.keep:
         log.info("saved %s", ", ".join(map(str, inspection.save(settings.dump_dir))))
-    for _, refusal in builds:
-        if refusal is not None:
-            raise refusal
     return inspection
 
 
 def _build(
     lowered: Lowered, backend: Backend, asked: frozenset[Artifact], made: dict[Artifact, str | bytes]
-) -> tuple[Inspection, TargetError | None]:
+) -> Inspection:
     if Artifact.SOURCE in asked:
         made[Artifact.SOURCE] = lowered.text
-    deferred = asked & {Artifact.SASS}
-    if rest := asked - {Artifact.IR, Artifact.SOURCE} - deferred:
+    if rest := asked - {Artifact.IR, Artifact.SOURCE}:
         made.update(backend.inspect(lowered, rest))
-    refusal: TargetError | None = None
-    if deferred:
-        try:
-            made.update(backend.inspect(lowered, deferred))
-        except TargetError as error:
-            refusal = error
-    return Inspection(lowered.kernel.name, made, backend.source_suffix, lowered.key[:8]), refusal
+    return Inspection(lowered.kernel.name, made, backend.source_suffix, lowered.key[:8])
 
 
 def _asked(settings: Debug, backend: Backend, artifacts: frozenset[Artifact] | None) -> frozenset[Artifact]:
@@ -136,7 +124,7 @@ def _asked(settings: Debug, backend: Backend, artifacts: frozenset[Artifact] | N
             raise SettingError("artifacts", "frozenset()", ", ".join(Artifact))
         variable, asked = "artifacts", artifacts
     else:
-        requested = backend.makes if settings.keep is None else settings.keep - {Artifact.STEPS}
+        requested = backend.makes if settings.keep is None else settings.keep
         variable, asked = "debug.keep", frozenset(requested) or frozenset({Artifact.IR, Artifact.SOURCE})
     if unmade := sorted(asked - backend.makes):
         makes, missing = ", ".join(sorted(backend.makes)), ", ".join(unmade)

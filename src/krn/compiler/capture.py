@@ -5159,7 +5159,7 @@ class Builder:
         if native is None:
             reason = f"has no printed row on {self.target.arch}, so a composed body has no native form to keep"
             raise self.error(node, f"`{function.__qualname__}` {reason}")
-        return self.printed(function.__qualname__, native.name, args, node, key.operands, native.result)
+        return self.printed(function.__qualname__, native.name, args, node, key.operands)
 
     def expand_operation(self, function: FunctionType, node: ast.Call) -> Binding | None:
         """Expand a registered body at the call site, with the caller's span and its arguments bound."""
@@ -5291,7 +5291,7 @@ class Builder:
         found = next((dtype for dtype in held if dtype in HALF or dtype == C32), None)
         if found is None:
             return None
-        key = self.operation_key(function, self.defaulted(function, args, node), node)
+        key = self.operation_key(function, args, node)
         return found if half.wider_of(key, found) == self.wider(found) else None
 
     def stored_without_table(self, function: FunctionType, held: Sequence[Dtype]) -> Dtype | None:
@@ -5461,7 +5461,6 @@ class Builder:
         pushed: list[tuple[FunctionType, OperationKey]],
     ) -> Lowered:
         """What a call lowers to: a printed name, built IR, or a body to expand with its arguments filled."""
-        args = self.defaulted(function, args, node)
         key = self.operation_key(function, args, node)
         version = key.route or operation.PRECISE
         self.refuse_whole_tensor(function, key, args, node)
@@ -5474,7 +5473,7 @@ class Builder:
             Route(name=function.__qualname__, kind=operation.lowering_kind(key), text=operation.explain(key), span=span)
         )
         if isinstance(lowering, operation.Native):
-            return self.printed(function.__qualname__, lowering.name, args, node, key.operands, lowering.result)
+            return self.printed(function.__qualname__, lowering.name, args, node, key.operands)
         if isinstance(lowering, operation.Built | AlignedLowering):
             return self.built(key, lowering, args, node)
         if (lowering.site, lowering.name) not in self.verified:
@@ -5506,24 +5505,6 @@ class Builder:
             f"`{name}` of a whole tensor is not built yet: a function takes the elements of a tile, as "
             f"`{name}(x[rows, cols])`, or one element in a loop over `items(n)`",
         )
-
-    def defaulted(self, function: FunctionType, args: Sequence[Binding | None], node: ast.AST) -> list[Binding | None]:
-        """The arguments, each one left out or None filled with the operation's default for this target."""
-        fills = operation.defaults_for(function, self.target)
-        if not fills:
-            return list(args)
-        module, definition = self.definition_of_function(function)
-        named = parameters(definition)
-        filled: list[Binding | None] = []
-        for index, arg in enumerate(args):
-            parameter = named[index] if index < len(named) else None
-            if arg is None and parameter is not None and parameter.arg in fills:
-                fill = fills[parameter.arg]
-                declared = self.declared_dtype(module, parameter.annotation) if parameter.annotation else None
-                literal = Const(PY_FLOAT if isinstance(fill, float) else PY_INT, fill, span=self.module.span(node))
-                arg = literal if declared is None else self.literal_as(literal, declared, node)
-            filled.append(arg)
-        return filled
 
     @staticmethod
     def left_fold(node: ast.Call) -> ast.Call:
@@ -6817,9 +6798,7 @@ class Builder:
         """A tile of `value` in registers, or in shared memory that the block fills before a barrier."""
         space = next((self.space_arg(k.value) for k in node.keywords if k.arg == "space"), Space.REGISTERS)
         callee, span = ast.unparse(node.func), self.module.span(node)
-        if space is Space.TENSOR_MEMORY:
-            self.tensor_memory_tile(node, callee, dtype, value, len(extent))
-        elif space not in (Space.REGISTERS, Space.SHARED):
+        if space not in (Space.REGISTERS, Space.SHARED):
             raise self.lacking(
                 f"{callee}(space)",
                 f"`space={space.value}` is not lowered in this slice: only registers and shared tiles are",
@@ -6848,28 +6827,6 @@ class Builder:
             )
         self.tiled = True
         return Fill(TileType(dtype, shape), value=value, space=space, span=span)
-
-    def tensor_memory_tile(self, node: ast.Call, callee: str, dtype: Dtype, value: Const, rank: int) -> None:
-        """Admit a tile of float32 zeros in tensor memory, which only some matrix units have, or refuse it."""
-        if not self.target.has(Feature.TENSOR_MEMORY):
-            having = ", ".join(t.arch for t in all_targets() if t.has(Feature.TENSOR_MEMORY))
-            raise self.lacking(
-                f"{callee}(space)",
-                f"`space={Space.TENSOR_MEMORY.value}` needs TENSOR_MEMORY, which target {self.target.arch} lacks; "
-                f"targets that have it: {having}",
-                "omit space, and the accumulator stays where this target's matrix unit keeps it",
-                node,
-            )
-        if dtype != F32 or value.value != 0 or rank != 2:
-            raise self.error(
-                node,
-                "a tile in tensor memory is the float32 accumulator of matrix products, which starts from zeros: write "
-                f'`zeros(T.f32, rows, columns, space="{Space.TENSOR_MEMORY.value}")`',
-            )
-        if self.is_guarded():
-            raise self.error(
-                node, "the whole block allocates its tensor memory, so declare the tile outside every `if` and loop"
-            )
 
     def call_acc(self, node: ast.Call) -> TypeVal:
         """`T.acc(dtype)`: the type a sum of products of `dtype` is kept in, by the rule of the package."""
@@ -7799,14 +7756,13 @@ class Builder:
         args: Sequence[Binding | None],
         node: ast.AST,
         dtypes: tuple[Dtype, ...],
-        result: Dtype | None,
     ) -> Expr:
         """The intrinsic of a printed name, on operands of their common type or of the types of its key."""
         if not (name.startswith(LIBM_PREFIX) or name in catalog.BY_NAME or operation.declares(name)):
             reason = f"prints as `{name}` on {self.target.arch}, which the printer has no lowering for"
             raise self.error(node, f"`{operation_name}` {reason}")
         if any(arg is None for arg in args):
-            reason = f"leaves out an argument that `{name}` takes, and the operation declares no default for it"
+            reason = f"leaves out an argument that `{name}` takes"
             raise self.error(node, f"`{operation_name}` {reason}")
         if operation.declares(name) and not operation.lowers(self.target, name):
             dialect = operation.dialect_name(self.target)
@@ -7821,8 +7777,6 @@ class Builder:
             typed, operands = self.keyed(name, values, dtypes, node)
         else:
             typed, operands = self.elementwise(name, values, node, floats=None if declared else PRINTED_FLOATS)
-        if result is not None:
-            typed = TileType(result, typed.shape) if isinstance(typed, TileType) else result
         self.helper_barrier(name)
         return Intrinsic(typed, name, operands, span=self.module.span(node))
 

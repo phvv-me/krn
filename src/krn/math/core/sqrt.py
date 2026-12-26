@@ -40,7 +40,7 @@ def _sqrt(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> 
 @Rounded
 @_elementwise
 @native(Apple, air={F16: "libm.sqrt"})
-@native(NV, nvvm={F16: "header.cuda_fp16.__half.hsqrt", BF16: "header.cuda_bf16.__nv_bfloat16.hsqrt"})
+@native(NV, nvvm={F16: "libm.sqrt", BF16: "libm.sqrt"})
 @native(NV, requires=[Feature.FLOAT128], nvvm={F128: "header.builtin.__float128.__nv_fp128_sqrt"})
 @native(
     NV,

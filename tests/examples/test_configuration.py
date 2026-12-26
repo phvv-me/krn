@@ -18,10 +18,10 @@ from krn.runtime.settings import current_settings
 assert current_settings() == krn.Settings()
 root = Path(sys.argv[1])
 krn.configure(cache_dir=root)
-with krn.configure(target="neon", **{"debug.keep": frozenset({"steps"}), "debug.dump_dir": root}):
+with krn.configure(target="neon", **{"debug.keep": frozenset({"source"}), "debug.dump_dir": root}):
     settings = current_settings()
     assert settings.run.target == "neon" and settings.debug.dump_dir == root
-    assert settings.debug.keep == {krn.debug.Artifact.STEPS}
+    assert settings.debug.keep == {krn.debug.Artifact.SOURCE}
 assert current_settings().run.target is None and not current_settings().debug.keep
 assert current_settings().cache.path == root
 """

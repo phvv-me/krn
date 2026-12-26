@@ -169,7 +169,7 @@ def _tile(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Oper
 def _multiply(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
     left, right, *held = operands
     total = element_of(held[0].type) if held else "float"
-    a, b = str(attrs["left"]), str(attrs["right"])
+    a, b = str(attrs["a_elem"]), str(attrs["b_elem"])
     crossed = int(bool(attrs["a_crossed"])), int(bool(attrs["b_crossed"]))
     product = Product(function, (a, b, total), _shape(attrs), crossed, adds=bool(held))
     found = Factor(product, 2, total)

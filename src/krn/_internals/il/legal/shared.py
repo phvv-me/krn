@@ -1,28 +1,28 @@
 from ....compiler.dtypes import I32, U1, U32, Kind, sint, uint
 from ....compiler.ir import Op as Arith
+from ....facts.targets import Target
 from ..builder import Builder
 from ..context import Refusal
-from ..ops import CastKind, Op, Shuffle, ShuffleMode, VendorOp
+from ..ops import CastKind, Intrinsic, Math, Op, Shuffle, ShuffleMode, VendorOp, VoteKind
 from ..types import Type, element
 from ..values import Value
-from .table import Site
+from .table import Site, row
 
 I8, I16 = sint(8), sint(16)
 SHUFFLE_MODES = {ShuffleMode.IDX: "idx", ShuffleMode.UP: "up", ShuffleMode.DOWN: "down", ShuffleMode.XOR: "bfly"}
+VOTE_MODES = {VoteKind.ALL: "all", VoteKind.ANY: "any", VoteKind.EQ: "uni"}
 
-type Field = Value | int | bool | str | tuple[Value, ...]
 
-
-def emit(b: Builder, cls: type[VendorOp], type_: Type, *fields: Field) -> Value:
-    """The result of the vendor node `cls(*fields)`, of `type_`."""
+def emit(b: Builder, name: str, type_: Type, *args: Value, **fields: int | str) -> Value:
+    """The result, of `type_`, of the vendor's instruction `name`."""
     result = b.value(type_)
-    b.emit(cls(*fields, results=(result,)))
+    b.emit(VendorOp(name, args, tuple(fields.items()), results=(result,)))
     return result
 
 
-def emit_void(b: Builder, cls: type[VendorOp], *fields: Field) -> None:
-    """The vendor node `cls(*fields)`, which defines nothing."""
-    b.emit(cls(*fields))
+def emit_void(b: Builder, name: str, *args: Value, **fields: int | str) -> None:
+    """The vendor's instruction `name`, which gives nothing."""
+    b.emit(VendorOp(name, args, tuple(fields.items())))
 
 
 def convert(b: Builder, x: Value, type_: Type) -> Value:
@@ -80,10 +80,23 @@ def shuffle_source(b: Builder, op: Shuffle, site: Site) -> tuple[Value, Value]:
     return convert(b, op.lane, I32), b.const(clamp, I32)
 
 
-def shuffled(b: Builder, op: Shuffle, site: Site, made: type[VendorOp]) -> tuple[Value, ...]:
-    """A shuffle as one `made` for each 32-bit word of `x`."""
+def shuffled(b: Builder, op: Shuffle, site: Site, name: str) -> tuple[Value, ...]:
+    """A shuffle as one instruction `name` for each 32-bit word of `x`."""
     source, mode = shuffle_source(b, op, site), SHUFFLE_MODES[op.mode]
-    return (join(b, tuple(emit(b, made, I32, mode, word, *source) for word in words(b, op.x)), op.x.type),)
+    return (join(b, tuple(emit(b, name, I32, word, *source, mode=mode) for word in words(b, op.x)), op.x.type),)
+
+
+def libm(name: str, target: type[Target]) -> None:
+    """The rows of the functions of a vendor's math library, each spelled as `name`.
+
+    A function that the library lacks is refused when it is printed."""
+
+    def rewrite(b: Builder, op: Math | Intrinsic, site: Site) -> tuple[Value, ...]:
+        function = op.fn.value if isinstance(op, Math) else op.name.removeprefix("libm.")
+        return (emit(b, name, op.results[0].type, *op.args, function=function),)
+
+    row(Math, name, target, variants={"exp", "log"})(rewrite)
+    row(Intrinsic, name, target, variants={"libm"})(rewrite)
 
 
 def words(b: Builder, x: Value) -> tuple[Value, ...]:

@@ -1,7 +1,5 @@
 from collections.abc import Callable, Mapping, Sequence
 
-from ....compiler.dtypes import BF16, F16, F32
-from ....errors import TargetError
 from ..llvm.dialect import AIR_BARRIER_FLAGS, AIR_BARRIER_ORDER
 from ..llvm.function import Function
 from ..llvm.math_functions import MathFunctions
@@ -13,7 +11,7 @@ type Spell = Callable[[Function, Mapping[str, Attr], Sequence[Operand]], str]
 SPELLINGS: dict[str, Spell] = {}
 MMA = "llvm.nvvm.mma.m16n8k16.row.col.{suffix}"
 LDMATRIX = "llvm.nvvm.ldmatrix.sync.aligned.m8n8.{count}{transpose}.b16"
-MMA_SUFFIX = {F16: "f32.f32", BF16: "bf16"}
+MMA_SUFFIX = {"f16": "f32.f32", "bf16": "bf16"}
 F32_STRUCT = "{float, float, float, float}"
 HALVES = "<2 x half>"
 WORD_STRUCT = {"x2": "{i32, i32}", "x4": "{i32, i32, i32, i32}"}
@@ -30,14 +28,14 @@ WAIT_TRIES = 1 << 26
 STORE = "air.simdgroup_matrix_8x8_store.v64f32.p3f32"
 DEVICE_STORE = "air.simdgroup_matrix_8x8_store.v64f32.p1f32"
 BLOCKS = {
-    F16: ("half", "<64 x half>", "air.simdgroup_matrix_8x8_load.v64f16.p3f16", "v64f32.v64f16.v64f16.v64f32"),
-    BF16: (
+    "f16": ("half", "<64 x half>", "air.simdgroup_matrix_8x8_load.v64f16.p3f16", "v64f32.v64f16.v64f16.v64f32"),
+    "bf16": (
         "bfloat",
         "<64 x bfloat>",
         "air.simdgroup_matrix_8x8_load.v64bf16.p3bf16",
         "v64f32.v64bf16.v64bf16.v64f32",
     ),
-    F32: ("float", "<64 x float>", "air.simdgroup_matrix_8x8_load.v64f32.p3f32", "v64f32.v64f32.v64f32.v64f32"),
+    "f32": ("float", "<64 x float>", "air.simdgroup_matrix_8x8_load.v64f32.p3f32", "v64f32.v64f32.v64f32.v64f32"),
 }
 NARROW_TYPES = ("e4m3", "e5m2", "e3m2", "e2m3", "e2m1")
 UNIT_SCALE = 0x7F7F7F7F
@@ -74,15 +72,6 @@ def spells(*names: str) -> Callable[[Spell], Spell]:
     return register
 
 
-def _refused(function: Function, name: str) -> TargetError:
-    """The refusal of a node no spelling covers: named, for the dialect that was asked to print it."""
-    return function.dialect.refuse(
-        f"the legal node {name}",
-        "the printer has no spelling for it on this target",
-        "keep the operation in its planned form, or add its spelling to krn._internals.il.print.spellings",
-    )
-
-
 def _call(symbol: str, returns: str) -> Spell:
     """A node that is one call of `symbol`, which names its attributes in braces, on operands of their own types."""
 
@@ -103,7 +92,6 @@ SPELLINGS["nv.activemask"] = _call("llvm.nvvm.activemask", "i32")
 SPELLINGS["nv.bar_warp_sync"] = _call("llvm.nvvm.bar.warp.sync", "void")
 SPELLINGS["nv.barrier_count"] = _call("llvm.nvvm.barrier0.{op}", "i32")
 SPELLINGS["nv.cp_async_commit"] = _call("llvm.nvvm.cp.async.commit.group", "void")
-SPELLINGS["nv.cp_async_wait"] = _call("llvm.nvvm.cp.async.wait.group", "void")
 SPELLINGS["nv.cp_async_wait_all"] = _call("llvm.nvvm.cp.async.wait.all", "void")
 SPELLINGS["apple.simd_ballot"] = _call("air.simd_ballot.i64", "i64")
 
@@ -265,25 +253,17 @@ def _tmem_load(function: Function, attrs: Mapping[str, Attr], operands: Sequence
     return _ptx(function, text, "=r,r", f"i32 {taddr.text}")
 
 
-@spells("nv.tcgen05_reduce")
-def _tmem_reduce(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
+@spells("nv.tcgen05_load_max")
+def _tmem_load_max(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
+    """The largest of a lane's columns, then the columns."""
     (taddr,) = operands
     count = int(attrs["columns"])
-    op = "max" if attrs["maximum"] else "min"
-    if attrs["keep"]:
-        n = count + 1
-        registers = ", ".join(f"${i}" for i in range(1, n))
-        text = (
-            f"{{ tcgen05.ld.red.sync.aligned.32x32b.x{count}.{op}.f32 "
-            f"{{{registers}}}, $0, [${n}]; tcgen05.wait::ld.sync.aligned; }}"
-        )
-        return _load_registers(function, text, taddr, n)
-    words = ", ".join(f"data{i}" for i in range(count))
+    registers = ", ".join(f"${i}" for i in range(1, count + 1))
     text = (
-        f"{{ .reg .b32 data<{count}>; tcgen05.ld.red.sync.aligned.32x32b.x{count}.{op}.f32 "
-        f"{{{words}}}, $0, [$1]; tcgen05.wait::ld.sync.aligned; }}"
+        f"{{ tcgen05.ld.red.sync.aligned.32x32b.x{count}.max.f32 "
+        f"{{{registers}}}, $0, [${count + 1}]; tcgen05.wait::ld.sync.aligned; }}"
     )
-    return _ptx(function, text, "=r,r", f"i32 {taddr.text}")
+    return _load_registers(function, text, taddr, count + 1)
 
 
 @spells("nv.tcgen05_fence")
@@ -302,6 +282,12 @@ def _cp_async(function: Function, attrs: Mapping[str, Attr], operands: Sequence[
     nbytes = attrs["nbytes"]
     kind = "cg" if nbytes == 16 else "ca"
     return _call(f"llvm.nvvm.cp.async.{kind}.shared.global.{nbytes}.s", "void")(function, attrs, operands)
+
+
+@spells("nv.cp_async_wait")
+def _cp_async_wait(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
+    """Waits until at most `pending` committed groups are in flight."""
+    return function.invoke("llvm.nvvm.cp.async.wait.group", "void", (("i32", str(attrs["pending"])),))
 
 
 @spells("nv.movmatrix")
@@ -348,20 +334,18 @@ def _container(function: Function, word: str, shift: int) -> str:
     return function.compute(f"and i32 {moved}, {0x3C3C3C3C}")
 
 
-def _mma_instruction(
-    function: Function,
-    instruction: str,
-    operands: Sequence[Operand],
-    scales: Sequence[Operand] = (),
-    code_bits: int = 8,
-) -> str:
+@spells("nv.mma_text")
+def _mma_text(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
     """The product of the PTX `instruction`: the A words, the B words and the f32 accumulators in, the four f32
-    accumulators out. A block-scaled form takes the two scale registers of the lane after them, read from their first
-    byte on (`{0, 0}`: one, two or four scales, as its `scale_vec` says, from the lower thread pair of each quad for A
-    and its first thread for B); one given none (a product of unscaled codes, which the card multiplies at twice the
-    rate in this form) takes the scale 1 for both. A code of `code_bits` under a byte fills its field, so only a code
-    in a byte has a container to be placed in."""
-    a, b, c = operands
+    accumulators out.
+
+    A block-scaled form takes the two scale registers of the lane after them, read from their first byte on (`{0, 0}`:
+    one, two or four scales, as its `scale_vec` says, from the lower thread pair of each quad for A and its first thread
+    for B). One given none (a product of unscaled codes, which the card multiplies at twice the rate in this form) takes
+    the scale 1 for both. A code of `code_bits` under a byte fills its field, so only a code in a byte has a container
+    to be placed in."""
+    instruction, code_bits = str(attrs["instruction"]), attrs["code_bits"]
+    a, b, c, *scales = operands
     types = (part for part in instruction.split(".") if part in NARROW_TYPES)
     shifts = tuple(2 if code_bits == 8 and side == "e2m1" else 0 for side in types)
     words = tuple(
@@ -379,13 +363,6 @@ def _mma_instruction(
     return build(function, "float", _fields(function, F32_STRUCT, result, 4))
 
 
-@spells("nv.mma_scaled")
-def _mma_scaled(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
-    """The block-scaled product `(a * sa) @ (b * sb) + c`, as the PTX its instruction names."""
-    a, b, c, sa, sb = operands
-    return _mma_instruction(function, str(attrs["instruction"]), (a, b, c), (sa, sb), int(attrs["code_bits"]))
-
-
 @spells("nv.mma_half")
 def _mma_half(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
     """The m16n8k16 product of f16 words into f16 accumulators, every word a pair of halves."""
@@ -398,21 +375,16 @@ def _mma_half(function: Function, attrs: Mapping[str, Attr], operands: Sequence[
 
 @spells("nv.mma_sync")
 def _mma(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
-    """The m16n8k16 product of f16 or bf16 words into f32 accumulators: f16 words are bit-cast to pairs of halves, bf16
-    words go to the intrinsic as they are. A form with an `instruction` is written as that PTX."""
+    """The m16n8k16 product of words of the half type `operand` into f32 accumulators.
+
+    Words of f16 are bit-cast to pairs of halves, and those of bf16 go to the intrinsic as they are."""
     a, b, c = operands
-    if attrs["instruction"]:
-        return _mma_instruction(function, str(attrs["instruction"]), operands)
-    if attrs["shape"] != "m16n8k16" or attrs["ab"] not in ("f16", "bf16"):
-        raise _refused(function, f"nv.mma_sync {attrs['shape']} {attrs['ab']}")
-    dtype = F16 if attrs["ab"] == "f16" else BF16
-    words = (*lanes(function, a), *lanes(function, b))
-    if dtype == F16:
-        packed = tuple((HALVES, function.compute(f"bitcast i32 {word} to {HALVES}")) for word in words)
-    else:
-        packed = tuple(("i32", word) for word in words)
-    accumulators = tuple(("float", lane) for lane in lanes(function, c))
-    result = function.invoke(MMA.format(suffix=MMA_SUFFIX[dtype]), F32_STRUCT, (*packed, *accumulators))
+    packed = [("i32", word) for side in (a, b) for word in lanes(function, side)]
+    if attrs["operand"] == "f16":
+        packed = [(HALVES, function.compute(f"bitcast i32 {word} to {HALVES}")) for _, word in packed]
+    accumulators = (("float", lane) for lane in lanes(function, c))
+    symbol = MMA.format(suffix=MMA_SUFFIX[str(attrs["operand"])])
+    result = function.invoke(symbol, F32_STRUCT, (*packed, *accumulators))
     return build(function, "float", _fields(function, F32_STRUCT, result, 4))
 
 
@@ -448,7 +420,7 @@ def _simdgroup_barrier(function: Function, attrs: Mapping[str, Attr], operands: 
 @spells("apple.simdgroup_load")
 def _matrix_load(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
     source, stride = operands
-    element, vector, symbol, _ = BLOCKS[{"f16": F16, "bf16": BF16, "f32": F32}[str(attrs["elem"])]]
+    element, vector, symbol, _ = BLOCKS[str(attrs["elem"])]
     return function.invoke(
         symbol.replace(".p3", f".p{source.space}"),
         vector,

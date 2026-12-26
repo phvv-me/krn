@@ -41,8 +41,6 @@ nvidia = [
   "nvidia-nvjitlink>=13.5,<14; sys_platform == 'linux'",
   # libNVVM: cuda.core.Program(code, "nvvm") compiles the NVVM IR krn prints (route.md, 2026-11-06).
   "nvidia-nvvm>=13.5,<14; sys_platform == 'linux'",
-  # nvdisasm turns a cubin into the SASS that krn.debug shows; krn compiles no C++, so no NVRTC.
-  "nvidia-cuda-nvdisasm>=13.5,<14; sys_platform == 'linux'",
 ]
 nvidia-libs = [
   "nvmath-python[cu13]>=1.0,<2; sys_platform == 'linux'",

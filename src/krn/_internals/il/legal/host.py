@@ -3,8 +3,7 @@ from .. import ops
 from ..builder import Builder
 from ..ops import CastKind
 from ..values import Value
-from .nodes import HostLibm
-from .shared import emit, flag
+from .shared import flag, libm
 from .table import Site, row
 
 
@@ -45,13 +44,4 @@ def _lone_barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
     return ()
 
 
-@row(ops.Math, "host.libm", CPU, variants={"exp", "log"})
-def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
-    return (emit(b, HostLibm, op.results[0].type, op.fn.value, op.args),)
-
-
-@row(ops.Intrinsic, "host.libm.libm", CPU, variants={"libm"})
-def _libm(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-    """A libm function by the host's C library: `<name>f`, or `<name>` for a double. A name the library lacks is refused
-    when printed."""
-    return (emit(b, HostLibm, op.results[0].type, op.name.removeprefix("libm."), op.args),)
+libm("host.libm", CPU)

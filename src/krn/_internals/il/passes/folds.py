@@ -88,7 +88,7 @@ class _Rewrite:
         inner = made.get(outer.x)
         if outer.op not in CHAINED or not isinstance(inner, TileReduce) or inner.op is not outer.op:
             return None
-        plain = not (inner.keepdims or outer.keepdims or inner.acc or outer.acc or inner.attrs or outer.attrs)
+        plain = not (inner.keepdims or outer.keepdims or inner.attrs or outer.attrs)
         alone = self.uses.get(inner.results[0], []) == [outer]
         tile = inner.x.type
         return inner if plain and alone and isinstance(tile, TileType) and len(tile.shape) <= MAX_FOLD_RANK else None

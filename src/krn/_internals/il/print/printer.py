@@ -29,7 +29,6 @@ from ..ops import (
     Atomic,
     Axis,
     Barrier,
-    BarrierScope,
     Binary,
     Breakpoint,
     Cast,
@@ -37,13 +36,11 @@ from ..ops import (
     Condition,
     Const,
     Extract,
-    FieldKind,
     For,
     FragZero,
     If,
     Index,
     IndexKind,
-    Insert,
     Intrinsic,
     Load,
     Math,
@@ -211,14 +208,6 @@ class Printer:
             case Extract(x=x, lane=lane):
                 operand = self.get(x)
                 self.bind(op.results[0], self.f.compute(f"extractelement {operand.type} {operand.text}, i32 {lane}"))
-            case Insert(x=x, value=value, lane=lane):
-                operand, scalar = self.get(x), self.get(value)
-                self.bind(
-                    op.results[0],
-                    self.f.compute(
-                        f"insertelement {operand.type} {operand.text}, {scalar.type} {scalar.text}, i32 {lane}"
-                    ),
-                )
             case Index():
                 self._index(op)
             case Load():
@@ -234,7 +223,7 @@ class Printer:
             case AllocLocal():
                 self._alloc_local(op)
             case Barrier():
-                self._barrier(op)
+                self.f.barrier()
             case FragZero():
                 self.bind(op.results[0], "zeroinitializer")
             case Raise():
@@ -487,15 +476,6 @@ class Printer:
             view = self.f.compute(f"bitcast {have} {view} to {wanted}")
         self.define(result, Operand(view, wanted, dtype, self.dialect.local_space))
 
-    def _barrier(self, op: Barrier) -> None:
-        if op.scope is not BarrierScope.BLOCK:
-            raise Refusal(
-                f"barrier({op.scope})",
-                "a grid barrier needs a cooperative launch the IL path does not make yet",
-                op.span,
-            )
-        self.f.barrier()
-
     def _print(self, op: Print) -> None:
         """One printed line of the lane.
 
@@ -562,11 +542,9 @@ class Printer:
             raise
 
     def _vendor(self, op: VendorOp) -> None:
-        spell = SPELLINGS.get(op.mnemonic)
-        if spell is None:
-            raise Refusal(op.mnemonic, "the printer has no spelling for this vendor node yet", op.span)
-        attributes = {spec.name: getattr(op, spec.name) for spec in op.schema() if spec.kind is FieldKind.ATTR}
-        text = spell(self.f, attributes, self.values(op.operands()))
+        if (spell := SPELLINGS.get(op.name)) is None:
+            raise Refusal(op.name, "the printer has no spelling for this vendor node yet", op.span)
+        text = spell(self.f, dict(op.fields), self.values(op.args))
         if op.results:
             self.bind(op.results[0], text)
 
@@ -608,12 +586,6 @@ class Printer:
         )
 
     def _for(self, op: For) -> None:
-        if op.level.distributed:
-            raise Refusal(
-                f"for {op.level}",
-                "a distributed loop is lowered to index values before the legal stage, and this one was not",
-                op.span,
-            )
         f, increasing = self.f, self._increasing(op)
         if self.failure is not None:
             self.failure.enter(op)

@@ -6,7 +6,7 @@ from math import prod
 from .. import ops
 from ..ops import Op
 from ..regions import Kernel, Region
-from ..types import PtrType, Space, TileLayout, TileType
+from ..types import PtrType, Space, TileType
 from ..values import Value
 from .constants import ELEMENTWISE
 
@@ -68,9 +68,7 @@ class OwnedRows:
 
     def _tiles(self, values: Iterable[Value]) -> dict[int, tuple[int, ...]]:
         """The shape of each tile among `values`, recorded as it is first met."""
-        tiles = {value.id: value.type for value in values if isinstance(value.type, TileType)}
-        self.barred.update(tile for tile, kind in tiles.items() if kind.layout is not TileLayout.CYCLIC)
-        shapes = {tile: kind.shape for tile, kind in tiles.items()}
+        shapes = {value.id: value.type.shape for value in values if isinstance(value.type, TileType)}
         self.shapes.update(shapes)
         return shapes
 
@@ -136,7 +134,7 @@ class OwnedRows:
 
     def visit_TileReduce(self, op: ops.TileReduce) -> None:
         shape = self._tiles((op.x,))[op.x.id]
-        if op.keepdims and op.axes == (len(shape) - 1,) and op.acc is None and shape[-1] > 1:
+        if op.keepdims and op.axes == (len(shape) - 1,) and shape[-1] > 1:
             self._join((op.x, op.results[0]))
             self.folded[op.x.id] = min(self.depth, self.folded.get(op.x.id, self.depth))
         else:

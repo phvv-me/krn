@@ -1,327 +1,96 @@
-import json
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
-from dataclasses import MISSING, fields
+from collections.abc import Iterable
+from dataclasses import fields
 from enum import Enum
 
-from ...compiler.contract import Invariance, NumericContract
-from ...errors import Span
 from . import ops
-from .ops import FieldKind, FieldSpec, Op
+from .ops import FieldKind, Op, OpArg
 from .regions import Dispatches, Kernel, Region
-from .types import PtrType, Type, VecType
 from .values import Value
 
-RESERVED = frozenset({"true", "false", "none", "inf", "nan"})
-LAUNCH_AXES = "xyz"
-_PATH = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
-_HEAD_FIELDS: dict[type[Op], frozenset[str]] = {
-    ops.Binary: frozenset({"op"}),
-    ops.Unary: frozenset({"op"}),
-    ops.Index: frozenset({"kind", "axis"}),
-}
+HEADED: dict[type[Op], str] = {ops.Binary: "op", ops.Unary: "op", ops.Index: "kind", ops.VendorOp: "name"}
+"""The attribute of an operation that its head states."""
 
 
 def format_kernel(plan: Kernel | Dispatches) -> str:
-    """The text of a kernel, or of the launches of a dispatch plan in order, each with its own stage line."""
-    printer = _Printer()
-    match plan:
-        case Dispatches(name=name, launches=launches):
-            printer.emit(f"dispatches {_name(name)} {{")
-            printer.depth += 1
-            for launch in launches:
-                printer.unit(launch)
-            printer.depth -= 1
-            printer.emit("}")
-        case Kernel():
-            printer.unit(plan)
-    return "\n".join(printer.lines) + "\n"
-
-
-def _name(text: str) -> str:
-    """A name or hint as the text can spell it: every character outside letters, digits and `_` becomes `_`, and a
-    leading digit gets a `_` before it."""
-    word = re.sub(r"[^A-Za-z0-9_]", "_", text)
-    return f"_{word}" if word[:1].isdigit() else word
-
-
-def _word(text: str) -> str:
-    """A string attribute as a path when it reads as one, else quoted: `none` and its kin are quoted, so they never read
-    as the value they name."""
-    return text if _PATH.fullmatch(text) and text not in RESERVED else json.dumps(text)
-
-
-type Scalar = bool | int | float | str | Enum | Type | None
-type Attribute = Scalar | tuple[Attribute, ...]
-
-
-def _scalar(value: Scalar) -> str:
-    """One attribute or constant value: `none`, `true`, a number, an enum's value or a string."""
-    match value:
-        case None:
-            return "none"
-        case bool():
-            return "true" if value else "false"
-        case Enum():
-            return _word(str(value.value))
-        case int():
-            return str(value)
-        case float():
-            return repr(value)
-        case str():
-            return _word(value)
-    return str(value)
-
-
-def _attribute(value: Attribute) -> str:
-    """An attribute of an operation: a scalar, or a tuple as a list."""
-    if isinstance(value, tuple):
-        return "[" + ", ".join(_attribute(item) for item in value) + "]"
-    return _scalar(value)
-
-
-def _span(span: Span) -> str:
-    place = span.file if re.fullmatch(r'[^\s:@(),"]+', span.file) else json.dumps(span.file)
-    return f"@{place}:{span.line}:{span.col}"
-
-
-def _notes(attrs: tuple[tuple[str, int | str | bool], ...]) -> str:
-    """The open notes of an operation, after it: `#! name = value, ...`."""
-    if not attrs:
-        return ""
-    return "  #! " + ", ".join(
-        f"{_name(key)} = {json.dumps(value) if isinstance(value, str) else _scalar(value)}" for key, value in attrs
-    )
-
-
-def flat_operands(specs: Sequence[FieldSpec]) -> bool:
-    """Whether the operands print flat: one tuple field of operands, and it comes last."""
-    operand_specs = [spec for spec in specs if spec.kind in (FieldKind.OPERAND, FieldKind.OPERANDS)]
-    tuples = [spec for spec in operand_specs if spec.kind is FieldKind.OPERANDS]
-    return len(tuples) == 1 and operand_specs[-1] is tuples[0]
-
-
-class _Names:
-    """The spelling of every value of one kernel: its hint made unique, or the next number."""
-
-    def __init__(self) -> None:
-        self.spelling: dict[Value, str] = {}
-        self._seen: Counter[str] = Counter()
-        self._anonymous = 0
-
-    def define(self, value: Value, *, bare: bool) -> None:
-        if not value.name:
-            spelled = f"%{self._anonymous}"
-            self._anonymous += 1
-        else:
-            hint = _name(value.name)
-            count = self._seen[hint] + (hint in RESERVED)
-            self._seen[hint] += 1
-            word = hint if count == 0 else f"{hint}.{count}"
-            spelled = word if bare else f"%{word}"
-        self.spelling[value] = spelled
-
-    def assign(self, region: Region) -> None:
-        """Names the region's arguments, then each operation's results, then the regions inside it, in text order."""
-        for argument in region.args:
-            self.define(argument, bare=True)
-        for op in region.ops:
-            for result in op.results:
-                self.define(result, bare=isinstance(op, ops.Const))
-            for inner in op.regions():
-                self.assign(inner)
+    """The text of a kernel, or of the launches of a dispatch plan in order. It is read by people alone."""
+    launches = plan.launches if isinstance(plan, Dispatches) else (plan,)
+    return "\n".join(line for launch in launches for line in _Printer().kernel(launch)) + "\n"
 
 
 class _Printer:
-    """Prints a kernel one operation a line, indented two spaces by region depth."""
+    """Prints a kernel one operation a line, as `%result: type = head<attribute=value>(%operand) [note = value]`, with
+    the regions of an operation in braces after it, each opened by its arguments."""
 
     def __init__(self) -> None:
         self.lines: list[str] = []
-        self.depth = 0
-        self.names = _Names()
+        self.names: dict[Value, str] = {}
+        self.seen: Counter[str] = Counter()
 
-    def emit(self, text: str) -> None:
-        self.lines.append("  " * self.depth + text)
-
-    def indented[R](self, body: Callable[[], R]) -> None:
-        self.depth += 1
-        body()
-        self.depth -= 1
-
-    def ref(self, value: Value | None) -> str:
+    def name(self, value: Value | None) -> str:
+        """The spelling of a value: its hint, with a number where another value has it, or a number alone."""
         if value is None:
             return "none"
-        try:
-            return self.names.spelling[value]
-        except KeyError:
-            raise ValueError(
-                f"the value {value} is read where no operation, parameter or region argument defines it, so the text "
-                "cannot name it; the pass that built this kernel left it undefined"
-            ) from None
+        if value not in self.names:
+            hint = re.sub(r"\W", "_", value.name or "")
+            count = self.seen[hint]
+            self.seen[hint] += 1
+            self.names[value] = f"%{hint}.{count}" if hint and count else f"%{hint or count}"
+        return self.names[value]
 
-    def typed(self, value: Value) -> str:
-        return f"{self.ref(value)}: {value.type}"
+    def typed(self, values: Iterable[Value]) -> str:
+        return ", ".join(f"{self.name(value)}: {value.type}" for value in values)
 
-    def unit(self, kernel: Kernel) -> None:
-        target = f" target {_name(kernel.target)}" if kernel.target else ""
-        self.emit(f"stage {kernel.stage}{target}")
-        self.kernel(kernel)
-
-    def kernel(self, kernel: Kernel) -> None:
-        self.names = _Names()
-        for parameter in kernel.params:
-            self.names.define(parameter, bare=True)
+    def kernel(self, kernel: Kernel) -> list[str]:
+        grid, block = (", ".join(map(self.name, extents)) for extents in (kernel.launch.grid, kernel.launch.block))
+        order = "" if kernel.contract is None else f" order({kernel.contract.reduction_order})"
+        self.lines.append(f"kernel {kernel.name}({self.typed(kernel.params)}) grid({grid}) block({block}){order} {{")
+        for each in kernel.decisions:
+            at = "" if each.span is None else f" at line {each.span.line}"
+            chosen = f" = {each.value}" if each.value else ""
+            self.lines.append(f"  decision {each.pass_name}: {each.what}{chosen}: {each.why}{at}")
         for workspace in kernel.workspaces:
-            self.names.define(workspace.ptr, bare=True)
-        self.names.assign(kernel.body)
-        params = ", ".join(self.typed(parameter) for parameter in kernel.params)
-        parts = [f"kernel {_name(kernel.name)}({params})"]
-        if kernel.launch.grid:
-            parts.append(f"grid({self.launch(kernel.launch.grid)})")
-        if kernel.launch.block:
-            parts.append(f"block({self.launch(kernel.launch.block)})")
-        if kernel.contract is not None:
-            parts.append(_contract(kernel.contract))
-        self.emit(" ".join(parts) + " {")
-        self.indented(lambda: self.kernel_body(kernel))
-        self.emit("}")
+            self.lines.append(f"  workspace {self.typed((workspace.ptr,))} [{self.name(workspace.count)}]")
+        self.region(kernel.body, 1)
+        self.lines.append("}")
+        return self.lines
 
-    def launch(self, extents: tuple[Value, ...]) -> str:
-        if len(extents) > len(LAUNCH_AXES):
-            raise ValueError(f"a launch has at most three extents, and this one has {len(extents)}")
-        return ", ".join(f"{axis} = {self.ref(extent)}" for axis, extent in zip(LAUNCH_AXES, extents, strict=False))
-
-    def kernel_body(self, kernel: Kernel) -> None:
-        for decision in kernel.decisions:
-            where = f" {_span(decision.span)}" if decision.span else ""
-            chosen = f" value {json.dumps(decision.value)}" if decision.value else ""
-            said = " ".join(json.dumps(words) for words in (decision.pass_name, decision.what, decision.why))
-            self.emit(f"decision {said}{chosen}{where}")
-        for workspace in kernel.workspaces:
-            self.emit(f"workspace {self.typed(workspace.ptr)} [{self.ref(workspace.count)}]")
-        self.region_ops(kernel.body)
-
-    def region_ops(self, region: Region) -> None:
+    def region(self, region: Region, depth: int) -> None:
+        pad = "  " * depth
         for op in region.ops:
-            self.op(op)
-
-    def op(self, op: Op) -> None:
-        match op:
-            case ops.Const():
-                self.const(op)
-            case ops.For() | ops.If() | ops.While():
-                self.structured(op)
-            case _:
-                results = ", ".join(self.typed(result) for result in op.results)
-                prefix = f"{results} = " if results else ""
-                self.emit(f"{prefix}{self.expression(op)}{_notes(op.attrs)}")
-
-    def const(self, op: ops.Const) -> None:
-        (result,) = op.results
-        value = _scalar(op.value)
-        self.emit(f"const {self.typed(result)} = {value}  # {op.provenance}{_notes(op.attrs)}")
-
-    def structured(self, op: ops.For | ops.If | ops.While) -> None:
-        results = ", ".join(self.typed(result) for result in op.results)
-        prefix = f"{results} = " if results else ""
-        match op:
-            case ops.For(level=level, start=start, stop=stop, step=step, inits=inits, body=body):
-                index, *carried = body.args
-                carry = ""
-                if inits:
-                    carry = (
-                        " carry("
-                        + ", ".join(f"{self.ref(a)} = {self.ref(i)}" for a, i in zip(carried, inits, strict=True))
-                        + ")"
-                    )
-                bounds = ", ".join(map(self.ref, (start, stop, step)))
-                self.emit(f"{prefix}for {self.typed(index)} in {level}({bounds}){carry} {{")
-                self.indented(lambda: self.region_ops(body))
-                self.emit("}" + _notes(op.attrs))
-            case ops.If(cond=cond, then=then, orelse=orelse):
-                self.emit(f"{prefix}if {self.ref(cond)} {{")
-                self.indented(lambda: self.region_ops(then))
-                if orelse.ops:
-                    self.emit("} else {")
-                    self.indented(lambda: self.region_ops(orelse))
-                self.emit("}" + _notes(op.attrs))
-            case ops.While(inits=inits, cond=cond, body=body):
-                carry = ", ".join(f"{self.ref(a)} = {self.ref(i)}" for a, i in zip(cond.args, inits, strict=True))
-                self.emit(f"{prefix}while carry({carry}) {{")
-                self.indented(lambda: self.region_ops(cond))
-                self.emit(f"}} do({', '.join(map(self.ref, body.args))}) {{")
-                self.indented(lambda: self.region_ops(body))
-                self.emit("}" + _notes(op.attrs))
+            defined = f"{self.typed(op.results)} = " if op.results else ""
+            notes = f" [{', '.join(f'{key} = {value}' for key, value in op.attrs)}]" if op.attrs else ""
+            self.lines.append(f"{pad}{defined}{self.expression(op)}{notes}")
+            for inner in op.regions():
+                self.lines[-1] += f" {{ {self.typed(inner.args)}".rstrip()
+                self.region(inner, depth + 1)
+                self.lines.append(f"{pad}}}")
 
     def expression(self, op: Op) -> str:
-        match op:
-            case ops.Load(ptr=ptr, index=index):
-                width = f" vec {op.results[0].type.n}" if isinstance(op.results[0].type, VecType) else ""
-                return f"load {_space(ptr)} {self.ref(ptr)}[{self.ref(index)}]{width}"
-            case ops.Store(ptr=ptr, index=index, value=value):
-                width = f" vec {value.type.n}" if isinstance(value.type, VecType) else ""
-                return f"store {_space(ptr)} {self.ref(ptr)}[{self.ref(index)}] = {self.ref(value)}{width}"
-        if op.regions():
-            raise ValueError(
-                f"`{op.head}` holds a region, and only `for`, `if` and `while` have a textual form for one"
-            )
-        head, attrs, operands = ".".join(map(_name, op.head.split("."))), self.attributes(op), self.operands(op)
-        if not attrs and not operands and op.results:
-            return head
-        return f"{head}{f'<{", ".join(attrs)}>' if attrs else ''}({', '.join(operands)})"
-
-    def attributes(self, op: Op) -> list[str]:
-        """The attributes after the head, without the trailing ones that hold their default."""
-        own = {field.name: field for field in fields(op)}
-        skip = _HEAD_FIELDS.get(type(op), frozenset())
-        slots = [
-            (getattr(op, spec.name), own[spec.name].default)
+        """The head of an operation, its attributes that differ from their defaults and its operands."""
+        defaults = {field.name: field.default for field in fields(op)}
+        attributes = [
+            f"{spec.name}={_attribute(getattr(op, spec.name))}"
             for spec in op.schema()
-            if spec.kind is FieldKind.ATTR and spec.name not in skip
+            if spec.kind is FieldKind.ATTR
+            and spec.name != HEADED.get(type(op))
+            and getattr(op, spec.name) != defaults[spec.name]
         ]
-        while slots and slots[-1][1] is not MISSING and slots[-1][0] == slots[-1][1]:
-            slots.pop()
-        return [_attribute(value) for value, _ in slots]
-
-    def operands(self, op: Op) -> list[str]:
-        """The operands in field order: a tuple of operands in brackets, or flat when it is the only one and comes last,
-        and without the trailing optional operands that are absent."""
-        specs = op.schema()
-        flat = flat_operands(specs)
-        own = {field.name: field for field in fields(op)}
-        slots = [
-            (spec, getattr(op, spec.name)) for spec in specs if spec.kind in (FieldKind.OPERAND, FieldKind.OPERANDS)
+        operands = [
+            self.operand(getattr(op, spec.name))
+            for spec in op.schema()
+            if spec.kind in (FieldKind.OPERAND, FieldKind.OPERANDS)
         ]
-        while (
-            slots
-            and slots[-1][0].kind is FieldKind.OPERAND
-            and slots[-1][1] is None
-            and own[slots[-1][0].name].default is not MISSING
-        ):
-            slots.pop()
-        texts: list[str] = []
-        for spec, value in slots:
-            if spec.kind is FieldKind.OPERAND:
-                texts.append(self.ref(value))
-            elif flat:
-                texts.extend(map(self.ref, value))
-            else:
-                texts.append("[" + ", ".join(map(self.ref, value)) + "]")
-        return texts
+        stated = f"<{', '.join(attributes)}>" if attributes else ""
+        return f"{op.head}{stated}({', '.join(operands)})"
+
+    def operand(self, held: Value | tuple[Value | None, ...] | None) -> str:
+        """A value, or the several of one field in brackets."""
+        return f"[{', '.join(map(self.name, held))}]" if isinstance(held, tuple) else self.name(held)
 
 
-def _space(pointer: Value) -> str:
-    if not isinstance(pointer.type, PtrType):
-        raise ValueError(f"a load or store goes through a pointer, and {pointer} has the type {pointer.type}")
-    return str(pointer.type.space)
-
-
-def _contract(contract: NumericContract) -> str:
-    flags = (
-        "|".join(name.lower() for name, flag in Invariance.__members__.items() if flag in contract.invariance) or "none"
-    )
-    return (
-        f"contract(reproducibility={contract.reproducibility}, invariance={flags}, "
-        f"contraction={contract.contraction}, order={contract.reduction_order})"
-    )
+def _attribute(value: OpArg) -> str:
+    if isinstance(value, tuple):
+        return f"[{', '.join(map(_attribute, value))}]"
+    return str(value.value if isinstance(value, Enum) else value)

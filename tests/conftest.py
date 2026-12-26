@@ -11,7 +11,6 @@ from _pytest.terminal import TerminalReporter
 from krn import configure, host
 from krn._internals.comments import comments, sources
 from krn._internals.nv import backend as nv_backend
-from krn._internals.shortest import longs
 from krn.errors import FormNotImplemented
 from krn.runtime import settings as settings_state
 
@@ -79,12 +78,6 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             "no annotation is `object` (owner, 2026-12-19), which says nothing of a value: name its type, or a type "
             f"parameter where any will do: {untyped}"
         )
-    if long := _long_loops():
-        raise pytest.UsageError(
-            "a loop over every axis of a tensor is `items(x)`, not `items(x.shape[0], ...)` (owner, 2026-12-01); "
-            f"`mb run --env krn python -m krn._internals.shortest --write src tests examples` rewrites: {long}"
-        )
-
     if written := _comments():
         raise pytest.UsageError(
             "the only comments are `TODO` and `FIXME` (owner, 2026-12-19): names, types and docstrings say what a line "
@@ -98,12 +91,6 @@ def _comments() -> list[str]:
     trees = ("src", "tests", "examples", "docs")
     files = (p for tree in trees for p in sources(ROOT / tree) if not _hidden(p))
     return [f"{p.relative_to(ROOT)}:{line}" for p in files for line in comments(p)]
-
-
-def _long_loops() -> list[str]:
-    """Where `src`, `tests` and `examples` write `items(x.shape[0], ...)` over every axis of `x`."""
-    files = (p for tree in ("src", "tests", "examples") for p in sorted((ROOT / tree).rglob("*.py")) if not _hidden(p))
-    return [f"{found.path.relative_to(ROOT)}:{found.line}" for p in files for found in longs(p)]
 
 
 def _objects(tree: ast.Module) -> list[int]:

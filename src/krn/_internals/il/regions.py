@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 
 from ..constants import GRID_FOLDED, ROWS_ON_GRID
 from ..dataclass import node
-from .types import Stage
 from .values import Value
 
 if TYPE_CHECKING:
@@ -58,10 +57,9 @@ class Workspace:
 
 @node
 class Kernel:
-    """One kernel at one stage."""
+    """One kernel, as the bridge or a pass left it."""
 
     name: str
-    stage: Stage
     params: tuple[Value, ...]
     launch: Launch
     body: Region

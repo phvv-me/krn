@@ -9,7 +9,7 @@ from ...backends.compiling import Compiling
 from ...backends.lowered import Lowered
 from ...compiler.plan import plan
 from ...errors import TargetError
-from ...facts.targets import AMD, Target
+from ...facts.targets import AMD
 from ...runtime.launcher import current_origin
 from .. import jit
 from ..card_launch import Addresses, CardLaunch
@@ -73,15 +73,6 @@ class AMDBackend(Compiling[Program]):
         except (TargetError, HIPError) as error:
             return str(error)
         return None if count else "no AMD device is visible to this process"
-
-    def _refuse(self, kernel: IrKernel, target: Target) -> None:
-        if kernel.cooperative:
-            raise TargetError(
-                f"{kernel.name}, a kernel that synchronizes its whole grid",
-                target.arch,
-                "the amd backend has no cooperative launch yet, so its blocks would not all be resident",
-                "split the kernel at the grid barrier into two launches",
-            )
 
     def _built(self, lowered: Lowered) -> Program:
         return Program(key=lowered.key, image=code_object(lowered.text, lowered.target.arch), kernel=lowered.kernel)

@@ -2,12 +2,11 @@ import ctypes
 import logging
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import cache, lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from operator import attrgetter
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeGuard, runtime_checkable
 
 from ... import debug
@@ -25,16 +24,14 @@ from ...errors import LaunchOrigin, Span, TargetError
 from ...exceptions.device_trap import refuse_without_debugger
 from ...exceptions.program import ProgramErrors
 from ...facts.targets import NV, Target
-from ...frontend.geometry import Items, Tiles
 from ...runtime.launch_arguments import LaunchTensor
-from ...runtime.launcher import Launcher, current_origin
+from ...runtime.launcher import current_origin
 from ...runtime.settings import current_settings
 from ..artifacts import digest_of
 from ..c_arguments import ALIGNMENT, Argument, c_arguments, placed
 from ..dataclass import value
 from ..il.llvm.flags import DEBUG_INFO, LINEINFO, NO_OPTIMIZATION, libnvvm_flags
 from .cubins import Cubins
-from .disassembler import listing, nvdisasm, tool_version
 from .failure import FailureBuffer, HeldFailures
 from .native_compiler import Build
 from .toolchain import installed_toolchain
@@ -42,11 +39,9 @@ from .toolchain import installed_toolchain
 log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from ...compiler.dtypes import Dtype
     from ...compiler.ir import Kernel as IrKernel
     from ...frontend.geometry import Geometry
-    from ...frontend.kernel import Kernel
-    from ...runtime.api import Device, Event, HostArgument, Launch, Stream
+    from ...runtime.api import HostArgument, Stream
     from .core.cuda_stack import CUDACoreStack
     from .core.kernel import CoreKernel
     from .core.stream import CoreStream
@@ -290,7 +285,7 @@ class NVBackend(Compiling[Program]):
     dynamic_shared = True
     family = NV
     has_debugger = True
-    makes = Backend.makes | {debug.Artifact.PTX, debug.Artifact.CUBIN, debug.Artifact.SASS}
+    makes = Backend.makes | {debug.Artifact.PTX, debug.Artifact.CUBIN}
     name = "nv"
     route = ("nvvm", "the NVVM IR text is compiled by libNVVM through cuda.core")
 
@@ -327,48 +322,14 @@ class NVBackend(Compiling[Program]):
         )
 
     def inspect(self, lowered: Lowered, kinds: frozenset[debug.Artifact]) -> dict[debug.Artifact, str | bytes]:
-        """The PTX, cubin and SASS of the build the launch uses. SASS finds its tool before the compile, so a missing
-        nvdisasm refuses SASS without a libNVVM compile; PTX and the cubin asked alone never need it."""
-        tool = nvdisasm(lowered.target.arch) if debug.Artifact.SASS in kinds else None
+        """The PTX and the cubin of the build the launch uses."""
         with self._programs_lock:
-            build = self._build(lowered, sass=tool)
+            build = self._build(lowered)
         made: dict[debug.Artifact, str | bytes] = {
             debug.Artifact.PTX: build.ptx,
             debug.Artifact.CUBIN: build.cubin,
         }
-        if build.sass is not None:
-            made[debug.Artifact.SASS] = build.sass.text
         return {kind: made[kind] for kind in kinds if kind in made}
-
-    def launch(self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream) -> Event:
-        program = self._program(lowered)
-        kernel, shared = program.kernel, program.dynamic_shared
-        refuse_without_debugger(program.traps, lowered.target.arch)
-        stream.admit(lowered.kernel.name, tuple(arguments))
-        if (encoded := self._encoded(program, lowered, arguments, geometry, stream)) is not None:
-            return encoded.submit(stream, tuple(arguments))
-        device = _context_device(stream)
-        planned = plan(kernel, geometry, lowered.target)
-        native = device.load(program, planned.threads)
-        x, y, z = planned.grid
-        threads = planned.threads
-        if kernel.cooperative:
-            x, y, z, threads = self._resident(native, kernel, (x, y, z, threads), shared, geometry, stream)
-        if 0 not in (x, y, z):
-            self._enqueue(
-                native,
-                kernel,
-                (x, y, z),
-                threads,
-                shared,
-                arguments,
-                stream,
-                lowered.target.arch,
-            )
-        stream.note_traps(lowered.kernel.name, program.traps)
-        stream.produced(arguments[index] for index in kernel.writes)
-        stream.keep_launch(lowered.kernel.name, tuple(arguments))
-        return stream.record()
 
     def stage(
         self, lowered: Lowered, arguments: Sequence[HostArgument], geometry: Geometry, stream: Stream
@@ -384,13 +345,11 @@ class NVBackend(Compiling[Program]):
         arguments: Sequence[HostArgument],
         geometry: Geometry,
         stream: Stream,
-    ) -> Encoded | None:
-        """The launch as the driver takes it, for a kernel that reads nothing back.
+    ) -> Encoded:
+        """The launch as the driver takes it.
 
         A grid of more blocks than the device holds at once of a starved link takes the kernel's crowded one."""
         kernel, shared = program.kernel, program.dynamic_shared
-        if kernel.cooperative:
-            return None
         device = _context_device(stream)
         planned = plan(kernel, geometry, lowered.target)
         x, y, z = planned.grid
@@ -426,81 +385,7 @@ class NVBackend(Compiling[Program]):
                 crowded = self._programs[key] = program if build.starved is not None else relinked
             return crowded
 
-    def _resident(
-        self,
-        native: CoreKernel,
-        kernel: IrKernel,
-        grid: tuple[int, int, int, int],
-        shared: int,
-        geometry: Geometry,
-        stream: Stream,
-    ) -> tuple[int, int, int, int]:
-        """The grid a cooperative launch runs on the stream's device, every block resident at once: an inferred grid
-        shrinks to the blocks the device holds, and an explicit one is refused by name before the driver sees it."""
-        if (ordinal := stream.device.ordinal) is None:
-            raise TypeError(f"{kernel.name} is cooperative, and {stream.device.adapter.name} has no CUDA ordinal")
-        device = stream.device.adapter.name
-        capacity = native.resident_blocks(grid[3], shared) * core_stack().device(ordinal).multiprocessors
-        inferred = isinstance(geometry.blocks if isinstance(geometry, Tiles) else geometry, Items)
-        resized, note = _cooperative_grid(kernel.name, device, grid, capacity, inferred)
-        if note is not None:
-            log.info(note)
-        return resized
-
-    def _enqueue(
-        self,
-        native: CoreKernel,
-        kernel: IrKernel,
-        grid: tuple[int, int, int],
-        threads: int,
-        shared_bytes: int,
-        arguments: Sequence[HostArgument],
-        stream: Stream,
-        target: str,
-    ) -> None:
-        """One kernel launch on `stream`."""
-        core = core_stack().stream(_handle(stream))
-        if kernel.errors is not None and core.capturing:
-            raise TargetError(
-                f"graph capture of {kernel.name}",
-                target,
-                CAPTURED_ERRORS,
-                CAPTURED_ERRORS_INSTEAD,
-            )
-        parameters: list[Argument] = list(c_arguments(kernel.abi, arguments))
-        failures = None
-        if kernel.errors is not None:
-            failures = FailureBuffer(core, kernel.errors, current_settings().errors.capacity)
-            parameters.append(ctypes.c_uint64(failures.address))
-        workspace = None
-        if kernel.cooperative:
-            workspace = core.allocate(GRID_WORKSPACE_BYTES)
-            core.zero(workspace, GRID_WORKSPACE_BYTES)
-            parameters.append(ctypes.c_uint64(workspace))
-        native.launch(core, grid, threads, shared_bytes, tuple(parameters), cooperative=kernel.cooperative)
-        if workspace is not None:
-            core.free(workspace)
-        if failures is not None:
-            stream.expect(failures.read(current_origin()))
-
-    def launcher[**P, R](
-        self,
-        device: Device,
-        kernel: Kernel[P, R],
-        launch: Launch | None = None,
-        type_arguments: Mapping[str, Dtype] | None = None,
-    ) -> Launcher[P]:
-        if missing := missing_distributions():
-            raise TargetError(
-                "the nv backend",
-                f"{device.target.arch} ({device.adapter.name})",
-                f"{', '.join(missing)} not installed",
-                "install the nvidia extra, krn[nvidia] (mb dep install --env krn). CUDA runs only through the NVVM "
-                "route, which has no fallback here, so this launch is refused",
-            )
-        return super().launcher(device, kernel, launch, type_arguments)
-
-    def _build(self, lowered: Lowered, *, sass: Path | None = None, crowded: bool = False) -> Build:
+    def _build(self, lowered: Lowered, *, crowded: bool = False) -> Build:
         """The build of the lowered text, held in process memory by its stack and key.
 
         A launch on any device and an inspection of one kernel so share one compile, with or without a cache directory.
@@ -514,10 +399,6 @@ class NVBackend(Compiling[Program]):
         build = _BUILDS.get(key)
         if build is None:
             build = self._stored(lowered, digest, cubins, crowded=crowded)
-        if sass is not None and (build.sass is None or build.sass.tool != tool_version(sass)):
-            build = replace(build, sass=listing(build.cubin, sass, lowered.target.arch))
-            if cubins is not None:
-                cubins.save(digest, build)
         _remember(key, build)
         return build
 
@@ -552,28 +433,6 @@ def numeric_flags(arch: str, contract: NumericContract) -> tuple[str, ...]:
 
 CAPTURED_ERRORS = "its error buffer is read back after the launch, and a graph has no marker to settle that read"
 CAPTURED_ERRORS_INSTEAD = "launch the kernel outside the graph, which settles its errors at the next sync"
-GRID_WORKSPACE_BYTES = 8
-
-
-def _cooperative_grid(
-    name: str, device: str, geometry: tuple[int, int, int, int], capacity: int, capped: bool
-) -> tuple[tuple[int, int, int, int], str | None]:
-    """The grid a cooperative launch may use and the note of any cap, or a refusal that says what the device lacks."""
-    x, y, z, threads = geometry
-    blocks = x * y * z
-    if blocks <= capacity:
-        return geometry, None
-    if capacity == 0:
-        raise ValueError(
-            f"{name} calls grid.sync(), and no block of {threads} threads fits a multiprocessor of {device}, so its "
-            "occupancy is zero; use fewer threads per block or less shared memory"
-        )
-    if capped:
-        return (capacity, 1, 1, threads), f"inferred grid {x} capped at resident capacity {capacity}"
-    raise ValueError(
-        f"{name} calls grid.sync() and needs all {blocks} blocks of {threads} threads resident at once, but {device} "
-        f"holds {capacity} at once; launch at most {capacity} blocks, for example Blocks({capacity}, threads={threads})"
-    )
 
 
 @cache

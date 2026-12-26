@@ -1,17 +1,16 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
-from math import prod
 from typing import NoReturn
 
 from ...compiler import exits, ir
-from ...compiler.dtypes import F32, F64, I32, I64, PY_BOOL, PY_FLOAT, PY_INT, U1, U32, Dtype
+from ...compiler.dtypes import F32, F64, I64, PY_BOOL, PY_FLOAT, PY_INT, U1, U32, Dtype
 from ...compiler.plan import Plan, plan
 from ...compiler.space import ITEM_GRID, expressions, joins, nested
 from ...compiler.validity import children
 from ...errors import Span, TargetError
 from ...facts.targets import Dtype as Format
 from ...frontend.atomic import plan as atomic_plan
-from ...frontend.geometry import Items, Tiles
+from ...frontend.geometry import Items
 from ...frontend.memory import Space as MemorySpace
 from ..constants import ITEM_LAYOUTS
 from . import ops
@@ -19,7 +18,7 @@ from .builder import KernelBuilder
 from .context import Context, Refusal
 from .ops import Axis, BarrierScope, CastKind, CollectiveScope, CombineOp, IndexKind, MatchKind, ShuffleMode, VoteKind
 from .regions import Kernel, Region
-from .types import INDEX, Level, PtrType, Space, Stage, TileLayout, TileType, Type, VecType
+from .types import INDEX, Level, PtrType, Space, TileType, Type, VecType
 from .values import Provenance, Value
 
 REDUCTIONS = {
@@ -29,7 +28,6 @@ REDUCTIONS = {
     ir.Reduction.PROD: CombineOp.MUL,
     ir.Reduction.COUNT: CombineOp.COUNT,
 }
-COMBINED = {"max": CombineOp.MAX, "min": CombineOp.MIN, "sum": CombineOp.ADD, "prod": CombineOp.MUL}
 AXIS_INDICES = {
     "block.index": IndexKind.BLOCK_ID,
     "thread.index": IndexKind.THREAD_ID,
@@ -140,9 +138,7 @@ class Bridge:
     def __init__(self, kernel: ir.Kernel, context: Context) -> None:
         self.kernel = kernel
         self.context = context
-        self.b = KernelBuilder(
-            kernel.name, Stage.PORTABLE, target=context.target.arch, contract=kernel.contract, origin=kernel
-        )
+        self.b = KernelBuilder(kernel.name, target=context.target.arch, contract=kernel.contract, origin=kernel)
         self.params: dict[str, Value] = {}
         self.views: dict[str, Value] = {}
         self.shared: dict[str, Value] = {}
@@ -192,8 +188,7 @@ class Bridge:
 
     def _covering_grid(self, planned: Plan, threads: Value) -> tuple[Value, ...] | None:
         """The grid as `space.geometry` reads it from the kernel's loops and tiles, over the entry's parameters:
-        `ceil(n, threads * items per thread)` for an `items` loop launched as `Items`, and `ceil(extent, tile)` along
-        each grid axis a `block.tile` follows for a `Tiles` launch."""
+        `ceil(n, threads * items per thread)` for an `items` loop launched as `Items`."""
         space = self.kernel.space
         extents = [each for axis in space for each in axis.extents[:1]]
         if not space or not all(isinstance(n, CLOSED) for each in extents for n in nested(each)):
@@ -207,11 +202,6 @@ class Bridge:
                     self.b.cast(self.b.ceil_div(count, width), INDEX),
                     *self._unit_axes(planned, "yz"),
                 )
-            case Tiles() if not any(axis.strided for axis in space):
-                return tuple(
-                    self._tiled_axis(planned, letter, [axis for axis in space if axis.grid == letter])
-                    for letter in "xyz"
-                )
         return None
 
     def _widest(self, extents: list[ir.Expr]) -> Value:
@@ -221,13 +211,6 @@ class Bridge:
             value = self._wide(self._value(each))
             widest = self.b.select(self.b.binary(ir.Op.GT, value, widest), value, widest)
         return widest
-
-    def _tiled_axis(self, planned: Plan, letter: str, axes: list[ir.Axis]) -> Value:
-        """The blocks along grid axis `letter`: `ceil(extent, tile)` of the axis a `block.tile` follows, else 1."""
-        if not axes:
-            return self._unit_axes(planned, letter)[0]
-        blocks = self.b.ceil_div(self._widest(list(axes[0].extents[:1])), self.b.const(axes[0].tile, I64))
-        return self.b.cast(blocks, INDEX, name=f"grid_{letter}")
 
     def _unit_axes(self, planned: Plan, letters: str) -> tuple[Value, ...]:
         return tuple(
@@ -264,8 +247,8 @@ class Bridge:
         match type_:
             case Dtype():
                 return self._scalar(type_)
-            case ir.TileType(dtype=dtype, shape=shape, layout=layout):
-                return TileType(self._scalar(dtype), shape, TileLayout(layout.value))
+            case ir.TileType(dtype=dtype, shape=shape):
+                return TileType(self._scalar(dtype), shape)
             case ir.SliceType():
                 raise Refusal(
                     "a slice used as a value", "a tile slice is only the window of a tile load or store", span
@@ -583,15 +566,9 @@ class Bridge:
                 return self._define(ops.Scaled(self._value(codes), self._value(scales)), e.type, e.span)
             case ir.Reduce():
                 return self._reduce(e)
-            case ir.Blocked():
-                return self._blocked(e)
-            case ir.Conv():
-                return self._conv(e)
             case ir.Scan(operand=operand, axis=axis, op=op, exclusive=exclusive):
                 combine = CombineOp(op.value)
                 return self._define(ops.TileScan(combine, self._value(operand), axis, exclusive), e.type, e.span)
-            case ir.Reverse(operand=operand, axis=axis):
-                return self._define(ops.Flip(self._value(operand), axis), e.type, e.span)
             case ir.Reshape(operand=operand):
                 return self._define(ops.Reshape(self._value(operand)), e.type, e.span)
             case ir.Pad(operand=operand, before=before, after=after, fill=fill):
@@ -648,9 +625,8 @@ class Bridge:
 
     def _tile_load(self, e: ir.TileLoad) -> Value:
         starts, extents, squeezed, bounds = self._windows(e.slices)
-        layout = TileLayout(e.type.layout.value) if isinstance(e.type, ir.TileType) else TileLayout.CYCLIC
         view, ahead = self._stepped(e.tensor, e.slices, e.span), isinstance(e, ir.HeldLoad)
-        return self.b.tile_load(view, starts, extents, squeezed, bounds, layout=layout, ahead=ahead)
+        return self.b.tile_load(view, starts, extents, squeezed, bounds, ahead=ahead)
 
     def _fill(self, e: ir.Fill) -> Value:
         attrs = () if e.space is MemorySpace.REGISTERS else (("space", str(e.space)),)
@@ -665,75 +641,6 @@ class Bridge:
             attrs += (("serves", str(e.serves)),)
         reduced = ops.TileReduce(REDUCTIONS[e.op], self._value(e.operand), (e.axis,), e.keepdims, attrs=attrs)
         return self._define(reduced, e.type, e.span)
-
-    def _blocked(self, e: ir.Blocked) -> Value:
-        """A block template: the operand's blocks (`tile.windows`) reduced over their elements. A template that keeps
-        the tile's shape repeats each block's maximum and sum over the block."""
-        dtype, shape, name = e.operand.dtype, e.operand.shape, e.template
-        counts = tuple(
-            (extent - spread * (size - 1) - 1) // stride + 1
-            for extent, size, stride, spread in zip(shape, e.block, e.step, e.dilation, strict=True)
-        )
-        blocks = ir.TileType(dtype, (*counts, prod(e.block)))
-
-        def windows(x: Value) -> Value:
-            return self._define(ops.Windows(x, e.block, e.step, e.dilation), blocks, e.span)
-
-        def folded(op: CombineOp, x: Value, to: Dtype) -> Value:
-            attrs = () if to == dtype or op is CombineOp.COUNT else (("acc", str(to)),)
-            return self._define(ops.TileReduce(op, x, (len(counts),), attrs=attrs), ir.TileType(to, counts), e.span)
-
-        def math(fn: ir.Fn, x: Value, like: ir.ValueType) -> Value:
-            return self._define(ops.Math(fn, (x,)), like, e.span)
-
-        def binary(op: ir.Op, lhs: Value, rhs: Value, like: ir.ValueType) -> Value:
-            return self._define(ops.Binary(op, lhs, rhs), like, e.span)
-
-        def over_block(x: Value) -> Value:
-            return self._define(ops.Repeat(x, e.block), ir.TileType(dtype, shape), e.span)
-
-        operand = self._value(e.operand)
-        if name in COMBINED:
-            return folded(COMBINED[name], windows(operand), e.dtype)
-        held = ir.TileType(e.dtype, counts)
-        if name == "mean":
-            valid = self._define(ops.Cast(folded(CombineOp.COUNT, windows(operand), I32)), held, e.span)
-            return binary(ir.Op.DIV, folded(CombineOp.ADD, windows(operand), e.dtype), valid, held)
-        if name == "norm":
-            squares = binary(ir.Op.MUL, windows(operand), windows(operand), blocks)
-            return math(ir.Fn.SQRT, folded(CombineOp.ADD, squares, e.dtype), held)
-        if name == "logsumexp":
-            kept = ir.TileType(dtype, (*counts, 1))
-            largest = ops.TileReduce(CombineOp.MAX, windows(operand), (len(counts),), keepdims=True)
-            top = self._define(largest, kept, e.span)
-            shifted = binary(ir.Op.SUB, windows(operand), self._define(ops.Broadcast(top), blocks, e.span), blocks)
-            total = math(ir.Fn.LOG, folded(CombineOp.ADD, math(ir.Fn.EXP, shifted, blocks), e.dtype), held)
-            return binary(ir.Op.ADD, folded(CombineOp.MAX, windows(operand), e.dtype), total, held)
-        if tuple(count * size for count, size in zip(counts, e.block, strict=True)) != shape:
-            raise Refusal(f"the block template `{name}`", f"blocks of {e.block} do not tile {shape}", e.span)
-        whole = ir.TileType(dtype, shape)
-        shifted = binary(ir.Op.SUB, operand, over_block(folded(CombineOp.MAX, windows(operand), dtype)), whole)
-        weights = math(ir.Fn.EXP, shifted, whole)
-        total = folded(CombineOp.ADD, windows(weights), dtype)
-        if name == "softmax":
-            one = self.b.fill(self.b.const(1.0, dtype), counts)
-            inverse = binary(ir.Op.DIV, one, total, ir.TileType(dtype, counts))
-            return binary(ir.Op.MUL, weights, over_block(inverse), whole)
-        return binary(ir.Op.SUB, shifted, over_block(math(ir.Fn.LOG, total, ir.TileType(dtype, counts))), whole)
-
-    def _conv(self, e: ir.Conv) -> Value:
-        """`conv[...](w)`: each window of the operand (`tile.windows`, one element apart) times the weight, summed
-        over the window in the result's type."""
-        dtype, rank, taps = e.operand.dtype, len(e.block), prod(e.block)
-        ones = (1,) * rank
-        blocks = ir.TileType(dtype, (*e.shape, taps))
-        windows = self._define(ops.Windows(self._value(e.operand), e.block, ones, ones), blocks, e.span)
-        flat = self._define(ops.Reshape(self._value(e.weight)), ir.TileType(dtype, (*ones, taps)), e.span)
-        products = self._define(
-            ops.Binary(ir.Op.MUL, windows, self._define(ops.Broadcast(flat), blocks, e.span)), blocks, e.span
-        )
-        attrs = () if e.dtype == dtype else (("acc", str(e.dtype)),)
-        return self._define(ops.TileReduce(CombineOp.ADD, products, (rank,), attrs=attrs), e.type, e.span)
 
     def _lazy_select(self, e: ir.Select) -> Value:
         """`then if cond else orelse` where an arm loads or synchronizes: only the chosen arm runs."""

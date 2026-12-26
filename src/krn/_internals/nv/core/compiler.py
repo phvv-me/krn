@@ -106,8 +106,8 @@ class CoreCompiler:
 
     def _linked(self, text: str, ptx: str, options: LinkerOptions) -> Linked:
         """The cubin of `ptx`, linked with the wrappers of the functions of more than 64 bits `text` calls."""
-        wide = header_link.pointed(text)
-        objects = [ObjectCode.from_ptx(ptx.encode()), *([header_link.pointed_ptx(self.arch, wide)] if wide else [])]
+        wide = header_link.called(text)
+        objects = [ObjectCode.from_ptx(ptx.encode()), *([header_link.wrappers(self.arch, wide)] if wide else [])]
         linker = Linker(*objects, options=options)
         build = Build(ptx=ptx, cubin=bytes(linker.link("cubin").code))
         reported = [tuple(map(int, fields)) for fields in REPORT.findall(linker.get_info_log())]
@@ -143,12 +143,7 @@ class CoreCompiler:
         ask the PTX-to-cubin step to keep the line tables and the full debug information the flags ask libNVVM for, and
         `shared` is the dynamic shared bytes a launch gives each block, which with the registers bounds the blocks a
         multiprocessor holds."""
-        functions = header_link.called(text)
-        if functions:
-            kernel = self._compiled(header_link.marked(text), (*flags, header_link.LINK_TIME))
-            ptx = header_link.linked(self.arch, kernel, functions)
-        else:
-            ptx = self._compiled(text, flags).decode().rstrip("\0")
+        ptx = self._compiled(text, flags).decode().rstrip("\0")
         options = LinkerOptions(arch=self.arch, lineinfo=lineinfo, debug=debug, verbose=True)
         linked = self._linked(text, ptx, options)
         if debug:

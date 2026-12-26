@@ -15,7 +15,6 @@ from ...runtime.settings import current_settings
 from .. import il
 from ..constants import GRID_FOLDED
 from ..dataclass import value
-from ..il.banks import Banks
 from ..il.bridge import bridge
 from ..il.legal import legalize, spells_directly
 from ..il.passes.chunks import ChunkPass
@@ -27,7 +26,6 @@ from ..il.passes.grid import GridPass
 from ..il.passes.groups import GroupsPass
 from ..il.passes.matrix import MatrixPass
 from ..il.passes.offsets import OffsetsPass
-from ..il.passes.rows import RowsPass
 from ..il.passes.runs import RunsPass
 from ..il.passes.shares import SharesPass
 from ..il.passes.speculate import SpeculatePass
@@ -36,7 +34,6 @@ from ..il.passes.widths import WidthsPass
 from ..il.print import print_module
 from ..il.raises import Raises
 from ..il.size import crowding, outgrows_group, row_bucket
-from ..il.steps import Steps
 
 if TYPE_CHECKING:
     from ...backends import Backend
@@ -106,15 +103,13 @@ def lowered(
         most_threads=most_threads,
         named=named,
     )
-    steps = Steps.of(ir.name)
     try:
-        kernel = steps("bridge", bridge(ir, context))
+        kernel = bridge(ir, context)
         sized = any(isinstance(op, il.ops.For) for op in il.walk(kernel.body)) or any(
             isinstance(v.type, il.TileType) for op in il.walk(kernel.body) for v in op.results
         )
         for each in (
             ConstantsPass(values or {}, pins),
-            RowsPass(),
             FoldsPass(),
             ChunkPass(scalars),
             SharesPass(scalars),
@@ -129,14 +124,13 @@ def lowered(
             OffsetsPass(),
             GroupsPass(scalars),
         ):
-            kernel = steps(each.name, each.run(kernel, context))
+            kernel = each.run(kernel, context)
             context = context.launching(kernel)
-        planned = steps("planned", _planned(kernel, target))
-        legal = steps("legal", legalize(planned, context))
+        planned = _planned(kernel, target)
+        legal = legalize(planned, context)
         launches = legal.launches if isinstance(legal, il.Dispatches) else (legal,)
         lowered_kernel = _printed_launches(ir, backend, target, geometry, launches)
     except il.Refusal as refused:
-        steps.refused(str(refused))
         raise FormNotImplemented(
             None, f"{ir.name} on {target.arch}: {refused}. krn does not build this form yet; it comes later."
         ) from None
@@ -184,14 +178,10 @@ def _casts(ir: IrKernel, target: Target, launches: tuple[il.Kernel, ...]) -> tup
 
 
 def _planned(kernel: il.Kernel, target: Target) -> il.Kernel:
-    """The kernel the passes left, as the planned stage: the verifier of that stage decides whether it is one, and names
-    the first node that does not belong, and the block-shared bytes of the whole kernel against `target`. Each
-    block-shared access whose lanes meet one bank more than once, and each raise site, kept or removed, adds a decision
-    `explain()` shows."""
-    candidate = replace(kernel, stage=il.Stage.PLANNED)
-    il.verify.planned(candidate, target)
-    found = (*Banks(candidate, target).decisions(), *Raises(candidate).decisions())
-    return replace(candidate, decisions=(*candidate.decisions, *found))
+    """The kernel the passes left, once the verifier admits its barriers, its failures and its shared memory. Each
+    raise site, kept or removed, adds a decision `explain()` shows."""
+    il.verify.planned(kernel, target)
+    return replace(kernel, decisions=(*kernel.decisions, *Raises(kernel).decisions()))
 
 
 def _printed_launches(

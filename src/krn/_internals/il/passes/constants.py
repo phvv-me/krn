@@ -204,7 +204,7 @@ class Folder(Rewriter):
     def visit_TileReduce(self, op: ops.TileReduce) -> None:
         """A fold of a whole row that keeps its axis gives one number."""
         x, result = self.lookup(op.x), op.results[0]
-        if not op.keepdims or op.acc is not None or not isinstance(x.type, TileType) or len(x.type.shape) > 1:
+        if not op.keepdims or not isinstance(x.type, TileType) or len(x.type.shape) > 1:
             self.copy(op)
             return
         number = self.builder.value(element(result.type), result.name)
@@ -471,13 +471,6 @@ class Folder(Rewriter):
             )
             return
         carried = [n for n in assigned(op.body) if n in self.names]
-        if carried and op.level.distributed:
-            raise Refusal(
-                f"{op.level} loop",
-                f"stores {', '.join(f'`{n}`' for n in carried)}, which a loop over {op.level} cannot carry between "
-                "passes: each pass runs on its own thread; instead keep the value in memory, or loop serially",
-                op.span,
-            )
         before = dict(self.names)
         index, *old_carried = op.body.args
         new_index = self.fresh(index)

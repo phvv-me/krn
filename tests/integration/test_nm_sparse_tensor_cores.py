@@ -46,41 +46,25 @@ def test_lib_spmm_runs_the_nm_row_on_the_default_nvidia_device_against_numpy() -
 def test_sparse_store_into_a_pair_aligned_dlpack_view() -> None:
     from typing import cast
 
-    from krn._internals.il.llvm import sparse_mma
     from krn._internals.nv.runtime import CUDADevice, CUDATensor
 
     devices = [d for d in krn.devices() if isinstance(d, CUDADevice) and isinstance(d.target, NV) and d.target.sm >= 80]
     if not devices:
         pytest.skip("no sparse NVIDIA device")
-    tile = sparse_mma.Tiling(
-        block_m=64,
-        block_n=64,
-        warps_m=2,
-        warps_n=2,
-        stage_steps=2,
-        stages=2,
-        fragments="ldmatrix",
-        swizzle=True,
-        coalesced=True,
-    )
-    token = sparse_mma.profile_tile.set(tile)
-    try:
-        for device in devices:
-            left = np.tile(np.array([1, 0, -2, 0], dtype=np.float16), (128, 32))
-            right = integers(54, (128, 128)).astype(np.float16)
-            a = NM.from_dense(krn.tensor(left, device=device), N2M4)
-            b = krn.tensor(right, device=device)
-            base = krn.zeros(right.size + 4, dtype=b.dtype, device=device)
-            assert isinstance(base, CUDATensor)
-            device.sync()
-            offset = base._alias(base.view.compose(b.shape, (b.shape[1], 1), 2))
-            out = device._import_dlpack(offset, b.dtype, write=True)
-            assert out.pointer % 16 == 4
-            with krn.configure(dispatch=krn.Dispatch(mode="ours")):
-                plan = la.plan_matmul(a, b, out=cast(krn.Matrix, out))
-                assert plan() is out
-            device.sync()
-            expected = (left.astype(np.float32) @ right.astype(np.float32)).astype(np.float16)
-            np.testing.assert_array_equal(base.numpy(), np.pad(expected.ravel(), 2))
-    finally:
-        sparse_mma.profile_tile.reset(token)
+    for device in devices:
+        left = np.tile(np.array([1, 0, -2, 0], dtype=np.float16), (128, 32))
+        right = integers(54, (128, 128)).astype(np.float16)
+        a = NM.from_dense(krn.tensor(left, device=device), N2M4)
+        b = krn.tensor(right, device=device)
+        base = krn.zeros(right.size + 4, dtype=b.dtype, device=device)
+        assert isinstance(base, CUDATensor)
+        device.sync()
+        offset = base._alias(base.view.compose(b.shape, (b.shape[1], 1), 2))
+        out = device._import_dlpack(offset, b.dtype, write=True)
+        assert out.pointer % 16 == 4
+        with krn.configure(dispatch=krn.Dispatch(mode="ours")):
+            plan = la.plan_matmul(a, b, out=cast(krn.Matrix, out))
+            assert plan() is out
+        device.sync()
+        expected = (left.astype(np.float32) @ right.astype(np.float32)).astype(np.float16)
+        np.testing.assert_array_equal(base.numpy(), np.pad(expected.ravel(), 2))

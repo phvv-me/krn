@@ -63,17 +63,6 @@ class Row:
         return self.name
 
 
-@value
-class Key:
-    """What a node is, to the table: its class, variant and value dtype, on a target under a reproducibility mode."""
-
-    kind: type[Op]
-    variant: str | None
-    dtype: Dtype | None
-    target: Target
-    reproducibility: Reproducibility
-
-
 def variant_of(op: Op) -> str | None:
     """The variant of a planned node: what tells it from the others of its class. A collective's variant names its
     scope, so a row for the group never answers a node over the block."""
@@ -124,16 +113,16 @@ def overlaps(a: Row, b: Row) -> bool:
     return shared and rule_overlaps(a.rule, b.rule)
 
 
-def _admits(row: Row, key: Key, op: Op, site: Site) -> bool:
-    rule, target = row.rule, key.target
+def _admits(row: Row, op: Op, site: Site) -> bool:
+    rule, target = row.rule, site.target
     return (
         (not rule.targets or isinstance(target, rule.targets))
         and (not rule.archs or target.arch in rule.archs)
         and (rule.minimum is None or rule.minimum.matches(target))
         and rule.requires <= target.features
-        and (rule.operands is None or key.dtype in rule.operands)
-        and (row.variants is None or key.variant in row.variants)
-        and (rule.reproducibility is None or key.reproducibility in rule.reproducibility)
+        and (rule.operands is None or dtype_of(op) in rule.operands)
+        and (row.variants is None or variant_of(op) in row.variants)
+        and (rule.reproducibility is None or site.reproducibility in rule.reproducibility)
         and (row.guard is None or row.guard(op, site))
     )
 
@@ -148,12 +137,7 @@ class Table:
         """Register a row, refusing one that ties a row of its class on rank and could match the same node."""
         for other in self._rows[row.kind]:
             if rank(other) == rank(row) and overlaps(other, row):
-                names = ", ".join(cls.__name__ for cls in row.rule.targets) or "any target"
-                raise AmbiguousLowering(
-                    f"{row.kind.__name__}: rows `{other}` and `{row}` for {names} tie on target, minimum, dtypes, "
-                    "variants and modes, so neither is more specific, and a node would take one by accident. "
-                    "Instead: give one a `minimum=` the other lacks, name fewer dtypes or variants in it, or remove one"
-                )
+                raise AmbiguousLowering(f"{row.kind.__name__}: rows `{other}` and `{row}` tie, and one node takes both")
         self._rows[row.kind].append(row)
         return row
 
@@ -162,45 +146,13 @@ class Table:
         the best row. A class with rows and no match is `Refusal`: the node has no legal form in this table yet."""
         if (candidates := self._rows.get(type(op))) is None:
             return None
-        key = Key(
-            kind=type(op),
-            variant=variant_of(op),
-            dtype=dtype_of(op),
-            target=site.target,
-            reproducibility=site.reproducibility,
-        )
-        if matches := [row for row in candidates if _admits(row, key, op, site)]:
+        if matches := [row for row in candidates if _admits(row, op, site)]:
             return max(matches, key=rank)
-        named = " ".join(part for part in (type(op).__name__, key.variant, f"on {key.dtype}") if part)
-        raise Refusal(
-            named,
-            f"no legalization row for {site.target.arch} (the rows of this node: "
-            f"{', '.join(sorted({r.name for r in candidates}))})",
-            op.span,
-        )
+        named = " ".join(part for part in (type(op).__name__, variant_of(op), f"on {dtype_of(op)}") if part)
+        raise Refusal(named, f"{site.target.arch} has no form of it", op.span)
 
 
 TABLE = Table()
-
-
-def _rule(
-    targets: tuple[type[Target], ...],
-    archs: Iterable[str],
-    minimum: Level | None,
-    requires: Iterable[Feature],
-    dtypes: Iterable[Dtype] | None,
-    modes: Iterable[Reproducibility] | None,
-) -> Rule:
-    if bad := [t for t in targets if not (isinstance(t, type) and issubclass(t, Target))]:
-        raise TypeError(f"rows name target classes, got {bad}: name the class and use minimum=NV[80] for a level")
-    return Rule(
-        targets=targets,
-        archs=frozenset(archs),
-        minimum=minimum,
-        requires=frozenset(requires),
-        operands=None if dtypes is None else frozenset(dtypes),
-        reproducibility=None if modes is None else frozenset(modes),
-    )
 
 
 def row[N: Op](
@@ -218,12 +170,21 @@ def row[N: Op](
 ) -> Callable[[Callable[[Builder, N, Site], Result]], Callable[[Builder, N, Site], Result]]:
     """Register the rewrite it decorates as the row `name` for nodes of `kind`: `@row(Shuffle, "nv.shfl_sync", NV)`."""
 
+    rule = Rule(
+        targets=targets,
+        archs=frozenset(archs),
+        minimum=minimum,
+        requires=frozenset(requires),
+        operands=None if dtypes is None else frozenset(dtypes),
+        reproducibility=None if modes is None else frozenset(modes),
+    )
+
     def register(action: Callable[[Builder, N, Site], Result]) -> Callable[[Builder, N, Site], Result]:
         TABLE.add(
             Row(
                 name=name,
                 kind=kind,
-                rule=_rule(targets, archs, minimum, requires, dtypes, modes),
+                rule=rule,
                 variants=None if variants is None else frozenset(variants),
                 guard=cast(Guard | None, guard),
                 action=cast(Rewrite, action),
@@ -235,25 +196,7 @@ def row[N: Op](
     return register
 
 
-def keep(
-    kind: type[Op],
-    name: str,
-    *targets: type[Target],
-    variants: Iterable[str] | None = None,
-    archs: Iterable[str] = (),
-    minimum: Level | None = None,
-    requires: Iterable[Feature] = (),
-    dtypes: Iterable[Dtype] | None = None,
-    modes: Iterable[Reproducibility] | None = None,
-) -> Row:
-    """A row that keeps its node: the target spells it directly."""
-    return TABLE.add(
-        Row(
-            name=name,
-            kind=kind,
-            rule=_rule(targets, archs, minimum, requires, dtypes, modes),
-            variants=None if variants is None else frozenset(variants),
-            guard=None,
-            action=Direct.KEEP,
-        )
-    )
+def keep(kind: type[Op], name: str, variants: Iterable[str] | None = None) -> None:
+    """A row that keeps its node on any target, whose printer spells it."""
+    known = None if variants is None else frozenset(variants)
+    TABLE.add(Row(name=name, kind=kind, rule=Rule(targets=(Target,)), variants=known, guard=None, action=Direct.KEEP))

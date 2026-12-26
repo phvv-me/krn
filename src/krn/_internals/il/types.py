@@ -5,14 +5,6 @@ from ...compiler.dtypes import I32, PY_INT, U1, Dtype
 from ..dataclass import node
 
 
-class Stage(StrEnum):
-    """The three legal sets of nodes of one IL, each checked by its verifier (`il.verify`)."""
-
-    PORTABLE = auto()
-    PLANNED = auto()
-    LEGAL = auto()
-
-
 class Space(StrEnum):
     """Where a pointer points."""
 
@@ -23,25 +15,10 @@ class Space(StrEnum):
 
 
 class Level(StrEnum):
-    """Who executes the iterations of a `for`."""
+    """What the iterations of a `for` are: the elements of a tile a thread holds, or the passes of a serial loop."""
 
-    GRID = auto()
-    BLOCK = auto()
-    GROUP = auto()
     ELEMENTS = auto()
     SERIAL = auto()
-
-    @property
-    def distributed(self) -> bool:
-        return self in (Level.GRID, Level.BLOCK, Level.GROUP)
-
-
-class TileLayout(StrEnum):
-    """How a tile's elements spread over a block's threads: the planner reads it, the portable stage only records it."""
-
-    CYCLIC = auto()
-    BLOCKED = auto()
-    FRAGMENT = auto()
 
 
 class FragRole(StrEnum):
@@ -87,15 +64,9 @@ class TileType:
 
     dtype: Dtype
     shape: tuple[int, ...]
-    layout: TileLayout = TileLayout.CYCLIC
 
     def __str__(self) -> str:
-        shape = ", ".join(map(str, self.shape))
-        return (
-            f"tile<{self.dtype}, [{shape}]>"
-            if self.layout is TileLayout.CYCLIC
-            else (f"tile<{self.dtype}, [{shape}], {self.layout}>")
-        )
+        return f"tile<{self.dtype}, [{', '.join(map(str, self.shape))}]>"
 
 
 @node
@@ -185,7 +156,7 @@ def with_dtype(type_: Type, dtype: Dtype) -> Type:
         case VecType():
             return VecType(type_.n, dtype)
         case TileType():
-            return TileType(dtype, type_.shape, type_.layout)
+            return TileType(dtype, type_.shape)
         case Dtype():
             return dtype
         case _:

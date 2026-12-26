@@ -34,8 +34,6 @@ from .types import (
     Level,
     PtrType,
     Space,
-    Stage,
-    TileLayout,
     TileType,
     Type,
     VecType,
@@ -420,7 +418,6 @@ class Builder:
         squeezed: Sequence[bool] | None = None,
         bounds: Sequence[Value | None] | None = None,
         *,
-        layout: TileLayout = TileLayout.CYCLIC,
         ahead: bool = False,
     ) -> Value:
         """A tile read; `ahead` marks one issued where it is written and kept in registers until read."""
@@ -429,7 +426,7 @@ class Builder:
         bounds = tuple(bounds or (None,) * len(extents))
         return self._one(
             partial(ops.TileLoad, attrs=(("ahead", True),)) if ahead else ops.TileLoad,
-            TileType(element(view.type), shape, layout),
+            TileType(element(view.type), shape),
             view,
             tuple(starts),
             tuple(extents),
@@ -495,7 +492,6 @@ class KernelBuilder(Builder):
     def __init__(
         self,
         name: str,
-        stage: Stage = Stage.PORTABLE,
         *,
         target: str | None = None,
         contract: NumericContract | None = None,
@@ -504,7 +500,6 @@ class KernelBuilder(Builder):
     ) -> None:
         super().__init__(ids)
         self.name = name
-        self.stage = stage
         self.target = target
         self.contract = contract
         self.origin = origin
@@ -530,7 +525,6 @@ class KernelBuilder(Builder):
         assert len(self._stack) == 1, f"kernel {self.name} is finished inside an open region"
         return Kernel(
             name=self.name,
-            stage=self.stage,
             params=tuple(self._params),
             launch=self._launch,
             body=Region((), tuple(self._stack[0])),

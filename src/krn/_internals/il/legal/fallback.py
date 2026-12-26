@@ -20,12 +20,7 @@ def _width(op: ops.Reduce | ops.Scan, site: Site) -> int:
     """The lanes of one segment: the width a collective names, never wider than the target's group."""
     warp = site.target.warp_size
     if (width := op.width or warp) > warp:
-        raise Refusal(
-            f"{op.head} over {width} lanes",
-            f"{site.target.arch}'s group has {warp} lane{'s' * (warp != 1)}, and a tree wider than the group is a "
-            "software tree of today's printer",
-            op.span,
-        )
+        raise Refusal(f"{op.head} over {width} lanes", f"{site.target.arch}'s group has {warp}", op.span)
     return width
 
 
@@ -76,9 +71,9 @@ def _atomic(b: Builder, op: ops.Atomic, site: Site) -> None:
         )
 
 
-keep(ops.Barrier, "barrier", Target, variants={"block", "device"})
-keep(ops.Math, "math", Target)
-keep(ops.Intrinsic, "intrinsic", Target)
+keep(ops.Barrier, "barrier", {"block"})
+keep(ops.Math, "math")
+keep(ops.Intrinsic, "intrinsic")
 
 
 @row(ops.Vote, "vote_count", Target, variants={"count.group"}, note="the lanes whose flag is set, a sum of 0 and 1")

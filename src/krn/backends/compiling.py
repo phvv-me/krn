@@ -15,7 +15,7 @@ from ..compiler.validity import walk
 from ..compiler.wellformed import check as check_well_formed
 from ..constants import PROGRAMS
 from ..errors import Span, TargetError
-from ..facts.targets import Target, all_targets
+from ..facts.targets import Target
 from ..runtime.budget import BoundedMap
 from .backend import Backend
 from .lowered import Lowered, launch_digest

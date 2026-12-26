@@ -11,21 +11,6 @@ from ..builder import Builder
 from ..ops import CastKind, IndexKind
 from ..types import FragRole, FragType, Space, Type, VecType, VendorType, element
 from ..values import Value
-from .nodes import (
-    AppleSimdgroupLoad,
-    AppleSimdgroupMultiplyAccumulate,
-    AppleSimdgroupStore,
-    AppleTile,
-    AppleTileMultiplyAccumulate,
-    AppleTilePlaces,
-    MatrixElement,
-    MmaOperand,
-    MmaShape,
-    NVLdMatrix,
-    NVLdMatrixBytes,
-    NVMmaScaled,
-    NVMmaSync,
-)
 from .shared import I8, convert, emit, emit_void
 from .table import Site, row
 
@@ -126,7 +111,7 @@ def _ldmatrix_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     )
     columns = lane.bits(4, scale=16 // element(op.ptr.type).storage_bytes)
     source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, rows, columns))
-    return (emit(b, NVLdMatrix, VecType(4, I32), 4, False, source),)
+    return (emit(b, "nv.ldmatrix", VecType(4, I32), source, count=4, trans=False),)
 
 
 @row(ops.FragLoad, "nv.ldmatrix.b", NV, minimum=SM80, requires=UNIT, variants={"b"}, dtypes=OPERANDS)
@@ -135,7 +120,7 @@ def _ldmatrix_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     lane = Lane(b, op)
     rows = lane.bits(mask=15)
     source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, rows, lane.const(0)))
-    return (emit(b, NVLdMatrix, VecType(2, I32), 2, True, source),)
+    return (emit(b, "nv.ldmatrix", VecType(2, I32), source, count=2, trans=True),)
 
 
 @row(ops.FragLoad, "nv.ldmatrix.bytes", NV, archs=LDMATRIX_BYTES, requires=UNIT, variants={"b"}, dtypes=NARROW)
@@ -147,7 +132,7 @@ def _ldmatrix_bytes(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ..
     lane = Lane(b, op)
     second = b.binary(Arith.AND, op.offset, lane.const(8))
     source = b.ptr_add(op.ptr, _index(b, b.sub(op.offset, second), op.stride, lane.index, lane.const(0)))
-    words = emit(b, NVLdMatrixBytes, VecType(4, I32), 2, source)
+    words = emit(b, "nv.ldmatrix_bytes", VecType(4, I32), source, count=2)
     odd = b.binary(Arith.NE, second, lane.const(0))
     return (b.pack([b.select(odd, b.extract(words, 1 + 2 * half), b.extract(words, 2 * half)) for half in (0, 1)]),)
 
@@ -183,7 +168,7 @@ def _ldmatrix_bt(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     column = lane.bits(mask=7)
     half = lane.bits(3, mask=1, scale=16)
     source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, column, half))
-    return (emit(b, NVLdMatrix, VecType(2, I32), 2, False, source),)
+    return (emit(b, "nv.ldmatrix", VecType(2, I32), source, count=2, trans=False),)
 
 
 def _word(b: Builder, ptr: Value, index: Value, count: int, bits: int) -> Value:
@@ -297,8 +282,7 @@ def _codes_bt(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
 def _mma_sync(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
     """`mma.sync.aligned.m16n8k16` of the A and B registers into the f32 accumulator registers."""
     assert site.source is not None and isinstance(site.source, ops.Mma)
-    operand = MmaOperand(str(_frag_dtype(site.source.a)))
-    return (emit(b, NVMmaSync, op.c.type, MmaShape.M16N8K16, operand, op.a, op.b, op.c),)
+    return (emit(b, "nv.mma_sync", op.c.type, op.a, op.b, op.c, operand=str(_frag_dtype(site.source.a))),)
 
 
 @row(ops.Mma, "nv.mma_sync.narrow", NV, minimum=SM89, requires=UNIT, dtypes=NARROW)
@@ -309,7 +293,7 @@ def _mma_sync_narrow(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
     lhs, rhs = (_frag_dtype(operand) for operand in (site.source.a, site.source.b))
     instruction = site.target.matrix_instruction(Token(str(lhs)), Token(str(rhs)))
     assert instruction is not None, f"{site.target.arch} has no matrix instruction for {lhs} by {rhs}"
-    return (emit(b, NVMmaSync, op.c.type, MmaShape.M16N8K32, MmaOperand(str(lhs)), op.a, op.b, op.c, instruction),)
+    return (emit(b, "nv.mma_text", op.c.type, op.a, op.b, op.c, instruction=instruction, code_bits=8),)
 
 
 def _frag_dtype(frag: Value) -> Dtype:
@@ -345,22 +329,18 @@ def _simdgroup_load(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ..
     assert isinstance(kind, FragType), "a fragment load yields a fragment"
     block = fragment_type(kind, site.target)
     source = b.ptr_add(op.ptr, op.offset)
-    elem, stride = MatrixElement(str(_pointee(op.ptr))), convert(b, op.stride, I64)
-    return (emit(b, AppleSimdgroupLoad, block, elem, source, stride, kind.role is FragRole.BT),)
-
-
-def _pointee(pointer: Value) -> Dtype:
-    return element(pointer.type)
+    held = {"elem": str(element(op.ptr.type)), "transposed": kind.role is FragRole.BT}
+    return (emit(b, "apple.simdgroup_load", block, source, convert(b, op.stride, I64), **held),)
 
 
 @row(ops.Mma, "apple.simdgroup_multiply_accumulate", Apple, requires=UNIT, dtypes=BLOCKS)
 def _simdgroup_mul_acc(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
-    return (emit(b, AppleSimdgroupMultiplyAccumulate, op.c.type, op.a, op.b, op.c),)
+    return (emit(b, "apple.simdgroup_multiply_accumulate", op.c.type, op.a, op.b, op.c),)
 
 
 @row(ops.FragStore, "apple.simdgroup_store", Apple, requires=UNIT, dtypes=(F32,))
 def _simdgroup_store(b: Builder, op: ops.FragStore, site: Site) -> tuple[Value, ...]:
-    emit_void(b, AppleSimdgroupStore, op.frag, b.ptr_add(op.ptr, op.offset), convert(b, op.stride, I64))
+    emit_void(b, "apple.simdgroup_store", op.frag, b.ptr_add(op.ptr, op.offset), convert(b, op.stride, I64))
     return ()
 
 
@@ -374,8 +354,8 @@ def _tile(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     crossed = kind.role in CROSSED
     rows, columns = reversed(extents) if crossed else extents
     legal = tile_type(kind.dtype, known[0] if crossed else known[1])
-    elem, source = MatrixElement(str(kind.dtype)), b.ptr_add(op.ptr, op.offset)
-    return (emit(b, AppleTile, legal, elem, source, *(convert(b, x, I32) for x in (op.stride, rows, columns))),)
+    source, sizes = b.ptr_add(op.ptr, op.offset), (convert(b, x, I32) for x in (op.stride, rows, columns))
+    return (emit(b, "apple.tile", legal, source, *sizes, elem=str(kind.dtype)),)
 
 
 @row(
@@ -392,17 +372,53 @@ def _tile_mul_acc(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
     left, right = planned.a.type, planned.b.type
     assert isinstance(left, FragType), "a product multiplies fragments"
     assert isinstance(right, FragType), "a product multiplies fragments"
-    kinds = MatrixElement(str(left.dtype)), MatrixElement(str(right.dtype))
     crossed = left.role in CROSSED, right.role in CROSSED
     shared = left.space is Space.SHARED, right.space is Space.SHARED
-    held = TILE_SIDE, TILE_SIDE, left.cols, *crossed, *shared, tile_columns(op.a), tile_columns(op.b)
-    return (emit(b, AppleTileMultiplyAccumulate, op.c.type, *kinds, *held, op.a, op.b, op.c),)
+    shape = TILE_SIDE, TILE_SIDE, left.cols
+    return (tile_product(b, op.c.type, (op.a, op.b, op.c), (left.dtype, right.dtype), shape, crossed, shared),)
+
+
+def tile_product(
+    b: Builder,
+    kind: Type,
+    operands: tuple[Value, ...],
+    dtypes: tuple[Dtype, Dtype],
+    shape: tuple[int, int, int],
+    crossed: tuple[bool, bool],
+    shared: tuple[bool, bool],
+) -> Value:
+    """`a @ b`, plus `c` where `operands` hold one, by one SIMD-group (`matmul2d`), of a sum of `shape`: rows, columns
+    and depth.
+
+    Each lane holds an even share of the elements of the sum, and of an `a` that is a vector of registers.
+
+    crossed: which tiles lie in memory transposed.
+    shared: which lie in the block's shared memory, not the device's."""
+    held: dict[str, int | str] = {}
+    for side, value, dtype, across, near in zip("ab", operands, dtypes, crossed, shared, strict=False):
+        columns = tile_columns(value)
+        held |= {
+            f"{side}_elem": str(dtype),
+            f"{side}_crossed": across,
+            f"{side}_shared": near,
+            f"{side}_columns": columns,
+        }
+    rows, columns, depth = shape
+    name = "apple.tile_multiply_accumulate"
+    return emit(b, name, kind, *operands, rows=rows, columns=columns, depth=depth, **held)
+
+
+def tile_places(b: Builder, count: int, elem: str, rows: int, columns: int, depth: int) -> Value:
+    """The column and the row of each element the calling lane holds of a sum of `rows` by `columns` over `depth`.
+
+    The device decides them by the type of the tiles, whose elements are `elem`."""
+    return emit(b, "apple.tile_places", VecType(count, I32), elem=elem, rows=rows, columns=columns, depth=depth)
 
 
 def _places(b: Builder, kind: VecType, wide: Dtype) -> Value:
     """The column and the row of each element a lane holds of a whole tile's sum, as integers of `wide`."""
     both = 2 * kind.n
-    places = emit(b, AppleTilePlaces, VecType(both, I32), MatrixElement.F16, *(TILE_SIDE,) * 3)
+    places = tile_places(b, both, "f16", TILE_SIDE, TILE_SIDE, TILE_SIDE)
     return b.cast(places, VecType(both, wide))
 
 
@@ -469,4 +485,5 @@ def _mma_scaled(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
     planned = (FORMATS[scales.dtype], a.cols, scales.cols)
     form = next((f for f in site.target.matrix_scalings(lhs, rhs) if (f.scale, f.depth, f.scales) == planned), None)
     assert form is not None, f"{site.target.arch} has no instruction for {lhs} by {rhs} scaled by {scales.dtype}"
-    return (emit(b, NVMmaScaled, op.c.type, form.text, form.code_bits, op.a, op.b, op.c, op.sa, op.sb),)
+    held = {"instruction": form.text, "code_bits": form.code_bits}
+    return (emit(b, "nv.mma_text", op.c.type, op.a, op.b, op.c, op.sa, op.sb, **held),)

@@ -13,7 +13,6 @@ from functools import cache
 from types import FunctionType, GenericAlias, MappingProxyType, UnionType
 from typing import Literal, TypeAliasType, cast, get_args, get_origin
 
-from ..backends import serves
 from ..compiler.contract import Reproducibility
 from ..compiler.dtypes import BF16, F16, F32, F64, F128, HALF, SKETCH, Dtype, from_sketch, is_sketch_type, to_sketch
 from ..compiler.ir import LIBM_PREFIX, Expr, Fn, Op, Reduction, Serves
@@ -141,26 +140,11 @@ class Printed:
     names: Mapping[tuple[str, tuple[Dtype, ...]], str]
     collective: bool | None = None
     impure: bool | None = None
-    results: tuple[tuple[tuple[Dtype, ...], Dtype], ...] = ()
-
-    def result(self, operands: tuple[Dtype, ...]) -> Dtype | None:
-        """The dtype the row declares for `operands`. A row that declares no result keeps the first operand's dtype; a
-        row that declares some declares one for every operand key it prints, so any other key is refused by name."""
-        if not self.results:
-            return None
-        declared = dict(self.results)
-        if operands not in declared:
-            raise ShapeError(
-                f"this row declares result dtypes, but none for the operand types {operands}: declare the result of "
-                "every operand key it prints, or none of them to keep the first operand's dtype"
-            )
-        return declared[operands]
 
 
 @value
 class Native:
     name: str
-    result: Dtype | None = None
 
 
 @value
@@ -245,7 +229,6 @@ class Table:
         self.specs: list[Specialization] = []
         self.instead = ""
         self.collective: Collective | None = None
-        self.fills: dict[str, Callable[[Target], Concrete]] = {}
         self.selection: Selection | None = None
         self.explicit: set[str] = set()
         self.method: str | None = None
@@ -260,27 +243,6 @@ class Table:
         """Declare that a call picks a version with `method=`, and the version a call that names none takes."""
         self.method = default
         self.shared = shared
-        self._changed()
-
-    def set_fills(self, fills: Mapping[str, Callable[[Target], Concrete]]) -> None:
-        if "fills" in self.explicit:
-            raise ShapeError(f"{self.name} already declares defaults")
-        named = annotations.signature(self.function).parameters
-        unknown = sorted(set(fills) - set(named))
-        if unknown:
-            raise ShapeError(f"{self.name} has no parameter {', '.join(unknown)} to default")
-        for parameter, fill in fills.items():
-            annotation = named[parameter].annotation
-            if get_origin(annotation) is UnionType:
-                annotation = next(arg for arg in get_args(annotation) if arg is not type(None))
-            if not is_sketch_type(annotation):
-                continue
-            dtype = from_sketch(annotation)
-            for target in all_targets():
-                if (reason := dtype.literal_error(fill(target))) is not None:
-                    raise ShapeError(f"{self.name}: the default of {parameter} on {target.arch} is refused: {reason}")
-        self.fills = dict(fills)
-        self.explicit.add("fills")
         self._changed()
 
     def set_selection(self, selection: Selection) -> None:
@@ -556,42 +518,30 @@ def is_impure(name: str) -> bool:
     return (row := BY_NAME.get(name)) is not None and row.impure
 
 
-def defaults_for(function: FunctionType, target: Target) -> Mapping[str, Concrete]:
-    """The value each defaulted parameter of an operation takes on `target`, such as the lane count of a warp."""
-    return {name: fill(target) for name, fill in _table(function).fills.items()}
-
-
 def printed_refusal(
     name: str, target: Target, operands: tuple[Dtype, ...], reproducibility: Reproducibility
 ) -> Refused | None:
     """The refusal the operations that print `name` give for these operands on `target` under `reproducibility`, or None
     when one admits them. Admission asks it, so a printed name with no catalog row is refused with its operation's own
     way out."""
-    refusal: Refused | None = None
-    for table in _PRINTERS.get(name, ()):
-        key = Key(
-            table=table,
-            target=target,
-            operands=operands,
-            binds=(),
-            result=None,
-            reproducibility=reproducibility,
-            generation=_GENERATION,
-        )
-        match resolve(key):
-            case Refused() as found:
-                refusal = found if refusal is None else refusal
-            case _:
-                return None
-    return refusal
+    found = _printing(name, target, operands, reproducibility)
+    refusals = [each for each in found if isinstance(each, Refused)]
+    return refusals[0] if refusals and len(refusals) == len(found) else None
 
 
 def states_target(name: str, target: Target, operands: tuple[Dtype, ...], reproducibility: Reproducibility) -> bool:
     """Whether an operation that prints `name` states a printed row for these operands on `target` under
     `reproducibility`. Admission skips the catalog availability check of a name only then, since the row names the
     target itself."""
-    for table in _PRINTERS.get(name, ()):
-        key = Key(
+    return any(isinstance(each, Native) for each in _printing(name, target, operands, reproducibility))
+
+
+def _printing(
+    name: str, target: Target, operands: tuple[Dtype, ...], reproducibility: Reproducibility
+) -> list[Lowering]:
+    """How each operation that prints `name` lowers for these operands."""
+    keys = (
+        Key(
             table=table,
             target=target,
             operands=operands,
@@ -600,9 +550,9 @@ def states_target(name: str, target: Target, operands: tuple[Dtype, ...], reprod
             reproducibility=reproducibility,
             generation=_GENERATION,
         )
-        if isinstance(resolve(key), Native):
-            return True
-    return False
+        for table in _PRINTERS.get(name, ())
+    )
+    return [resolve(key) for key in keys]
 
 
 def _is_generic(spec: Specialization) -> bool:
@@ -861,8 +811,7 @@ class Libm(FloatFamily):
         if name in METAL_HALF:
             rows.append(native(Apple, air={F16: f"{LIBM_PREFIX}{name}"}))
         if name in NV_HALF:
-            fp16, bf16 = f"header.cuda_fp16.__half.h{name}", f"header.cuda_bf16.__nv_bfloat16.h{name}"
-            rows.append(native(NV, nvvm={F16: fp16, BF16: bf16}))
+            rows.append(native(NV, nvvm=dict.fromkeys((F16, BF16), f"{LIBM_PREFIX}{name}")))
         if name in NV_QUAD:
             quad = f"header.builtin.__float128.__nv_fp128_{name}"
             rows.append(native(NV, requires=[Feature.FLOAT128], nvvm={F128: quad}))
@@ -901,13 +850,6 @@ def missing(*, instead: str) -> Directive:
     return Directive(lambda table: table.set_instead(instead))
 
 
-def defaults(**fills: Callable[[Target], Concrete]) -> Directive:
-    """The value a parameter takes when a call leaves it out, or passes None, resolved on the target:
-    `defaults(width=lambda target: target.warp_size)`. A row receives the filled operand, so it never sees an omitted
-    argument that has a default."""
-    return Directive(lambda table: table.set_fills(fills))
-
-
 def selects[E: Enum, **P, R](parameter: str, rows: Mapping[E, Callable[P, R]], *, default: E) -> Directive:
     """A mode of the operation, read as a constant when a kernel is captured."""
     chosen: dict[Enum, FunctionType] = {mode: _function(row) for mode, row in rows.items()}
@@ -939,10 +881,8 @@ def _printed(
     *,
     collective: bool | None = None,
     impure: bool | None = None,
-    results: Mapping[Dtype | tuple[Dtype, ...], Dtype] | None = None,
 ) -> Printed:
-    """The printed names of a set of dialect keywords for target classes, each dialect keyword checked (m5, E13). A
-    declared result must belong to an operand key that some name prints."""
+    """The printed names of a set of dialect keywords for target classes, each dialect keyword checked (m5, E13)."""
     valid = {target.dialect for target in all_targets()} | {*_SPELLINGS, *_LOWERS}
     names: dict[tuple[str, tuple[Dtype, ...]], str] = {}
     for dialect, rows in by_dialect.items():
@@ -953,19 +893,7 @@ def _printed(
     for cls in classes:
         if cls.dialect not in {dialect for dialect, _ in names}:
             raise ShapeError(f"{cls.__name__} prints {cls.dialect}: a native for another dialect never applies")
-    declared = tuple(
-        (operands if isinstance(operands, tuple) else (operands,), dtype) for operands, dtype in (results or {}).items()
-    )
-    printed_keys = {operands for _, operands in names}
-    for operands, _ in declared:
-        if operands not in printed_keys:
-            raise ShapeError(f"a result dtype is declared for {operands}, which no name of this row prints")
-    if declared and (undeclared := printed_keys - {operands for operands, _ in declared}):
-        raise ShapeError(
-            f"a row that declares result dtypes must declare one for every operand key it prints, and "
-            f"{sorted(undeclared, key=str)} has none"
-        )
-    return Printed(names=names, collective=collective, impure=impure, results=declared)
+    return Printed(names=names, collective=collective, impure=impure)
 
 
 def native(
@@ -975,7 +903,6 @@ def native(
     collective: bool | None = None,
     impure: bool | None = None,
     reproducibility: frozenset[Reproducibility] | None = None,
-    results: Mapping[Dtype | tuple[Dtype, ...], Dtype] | None = None,
     method: str | None = None,
     **by_dialect: Mapping[Dtype | tuple[Dtype, ...], str],
 ) -> Directive:
@@ -984,7 +911,7 @@ def native(
     The rule takes the same `minimum`, `requires` and `reproducibility` as `add_row`, and an `a` arch minimum needs its
     `requires`. `method` is the version the names are of, as `.on(method=)` gives a body one."""
     classes = _classes(targets)
-    printed = _printed(classes, by_dialect, collective=collective, impure=impure, results=results)
+    printed = _printed(classes, by_dialect, collective=collective, impure=impure)
     rule = Rule(
         targets=classes,
         minimum=minimum,
@@ -1667,18 +1594,14 @@ def resolve(key: Key) -> Lowering:
         raise ShapeError(f"{table.name} has a row for a named result that applies here, so a call must name its result")
     matches = [spec for spec in table.specs if _matches(spec, key)]
     if not matches:
-        if not serves(key.target):
-            return Refused(
-                reason=f"{table.name} has no backend on {key.target.arch} yet", instead="run it on another device"
-            )
         restricted = any(spec.rule.reproducibility is not None for spec in table.specs)
         mode = f" under reproducibility={key.reproducibility}" if restricted else ""
         operands = ", ".join(map(str, key.operands))
         return Refused(reason=f"no lowering for the operand types {operands}{mode}", instead=table.instead)
     best = max(matches, key=_rank)
     match best.lowering:
-        case Printed(names=names) as printed:
-            return Native(name=names[(dialect, key.operands)], result=printed.result(key.operands))
+        case Printed(names=names):
+            return Native(name=names[(dialect, key.operands)])
         case Body() | Built() | Aligned() | Refused():
             return best.lowering
 
@@ -1704,8 +1627,7 @@ def native_lowering(key: Key) -> Native | None:
     body calls for the native form its guard keeps below the bound. None where the target has no printed row."""
     for spec in key.table.specs:
         if isinstance(spec.lowering, Printed) and _matches(spec, key):
-            printed = spec.lowering
-            return Native(name=printed.names[(key.target.dialect, key.operands)], result=printed.result(key.operands))
+            return Native(name=spec.lowering.names[(key.target.dialect, key.operands)])
     return None
 
 

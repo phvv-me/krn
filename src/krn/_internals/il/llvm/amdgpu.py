@@ -14,6 +14,7 @@ AMDGPU_DATALAYOUT = (
 )
 PRIVATE_SPACE = 5
 KERNARG_SPACE = 4
+IDS = {"tid": "workitem", "ctaid": "workgroup"}
 HIDDEN = {"nctaid": (0, 32), "ntid": (12, 16)}
 SLEEP_SHIFT = 6
 
@@ -31,16 +32,7 @@ class AMDGPU(Dialect):
     native_half = True
     unrolled_operations = 1024
     kernel_header = "amdgpu_kernel"
-    foreign_symbols = ("llvm.nvvm.", "__nv_", "air.")
-    foreign_refusal = (
-        "it is another vendor's intrinsic, and the amdgpu printer has no AMD spelling for it",
-        "launch on that vendor's device, or use a form krn lowers on every target",
-    )
     native_symbols = ("llvm.", "__ocml_")
-    external_refusal = (
-        "it is an external function, and an AMD code object links AMD's device library (ocml) alone",
-        "use a generic LLVM intrinsic or a krn.math function",
-    )
     zero_sign_kept = frozenset({"expm1", "log1p"})
     zero_sign_kept_half = frozenset({"expm1"})
     syncscopes = MappingProxyType({"block": "workgroup", "device": "agent"})
@@ -54,7 +46,7 @@ class AMDGPU(Dialect):
         }
     )
 
-    def libm(self, name: str, bits: int) -> str:
+    def _libm(self, name: str, bits: int) -> str:
         """The function of ocml, or LLVM's own `ldexp`, which is one instruction."""
         return f"llvm.ldexp.f{bits}.i32" if name == "ldexp" else f"__ocml_{name}_f{bits}"
 
@@ -88,19 +80,10 @@ class AMDGPU(Dialect):
     def sreg(self, function: Function, register: str, axis: str) -> str:
         """The thread and block ids from `llvm.amdgcn`, and the block's threads and the grid's blocks from the hidden
         arguments HIP writes after the kernel's own."""
-        match register:
-            case "tid":
-                return function.call(f"llvm.amdgcn.workitem.id.{axis}", "i32", ())
-            case "ctaid":
-                return function.call(f"llvm.amdgcn.workgroup.id.{axis}", "i32", ())
-            case "ntid" | "nctaid":
-                offset, bits = HIDDEN[register]
-                return self._hidden(function, offset + AXES[axis] * bits // 8, bits)
-        raise self.refuse(
-            f"the {register} coordinate",
-            "AMD GPUs launch no thread-block clusters, so no register names a block's place in one",
-            "use the thread, block and grid coordinates",
-        )
+        if register in IDS:
+            return function.call(f"llvm.amdgcn.{IDS[register]}.id.{axis}", "i32", ())
+        offset, bits = HIDDEN[register]
+        return self._hidden(function, offset + AXES[axis] * bits // 8, bits)
 
     @staticmethod
     def _hidden(function: Function, offset: int, bits: int) -> str:

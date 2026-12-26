@@ -4,19 +4,16 @@ from dataclasses import replace
 from ....compiler.contract import Reproducibility
 from ....facts.targets import Target
 from ...dataclass import node
-from .. import ops, verify
+from .. import ops
 from ..builder import Rewriter
 from ..context import Context, Pass, Refusal
-from ..ops import Const, IndexKind, Op
+from ..ops import Const, Op
 from ..regions import Decision, Dispatches, Kernel, walk
-from ..types import Level, Stage
 from ..values import ConstValue, Value
 from .dispatch import split
-from .shared import convert
 from .table import TABLE, Direct, Site, Table
 
 MAX_ROUNDS = 8
-DIRECT = (ops.FragZero,)
 
 
 def constants(kernel: Kernel) -> dict[Value, ConstValue]:
@@ -65,44 +62,9 @@ class Legalizer(Rewriter):
         are new values of the type of their initial values."""
         renamed = op.map_operands(self.lookup)
         assert isinstance(renamed, ops.For)
-        if renamed.level.distributed:
-            self._spread(op, renamed)
-            return
         index, *carried = op.body.args
         body = self.rewrite_region(op.body, (index, *self.renewed(carried, renamed.inits)))
         self.builder.emit(replace(renamed, body=body, results=self.renewed(op.results, renamed.inits)))
-
-    def _spread(self, op: ops.For, renamed: ops.For) -> None:
-        """A loop distributed over the units of its level (the blocks of the grid, the threads of a block, the lanes of
-        a group) is the loop one unit runs: iteration `k` belongs to unit `k % units`, so the unit starts `unit * step`
-        past `start` and strides by `units * step`."""
-        b = self.builder
-        with b.at(op.span), b.noted(("row", f"distributed.{renamed.level}")):
-            unit, units = self._unit(renamed.level)
-            kind = renamed.start.type
-            step = b.mul(convert(b, units, kind), renamed.step)
-            start = b.add(renamed.start, b.mul(convert(b, unit, kind), renamed.step))
-        body = self.rewrite_region(op.body)
-        attrs = renamed.attrs
-        stride = self.site.consts.get(op.step)
-        if isinstance(stride, int) and stride != 0:
-            attrs = (*attrs, ("step_positive", stride > 0))
-        self.builder.emit(replace(renamed, level=Level.SERIAL, start=start, step=step, body=body, attrs=attrs))
-        self.applied_row(f"distributed.{renamed.level}", "a loop over the units of its level is the loop one unit runs")
-
-    def _unit(self, level: Level) -> tuple[Value, Value]:
-        """The index of the calling unit among its level's units, and how many there are."""
-        b = self.builder
-        match level:
-            case Level.BLOCK:
-                rank = b.index(IndexKind.THREAD_RANK)
-                return rank, b.const(self.site.threads, rank.type)
-            case Level.GROUP:
-                lane = b.index(IndexKind.LANE_ID)
-                return lane, b.const(self.site.target.warp_size, lane.type)
-            case _:
-                x, y, z = (b.index(IndexKind.GRID_DIM, axis) for axis in ops.Axis)
-                return b.index(IndexKind.BLOCK_RANK), b.mul(b.mul(x, y), z)
 
     def visit_While(self, op: ops.While) -> None:
         """The same for a `while`: both of its regions take the carried values as arguments."""
@@ -129,16 +91,11 @@ class Legalize(Pass):
 
     def run(self, kernel: Kernel, context: Context) -> Kernel | Dispatches:
         launches = split(kernel)
-        legal = tuple(self._launch(each, context, split_kernel=len(launches) > 1) for each in launches)
-        if len(legal) == 1:
-            return legal[0]
-        plan = Dispatches(kernel.name, legal)
-        verify.dispatches(plan, direct=DIRECT, target=context.target)
-        return plan
+        legal = tuple(self._launch(each, context) for each in launches)
+        return legal[0] if len(legal) == 1 else Dispatches(kernel.name, legal)
 
-    def _launch(self, kernel: Kernel, context: Context, *, split_kernel: bool) -> Kernel:
-        """One launch at the legal stage: the rounds of rows to a fixpoint, then the legal verifier (a phase of a split
-        kernel is checked with the plan, which also checks its workspaces)."""
+    def _launch(self, kernel: Kernel, context: Context) -> Kernel:
+        """One launch after the rounds of rows that rewrite it, to the last that changes nothing."""
         reproducibility = kernel.contract.reproducibility if kernel.contract else Reproducibility.NATIVE
         applied: dict[str, int] = {}
         notes: dict[str, str] = {}
@@ -162,16 +119,11 @@ class Legalize(Pass):
         if any(name.startswith("pinned.") for name in applied):
             known = {choice.value for choice in kernel.decisions}
             for op in walk(kernel.body):
-                instruction = getattr(op, "instruction", "")
+                instruction = str(dict(op.fields).get("instruction", "")) if isinstance(op, ops.VendorOp) else ""
                 if instruction and instruction not in known:
                     known.add(instruction)
-                    decisions += (
-                        Decision("legalize", op.mnemonic, "selected instruction", op.span, value=instruction),
-                    )
-        legal = replace(kernel, stage=Stage.LEGAL, decisions=(*kernel.decisions, *decisions))
-        if not split_kernel:
-            verify.legal(legal, direct=DIRECT, target=context.target)
-        return legal
+                    decisions += (Decision("legalize", op.head, "selected instruction", op.span, value=instruction),)
+        return replace(kernel, decisions=(*kernel.decisions, *decisions))
 
 
 def legalize(kernel: Kernel, context: Context) -> Kernel | Dispatches:

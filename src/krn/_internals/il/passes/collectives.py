@@ -14,7 +14,6 @@ from ..builder import Builder, Rewriter
 from ..context import Context, Pass, Refusal
 from ..ops import (
     AllocShared,
-    Ballot,
     BarrierScope,
     CollectiveScope,
     CombineOp,
@@ -44,10 +43,8 @@ __all__ = [
     "accumulator",
     "combine",
     "identity",
-    "scan_rows",
 ]
 
-BARRIER_LEVELS = frozenset({Level.BLOCK, Level.GROUP, Level.ELEMENTS})
 PINNED = (("order", "pinned"),)
 BITWISE = frozenset({CombineOp.AND, CombineOp.OR, CombineOp.XOR})
 ON_BOOLEANS = {CombineOp.AND: Arith.LAND, CombineOp.OR: Arith.LOR, CombineOp.XOR: Arith.NE}
@@ -85,10 +82,7 @@ def combine(b: Builder, op: CombineOp, previous: Value, value: Value) -> Value:
         case _ if dtype == U1 and op in ON_BOOLEANS:
             return b.binary(ON_BOOLEANS[op], previous, value)
         case _ if dtype.is_float and op in BITWISE:
-            raise Refusal(
-                f"{op} reduction",
-                f"{op} combines bits, and {dtype} is a float: convert the operand to an integer first",
-            )
+            raise Refusal(f"{op} reduction", f"it combines bits, and {dtype} is a float: convert it to an integer")
         case _:
             return b.binary(ARITHMETIC[op], previous, value)
 
@@ -158,18 +152,10 @@ class Machine:
             tree = threads
         else:
             raise Refusal(
-                what,
-                f"a lane tree over {threads} threads on {self.target.arch} needs a power of two below {width} threads "
-                f"or a multiple of {width}. Instead: launch a block of such a size",
-                span,
+                what, f"a block of {threads} threads: launch a power of two below {width} or a multiple of it", span
             )
         if self.group_width == 1 and self.order is not ReductionOrder.ROUTINE:
-            raise Refusal(
-                what,
-                f"{self.target.arch} has one-lane groups, so the {self.order} order of the kernel's contract has no "
-                "lane tree to fold in. Instead: ask for reproducibility=native, or launch on a target of 32-lane warps",
-                span,
-            )
+            raise Refusal(what, f"{self.target.arch} has one-lane groups, so it has no {self.order} order", span)
         return tree
 
     def segments(self, tree: int) -> int:
@@ -287,32 +273,16 @@ class _Lowering(Rewriter):
         with self.builder.at(op.span):
             self.bind(op.results[0], self._vote(op.kind, self.lookup(op.pred)))
 
-    def visit_Ballot(self, op: Ballot) -> None:
-        if op.scope is CollectiveScope.BLOCK:
-            raise Refusal(
-                "ballot (scope block)",
-                "a ballot is one bit a lane in one mask word, and a block holds more lanes than a word. "
-                "Instead: ballot inside a group, or count the predicate with a vote",
-                op.span,
-            )
-        self.copy(op)
-
     def _admit(self, what: str, op: Op) -> None:
         """Every thread of the block must reach the barriers an expansion places, so no loop of the threads' own counts
         and no condition or bound that differs between threads may surround it."""
-        if hit := next((level for level in self._levels if level in BARRIER_LEVELS), None):
-            raise Refusal(
-                what,
-                f"it sits in a loop of level {hit}, where the threads run a different number of times, so the barrier "
-                "of its expansion is not reached by all of them. Instead: hoist it out, or loop at serial level",
-                op.span,
-            )
+        if Level.ELEMENTS in self._levels:
+            raise Refusal(what, "it sits in a loop over a thread's elements: hoist it out of the loop", op.span)
         if bad := next((v for guard in self._guards for v in guard if v in self._divergent), None):
             raise Refusal(
                 what,
-                f"it sits under a condition or loop bound ({bad}) that may differ between the threads of the block, "
-                "so the barriers of its expansion are not reached by all of them. Instead: branch on a value every "
-                "thread computes alike",
+                f"it sits under a condition or loop bound ({bad}) that may differ between the threads of the block: "
+                "branch on a value every thread computes alike",
                 op.span,
             )
 
@@ -453,11 +423,10 @@ class _Lowering(Rewriter):
 
 @node
 class _Row:
-    """One row a lane works on: where the row starts in the buffer, the lane's place in it, and the direction."""
+    """One row a lane works on: where the row starts in the buffer, and the lane's place in it."""
 
     base: Value
     lane: Value
-    reverse: bool
 
 
 class RowScan:
@@ -485,7 +454,8 @@ class RowScan:
         run = ceildiv(cols, self.virtual or self.lanes)
         self.per_lane = run | 1 if self.lanes > 1 and machine.target.shared_banks else run
 
-    def run(self, *, exclusive: bool = False, reverse: bool = False, neutral: Value | None = None) -> None:
+    def run(self, *, exclusive: bool = False, neutral: Value | None = None) -> None:
+        """Scan the rows. The caller places the barriers that publish the staged operand and the result."""
         b = self.b
         seed = neutral if neutral is not None else identity(b, self.op, self.dtype)
         lane = b.index(IndexKind.LANE_ID if self.by_group else IndexKind.THREAD_RANK, name="lane")
@@ -494,19 +464,19 @@ class RowScan:
         with b.for_(Level.SERIAL, first, b.const(self.rows, INDEX), step, name="row") as rows:
             base = b.mul(rows.index, b.const(self.cols, INDEX))
             if self.virtual:
-                self._virtually(base, seed, exclusive, reverse)
+                self._virtually(base, seed, exclusive)
             else:
-                row = _Row(base, lane, reverse)
+                row = _Row(base, lane)
                 total = self._local(row, seed)
                 self._apply(row, self._carry(total, seed), seed, exclusive)
 
-    def _virtually(self, base: Value, seed: Value, exclusive: bool, reverse: bool) -> None:
+    def _virtually(self, base: Value, seed: Value, exclusive: bool) -> None:
         """One thread's row as `virtual` lanes: each scans its run, the totals scan as a group's lanes would, and each
         run takes the carry of the totals before it."""
         b, lanes = self.b, self.virtual
         totals = b.alloc_local(self.dtype, lanes)
         with b.for_(Level.SERIAL, b.const(0, INDEX), b.const(lanes, INDEX), name="virtual") as each:
-            b.store(totals, each.index, self._local(_Row(base, each.index, reverse), seed))
+            b.store(totals, each.index, self._local(_Row(base, each.index), seed))
         offset = 1
         while offset < lanes:
             with b.for_(Level.SERIAL, b.const(0, INDEX), b.const(lanes - offset, INDEX), name="step") as step:
@@ -518,15 +488,14 @@ class RowScan:
             first = b.eq(each.index, b.const(0, INDEX))
             before = b.select(first, b.const(0, INDEX), b.sub(each.index, b.const(1, INDEX)))
             carry = b.select(first, seed, b.load(totals, before))
-            self._apply(_Row(base, each.index, reverse), carry, seed, exclusive)
+            self._apply(_Row(base, each.index), carry, seed, exclusive)
 
     def _where(self, row: _Row, k: Value) -> tuple[Value, Value]:
         """The element `k` of this lane's run: whether it lies inside the row, and where it is in the buffer."""
         b = self.b
         at = b.add(b.mul(row.lane, b.const(self.per_lane, INDEX)), k)
         inside = b.lt(at, b.const(self.cols, INDEX))
-        along = b.sub(b.const(self.cols - 1, INDEX), at) if row.reverse else at
-        return inside, b.add(row.base, along)
+        return inside, b.add(row.base, at)
 
     def _local(self, row: _Row, seed: Value) -> Value:
         """Each lane scans its run in place, and its last value is the lane's total."""
@@ -563,20 +532,3 @@ class RowScan:
                 with branch.orelse():
                     branch.yield_(loop.carried[0])
             loop.yield_(branch.results[0])
-
-
-def scan_rows(
-    builder: Builder,
-    machine: Machine,
-    op: CombineOp,
-    buffer: Value,
-    rows: int,
-    cols: int,
-    *,
-    exclusive: bool = False,
-    reverse: bool = False,
-    neutral: Value | None = None,
-) -> None:
-    """Scans `rows` rows of `cols` elements of the shared `buffer` in place (see `RowScan`). The caller places the
-    barriers that publish the staged operand and the result."""
-    RowScan(builder, machine, op, buffer, rows, cols).run(exclusive=exclusive, reverse=reverse, neutral=neutral)

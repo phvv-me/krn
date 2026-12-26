@@ -1,7 +1,7 @@
 import itertools
 import math
 import operator
-from collections.abc import Callable, Generator, Sequence, Set
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from enum import StrEnum, auto
@@ -16,11 +16,9 @@ from ....compiler.narrow import FORMATS, NAMES
 from ....constants import TILE_SIDE
 from ....errors import TargetError
 from ....facts.targets import Dtype as Token
-from ....facts.targets import Feature, MatrixUnit, ScaledMatrix, Target, all_targets
+from ....facts.targets import Feature, MatrixUnit, ScaledMatrix, Target
 from ...constants import (
     PACKED_E2M1,
-    PLAIN_DEPTH,
-    PLAIN_TEXT,
     TCGEN05_COLUMN_STEP,
     TCGEN05_COLUMNS,
     TCGEN05_ROWS,
@@ -29,7 +27,6 @@ from ...constants import (
 from ...dataclass import node, value
 from ..builder import Builder, Rewriter
 from ..context import Context, Pass, Refusal
-from ..llvm.tcgen05 import instruction as plain_instruction
 from ..llvm.tcgen05 import scaled_instruction
 from ..ops import (
     AllocLocal,
@@ -67,7 +64,6 @@ from .chunks import pure
 REGISTERS = 64
 UNIT_TYPES = (F16, BF16, F32)
 NARROW_FLOATS = (fp(4, 3), fp(5, 2), fp(3, 2), fp(2, 3), F4E2M1)
-TENSOR_PLAIN = (F16, BF16)
 TOKENS = {Token(str(dtype)): dtype for dtype in (*UNIT_TYPES, *NARROW_FLOATS)}
 TILE_TOKENS = {Token(str(dtype)): dtype for dtype in (F16, BF16, F32, sint(8), I32)}
 TENSOR_STEP_BYTES = 32
@@ -138,7 +134,6 @@ class MatrixFacts:
     column_pairs: bool
     converting_store: bool
     fragment_converts: bool
-    tensor: frozenset[Dtype] = frozenset()
     tiles: frozenset[tuple[Dtype, ...]] = frozenset()
     unit_strides: frozenset[Value] = frozenset()
 
@@ -169,7 +164,6 @@ class MatrixFacts:
             column_pairs=target.bytes_ldmatrix,
             converting_store=target.vendor in ("nv", "apple"),
             fragment_converts=target.vendor == "nv",
-            tensor=frozenset(TENSOR_PLAIN if target.has(Feature.TENSOR_MEMORY) else ()),
             tiles=frozenset(tuple(TILE_TOKENS[token] for token in types) for types in target.tensor_ops),
         )
 
@@ -272,13 +266,12 @@ class Grid:
         return self.tile_rows * self.tile_cols
 
 
-def route_of(product: Product, facts: MatrixFacts, *, placed: bool = False) -> Route:
+def route_of(product: Product, facts: MatrixFacts) -> Route:
     """The route of a product: the matrix unit, tensor memory or the fma fold, with the reason.
 
     The matrix unit takes whole blocks of operands of its types that fold into float32 accumulators, whose blocks
     tile the groups of the block evenly, under the routine reduction order. A block-scaled product a `tcgen05.mma`
-    multiplies takes the tensor memory route, and so does a product of float16 or bfloat16 whose accumulator is
-    `placed` there."""
+    multiplies takes the tensor memory route."""
     fold = RouteKind.FMA
     if facts.unit is MatrixUnit.NONE or not facts.dtypes:
         return Route(fold, "this target has no matrix unit product for this dot, so the fma fold computes it")
@@ -286,8 +279,8 @@ def route_of(product: Product, facts: MatrixFacts, *, placed: bool = False) -> R
     p = product
     if facts.order is not ReductionOrder.ROUTINE:
         return Route(fold, f"the reduction order is {facts.order}, and the unit sums in its own order")
-    if (route := _tensor_route(p, facts, placed=placed)) is not None:
-        return route
+    if (form := facts.scaled_form(p)) is not None and form.tensor_memory:
+        return _tensor_fit(p, facts, form.depth)
     if (uk := facts.depth_of(p)) is None:
         takes = " or ".join(sorted({str(a) for a, b, _ in facts.depths if a == b}))
         return Route(fold, f"the operands are {p.lhs} and {p.rhs}, and this target's unit takes {takes}")
@@ -324,22 +317,6 @@ def _tensor_columns(n: int) -> int:
 
     The spare ones lie over zero rows of the right operand's tile."""
     return -(-n // TCGEN05_COLUMN_STEP) * TCGEN05_COLUMN_STEP
-
-
-def _tensor_route(p: Product, facts: MatrixFacts, *, placed: bool) -> Route | None:
-    """The route of a product whose accumulator belongs in tensor memory, None for any other product.
-
-    That is a block-scaled product a `tcgen05.mma` multiplies, or one whose accumulator the kernel `placed` there,
-    which is float16 or bfloat16 by its own type or folds, with the reason."""
-    if (form := facts.scaled_form(p)) is not None and form.tensor_memory:
-        return _tensor_fit(p, facts, form.depth)
-    if not placed:
-        return None
-    if p.scale is None and p.lhs == p.rhs and p.lhs in facts.tensor:
-        return _tensor_fit(p, facts, PLAIN_DEPTH)
-    takes = " or ".join(sorted(map(str, facts.tensor)))
-    why = f"the operands are {p.lhs} and {p.rhs}, and `tcgen05.mma` takes tiles of {takes} or block-scaled codes"
-    return Route(RouteKind.FMA, why)
 
 
 def _tensor_fit(p: Product, facts: MatrixFacts, depth: int) -> Route:
@@ -447,35 +424,16 @@ class _Ring:
     in the tile's stored type. Each step queues the asynchronous copies of the step `stages - 1` ahead into the slot
     the step before it read, multiplies from its own slot while they travel, then waits for the next step's copies
     and synchronizes the block once. `made` is what a step ahead computes from its counter (scalar arithmetic and the
-    loads); `late` is what happens to the loaded tiles before the product (conversions). `direct` names, for each
-    operand, the load whose slot the product reads as it is, or None for an operand that is converted first: a step
-    converts that one from its slot into the product's ordinary operand stage.
-
-    A target with no asynchronous copy takes a `registers` ring of two stages, one for each operand of the product in
-    the type the product computes in: a step loads the next step's tiles into registers, multiplies from its own
-    slot while they travel, then converts and stores them into the other slot, and synchronizes the block once."""
+    loads), and `direct` names the load whose slot each operand is read from."""
 
     loop: For
     stages: int
     step: int
-    product: Product
-    operands: tuple[Value, Value]
     made: tuple[Op, ...]
-    late: tuple[Op, ...]
     loads: tuple[TileLoad, ...]
     slots: tuple[_Stage, ...]
     counts: tuple[int, ...]
-    direct: tuple[int | None, int | None]
-    registers: bool = False
-
-
-@node
-class _Ahead:
-    """What a `registers` ring's step holds in registers while its product runs: the next step's two operand tiles,
-    and the slot of the step that reads them."""
-
-    tiles: tuple[Value, Value]
-    slot: Value
+    direct: tuple[int, int]
 
 
 @node
@@ -538,14 +496,13 @@ class _Tile:
 class _Multiplies:
     """What the `tcgen05.mma` multiplies of one product read.
 
-    They are the shared tiles of both operands, the instruction's descriptor, and for a block-scaled product the
-    columns of tensor memory where the scales of each multiply's rows start, the left operand's then the right's,
-    with the scales a row has."""
+    They are the shared tiles of both operands, the instruction's descriptor, the columns of tensor memory where the
+    scales of each multiply's rows start, the left operand's then the right's, and the scales a row has."""
 
     tiles: tuple[_Tile, _Tile]
     idesc: int
-    scales: tuple[tuple[int, int], ...] = ()
-    count: int = 0
+    scales: tuple[tuple[int, int], ...]
+    count: int
 
 
 @node
@@ -624,7 +581,6 @@ class _Lowering(Rewriter):
         self._scale_column: dict[int, int] = {}
         self._from_zero: set[int] = set()
         self._in_place: set[tuple[Value, Value]] = set()
-        self._placed_dots: set[Value] = set()
         self._counted: set[Value] = set()
         self._pending: dict[int, _Held] = {}
         self._rings: dict[int, _Ring] = {}
@@ -658,7 +614,6 @@ class _Lowering(Rewriter):
                 self._counted.add(loop.body.args[0])
         self._from_zero = {id(op) for op in walk(kernel.body) if isinstance(op, Dot) and op.acc in self._zeros}
         self._find_in_place(kernel.body)
-        self._place(kernel.body)
         for loop in (op for op in walk(kernel.body) if isinstance(op, For)):
             for j, dots in self._chains(loop, routes=False).items():
                 self._from_zero.update(id(dot) for dot in dots)
@@ -667,12 +622,10 @@ class _Lowering(Rewriter):
                         leaving.update(id(dot) for dot in dots)
         lowered = super().run(kernel)
         if not self.decisions:
-            self._refuse_placed(kernel.body)
             return kernel
         lowered = replace(lowered, body=self._in_tensor_memory(lowered.body))
         body = Region(lowered.body.args, (*self._fact_ops, *self.hoisted, *lowered.body.ops))
         body = without_unread(body, set(), may_go=_is_replaced)
-        self._refuse_placed(body)
         return replace(lowered, body=body, decisions=(*lowered.decisions, *self.decisions))
 
     def _fact(self, name: str) -> Value:
@@ -770,20 +723,11 @@ class _Lowering(Rewriter):
         product = Product(m=m, n=n, k=k, lhs=lhs.dtype, rhs=rhs.dtype, acc=acc.dtype)
         if scales is not None:
             product = replace(product, runs=scales.shape[1], scale=scales.dtype)
-        placed = op.results[0] in self._placed_dots
-        route = route_of(product, self.facts, placed=placed)
+        route = route_of(product, self.facts)
         if scaling is not None:
             self._admit_scaled(op, product, route)
         elif (tiles := self._tiles_route(op, product)) is not None:
             route = tiles
-        if placed and route.kind is not RouteKind.TENSOR_MEMORY:
-            raise TargetError(
-                "a product into tensor memory",
-                self.facts.arch,
-                f"its accumulator is placed in tensor memory, which holds what `tcgen05.mma` computes, and {route.why}",
-                "omit space, and the accumulator stays where the matrix unit keeps this product's",
-                span=op.span,
-            )
         settled = route.kind.arithmetic == "mma" or scaling is not None
         through = None if settled else self._unit_type(product)
         if through is not None:
@@ -826,12 +770,10 @@ class _Lowering(Rewriter):
         text, depth = self.facts.instruction(product.lhs, product.rhs), self.facts.depth_of(product)
         if form is not None:
             text = form.text
-        elif route.kind is RouteKind.TENSOR_MEMORY:
-            text, depth = PLAIN_TEXT, PLAIN_DEPTH
         elif route.kind is RouteKind.TILES:
             text, depth = TILE_TEXT, k
         if route.shape is not None:
-            tensor = placed or (form is not None and form.tensor_memory)
+            tensor = form is not None and form.tensor_memory
             tile = route.kind is RouteKind.TILES
             unit_block = self.facts.block(route.kind if tile else RouteKind.MMA)
             block = (TCGEN05_ROWS, TCGEN05_COLUMNS) if tensor else unit_block[:2]
@@ -1032,7 +974,7 @@ class _Lowering(Rewriter):
                 "a block-scaled product",
                 arch,
                 f"the matrix unit of {arch} has no block-scaled instruction for {product.lhs} by {product.rhs}",
-                f"{self._scaled_elsewhere(product)}dequantize the operands and multiply plain tiles",
+                "dequantize the operands and multiply plain tiles",
                 span=op.span,
             )
         if (form := self.facts.scaled_form(product)) is None:
@@ -1046,40 +988,13 @@ class _Lowering(Rewriter):
                 span=op.span,
             )
         if route.kind not in (RouteKind.MMA, RouteKind.TENSOR_MEMORY):
-            whole = (
-                f"a tile of at most {TCGEN05_ROWS} rows by {TCGEN05_COLUMNS} columns in a block of {TCGEN05_ROWS} "
-                f"threads or more, {form.depth} of k a multiply,"
-                if form.tensor_memory
-                else f"whole blocks of the unit (16 by 8, and {form.depth} of k)"
-            )
             raise TargetError(
                 "a block-scaled product",
                 arch,
                 f"it takes no matrix unit here: {route.why}",
-                f"use {whole} and the routine reduction order",
+                f"use a tile the unit takes whole, {form.depth} of k a multiply, and the routine reduction order",
                 span=op.span,
             )
-
-    @staticmethod
-    def _scaled_elsewhere(product: Product) -> str:
-        """Where else a block-scaled product runs, as the opening of what to do instead: the instructions that take
-        its scales and the cards that have each, or, where no unit takes them, the scales the units that multiply its
-        pair of types take. Empty where no unit scales the pair."""
-        pair = Token(str(product.lhs)), Token(str(product.rhs))
-        cards: dict[ScaledMatrix, list[str]] = {}
-        for card in all_targets():
-            for form in card.matrix_scalings(*pair):
-                cards.setdefault(form, []).append(card.arch)
-        if not cards:
-            return ""
-        assert product.scale is not None, "a block-scaled product has scales"
-        wanted = (FORMATS.get(product.scale), product.k // product.runs)
-        if taking := [form for form in cards if (form.scale, form.run) == wanted]:
-            named = " or ".join(f"`{form.text}` ({', '.join(cards[form])})" for form in taking)
-            return f"run it on a card with {named}, or "
-        takes = " or ".join(sorted({f"one {NAMES[form.scale]} for each {form.run} of k" for form in cards}))
-        archs = ", ".join(sorted({arch for found in cards.values() for arch in found}))
-        return f"give {takes} on a card whose unit scales the pair ({archs}), or "
 
     def _stage_scaled(self, product: Product, parts: _Scaling) -> tuple[_Source, ...]:
         """Stores the codes of both operands, the weights as the (n, k) tile they are, and their scales in stages
@@ -1145,63 +1060,6 @@ class _Lowering(Rewriter):
                 )
             )
         return loop.results
-
-    def _place(self, body: Region) -> None:
-        """Marks the products whose accumulator is a tile placed in tensor memory.
-
-        They are the run of products that starts at the tile's zeros, written in a row or as the chain one loop
-        carries. The sums leave tensor memory where that run ends, so a product that adds to the tile anywhere else
-        is refused by name, never computed in another place."""
-        live = {result for op in walk(body) if _placed(op) for result in op.results}
-        left: set[Value] = set()
-        for op in walk(body):
-            if isinstance(op, For):
-                self._place_carried(op, live, left)
-            elif isinstance(op, Dot) and op.acc in live:
-                self._placed_dots.add(op.results[0])
-                live.add(op.results[0])
-            elif isinstance(op, Dot) and op.acc in left:
-                raise self._outside_the_run(op)
-
-    def _place_carried(self, op: For, live: Set[Value], left: set[Value]) -> None:
-        """Marks the chains the loop `op` carries from a placed tile's zeros, and adds to what has `left`.
-
-        A chain's sums leave tensor memory with the loop's result. A `live` tile the loop carries without such a
-        chain, or one that has left already, is out of tensor memory inside the loop too."""
-        chains = self._chains(op, routes=False)
-        for j, init in enumerate(op.inits):
-            if init in live and j in chains:
-                self._placed_dots.update(dot.results[0] for dot in chains[j])
-                left.add(op.results[j])
-            elif init in live or init in left:
-                left.add(op.body.args[1 + j])
-
-    def _outside_the_run(self, op: Dot) -> TargetError:
-        """The refusal of a product that adds to a placed tile after its run of products has ended."""
-        return TargetError(
-            "a product into tensor memory",
-            self.facts.arch,
-            "this product adds to a tile placed in tensor memory outside the one run of products that starts at its "
-            "zeros, and tensor memory keeps the sums of that run alone: products written in a row, or the one loop "
-            "that carries them from the zeros",
-            "put every product of the tile in that one loop, or omit space",
-            span=op.span,
-        )
-
-    def _refuse_placed(self, body: Region) -> None:
-        """Refuses by name a tile placed in tensor memory that `body` still reads.
-
-        It is one that no product took for its accumulator, and tensor memory holds nothing else."""
-        for op in walk(body):
-            if _placed(op):
-                raise TargetError(
-                    "a tile in tensor memory",
-                    self.facts.arch,
-                    "this tile is read or written as a plain tile, and tensor memory holds only the accumulator of "
-                    "matrix products, which a store or a tile read takes out whole",
-                    "accumulate products into it from its zeros with `acc += a @ b`, or omit space",
-                    span=op.span,
-                )
 
     def _tensor_memory(self, op: Op) -> _TensorMemory:
         """The block's tensor memory, named by the first accumulator `op` puts there.
@@ -1283,9 +1141,7 @@ class _Lowering(Rewriter):
         The tile holds `rows` in whole core matrices, each row with the 32 bytes of k of each of the product's
         multiplies."""
         held = -(-rows // CORE_ROWS) * CORE_ROWS
-        dtype = product.lhs if product.scale is None else U8
-        steps = product.k // self._tensor_depth(product)
-        return f"{role} tensor tile", dtype, held * (TENSOR_STEP_BYTES // dtype.storage_bytes) * steps
+        return f"{role} tensor tile", U8, held * TENSOR_STEP_BYTES * (product.k // self._tensor_depth(product))
 
     def _tensor_tile(self, role: str, rows: int, held: int, product: Product) -> _Tile:
         """The shared tile of `held` rows `tcgen05.mma` reads the operand `role` of a product from.
@@ -1303,25 +1159,25 @@ class _Lowering(Rewriter):
         )
 
     def _tensor_depth(self, product: Product) -> int:
-        """The k one `tcgen05.mma` of a product covers: its block-scaled instruction's, or that of `kind::f16`."""
-        return PLAIN_DEPTH if (form := self.facts.scaled_form(product)) is None else form.depth
+        """The k one `tcgen05.mma` of a product covers."""
+        form = self.facts.scaled_form(product)
+        assert form is not None, "a product in tensor memory is block-scaled"
+        return form.depth
 
     def _tensor_products(
         self, op: Dot, product: Product, operands: tuple[Value, Value], held: _Held
     ) -> tuple[Value, ...]:
         """One product into an accumulator in tensor memory, as the count of the products it has taken.
 
-        The operands are staged as any product's, and every thread lays them in the shared tiles `tcgen05.mma` reads:
-        the codes of a block-scaled product, whose scales the groups of lanes write into tensor memory
-        (`_tensor_scaled`), or the float16 or bfloat16 elements of a plain one (`_tensor_plain`). Behind the fences
-        and a block barrier, thread 0 issues the multiplies (`_issue`) and commits them to the accumulator's barrier,
+        The operands are staged as any product's, every thread lays the codes in the shared tiles `tcgen05.mma` reads,
+        and the groups of lanes write the scales into tensor memory (`_tensor_scaled`). Behind the fences and a block
+        barrier, thread 0 issues the multiplies (`_issue`) and commits them to the accumulator's barrier,
         whose phase every thread then waits for. That phase is the parity of the commits the barrier has taken since
         the kernel began, which each thread counts for itself."""
         b, tensor = self.builder, self._tensor_memory(op)
         (count,) = held.frags
         taddr = b.load(tensor.slot, self._c(0))
-        scaled = id(op) in self._scaled
-        multiplies = self._tensor_scaled(op, product, taddr) if scaled else self._tensor_plain(product, operands)
+        multiplies = self._tensor_scaled(op, product, taddr)
         self._fence_tiles()
         bar, done = self._count_commit(held)
         with self._when(b.eq(b.index(IndexKind.THREAD_RANK), self._c(0))):
@@ -1359,7 +1215,7 @@ class _Lowering(Rewriter):
     def _issue(self, multiplies: _Multiplies, taddr: Value, held: _Held) -> None:
         """Thread 0's multiplies of one product into its accumulator, one for each step of k its tiles hold.
 
-        A multiply names its tiles by descriptor and, block-scaled, the columns of its rows' scales. The first one
+        A multiply names its tiles by descriptor, and the columns of its rows' scales. The first one
         an accumulator takes since its zeros overwrites it, so nothing zeroes tensor memory."""
         b = self.builder
         (count,) = held.frags
@@ -1368,9 +1224,6 @@ class _Lowering(Rewriter):
         for step in range(multiplies.tiles[0].steps):
             tiles = [self._descriptor(tile, step) for tile in multiplies.tiles]
             accumulate = b.lt(self._c(0), count) if step == 0 else b.const(True, BOOL)
-            if not multiplies.scales:
-                b.emit(Intrinsic("nv.tcgen05_mma", (accumulator, *tiles, idesc, accumulate)))
-                continue
             scales = [b.add(taddr, b.const(column, U32)) for column in multiplies.scales[step]]
             arguments = (accumulator, *tiles, idesc, *scales, accumulate, self._c(multiplies.count))
             b.emit(Intrinsic("nv.tcgen05_mma_scaled", arguments))
@@ -1419,18 +1272,6 @@ class _Lowering(Rewriter):
         left, right = (PACKED_E2M1 if form.code_bits < 8 else str(dtype) for dtype in (product.lhs, product.rhs))
         return scaled_instruction(TCGEN05_ROWS, _tensor_columns(product.n), left, right, str(product.scale))
 
-    def _tensor_plain(self, product: Product, operands: tuple[Value, Value]) -> _Multiplies:
-        """The tiles of a float16 or bfloat16 product, ready for its multiplies.
-
-        Both operands are staged as any product's and laid in the tiles `kind::f16` reads (`_lay_plain`), the right
-        one's rows being its columns."""
-        staged_left, staged_right = self._stage(product, *operands)
-        left, right = self._tensor_tiles(product)
-        self._lay_plain(left, staged_left, across=False)
-        self._lay_plain(right, staged_right, across=True)
-        idesc = plain_instruction(TCGEN05_ROWS, _tensor_columns(product.n), str(product.lhs))
-        return _Multiplies((left, right), idesc)
-
     def _core_place(self, place: Value, held: int, each: int) -> tuple[Value, Value, Value]:
         """Where element `place` of a `tcgen05.mma` tile of `held` rows lies.
 
@@ -1456,22 +1297,6 @@ class _Lowering(Rewriter):
             place = b.add(thread, b.mul(loop.index, self._c(threads)))
             with self._when(b.lt(place, self._c(tile.total)) if tile.total % threads else None):
                 yield place
-
-    def _lay_plain(self, tile: _Tile, stage: _Stage, *, across: bool) -> None:
-        """Lays a staged operand of float16 or bfloat16 in the shared tile `kind::f16` reads.
-
-        A row of a core matrix holds 8 elements (`_core_place`), k ascending, and the rows past the operand's are
-        zero. `across` reads the stage of a right operand, whose rows are k and whose columns are the tile's rows."""
-        b = self.builder
-        dtype = element(tile.ptr.type)
-        each = CORE_BYTES // dtype.storage_bytes
-        with self._places(tile, "element") as place:
-            row, matrix, offset = self._core_place(place, tile.held, each)
-            inside = b.lt(row, self._c(tile.rows))
-            row, k = b.select(inside, row, self._c(0)), b.add(b.mul(matrix, self._c(each)), offset)
-            major, minor = (k, row) if across else (row, k)
-            value = b.load(stage.ptr, b.add(b.mul(major, self._c(stage.stride)), minor))
-            b.store(tile.ptr, place, b.select(inside, value, b.const(0.0, dtype)))
 
     def _lay(self, tile: _Tile, source: _Source, form: ScaledMatrix) -> None:
         """Lays the codes of a staged operand in the shared tile `tcgen05.mma` reads.
@@ -1574,9 +1399,8 @@ class _Lowering(Rewriter):
 
     def _ring(self, op: For, dots: Sequence[Dot]) -> _Ring | None:
         """The ring a staged loop of the products `dots` asks for, or None, with the reason recorded, where the loop
-        takes none: more than one product, operands that are not made of whole tiles of device memory placed by plain
-        arithmetic of the counter, or stages that do not fit the block's shared memory. A target with no asynchronous
-        copy takes the ring of registers."""
+        takes none: more than one product, operands that are not whole tiles of device memory placed by plain arithmetic
+        of the counter, stages that do not fit the block's shared memory, or a target with no asynchronous copy."""
         attrs = dict(op.attrs)
         asked, step = int(attrs.get("stages", 0)), self._constants.get(op.step)
         if asked < 2:
@@ -1589,57 +1413,36 @@ class _Lowering(Rewriter):
             return self._unringed(op, "the unit multiplies whole tiles, so a step stages only what no tensor holds")
         if any(id(dot) in self._scaled for dot in dots):
             return self._unringed(op, "a block-scaled product stages its codes and its scales as each step comes")
-        if any(dot.results[0] in self._placed_dots for dot in dots):
-            return self._unringed(op, "a product into tensor memory lays its tiles as each step comes")
         if len(dots) != 1 or not isinstance(step, int):
             return self._unringed(op, "a ring serves a loop of one product and a constant step")
-        if (parts := self._operands(op, dots[0])) is None:
-            return self._unringed(
-                op, "an operand is not made of whole two-axis tiles of device memory, placed by the counter"
-            )
-        made, late = parts
-        loads = tuple(inner for inner in made if isinstance(inner, TileLoad))
         if not self.facts.async_copy:
-            return self._register_ring(op, dots[0], step, made, late, loads)
+            return self._unringed(op, "this target has no asynchronous copy")
+        if (made := self._operands(op, dots[0])) is None:
+            return self._unringed(op, "an operand is not a whole two-axis tile of device memory, placed by the counter")
+        loads = tuple(inner for inner in made if isinstance(inner, TileLoad))
         tiles = [_matrix(load.results[0], dots[0]) for load in loads]
         stored = [tile.dtype for tile in tiles]
         layouts = [stage_layout(tile.shape[0], tile.shape[1], tile.dtype) for tile in tiles]
         sizes = [count * dtype.storage_bytes for (_, count), dtype in zip(layouts, stored, strict=True)]
         product, operands = self._plan(dots[0])[0], (dots[0].lhs, dots[0].rhs)
         results = [load.results[0] for load in loads]
-        left, right = (
-            results.index(operand) if operand in results and stored[results.index(operand)] == computed else None
-            for operand, computed in zip(operands, (product.lhs, product.rhs), strict=True)
-        )
-        if (left is None or right is None) and dict(op.attrs).get("fit", False):
-            return self._unringed(
-                op,
-                "an operand converts on the way, and a ring of its stored tiles with a conversion a step measured "
-                "slower than staging each step; a written stage count takes the ring",
-            )
-        replaced = sum(sizes[index] for index in {left, right} if index is not None)
-        stages = self._stages_that_fit(op, asked, sum(sizes), replaced)
+        left, right = (results.index(operand) for operand in operands)
+        if (stored[left], stored[right]) != (product.lhs, product.rhs):
+            return self._unringed(op, "an operand converts on the way, and staging each step measured faster")
+        stages = self._stages_that_fit(op, asked, sum(sizes))
         if stages < 2:
             return self._unringed(
                 op, f"two stages of the operands do not fit the block's {self.facts.shared_bytes} shared bytes"
             )
-        self._spent += stages * sum(sizes) - replaced
+        self._spent += (stages - 1) * sum(sizes)
         why = f"asynchronous copies fill the operand stages {stages - 1} steps ahead of the product, one barrier a step"
-        if left is None or right is None:
-            why = (
-                f"asynchronous copies fill stages of the stored tiles {stages - 1} steps ahead, and each step converts "
-                "its own from shared memory"
-            )
         self.decisions.append(Decision("matrix", "stages of the k loop", why, op.span, value=str(stages)))
         return _Ring(
             loop=op,
             stages=stages,
             step=step,
-            product=product,
-            operands=operands,
             direct=(left, right),
             made=made,
-            late=late,
             loads=loads,
             slots=tuple(
                 _Stage(self._shared(None, dtype, stages * count), stride)
@@ -1648,77 +1451,28 @@ class _Lowering(Rewriter):
             counts=tuple(count for _, count in layouts),
         )
 
-    def _register_ring(
-        self, op: For, dot: Dot, step: int, made: tuple[Op, ...], late: tuple[Op, ...], loads: tuple[TileLoad, ...]
-    ) -> _Ring | None:
-        """The ring of a target with no asynchronous copy: two slots for each operand of the product, in the type it
-        computes in, standing for the one stage each operand has without a ring, so the loop needs one more stage of
-        each than the plain loop does."""
-        product = self._plan(dot)[0]
-        layouts = [stage_layout(product.m, product.k, product.lhs), stage_layout(product.k, product.n, product.rhs)]
-        sizes = [
-            count * dtype.storage_bytes for (_, count), dtype in zip(layouts, (product.lhs, product.rhs), strict=True)
-        ]
-        scratch = self.facts.groups * self.facts.shape[0] * self.facts.shape[1] * F32.storage_bytes
-        if self._spent + sum(sizes) + scratch > self.facts.shared_bytes:
-            if not dict(op.attrs).get("fit", False):
-                raise TargetError(
-                    f"pipelined(..., stages={int(dict(op.attrs).get('stages', 0))})",
-                    self.facts.arch,
-                    f"two stages of the product's operands need {self._spent + sum(sizes) + scratch} block-shared "
-                    f"bytes, and the block has {self.facts.shared_bytes}",
-                    "leave stages out, or use smaller tiles",
-                    span=op.span,
-                )
-            return self._unringed(
-                op, f"two stages of the operands do not fit the block's {self.facts.shared_bytes} shared bytes"
-            )
-        self._spent += sum(sizes)
-        why = (
-            "plain loads fill registers with the next step's operands while the product reads this step's stage, "
-            "and one barrier a step orders their stores into the other stage"
-        )
-        self.decisions.append(Decision("matrix", "stages of the k loop", why, op.span, value="2"))
-        return _Ring(
-            loop=op,
-            stages=2,
-            step=step,
-            product=product,
-            operands=(dot.lhs, dot.rhs),
-            direct=(0, 1),
-            made=made,
-            late=late,
-            loads=loads,
-            slots=tuple(
-                _Stage(self._shared(None, dtype, 2 * count), stride)
-                for (stride, count), dtype in zip(layouts, (product.lhs, product.rhs), strict=True)
-            ),
-            counts=tuple(count for _, count in layouts),
-            registers=True,
-        )
-
-    def _stages_that_fit(self, op: For, asked: int, one: int, replaced: int) -> int:
-        """The most stages up to `asked` whose slots fit the block's shared memory, at `one` bytes a stage less the
-        `replaced` bytes of the operand stages the slots stand in for. A count the kernel wrote that does not fit is
-        refused by name; a `fit` count (AUTO's) is lowered."""
+    def _stages_that_fit(self, op: For, asked: int, one: int) -> int:
+        """The most stages up to `asked` whose slots fit the block's shared memory, at `one` bytes a stage, where the
+        first stands in for the operand stages. A count the kernel wrote that does not fit is refused by name; a `fit`
+        count (AUTO's) is lowered."""
         stages = asked
-        while stages >= 2 and self._spent + stages * one - replaced > self.facts.shared_bytes:
+        while stages >= 2 and self._spent + (stages - 1) * one > self.facts.shared_bytes:
             stages -= 1
         if stages < asked and not dict(op.attrs).get("fit", False):
             raise TargetError(
                 f"pipelined(..., stages={asked})",
                 self.facts.arch,
-                f"{asked} stages of the product's operands need {self._spent + asked * one - replaced} block-shared "
+                f"{asked} stages of the product's operands need {self._spent + (asked - 1) * one} block-shared "
                 f"bytes, and the block has {self.facts.shared_bytes}",
                 "leave stages out, and the compiler takes the most stages that fit, or use smaller tiles",
                 span=op.span,
             )
         return stages
 
-    def _operands(self, op: For, dot: Dot) -> tuple[tuple[Op, ...], tuple[Op, ...]] | None:
+    def _operands(self, op: For, dot: Dot) -> tuple[Op, ...] | None:
         """The operations of the loop's body that make the operands of `dot`, in order, when a step ahead can copy
-        its tiles from the counter alone: first the scalar arithmetic and the tile loads, then what converts or
-        combines the loaded tiles. None when an operation is anything `_copied_ahead` does not admit."""
+        its tiles from the counter alone. None when an operand is no tile load, or an operation is anything
+        `_copied_ahead` does not admit."""
         inside = {result: inner for inner in op.body.ops for result in inner.results}
         wanted: set[tuple[Value, ...]] = set()
         todo = [dot.lhs, dot.rhs]
@@ -1732,15 +1486,8 @@ class _Lowering(Rewriter):
                 return None
             wanted.add(inner.results)
             todo.extend(inner.operands())
-        chosen = [inner for inner in op.body.ops if inner.results in wanted]
-        if not any(isinstance(inner, TileLoad) for inner in chosen):
-            return None
-        late = tuple(
-            inner
-            for inner in chosen
-            if not isinstance(inner, TileLoad) and any(isinstance(result.type, TileType) for result in inner.results)
-        )
-        return tuple(inner for inner in chosen if inner not in late), late
+        read = all(isinstance(inside.get(operand), TileLoad) for operand in (dot.lhs, dot.rhs))
+        return tuple(inner for inner in op.body.ops if inner.results in wanted) if read else None
 
     @staticmethod
     def _copied_ahead(inner: Op) -> bool:
@@ -1753,13 +1500,9 @@ class _Lowering(Rewriter):
         return whole and isinstance(kind, ViewType) and kind.space is Space.GLOBAL
 
     def _slot(self, ring: _Ring, index: int, slot: Value) -> Value:
-        """The view of `slot` of the ring's stages of load `index`, or of operand `index` of a ring of registers."""
+        """The view of `slot` of the ring's stages of load `index`."""
         b, stage = self.builder, ring.slots[index]
-        product = ring.product
-        if ring.registers:
-            rows, cols = (product.m, product.k) if index == 0 else (product.k, product.n)
-        else:
-            rows, cols = _tile_extents(ring.loads[index])
+        rows, cols = _tile_extents(ring.loads[index])
         place = b.mul(slot, self._c(ring.counts[index]))
         return b.make_view(stage.ptr, (self._c(rows), self._c(cols)), (self._c(stage.stride), self._c(1)), place)
 
@@ -1788,111 +1531,34 @@ class _Lowering(Rewriter):
         b.emit(Intrinsic("nv.cp_async_commit_group", ()))
 
     def _prime(self, ring: _Ring) -> None:
-        """Fill the stages the first step reads: the copies of the first `stages - 1` steps, waited for, or the first
-        step's tiles stored into the first slot of a ring of registers, and one barrier."""
+        """Fill the stages the first step reads: the copies of the first `stages - 1` steps, waited for."""
         b, start = self.builder, self.lookup(ring.loop.start)
-        if ring.registers:
-            with self._when(b.binary(Arith.LT, start, self.lookup(ring.loop.stop))):
-                self._store_ahead(ring, self._operand_tiles(ring, start), self._c(0))
-            b.barrier(BarrierScope.BLOCK)
-            return
         for ahead in range(ring.stages - 1):
             counter = b.add(start, b.const(ahead * ring.step, start.type)) if ahead else start
             self._fill(ring, counter, self._c(ahead))
-        self._settle(ring, None)
+        self._settle(ring)
 
-    def _operand_tiles(self, ring: _Ring, counter: Value) -> tuple[Value, Value]:
-        """The two operand tiles of the step at `counter`, loaded into registers and made the type the product
-        computes in."""
-        b, product = self.builder, ring.product
-        remade = {ring.loop.body.args[0]: counter}
-        self._again(ring.made, remade)
-        self._again(ring.late, remade)
-        lhs, rhs = (remade[operand] if operand in remade else self.lookup(operand) for operand in ring.operands)
-        held, dtypes = (lhs.type, rhs.type), (product.lhs, product.rhs)
-        lhs, rhs = (
-            b.cast(tile, replace(kind, dtype=dtype)) if isinstance(kind, TileType) and kind.dtype != dtype else tile
-            for tile, kind, dtype in zip((lhs, rhs), held, dtypes, strict=True)
-        )
-        return lhs, rhs
-
-    def _store_ahead(self, ring: _Ring, tiles: tuple[Value, Value], slot: Value) -> None:
-        """Store the operand tiles held in registers into `slot` of the ring's stages."""
-        b, zero, product = self.builder, self._c(0), ring.product
-        for index, (tile, shape) in enumerate(
-            zip(tiles, ((product.m, product.k), (product.k, product.n)), strict=True)
-        ):
-            attrs = (("zero_invalid", True),)
-            b.emit(
-                TileStore(
-                    self._slot(ring, index, slot), (zero, zero), shape, (False, False), (None, None), tile, attrs=attrs
-                )
-            )
-
-    def _loop_step(self, ring: _Ring) -> tuple[Value, Dtype, Value]:
-        """The counter of the ring's loop, its type, and which step of the loop it stands at."""
+    def _ring_step(self, ring: _Ring) -> tuple[_Source, _Source]:
+        """Queue the step `stages - 1` ahead of the loop's current one, and return what the current step reads: its
+        slot of each operand."""
         b, counter = self.builder, ring.loop.body.args[0]
         wide = counter.type
         assert isinstance(wide, Dtype), "a loop counts in a scalar"
-        return counter, wide, b.div(b.sub(counter, self.lookup(ring.loop.start)), b.const(ring.step, wide))
-
-    def _register_step(self, ring: _Ring) -> tuple[tuple[_Source, _Source], _Ahead]:
-        """Load the tiles of the loop's next step into registers, and return what the current step reads: its slot of
-        each operand. The last step loads its own tiles again, so that no load leaves the tensor."""
-        b, (counter, wide, step) = self.builder, self._loop_step(ring)
-        onward = b.add(counter, b.const(ring.step, wide))
-        tiles = self._operand_tiles(
-            ring, b.select(b.binary(Arith.LT, onward, self.lookup(ring.loop.stop)), onward, counter)
-        )
-        slot = self._as(b.mod(step, b.const(2, wide)), INDEX)
-        sources = tuple(
-            _Source(stage.ptr, self._c(stage.stride), b.mul(slot, self._c(count)), INDEX)
-            for stage, count in zip(ring.slots, ring.counts, strict=True)
-        )
-        return (sources[0], sources[1]), _Ahead(tiles, slot)
-
-    def _ring_step(self, ring: _Ring) -> tuple[tuple[_Source, _Source], _Ahead | None]:
-        """Queue the step `stages - 1` ahead of the loop's current one, and return what the current step reads: its
-        slot for an operand that is a stored tile, and the operand's ordinary stage, filled from the slot, for one
-        that is converted first."""
-        if ring.registers:
-            return self._register_step(ring)
-        b, (counter, wide, step) = self.builder, self._loop_step(ring)
+        step = b.div(b.sub(counter, self.lookup(ring.loop.start)), b.const(ring.step, wide))
         ahead = b.add(counter, b.const((ring.stages - 1) * ring.step, wide))
         later = b.mod(b.add(step, b.const(ring.stages - 1, wide)), b.const(ring.stages, wide))
         self._fill(ring, ahead, self._as(later, INDEX))
         slot = self._as(b.mod(step, b.const(ring.stages, wide)), INDEX)
-        tiles = self._slot_tiles(ring, slot) if None in ring.direct else {}
         sources = []
-        for side, (operand, index) in enumerate(zip(ring.operands, ring.direct, strict=True)):
-            if index is None:
-                stage, place = self._stage_one(ring.product, side, tiles[operand]), self._c(0)
-            else:
-                stage, place = ring.slots[index], b.mul(slot, self._c(ring.counts[index]))
+        for index in ring.direct:
+            stage, place = ring.slots[index], b.mul(slot, self._c(ring.counts[index]))
             sources.append(_Source(stage.ptr, self._c(stage.stride), place, INDEX))
-        if tiles:
-            b.barrier(BarrierScope.BLOCK)
-        return (sources[0], sources[1]), None
+        return sources[0], sources[1]
 
-    def _slot_tiles(self, ring: _Ring, slot: Value) -> dict[Value, Value]:
-        """The tiles a step reads back from `slot` and what the ring's `late` operations make of them, by the values
-        of the loop's body they stand for."""
-        b, zero = self.builder, self._c(0)
-        remade = {
-            load.results[0]: b.tile_load(self._slot(ring, index, slot), (zero, zero), _tile_extents(load))
-            for index, load in enumerate(ring.loads)
-        }
-        self._again(ring.late, remade)
-        return remade
-
-    def _settle(self, ring: _Ring, ahead: _Ahead | None) -> None:
-        """Wait until the copies of the next step have arrived, or store the tiles its registers hold into the next
-        step's slot, then order them before its reads and this step's reads before the writes that will overwrite its
-        slot: one barrier."""
-        if ahead is None:
-            self.builder.emit(Intrinsic("nv.cp_async_wait_group", (self._c(ring.stages - 2),)))
-        else:
-            self._store_ahead(ring, ahead.tiles, self.builder.sub(self._c(1), ahead.slot))
+    def _settle(self, ring: _Ring) -> None:
+        """Wait until the copies of the next step have arrived, then order them before its reads and this step's reads
+        before the writes that will overwrite its slot: one barrier."""
+        self.builder.emit(Intrinsic("nv.cp_async_wait_group", (self._c(ring.stages - 2),)))
         self.builder.barrier(BarrierScope.BLOCK)
 
     def _c(self, number: int) -> Value:
@@ -1965,12 +1631,12 @@ class _Lowering(Rewriter):
         if id(op) in self._scaled:
             return self._scaled_products(op, product, held)
         if (ring := self._rings.get(id(op))) is not None:
-            sources, ahead = self._ring_step(ring)
+            sources = self._ring_step(ring)
             if held.kind is RouteKind.REGISTERS:
                 updated = self._scalar_products(product, sources, held)
             else:
                 updated = self._products(product, sources, grid, origin, frags)
-            self._settle(ring, ahead)
+            self._settle(ring)
             return updated
         if held.kind is RouteKind.REGISTERS:
             stages = self._stage(product, *operands)
@@ -2812,11 +2478,6 @@ def _matrix(operand: Value, op: Dot) -> TileType:
     if not isinstance(tile := operand.type, TileType) or len(tile.shape) != 2:
         raise Refusal("tile.dot", f"a product over {operand.type}, and the unit takes tiles of two axes", op.span)
     return tile
-
-
-def _placed(op: Op) -> bool:
-    """Whether `op` is the fill of a tile its source placed in tensor memory."""
-    return isinstance(op, Fill) and dict(op.attrs).get("space") == "tensor_memory"
 
 
 def _is_replaced(op: Op) -> bool:

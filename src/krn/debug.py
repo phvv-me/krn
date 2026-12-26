@@ -35,10 +35,8 @@ class Artifact(StrEnum):
     SOURCE = auto()
     PTX = auto()
     CUBIN = auto()
-    SASS = auto()
     METALLIB = auto()
     ASSEMBLY = auto()
-    STEPS = auto()
 
 
 @node
@@ -93,7 +91,7 @@ class Explanation:
         return f"{table}\n\nplanned IL\n{self.planned}" if self.planned else table
 
 
-_KEEP_CHOICES = "ir, source, ptx, cubin, sass, metallib, assembly, steps, or None for all"
+_KEEP_CHOICES = "ir, source, ptx, cubin, metallib, assembly, or None for all"
 
 
 @value

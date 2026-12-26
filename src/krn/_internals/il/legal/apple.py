@@ -7,15 +7,7 @@ from .. import ops
 from ..builder import Builder
 from ..ops import IndexKind, Op, ShuffleMode, VoteKind
 from ..values import Value
-from .nodes import (
-    AppleMath,
-    AppleSimdBallot,
-    AppleSimdgroupBarrier,
-    AppleSimdPrefixExclusiveSum,
-    AppleSimdShuffle,
-    AppleSimdSum,
-)
-from .shared import I8, I16, convert, emit, emit_void, flag, join, lane_tree, words
+from .shared import I8, I16, convert, emit, emit_void, flag, join, lane_tree, libm, words
 from .table import Site, row
 
 INTEGERS = (U32, I32, U16, I16, U8, I8)
@@ -69,7 +61,7 @@ def _shuffle(b: Builder, op: ops.Shuffle, site: Site) -> tuple[Value, ...]:
                 mode, operand = op.mode, (source if op.mode is ShuffleMode.IDX else lane)
             else:
                 mode, operand = ShuffleMode.IDX, b.binary(Arith.AND, source, b.const(warp - 1, U32))
-        shuffled = emit(b, AppleSimdShuffle, I32, mode, word, convert(b, operand, I16))
+        shuffled = emit(b, "apple.simd_shuffle", I32, word, convert(b, operand, I16), mode=mode)
         moved.append(shuffled if inside is None else b.select(inside, shuffled, word))
     return (join(b, tuple(moved), op.x.type),)
 
@@ -99,7 +91,7 @@ def _source(b: Builder, mode: ShuffleMode, lane: Value, warp: int, width: int) -
 def _ballot(b: Builder, op: ops.Ballot, site: Site) -> tuple[Value, ...]:
     """Metal's simdgroup ballot is the 64-bit mask of the 32 lanes, taken at the type the ballot asks for."""
     _whole_warp(op, site, "a warp ballot under a partial member mask")
-    return (convert(b, emit(b, AppleSimdBallot, U64, flag(b, op.pred)), op.results[0].type),)
+    return (convert(b, emit(b, "apple.simd_ballot", U64, flag(b, op.pred)), op.results[0].type),)
 
 
 @row(ops.Vote, "apple.simd_ballot.vote", Apple, variants={"all.group", "any.group", "eq.group"})
@@ -111,11 +103,11 @@ def _vote(b: Builder, op: ops.Vote, site: Site) -> tuple[Value, ...]:
     zero = b.const(0, U64)
     match op.kind:
         case VoteKind.ALL:
-            return (b.binary(Arith.EQ, emit(b, AppleSimdBallot, U64, b.unary(Arith.NOT, pred)), zero),)
+            return (b.binary(Arith.EQ, emit(b, "apple.simd_ballot", U64, b.unary(Arith.NOT, pred)), zero),)
         case VoteKind.ANY:
-            return (b.binary(Arith.NE, emit(b, AppleSimdBallot, U64, pred), zero),)
+            return (b.binary(Arith.NE, emit(b, "apple.simd_ballot", U64, pred), zero),)
         case _:
-            ballot = emit(b, AppleSimdBallot, U64, pred)
+            ballot = emit(b, "apple.simd_ballot", U64, pred)
             return (
                 b.binary(Arith.LOR, b.binary(Arith.EQ, ballot, zero), b.binary(Arith.EQ, ballot, b.const(WHOLE, U64))),
             )
@@ -141,7 +133,7 @@ def _vote(b: Builder, op: ops.Vote, site: Site) -> tuple[Value, ...]:
     note="the hardware float sum adds in its own pairwise order, so a pinned lane tree keeps the butterfly",
 )
 def _sum(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
-    return (emit(b, AppleSimdSum, op.x.type, op.x),)
+    return (emit(b, "apple.simd_sum", op.x.type, op.x),)
 
 
 @row(
@@ -154,7 +146,7 @@ def _sum(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
 )
 def _prefix(b: Builder, op: ops.Scan, site: Site) -> tuple[Value, ...]:
     """The exclusive prefix sum is one instruction, and the inclusive one adds the lane's own operand."""
-    before = emit(b, AppleSimdPrefixExclusiveSum, op.x.type, op.x)
+    before = emit(b, "apple.simd_prefix_exclusive_sum", op.x.type, op.x)
     return (before if op.exclusive else b.add(before, op.x),)
 
 
@@ -178,16 +170,8 @@ def _barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
         "Metal's simdgroup barrier waits for every lane of the SIMD group, and this tile names fewer",
         "sync a tile as wide as the SIMD group (32 lanes), or the whole block with block.sync()",
     )
-    emit_void(b, AppleSimdgroupBarrier)
+    emit_void(b, "apple.simdgroup_barrier")
     return ()
 
 
-@row(ops.Math, "apple.math", Apple, variants={"exp", "log"})
-def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
-    return (emit(b, AppleMath, op.results[0].type, op.fn.value, op.args),)
-
-
-@row(ops.Intrinsic, "apple.math.libm", Apple, variants={"libm"})
-def _libm(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-    """A libm function by Metal's precise `air.<name>.f32`; a name Metal has no form of is refused when printed."""
-    return (emit(b, AppleMath, op.results[0].type, op.name.removeprefix("libm."), op.args),)
+libm("apple.math", Apple)

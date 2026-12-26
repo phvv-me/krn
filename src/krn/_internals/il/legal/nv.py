@@ -7,36 +7,24 @@ from ..llvm.math_functions import ROUNDED, ROUNDED_MODE
 from ..ops import CombineOp, IndexKind, Op, ShuffleMode, VoteKind
 from ..types import INDEX
 from ..values import Value
-from .nodes import (
-    BarrierCountOp,
-    NVActiveMask,
-    NVBarrierCount,
-    NVBarWarpSync,
-    NVLibdevice,
-    NVMatchAny,
-    NVRedux,
-    NVReduxSync,
-    NVRounded,
-    NVShflSync,
-    NVShuffle,
-    NVVote,
-    NVVoteSync,
-    RoundedOp,
-    Rounding,
+from .shared import (
+    SHUFFLE_MODES,
+    VOTE_MODES,
+    convert,
+    emit,
+    emit_void,
+    flag,
+    join,
+    libm,
+    member_mask,
+    shuffle_source,
+    words,
 )
-from .shared import convert, emit, emit_void, flag, join, member_mask, shuffle_source, words
 from .table import Site, row
 
 SM80 = NV[80]
-SHUFFLE_MODES = {
-    ShuffleMode.IDX: NVShuffle.IDX,
-    ShuffleMode.UP: NVShuffle.UP,
-    ShuffleMode.DOWN: NVShuffle.DOWN,
-    ShuffleMode.XOR: NVShuffle.BFLY,
-}
-VOTE_MODES = {VoteKind.ALL: NVVote.ALL, VoteKind.ANY: NVVote.ANY, VoteKind.EQ: NVVote.UNI}
 REDUX_OPS = (CombineOp.ADD, CombineOp.MIN, CombineOp.MAX, CombineOp.AND, CombineOp.OR, CombineOp.XOR)
-COUNT_OPS = {VoteKind.COUNT: BarrierCountOp.POPC, VoteKind.ALL: BarrierCountOp.AND, VoteKind.ANY: BarrierCountOp.OR}
+COUNT_OPS = {VoteKind.COUNT: "popc", VoteKind.ALL: "and", VoteKind.ANY: "or"}
 
 
 def _mask(b: Builder, op: Op, site: Site) -> Value:
@@ -59,9 +47,9 @@ def _match(b: Builder, op: ops.Match, site: Site) -> tuple[Value, ...]:
     """Intersect peer sets so wider scalars must agree in every word."""
     mask = _mask(b, op, site)
     first, *rest = words(b, op.x)
-    peers = emit(b, NVMatchAny, U32, mask, first)
+    peers = emit(b, "nv.match_any", U32, mask, first)
     for word in rest:
-        peers = b.binary(Arith.AND, peers, emit(b, NVMatchAny, U32, mask, word))
+        peers = b.binary(Arith.AND, peers, emit(b, "nv.match_any", U32, mask, word))
     if op.kind is ops.MatchKind.ALL:
         same = b.eq(peers, convert(b, mask, U32))
         if op.results[0].type == U1:
@@ -78,7 +66,7 @@ def _shuffle(b: Builder, op: ops.Shuffle, site: Site) -> tuple[Value, ...]:
     mask = _mask(b, op, site)
     lane, clamp = shuffle_source(b, op, site)
     own = words(b, op.x)
-    moved = tuple(emit(b, NVShflSync, I32, SHUFFLE_MODES[op.mode], mask, word, lane, clamp) for word in own)
+    moved = tuple(emit(b, "nv.shfl_sync", I32, mask, word, lane, clamp, mode=SHUFFLE_MODES[op.mode]) for word in own)
     if op.mode is ShuffleMode.XOR and width < warp:
         moved = tuple(_inside(b, lane, width, warp, new, old) for new, old in zip(moved, own, strict=True))
     return (join(b, moved, op.x.type),)
@@ -96,20 +84,20 @@ def _inside(b: Builder, lane: Value, width: int, warp: int, moved: Value, own: V
 
 @row(ops.Ballot, "nv.vote_sync.ballot", NV, variants={"group"})
 def _ballot(b: Builder, op: ops.Ballot, site: Site) -> tuple[Value, ...]:
-    mask_bits = emit(b, NVVoteSync, U32, NVVote.BALLOT, _mask(b, op, site), flag(b, op.pred))
+    mask_bits = emit(b, "nv.vote_sync", U32, _mask(b, op, site), flag(b, op.pred), mode="ballot")
     return (convert(b, mask_bits, op.results[0].type),)
 
 
 @row(ops.Vote, "nv.vote_sync", NV, variants={"all.group", "any.group", "eq.group"})
 def _vote(b: Builder, op: ops.Vote, site: Site) -> tuple[Value, ...]:
-    return (emit(b, NVVoteSync, U1, VOTE_MODES[op.kind], _mask(b, op, site), flag(b, op.pred)),)
+    return (emit(b, "nv.vote_sync", U1, _mask(b, op, site), flag(b, op.pred), mode=VOTE_MODES[op.kind]),)
 
 
 @row(ops.Vote, "nv.barrier_count", NV, variants={"count.block", "all.block", "any.block"})
 def _block_vote(b: Builder, op: ops.Vote, site: Site) -> tuple[Value, ...]:
     """The block vote the counting barrier spells in one instruction (`barrier0.popc`, `.and`, `.or`): the count of the
     predicates, or whether all or any of them hold."""
-    total = emit(b, NVBarrierCount, I32, COUNT_OPS[op.kind], b.cast(flag(b, op.pred), I32))
+    total = emit(b, "nv.barrier_count", I32, b.cast(flag(b, op.pred), I32), op=COUNT_OPS[op.kind])
     if op.kind is VoteKind.COUNT:
         return (convert(b, total, U32),)
     return (b.binary(Arith.NE, total, b.const(0, I32)),)
@@ -134,26 +122,18 @@ def _redux(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
     instruction. A partial warp names its own lanes, since a full mask names lanes that never execute, which PTX leaves
     undefined."""
     named = getattr(op, "mask", None)
-    mask = emit(b, NVActiveMask, I32) if named is None else convert(b, named, I32)
-    kind = NVRedux.of(op.op, unsigned=op.x.type == U32)
-    return (emit(b, NVReduxSync, op.x.type, kind, op.x, mask),)
+    mask = emit(b, "nv.activemask", I32) if named is None else convert(b, named, I32)
+    unsigned = op.x.type == U32 and op.op in (CombineOp.MIN, CombineOp.MAX)
+    return (emit(b, "nv.redux_sync", op.x.type, op.x, mask, op=f"u{op.op}" if unsigned else str(op.op)),)
 
 
 @row(ops.Barrier, "nv.bar_warp_sync", NV, variants={"group"})
 def _warp_barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
-    emit_void(b, NVBarWarpSync, _mask(b, op, site))
+    emit_void(b, "nv.bar_warp_sync", _mask(b, op, site))
     return ()
 
 
-@row(ops.Math, "nv.libdevice", NV, variants={"exp", "log"})
-def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
-    return (emit(b, NVLibdevice, op.results[0].type, op.fn.value, op.args),)
-
-
-@row(ops.Intrinsic, "nv.libdevice", NV, variants={"libm"})
-def _libm(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-    """A libm function by libdevice, `__nv_<name>f`: every name has one."""
-    return (emit(b, NVLibdevice, op.results[0].type, op.name.removeprefix("libm."), op.args),)
+libm("nv.libdevice", NV)
 
 
 @row(ops.Intrinsic, "nv.rounded", NV, variants={"rounded"})
@@ -162,4 +142,4 @@ def _rounded(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...] | N
     name, _, direction = op.name.removeprefix("rounded.").partition("_")
     if name not in ROUNDED or direction not in ROUNDED_MODE:
         return None
-    return (emit(b, NVRounded, op.results[0].type, RoundedOp(name), Rounding(ROUNDED_MODE[direction]), op.args),)
+    return (emit(b, "nv.rounded", op.results[0].type, *op.args, op=name, mode=ROUNDED_MODE[direction]),)

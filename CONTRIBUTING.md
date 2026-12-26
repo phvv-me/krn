@@ -54,7 +54,7 @@ The one text of what has been decided, and by whom and when. `AGENTS.md` and `CL
    - A call with only NumPy inputs returns device tensors.
    - Elementwise kernels may return a comprehension, `return [f(v) for v in x]`.
    - A SIMT kernel that returns an array infers its launch size from the output.
-   - A loop over every axis of a tensor is `items(x)`, never `items(x.shape[0], ...)` (owner, 2026-12-01: "enforce items(x) instead of having to pass shape so many times"); `tests/conftest.py` refuses the long form and `python -m krn._internals.shortest --write` rewrites it.
+   - A loop over every axis of a tensor is `items(x)`, never `items(x.shape[0], ...)` (owner, 2026-12-01: "enforce items(x) instead of having to pass shape so many times").
    - Untyped Python numbers adopt the type they meet at each use. The types say so too: a parameter typed `u1` also accepts a Python bool, an integer type accepts a Python int, and a float type accepts a Python float, so `search(s, i, pattern, False)` type-checks as written (owner, 2026-11-08).
    - Host data enters a struct as explicit tensors, `Column(values=krn.tensor(arr), ...)`; struct fields stay typed as device tensors (owner, 2026-11-08).
    - Every operation is defined in one place, its own function: a generic body in plain krn code, `@native` lowerings, and per-vendor then per-architecture specializations dispatched like `functools.singledispatch`, from simple to complex. No `todo()` stubs and no central compiler tables per operation; the mechanism extends to numerics, types and every kind of function (owner, 2026-11-08; design #op-definitions).

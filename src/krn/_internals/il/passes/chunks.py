@@ -708,8 +708,6 @@ class ChunkPass(Pass):
             raise Kept(f"its row of {prod(row)} elements is no longer than two chunks of {chunk}")
         if any(_is_row_local(red) or not isinstance(red, TileScan) for red in reds):
             raise Kept("it reduces its row, which needs the whole row before any element is stored")
-        if len({red.reverse for red in reds if isinstance(red, TileScan)}) != 1:
-            raise Kept("its scans run both ways along the row")
         self._chunkable(kernel)
         self._reorderable(kernel, machine.order)
         return Plan(
@@ -750,8 +748,6 @@ class ChunkPass(Pass):
             raise Kept(
                 f"{red.head} over axes {list(axes)} of {red.x.type} has no chunked form; one over every axis has"
             )
-        if isinstance(red, TileReduce) and red.acc is not None:
-            raise Kept("a reduction that accumulates onto a value has no chunked form")
         return shape
 
     @staticmethod
@@ -937,7 +933,6 @@ class _Serial(_Phases):
         plan, b = self.plan, self.builder
         needed = self._needed()
         self._check_rereads(needed)
-        reverse = any(isinstance(red.op, TileScan) and red.op.reverse for red in needed)
         with b.region() as scope:
             launch = Launch(
                 tuple(self._clone_value(extent) for extent in self.kernel.launch.grid),
@@ -946,8 +941,7 @@ class _Serial(_Phases):
             inits = tuple(identity(b, red.op.op, red.dtype) for red in needed)
             stop = b.const(plan.chunks, INDEX)
             with b.for_(Level.SERIAL, b.const(0, INDEX), stop, inits=inits, name="chunk") as loop:
-                part = b.sub(b.const(plan.chunks - 1, INDEX), loop.index) if reverse else loop.index
-                chunk = _Chunk(self, part, needed, loop.carried)
+                chunk = _Chunk(self, loop.index, needed, loop.carried)
                 chunk.emit()
                 loop.yield_(*(chunk.total(red) for red in needed))
         why = (
@@ -1102,7 +1096,7 @@ class _Phase:
         """A tile of the cut's rank whose first axis is the cut one, with that axis cut to the chunk."""
         shape = self.plan.shape
         if isinstance(type_, TileType) and len(type_.shape) == len(shape) and type_.shape[0] == shape[0]:
-            return TileType(type_.dtype, (self.plan.chunk, *type_.shape[1:]), type_.layout)
+            return TileType(type_.dtype, (self.plan.chunk, *type_.shape[1:]))
         return type_
 
     def _arange(self, op: Arange) -> None:
@@ -1175,13 +1169,12 @@ class _Phase:
         return b.tile_load(view, (b.const(0, INDEX),), (chunks,))
 
     def _carry(self, red: _Reduction) -> Value:
-        """The combined partials of the chunks a scan starts after: those before this chunk, or after it in reverse.
+        """The combined partials of the chunks a scan starts after: those before this chunk.
 
         The block folds them as one tile, in which every other chunk counts as the operator's identity."""
         b, chunks = self.b, self.plan.chunks
-        after = isinstance(red.op, TileScan) and red.op.reverse
         place, part = b.arange(0, (chunks,), dtype=element(INDEX)), b.fill(self.part, (chunks,))
-        counted = b.binary(Arith.GT if after else Arith.LT, place, part)
+        counted = b.binary(Arith.LT, place, part)
         neutral = b.fill(identity(b, red.op.op, red.dtype), (chunks,))
         return self._total(red.op.op, b.select(counted, self._partials(red.partials), neutral))
 

@@ -44,11 +44,6 @@ class OursSpmmNm(SpmmCandidate):
             ("warps_n", tile.warps_n),
             ("stage_steps", tile.stage_steps),
             ("stages", tile.stages),
-            ("unroll", tile.unroll),
-            ("layout", "xor" if tile.swizzle else "padded"),
-            ("stores", "coalesced" if tile.coalesced else "pairs"),
-            ("fixed_k", tile.fixed_k),
-            ("fixed_n", tile.fixed_n),
             ("shared_bytes", selected.shared),
         )
 

@@ -9,7 +9,6 @@ from ..llvm.dialect import dialect_for, named_for
 from ..llvm.module import Module
 from ..llvm.names import llvm_name
 from ..regions import Kernel
-from ..types import Stage
 from ..values import Value
 from .abi import Abi
 from .failure import Failure, element_trips
@@ -23,8 +22,6 @@ def print_module(kernel: Kernel, target: Target, lanes: int, *, lineinfo: bool =
     A node the printer has no spelling for is a `Refusal`, and what the target cannot do is a `TargetError` that names
     it."""
     origin = kernel.origin
-    if kernel.stage is not Stage.LEGAL:
-        raise Refusal("kernel", f"the printer takes the legal stage, and {kernel.name} is {kernel.stage}")
     if origin is None:
         raise Refusal("kernel", f"{kernel.name} carries no captured kernel to read the launch ABI from")
     module = Module(target)

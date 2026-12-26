@@ -12,7 +12,7 @@ from ...compiler.ir import Op as Arith
 from ...frontend.atomic import AtomicOp, MemoryScope
 from ..dataclass import node
 from .regions import Kernel, Region, remap_region, walk
-from .types import Level, Stage, Type
+from .types import Level, Type
 from .values import ConstValue, Provenance, ProvenanceKind, Value
 
 if TYPE_CHECKING:
@@ -35,11 +35,6 @@ type OpArg = (
     | tuple[bool, ...]
     | None
 )
-
-ALL_STAGES = frozenset(Stage)
-UP_TO_PLANNED = frozenset({Stage.PORTABLE, Stage.PLANNED})
-PORTABLE_ONLY = frozenset({Stage.PORTABLE})
-LEGAL_ONLY = frozenset({Stage.LEGAL})
 
 ARITH_NAMES: dict[Arith, str] = {
     Arith.ADD: "add",
@@ -182,7 +177,6 @@ class Op:
     attrs: tuple[Attr, ...] = field(default=(), kw_only=True)
 
     mnemonic: ClassVar[str] = ""
-    stages: ClassVar[frozenset[Stage]] = ALL_STAGES
     terminator: ClassVar[bool] = False
 
     @property
@@ -346,17 +340,6 @@ class Extract(Op):
 
 
 @node
-class Insert(Op):
-    """The vector `x` with element `lane` (a constant position) replaced by the scalar `value`."""
-
-    mnemonic: ClassVar[str] = "insert"
-
-    x: Value
-    value: Value
-    lane: int
-
-
-@node
 class Index(Op):
     """A coordinate of the launch. `axis` is read only by the kinds that have one."""
 
@@ -451,7 +434,6 @@ class Reduce(Op):
     """Combines `x` over the lanes of a group, or the threads of a block, and gives each of them the total."""
 
     mnemonic: ClassVar[str] = "reduce"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     op: CombineOp
     x: Value
@@ -462,7 +444,6 @@ class Reduce(Op):
 @node
 class Scan(Op):
     mnemonic: ClassVar[str] = "scan"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     op: CombineOp
     x: Value
@@ -479,7 +460,6 @@ class Shuffle(Op):
     at run time; None is every lane."""
 
     mnemonic: ClassVar[str] = "shuffle"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     mode: ShuffleMode
     x: Value
@@ -491,7 +471,6 @@ class Shuffle(Op):
 @node
 class Ballot(Op):
     mnemonic: ClassVar[str] = "ballot"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     pred: Value
     scope: CollectiveScope = CollectiveScope.GROUP
@@ -500,7 +479,6 @@ class Ballot(Op):
 @node
 class Vote(Op):
     mnemonic: ClassVar[str] = "vote"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     kind: VoteKind
     pred: Value
@@ -510,7 +488,6 @@ class Vote(Op):
 @node
 class Match(Op):
     mnemonic: ClassVar[str] = "match"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     kind: MatchKind
     x: Value
@@ -522,7 +499,6 @@ class FragZero(Op):
     """A zero fragment; its role and shape are the result's `FragType`."""
 
     mnemonic: ClassVar[str] = "frag.zero"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
 
 @node
@@ -531,7 +507,6 @@ class FragLoad(Op):
     memory. `extents`, where given, are the rows and columns that exist there, and the elements past them are zero."""
 
     mnemonic: ClassVar[str] = "frag.load"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     ptr: Value
     offset: Value
@@ -545,7 +520,6 @@ class FragStore(Op):
     if it lies within `extents`, the rows and columns that exist there."""
 
     mnemonic: ClassVar[str] = "frag.store"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     frag: Value
     ptr: Value
@@ -560,7 +534,6 @@ class FragScale(Op):
     """The fragment with each element of row r times `ptr[offset + r * stride]`."""
 
     mnemonic: ClassVar[str] = "frag.scale"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     frag: Value
     ptr: Value
@@ -574,7 +547,6 @@ class Mma(Op):
     are the block scales of a and b, and the product is `(a * sa) @ (b * sb) + c`."""
 
     mnemonic: ClassVar[str] = "mma"
-    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     a: Value
     b: Value
@@ -596,11 +568,17 @@ class Intrinsic(Op):
 
 @node
 class VendorOp(Op):
-    """The base of the legal stage's vendor nodes (`nv.mma_sync`, `apple.simd_sum`, ...), defined in `il.legal`.
-    A subclass sets `mnemonic` to its vendor name and declares its own fields."""
+    """One instruction of a vendor, such as `nv.mma_sync` or `apple.simd_sum`, which `il.print.spellings` writes.
 
-    stages: ClassVar[frozenset[Stage]] = LEGAL_ONLY
-    block_uniform: ClassVar[bool] = False
+    fields: what the instruction holds in its opcode, such as the direction of a shuffle."""
+
+    name: str
+    args: tuple[Value, ...] = ()
+    fields: tuple[Attr, ...] = ()
+
+    @property
+    def head(self) -> str:
+        return self.name
 
 
 @node
@@ -703,7 +681,6 @@ class LocalGet(Op):
     """Today's mutable local read by name; the constants pass turns locals into single-assignment values."""
 
     mnemonic: ClassVar[str] = "local.get"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     name: str
 
@@ -711,7 +688,6 @@ class LocalGet(Op):
 @node
 class LocalSet(Op):
     mnemonic: ClassVar[str] = "local.set"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     name: str
     value: Value
@@ -722,7 +698,6 @@ class MakeView(Op):
     """The strided view of a tensor from its flattened parameters: pointer, one extent and one stride a axis, offset."""
 
     mnemonic: ClassVar[str] = "view"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     ptr: Value
     extents: tuple[Value, ...]
@@ -733,7 +708,6 @@ class MakeView(Op):
 @node
 class ViewDim(Op):
     mnemonic: ClassVar[str] = "view.dim"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     view: Value
     axis: int
@@ -745,7 +719,6 @@ class TileLoad(Op):
     `bounds[a]` is the stop index past which the axis is invalid (loads 0), or None when the axis is whole."""
 
     mnemonic: ClassVar[str] = "tile.load"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     view: Value
     starts: tuple[Value, ...]
@@ -757,7 +730,6 @@ class TileLoad(Op):
 @node
 class TileStore(Op):
     mnemonic: ClassVar[str] = "tile.store"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     view: Value
     starts: tuple[Value, ...]
@@ -774,7 +746,6 @@ class TileRaise(Op):
     goes on (ruling 7)."""
 
     mnemonic: ClassVar[str] = "tile.raise"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     site: int
     cond: Value
@@ -787,7 +758,6 @@ class Fill(Op):
     """A tile of one scalar; the shape is the result's `TileType`."""
 
     mnemonic: ClassVar[str] = "tile.fill"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     value: Value
 
@@ -797,7 +767,6 @@ class Arange(Op):
     """The tile whose element along `axis` counts from `start`; the shape is the result's `TileType`."""
 
     mnemonic: ClassVar[str] = "tile.arange"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     axis: int
     start: Value | None = None
@@ -806,7 +775,6 @@ class Arange(Op):
 @node
 class Transpose(Op):
     mnemonic: ClassVar[str] = "tile.transpose"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     x: Value
     perm: tuple[int, ...]
@@ -819,7 +787,6 @@ class Scaled(Op):
     in block-scaled form reads it, and the matrix pass takes it apart there."""
 
     mnemonic: ClassVar[str] = "tile.scaled"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     codes: Value
     scales: Value
@@ -831,7 +798,6 @@ class Broadcast(Op):
     tile meets a bigger one through this, so operand types stay exact."""
 
     mnemonic: ClassVar[str] = "tile.broadcast"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     x: Value
 
@@ -839,24 +805,13 @@ class Broadcast(Op):
 @node
 class Reshape(Op):
     mnemonic: ClassVar[str] = "tile.reshape"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     x: Value
-
-
-@node
-class Repeat(Op):
-    mnemonic: ClassVar[str] = "tile.repeat"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
-
-    x: Value
-    factors: tuple[int, ...]
 
 
 @node
 class Pad(Op):
     mnemonic: ClassVar[str] = "tile.pad"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     x: Value
     before: tuple[int, ...]
@@ -865,54 +820,25 @@ class Pad(Op):
 
 
 @node
-class Windows(Op):
-    """The blocks of `x`: one axis a tile axis, counting its blocks, then one axis of a block's elements in row-major
-    order. A block starts every `step` elements and takes every `dilation`-th one."""
-
-    mnemonic: ClassVar[str] = "tile.windows"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
-
-    x: Value
-    block: tuple[int, ...]
-    step: tuple[int, ...]
-    dilation: tuple[int, ...]
-
-
-@node
 class TileReduce(Op):
-    """Combines `x` along `axes`, onto `acc` when one is given."""
+    """Combines `x` along `axes`."""
 
     mnemonic: ClassVar[str] = "tile.reduce"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     op: CombineOp
     x: Value
     axes: tuple[int, ...]
     keepdims: bool = False
-    acc: Value | None = None
 
 
 @node
 class TileScan(Op):
     mnemonic: ClassVar[str] = "tile.scan"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     op: CombineOp
     x: Value
     axis: int
     exclusive: bool = False
-    reverse: bool = False
-
-
-@node
-class Flip(Op):
-    """`x` reversed along `axis`."""
-
-    mnemonic: ClassVar[str] = "tile.flip"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
-
-    x: Value
-    axis: int
 
 
 @node
@@ -920,7 +846,6 @@ class Dot(Op):
     """`acc + lhs @ rhs` over tiles, in the accumulator's dtype. The matrix pass lowers it."""
 
     mnemonic: ClassVar[str] = "tile.dot"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     acc: Value
     lhs: Value

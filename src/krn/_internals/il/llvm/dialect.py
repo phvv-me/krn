@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar
 
@@ -7,7 +7,7 @@ from ....compiler.dtypes import I32, I64, U32, U64, Dtype
 from ....compiler.ir import Fn
 from ....errors import Span, TargetError
 from ....facts.catalog import HOST_LIBM, METAL_LIBM, OPENCL_LIBM
-from ....facts.targets import NV, Target, all_targets
+from ....facts.targets import NV, Target
 from ...jit import exports, host
 from .llvm_type import TARGET as SHARED_TARGET
 from .names import llvm_name
@@ -91,6 +91,7 @@ SPIRV_LIBM_SECOND = {
     "ldexp": "i",
 }
 SPIRV_FLOATS = {16: "Dh", 32: "f", 64: "d"}
+COMPOSE = "compose the result from other functions of krn.math, such as exp, log, pow and sqrt"
 
 
 def control_barrier(function: Function, scope: int) -> None:
@@ -140,11 +141,10 @@ class Dialect(ABC):
     stack_space: ClassVar[int] = 0
     unrolled_operations: ClassVar[int] = 4096
     """The operations that a loop written out whole holds at most, those of the loops inside it included."""
-    foreign_symbols: ClassVar[tuple[str, ...]] = ()
-    foreign_refusal: ClassVar[tuple[str, str]] = ("", "")
-    native_symbols: ClassVar[tuple[str, ...]] = ()
+    native_symbols: ClassVar[tuple[str, ...]] = ("",)
     """The beginnings of the names this target spells. The empty one is that of every name."""
-    external_refusal: ClassVar[tuple[str, str]] = ("", "")
+    libm_functions: ClassVar[Container[str] | None] = None
+    """The libm functions the target has a precise form of, None for every one."""
 
     def __init__(self, target: Target) -> None:
         self.target = target
@@ -152,8 +152,6 @@ class Dialect(ABC):
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()
         if "name" in vars(cls):
-            if cls.name in _REGISTRY:
-                raise TypeError(f"dialect {cls.name!r} is already registered by {_REGISTRY[cls.name].__name__}")
             _REGISTRY[cls.name] = cls
 
     def pointer(self, space: int) -> str:
@@ -175,10 +173,15 @@ class Dialect(ABC):
         call a library function a value, which keeps a loop out of SIMD lanes."""
         return False
 
-    @abstractmethod
     def libm(self, name: str, bits: int) -> str:
-        """The symbol this target spells the libm function `name` by, at `bits` (32 or 64) of precision. A function the
-        target has no precise form of is refused by name."""
+        """The symbol this target spells the libm function `name` by, at `bits` of precision."""
+        if self.libm_functions is not None and name not in self.libm_functions:
+            raise self.refuse(f"the {name} function", "it has no precise form of it", COMPOSE)
+        return self._libm(name, bits)
+
+    @abstractmethod
+    def _libm(self, name: str, bits: int) -> str:
+        """The symbol of `name`, a function the target has."""
 
     def halved(self, function: Function, value: str, half: str) -> str:
         """The float `value` rounded to `half`, a 16-bit float type."""
@@ -243,13 +246,10 @@ class Dialect(ABC):
         return list(named)
 
     def intrinsic(self, symbol: str) -> str:
-        """The name this target spells the intrinsic or function `symbol` by. A symbol the target has no spelling for is
-        refused by name with the reason, never printed as another one's."""
-        if symbol.startswith(self.foreign_symbols):
-            raise self.refuse(f"the {symbol} intrinsic", *self.foreign_refusal)
+        """The intrinsic or function `symbol`, or a refusal where it is another target's."""
         if symbol.startswith(self.native_symbols):
             return symbol
-        raise self.refuse(f"the call to {symbol}", *self.external_refusal)
+        raise self.refuse(f"the call to {symbol}", "the target has no such function", "use a function of krn.math")
 
     @abstractmethod
     def sreg(self, function: Function, register: str, axis: str) -> str:
@@ -276,7 +276,6 @@ class NVVM(Dialect):
     """NVIDIA's NVVM IR: opaque pointers, `ptx_kernel` functions and the `llvm.nvvm` intrinsics libNVVM compiles."""
 
     name = "nvvm"
-    native_symbols = ("",)
     triple = NVVM_TRIPLE
     datalayout = NVVM_DATALAYOUT
     local_space = NVVM_LOCAL_SPACE
@@ -309,7 +308,7 @@ class NVVM(Dialect):
         }
     )
 
-    def libm(self, name: str, bits: int) -> str:
+    def _libm(self, name: str, bits: int) -> str:
         return f"__nv_{name}" if bits == 64 else f"__nv_{name}f"
 
     def nan_extremum(self, fn: Fn) -> str | None:
@@ -353,16 +352,8 @@ class AIR(Dialect):
     datalayout = AIR_DATALAYOUT
     local_space = AIR_LOCAL_SPACE
     typed = True
-    foreign_symbols = ("llvm.nvvm.",)
-    foreign_refusal = (
-        "it is an NVIDIA intrinsic, and the AIR printer has no Metal spelling for it yet",
-        "launch on an NVIDIA device, or use a form the AIR printer lowers today",
-    )
     native_symbols = ("llvm.", "air.", AIR_LINKED)
-    external_refusal = (
-        "it is an external function, and the AIR printer links no library, so Metal cannot resolve it",
-        "use a form the AIR printer lowers today: a generic LLVM intrinsic or a Metal air.* function",
-    )
+    libm_functions = METAL_LIBM
     zero_sign_kept = frozenset({"atan", "sinpi", "tanpi"})
     native_half = True
     zero_sign_kept_half = frozenset({"sin", "tan", "asin"})
@@ -386,22 +377,8 @@ class AIR(Dialect):
         typed = self.element_type(space, element)
         return f"{typed} {function.compute(f'bitcast {self.pointer(space)} {pointer} to {typed}')}"
 
-    def libm(self, name: str, bits: int) -> str:
-        """The precise `air.*` function of `name` in single precision, or its half form at 16 bits: the same name with
-        `.f16`."""
-        if bits == 64:
-            raise self.refuse(
-                f"the {name} function on 64-bit floats",
-                "Metal has no 64-bit float",
-                "use float32, or launch on an NVIDIA device",
-            )
-        if name not in METAL_LIBM:
-            raise self.refuse(
-                f"the {name} function",
-                "the Metal library lowers no precise form of it, and its fast forms are never substituted",
-                "launch on an NVIDIA device, or compose the result from the functions Metal lowers: exp, exp2, exp10, "
-                "log, log2, log10, pow, sin, cos, tan, asin, acos, atan, atan2, tanh and rsqrt",
-            )
+    def _libm(self, name: str, bits: int) -> str:
+        """The precise `air.*` function of `name`, whose half form is the same name with `.f16`."""
         return f"{METAL_LIBM[name]}.f{bits}"
 
     def stack_pointer(self, llvm_type: str) -> str:
@@ -509,12 +486,6 @@ class AIR(Dialect):
         return f"!{{{', '.join(fields)}}}"
 
     def sreg(self, function: Function, register: str, axis: str) -> str:
-        if register not in AIR_SYSTEM_VALUES:
-            raise self.refuse(
-                f"the {register} coordinate",
-                "Metal binds no system value for this register, which belongs to NVIDIA's clusters",
-                "use the thread, block and grid coordinates, which Metal binds",
-            )
         attribute, type_name = AIR_SYSTEM_VALUES[register]
         vector = function.system_value(attribute, type_name)
         return function.compute(f"extractelement <3 x i32> {vector}, i64 {AXES[axis]}")
@@ -526,9 +497,6 @@ class AIR(Dialect):
         return f"bitcast {self.stack_pointer(array_type)} {slot} to {self.stack_pointer(element)}"
 
 
-HOST_COORDINATES = ("tid", "ctaid", "ntid", "nctaid")
-
-
 class HOST(Dialect):
     """The host CPU's LLVM IR, which llvmlite JIT-compiles for this machine. Pointers are opaque, the kernel is a plain
     function, and its C library calls are the host's own."""
@@ -537,12 +505,7 @@ class HOST(Dialect):
     local_space = 0
     grid_loops = True
     shared_arguments = True
-    foreign_symbols = ("llvm.nvvm.", "air.", "__nv_")
-    foreign_refusal = (
-        "it belongs to a GPU vendor, and the CPU backend prints no spelling for it",
-        "use a generic LLVM intrinsic or a C library function, which the CPU backend lowers",
-    )
-    native_symbols = ("",)
+    libm_functions = HOST_LIBM
     sign_bit_by_difference = True
 
     @property
@@ -562,15 +525,8 @@ class HOST(Dialect):
     def target_name(self) -> str:
         return "the cpu backend (llvmlite JIT)"
 
-    def libm(self, name: str, bits: int) -> str:
-        """The C library function of `name`: `name` for float64 and `namef` for float32. A function the C library has no
-        precise form of is refused by name."""
-        if name not in HOST_LIBM:
-            raise self.refuse(
-                f"the {name} function",
-                "the C library has no precise form of it that the CPU backend calls",
-                "compose the result from the functions the C library provides, such as exp, log, pow and sqrt",
-            )
+    def _libm(self, name: str, bits: int) -> str:
+        """The C library function of `name`: `name` for float64 and `namef` for float32."""
         spelled = name if bits == 64 else f"{name}f"
         if not exports(spelled) and exports(f"__{spelled}"):
             spelled = f"__{spelled}"
@@ -578,8 +534,7 @@ class HOST(Dialect):
             raise self.refuse(
                 f"the {name} function on {bits}-bit floats",
                 f"this host's C library exports no {spelled}, so the call would crash the process",
-                "compose the result from the functions this host exports, such as exp, log and pow, "
-                "or launch on NV or Apple",
+                COMPOSE,
             )
         return spelled
 
@@ -589,12 +544,6 @@ class HOST(Dialect):
         function.suspend()
 
     def sreg(self, function: Function, register: str, axis: str) -> str:
-        if register not in HOST_COORDINATES:
-            raise self.refuse(
-                f"the {register} coordinate",
-                "the CPU backend models the thread and block coordinates only",
-                "read the position from an `items` or `tiles` loop, which the CPU backend lowers",
-            )
         return function.coordinate(f"{register}.{axis}")
 
 
@@ -610,16 +559,8 @@ class SPIRV(Dialect):
     syncscopes = MappingProxyType({"block": "workgroup", "device": "device"})
     datalayout = SPIRV_DATALAYOUT
     local_space = 0
-    foreign_symbols = ("llvm.nvvm.", "air.", "__nv_")
-    foreign_refusal = (
-        "it belongs to another GPU vendor, and the SPIR-V printer has no Level Zero spelling for it",
-        "use a generic LLVM intrinsic or a krn function the SPIR-V printer lowers",
-    )
     native_symbols = ("llvm.", "_Z")
-    external_refusal = (
-        "it is an external function, and the SPIR-V printer links no library, so the driver cannot resolve it",
-        "use a form the SPIR-V printer lowers today: a generic LLVM intrinsic or an OpenCL.std function",
-    )
+    libm_functions = OPENCL_LIBM | {"abs"}
     native_half = True
     constant_space = CONSTANT_SPACE
     pairs_misread_doubles = True
@@ -630,16 +571,10 @@ class SPIRV(Dialect):
     def target_name(self) -> str:
         return SPIRV_TARGET
 
-    def libm(self, name: str, bits: int) -> str:
+    def _libm(self, name: str, bits: int) -> str:
         """The OpenCL.std function of `name` by its mangled OpenCL C name (`_Z3expf`, `_Z5ldexpfi`), which LLVM's SPIR-V
-        backend turns into one `OpExtInst`. A name OpenCL.std lacks is refused by name."""
+        backend turns into one `OpExtInst`."""
         name = {"abs": "fabs"}.get(name, name)
-        if name not in OPENCL_LIBM:
-            raise self.refuse(
-                f"the {name} function",
-                "OpenCL.std, the one extended instruction set the Level Zero driver takes, has no form of it",
-                "compose the result from the functions OpenCL.std has, such as exp, log, pow and sqrt",
-            )
         code = SPIRV_FLOATS[bits]
         return f"_Z{len(name)}{name}{code}{SPIRV_LIBM_SECOND.get(name, '').replace('f', code)}"
 
@@ -663,30 +598,13 @@ class SPIRV(Dialect):
         return " convergent nounwind" if symbol.startswith(SPIRV_COOPERATIVE) else ""
 
     def sreg(self, function: Function, register: str, axis: str) -> str:
-        if register not in SPIRV_SYSTEM_VALUES:
-            raise self.refuse(
-                f"the {register} coordinate",
-                "SPIR-V names no built-in for this register, which belongs to NVIDIA's clusters",
-                "use the thread, block and grid coordinates, which SPIR-V names",
-            )
         wide = function.invoke(SPIRV_SYSTEM_VALUES[register], "i64", (("i32", str(AXES[axis])),))
         return function.compute(f"trunc i64 {wide} to i32")
 
 
 def dialect_for(target: Target) -> Dialect:
-    """The dialect that prints `target`, by the dialect name the target declares. A target whose dialect has no printer
-    is refused by name, with the printers that exist."""
-    if (dialect := _REGISTRY.get(target.dialect)) is None:
-        registered = ", ".join(sorted(_REGISTRY))
-        printing = ", ".join(found.arch for found in all_targets() if found.dialect in _REGISTRY)
-        raise TargetError(
-            "printing a kernel",
-            target.arch,
-            f"its dialect {target.dialect!r} has no printer; the registered dialects are {registered}, and the "
-            f"targets with a printer are {printing}",
-            "emit or inspect a kernel on one of those targets, or capture it, which needs no printer",
-        )
-    return dialect(target)
+    """The dialect that prints `target`, by the dialect name the target declares."""
+    return _REGISTRY[target.dialect](target)
 
 
 def named_for(dialect: Dialect, error: TargetError) -> TargetError:

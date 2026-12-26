@@ -2,7 +2,7 @@ import ctypes
 from collections.abc import Sequence
 
 from cuda.bindings import driver as cu
-from cuda.core import Kernel, LaunchConfig, ObjectCode, launch
+from cuda.core import Kernel, ObjectCode
 
 from ...c_arguments import Argument
 from ..status import check
@@ -20,7 +20,6 @@ class CoreKernel:
 
     def __init__(self, kernel: Kernel) -> None:
         self.kernel = kernel
-        self._configs: dict[tuple[tuple[int, int, int], int, int], LaunchConfig] = {}
         self._packed: tuple[tuple[Argument, ...], ctypes.Array[ctypes.c_void_p]] = ((), (ctypes.c_void_p * 0)())
 
     def _attribute(self, device: int, attribute: cu.CUfunction_attribute) -> int:
@@ -35,44 +34,29 @@ class CoreKernel:
         block: int,
         shared_bytes: int,
         arguments: tuple[Argument, ...],
-        *,
-        cooperative: bool = False,
     ) -> None:
-        """Queue one launch of a `grid` of blocks of `block` threads on `stream`, without waiting for it.
-
-        `cooperative` keeps every block resident at once."""
+        """Queue one launch of a `grid` of blocks of `block` threads on `stream`, without waiting for it."""
         if not isinstance(stream, CoreStream):
             raise TypeError(f"a CUDA kernel launches on a CUDA stream, not {type(stream).__name__}")
-        if not cooperative:
-            held, pointers = self._packed
-            if held is not arguments:
-                pointers = (ctypes.c_void_p * len(arguments))(*map(ctypes.addressof, arguments))
-                self._packed = (arguments, pointers)
-            x, y, z = grid
-            status = cu.cuLaunchKernel(
-                self.kernel.handle,
-                x,
-                y,
-                z,
-                block,
-                1,
-                1,
-                shared_bytes,
-                stream.core.handle,
-                ctypes.addressof(pointers),
-                0,
-            )[0]
-            check(status, "cuLaunchKernel")
-            return
-        key = (grid, block, shared_bytes)
-        if (config := self._configs.get(key)) is None:
-            config = self._configs[key] = LaunchConfig(
-                grid=grid,
-                block=block,
-                shmem_size=shared_bytes,
-                is_cooperative=cooperative,
-            )
-        launch(stream.core, config, self.kernel, *arguments)
+        held, pointers = self._packed
+        if held is not arguments:
+            pointers = (ctypes.c_void_p * len(arguments))(*map(ctypes.addressof, arguments))
+            self._packed = (arguments, pointers)
+        x, y, z = grid
+        status = cu.cuLaunchKernel(
+            self.kernel.handle,
+            x,
+            y,
+            z,
+            block,
+            1,
+            1,
+            shared_bytes,
+            stream.core.handle,
+            ctypes.addressof(pointers),
+            0,
+        )[0]
+        check(status, "cuLaunchKernel")
 
     def occupancy(self, device: int, block: int, shared_bytes: int) -> float:
         """Theoretical occupancy in percent: resident threads over the device's threads per multiprocessor."""

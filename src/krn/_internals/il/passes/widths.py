@@ -118,7 +118,7 @@ class _Narrowed(Rewriter):
         index, *carried = op.body.args
         halves = tuple(map(self._fits, carried))
         kinds = (U32, I32) if _is_wide(index) else (element(index.type),)
-        kind = None if op.level.distributed else next((kind for kind in kinds if self.ranges.counts(op, kind)), None)
+        kind = next((kind for kind in kinds if self.ranges.counts(op, kind)), None)
         start, stop, step = (
             self._as(value, kind) if _is_wide(index) and kind else self.lookup(value)
             for value in (op.start, op.stop, op.step)

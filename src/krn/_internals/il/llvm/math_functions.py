@@ -10,12 +10,12 @@ from . import nv_half
 from .amdgpu import AMDGPU
 from .dialect import AIR, HOST, NVVM, SPIRV, dialect_for
 from .function import Function
-from .header_calls import HEADER_PREFIX
 from .literal import Literal
 from .llvm_type import TARGET, ScalarType
 
 INTRINSIC = {Fn.SQRT: "sqrt", Fn.ABS: "fabs", Fn.FLOOR: "floor", Fn.CEIL: "ceil", Fn.TRUNC: "trunc", Fn.ROUND: "rint"}
 LIBDEVICE = {Fn.EXP: "exp", Fn.LOG: "log"}
+HEADER_PREFIX = "header."
 MUL_HIGH_NV = frozenset({"__nv_umulhi", "__nv_umul64hi"})
 MUL_HIGH = MUL_HIGH_NV | {"air.mul_hi.u.i32", "air.mul_hi.u.i64"}
 SUFFIXES = {
@@ -210,18 +210,15 @@ def _spelled(target: Target, name: str, dtype: Dtype) -> str:
     return name
 
 
-register_spelling(NVVM.name, _spelled)
-register_spelling(AIR.name, _spelled)
+for dialect in (NVVM, AIR, SPIRV, AMDGPU, HOST):
+    register_spelling(dialect.name, _spelled)
 register_lowers(NVVM.name, lambda name: name.startswith((LIBM_PREFIX, HEADER_PREFIX)))
 register_lowers(AIR.name, lambda name: name.startswith(LIBM_PREFIX) and name.removeprefix(LIBM_PREFIX) in METAL_LIBM)
-register_spelling(SPIRV.name, _spelled)
 register_lowers(SPIRV.name, lambda name: name.startswith(LIBM_PREFIX) and name.removeprefix(LIBM_PREFIX) in OPENCL_LIBM)
-register_spelling(AMDGPU.name, _spelled)
 register_lowers(AMDGPU.name, lambda name: name.startswith(LIBM_PREFIX))
 register_lowers(AIR.name, {f"apple.fast_{function}" for function in AIR.fast_forms}.__contains__)
 register_lowers(AMDGPU.name, {f"amd.fast_{function}" for function in AMDGPU.fast_forms}.__contains__)
 register_lowers(NVVM.name, {f"nv.fast_{function}" for function in NVVM.fast_forms}.__contains__)
-register_spelling(HOST.name, _spelled)
 register_lowers(HOST.name, lambda name: name.startswith(LIBM_PREFIX) and name.removeprefix(LIBM_PREFIX) in HOST_LIBM)
 register_lowers(NVVM.name, lambda name: name.startswith("llvm.nvvm.redux."))
 register_lowers(NVVM.name, MUL_HIGH_NV.__contains__)
