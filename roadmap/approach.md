@@ -74,6 +74,13 @@ none of 1,200 new ones is wrong. One also showed [a fault of NVIDIA's assembler]
    has not seen, and a random forest 11.5 and 18.9%. The sweeps store no trace of the code they timed, so a new try starts
    with a sweep that does.
 
+6. **Tried and lost: one canonical form in front of the compiler** (December 26). A prototype of 3,150 lines lifts loops, rows and
+   whole arrays to one form and writes it back. On the 288 known programs it raised the share of the best speed on an RTX 5080 from
+   87 to 96%. On the 192 it had not seen it lifted 62%, and the share fell from 65 to 59%. It would free 817 lines of the compiler.
+   Three of its rules pay and go into the present passes, each with its own check: a search with `break` as a parallel minimum
+   (1,477 to 40 us), sums guarded by `key == index` as one scatter pass (8,775 to 10 us), and an inner sum that does not depend
+   on the outer loop computed once (86,857 to 49 us). As a test tool it also finds two spellings of one program that krn times apart.
+
 **We stop** adding a matcher for each refusal, tuning where rows run before the loop statement stands, and quoting a score
 on programs that the fixes were made for.
 
@@ -85,20 +92,22 @@ on programs that the fixes were made for.
 | **The gate did not run the product.** | The leaderboard was broken in hundreds of cells by December 20, and nobody saw one refusal's damage for six days. | `krn-board` checks all 74 folders on every device here in seven minutes ([rule 32](../CONTRIBUTING.md)). |
 | **Tests held old behavior.** | 91 of 350 test files named internals or asked which plan was chosen, so a better rule broke them. | 60 files are left ([rule 28](../CONTRIBUTING.md)). They compare values with an independent reference on every device. |
 | **Speed was set by hand.** | 155 performance rules, 106 without a reason and 136 that name a card or a vendor. | A rule is stated in the device's own numbers and judged on kernels and devices left out of its choice. |
+| **Nobody used the profilers.** | Five questions of December 26 were each answered by a probe written by hand: a compile of 57 s, a first call that waited 120 s for a busy host, a script that kept seven cores busy for 97 minutes, a SYRK 16 times too slow and the parts of a Cholesky. | One profiler is being built against these five. |
 | **We probed where krn already said it.** | `explain()` named the cause of slow running sums, and a dozen probes went by before anybody read it. | Read `explain()` first. Every conflict it names on the leaderboard is work. |
 | **Measurements spoiled themselves.** | Two source trees in one file looked like a slower device. A tool was replaced under a running sweep. A score was printed from half of its cells. A comparison of plans saw only the first launch of a kernel of several, so one that ran 120 times slower counted as unchanged. | A timing names its source, a card runs one session, no score is printed while a cell is missing, and a merge is timed as well as compared. |
-| **krn is too large to hold in mind.** | 941 modules and 154,785 lines. Half of all commands read or searched code. | `krn-fast` fails when the lines, the import ring or the unbounded caches grow. It fails now, by the lines that this work added. [What to drop](structure.md#who-uses-the-lines) waits for the owner. |
+| **krn is too large to hold in mind.** | 941 modules and 154,785 lines. Half of all commands read or searched code. | `krn-fast` fails when the lines, the import ring or the unbounded caches grow. It fails now, by the lines that this work added. The cut to under 100,000 runs since December 26. |
 | **Rules are prose.** | 60 numbered decisions fill three files of 77 KB, and programs check about six. | Proposed below. |
 | **Many tracks were open at once.** | On one day the atomics, the math modes, TLX rivals, Thor's crashes and a compiler study all moved. | One track runs to its end on every device. Agents work on separate copies and files, and one check follows the merge. The first merge of six such copies held five defects that no copy had alone, and the shared programs found all five. The second merge passed all 1,440 programs and still broke six leaderboard folders, so a copy is not done before `krn-board` passes on it. |
 | **Compile time had no gate.** | A repair made one hash kernel compile for 68 s instead of 4, and the convolutions 3.5 times as long. Only a time limit of the board showed it. | Both are repaired, and so is a walk that took three times as long for each choice a loop makes, 44 s at 13 of them. `krn-contact` now fails on a first call over 20 s. |
 | **States were reported without a look.** | Odin and loki were reported off while both ran. "27 or more" functions without a kernel form were 48. | A state is read when it is reported, and a count comes from a script. |
-| **Nothing is committed.** | The last commit is of December 11, and about 2,900 files changed since. | Waits for the owner. |
+| **Nothing was committed.** | From December 11 to 26 about 2,900 files changed without a commit. | Committed and pushed on December 26. From now on a commit at each green gate. |
+| **Checks ran at the smallest size.** | `krn-board` was green while `L1_056` failed at the middle size on the RTX 3090, and `L1_098` took 60 s to compile on the R9700. | A merge also runs the middle sizes once on each device. |
 
-## Proposed
+## Agreed
 
-For the owner to decide:
+The owner approved these on December 26. The first and the last stand, the other two are not finished:
 
-1. **One text of the rules.** `CLAUDE.md` and `AGENTS.md` are generated from `CONTRIBUTING.md`.
-2. **Every rule names its check.** A rule that no program checks is printed as a judgment, or goes.
+1. **One text of the rules.** `CLAUDE.md` and `AGENTS.md` only load `CONTRIBUTING.md`. As copies they had drifted: `CLAUDE.md` lacked three rules.
+2. **Every rule names its check.** Rules 61 to 72, how we work, do. The first 60 follow, and a rule that no program checks is marked as a judgment, or goes.
 3. **A device counts with a receipt.** The board's check of the current source, or the device is listed as unknown.
-4. **A commit at each green gate.** Local only, and pushed on the owner's word.
+4. **A commit at each green gate**, with one word, and a push.

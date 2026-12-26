@@ -1,6 +1,6 @@
 # krn roadmap
 
-25 December 2026 · Experimental 0.0.2 working tree
+26 December 2026 · Experimental 0.0.2 working tree
 
 Write short, fast kernels once in typed Python. Inspect what ran and override
 one step without rewriting the kernel for each device.
@@ -10,6 +10,9 @@ extremely fast on every device we have.
 
 **Direction** (owner, December 23): general, easy on any device, with levels of complexity and speed, and never
 clunkier than TLX or CuTe. [Levels](compiler.md#levels) says what is missing.
+
+**Now** (owner, December 26): "drop most things and dead code and focus on the bench examples with 7777", with less Python
+boilerplate and more from other libraries. The lines are to fall from 154,785 to under 100,000. The functions of `krn.math` stay.
 
 ## How we will know
 
@@ -52,6 +55,9 @@ krn leads in softmax and matrix products, and led 97 to 100% of the older rows o
 | A call whose lengths are new, as each step of a decode | 0.58 ms of host time on the M4 Pro, 53 ms or more where rows are folded whole. No board cell shows it |
 | Products in stacks, or with a long or short inner side, on Apple | 1.6 to 2.4× behind MLX on the M5, 1.8 to 2.9× on the M4 Pro |
 | Matrix units with no printed product | R9700 (WMMA) 2 TFLOP/s, Arc (XMX) 0.44 |
+| Dense `la.syrk` at large sizes | 6 to 95× slower than `torch.addmm` on the RTX 4090, from n=2048 with k=256 on. Found December 26, being repaired |
+| Dense products on AMD and Intel | The tile is 16x16x8. A trial of 64x32x16 made products of 2048³ 3.4 to 5.9× faster on the R9700 and 15 to 20× on the Arc. Being repaired |
+| AMD's instruction scheduler | On a kernel of 7,482 instructions it takes 60 s and spills 1,131 registers. Without it 1.7 s and none. Speed not timed yet |
 | Arc | No bf16 (its driver), no integers under a byte, uploads wait for the queue, 8 us a further phase |
 
 CUDA, Metal and CPU support routing and replay. [HIP and Level Zero](hardware.md) are
@@ -64,14 +70,17 @@ speed of any tool. December 11 had 23%, 36 wrong runs and 13%.
 
 ## Open work, in order
 
-| Work | State on December 25 | Done when |
+| Work | State on December 26 | Done when |
 |---|---|---|
+| Now: a smaller krn | Lines recorded on seven devices show what the board and the programs of others reach. Seven agents cut in their own copies. | Under 100,000 lines, every folder passes and nothing is slower. |
+| Now: structured matrices | [`la.Symmetric`](benchmark.md#the-structure-axis) keeps half of a matrix, with right values on eight devices. `la.cholesky` and `la.solve_triangular` are right on NVIDIA, Apple, AMD, Intel and the CPU, and win 24 of 32 cells against PyTorch, JAX, CuPy and MLX. They lose at n=1,000 on Thor and the RTX 3090. Neither is merged. | N:M and symmetric replace BSR 2 and BSR 8 on the board, and Cholesky wins at n=1,000. |
+| Now: one profiler (owner, December 26: "improve and use our profiler for Python and CUPTI and general profiler") | krn's and mainboard's become one, in mainboard. On 104 ms of work both said only "520 kernels, 74 ms kernel time" and made it 3 to 4 times slower. | One command names the cause of [five real cases](approach.md#the-issues-in-our-way-of-working), and a question about speed starts with it. |
 | 1. [One loop statement](structure.md#the-order-of-work) | Loops, shared elements and kernels of several steps mean what Python means. Four analyses still ask the same question. | One analysis is left, the lines fall, and unseen programs reach 95% right. |
-| 2. One full [campaign](campaigns.md#the-loop) | Never run. The M5 Ultra has not run the work of December 25, and three GH200 jobs wait for a login. | Every expected cell has a row, a refusal or a timeout. |
+| 2. One full [campaign](campaigns.md#the-loop) | Never run. The GH200 passes all 74 folders on December 26. The M5 Ultra has not run the work since December 25: another project uses it. | Every expected cell has a row, a refusal or a timeout. |
 | 3. January's causes | The table above. | krn is the fastest in 80% of the cells of each device. |
 | 4. [Levels](compiler.md#levels) | Rows, columns and loops are placed by each chip's measured numbers, and so is attention on the M5, M4 Pro and Thor. Attention on the other cards, products and SYRK still read card names. | No card is named in attention, products or SYRK, and the tile kernel keeps 80% of the call's speed on every device. |
 | 5. [Board store](campaigns.md#the-board-store) | Writer, views, manifest and upload are written. The Hub refused the dataset: the token only reads. | Hosts write their own files, and krn.dev reads a tag. |
-| 6. [What to drop](structure.md#who-uses-the-lines), then layers | 16,000 lines that no example and no board folder uses wait for the owner. One import cycle holds 664 of 941 modules. | Each is dropped or has an example, and the cycle only shrinks. |
+| 6. [What to drop](structure.md#who-uses-the-lines), then layers | Approved, except the functions of `krn.math`. One import cycle holds 664 of 941 modules. | Each is dropped or has an example, and the cycle only shrinks. |
 | 7. [Kernel form](compiler.md#kernel-form) | Checkers at zero. An untyped signature still only warns. | Untyped signatures are refused. |
 | 8. Rivals we lack | TLX compiles each folder's Triton file (59 of 63 pass on Thor) and has its own products and attention. We write it another kernel only where that could be the fastest (owner, December 24). The R9700 and the Arc have no rival, since every environment is built for CUDA. | A board round holds TLX rows. Torch's ROCm and XPU builds run on loki. |
 
@@ -79,9 +88,9 @@ Proposed, not started: torch tensors as kernel arguments
 ([kernel form](../docs/kernel-form.md)) and one select statement over traces
 ([trace queries](../docs/trace-queries.md)).
 
-**Waiting for the owner:** a commit, the first since December 11; [what to drop](structure.md#who-uses-the-lines); the
-[four proposals](approach.md#proposed) for how we work; a Hugging Face token that may write, for
-`pvalois/krn-leaderboard`; one `ssh miyabi-g`, to collect the GH200 jobs; `mb host upkeep --on thor`.
+**Waiting for the owner:** whether functions of `krn.math` that nothing uses may go too; the float16 allowance of
+`L1_056`, where cuDNN on the RTX 3090 misses it in 14 of 32.5 million values, all near zero (off by up to 1.3e-4, allowed 1.0e-4);
+a Hugging Face token that may write, for `pvalois/krn-leaderboard`.
 
 ## Trains
 
