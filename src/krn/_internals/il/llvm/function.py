@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ....compiler.dtypes import U1, Kind
 from ...dataclass import node, value
+from ...within import Within
 from .argument_block import ArgumentBlock
 from .dialect import Dialect
 from .names import llvm_name
@@ -238,26 +239,14 @@ class Function:
         self.frame_bytes = 0
         self.struct_bytes: dict[str, int] = {}
 
-    @contextmanager
-    def located(self, span: Span) -> Generator[None]:
+    def located(self, span: Span) -> Within[Function, str]:
         """Gives each instruction emitted inside the line of `span`, the statement it lowers, and restores the line of
         the statement around it afterwards."""
-        outer = self._at
-        self._at = self._place(span)
-        try:
-            yield
-        finally:
-            self._at = outer
+        return Within(self, "_at", self._place(span))
 
-    @contextmanager
-    def located_artificial(self) -> Generator[None]:
+    def located_artificial(self) -> Within[Function, str]:
         """Gives the instructions emitted inside it DILocation line 0, which LLVM reserves for compiler-made code."""
-        outer = self._at
-        self._at = self._unowned_place()
-        try:
-            yield
-        finally:
-            self._at = outer
+        return Within(self, "_at", self._unowned_place())
 
     def fresh(self) -> str:
         """A value name with a dot, which no parameter name can have, so a parameter `t1` never collides with it."""

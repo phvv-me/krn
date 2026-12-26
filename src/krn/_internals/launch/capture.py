@@ -1,4 +1,3 @@
-import inspect
 import os
 import sys
 from collections.abc import Iterator, Mapping, Sequence
@@ -19,7 +18,7 @@ from ...compiler.ir import Kernel as IrKernel
 from ...compiler.program.constants import WRITTEN
 from ...compiler.program.parts import Program
 from ...compiler.program.splitter import split
-from ...compiler.source import Module, location_of
+from ...compiler.source import Module, capture_sources, location_of
 from ...constants import KERNELS
 from ...errors import CaptureError, UnknownName
 from ...facts.targets import Target
@@ -86,6 +85,7 @@ class Captured:
     keyed: tuple[tuple[str, int], ...] = ()
 
 
+@capture_sources()
 def capture_kernel[R](
     function: Kernel[..., R],
     arguments: tuple[HostArgument, ...],
@@ -260,7 +260,7 @@ def _composition[R](
     passed = {typed[name]: arg for name, arg in zip(names, arguments, strict=True) if name in typed}
     operands = operand_arguments(dict(zip(names, arguments, strict=True)))
     structs = tuple(structs_of(names, arguments))
-    path = Path(inspect.getsourcefile(function.fn) or inspect.getfile(function.fn))
+    path = Path(operation.function_of(function.fn).__code__.co_filename)
     Module.read(path).bind(function.fn.__globals__ if isinstance(function.fn, FunctionType) else {})
     return Composition(
         path=path,

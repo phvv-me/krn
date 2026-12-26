@@ -48,6 +48,8 @@ def planned(kernel: Kernel, target: Target) -> None:
 
 
 _PER_THREAD = (ops.IndexKind.THREAD_ID, ops.IndexKind.LANE_ID, ops.IndexKind.THREAD_RANK)
+_PLAIN = (ops.Binary, ops.Cast, ops.Const, ops.Math, ops.Unary)
+_STORES = (ops.Atomic, ops.FragStore, ops.Intrinsic, ops.Store, ops.TileStore)
 
 
 def _has_barrier(op: Op) -> bool:
@@ -75,7 +77,11 @@ def _segments(region: Region) -> list[Region]:
 
 class _Divergence:
     """The fixed-point state of `divergent_values`: the values that differ, and the mutable locals (portable stage)
-    that do. A local differs when a store to it holds a differing value or stands under differing control."""
+    that do. A local differs when a store to it holds a differing value or stands under differing control.
+
+    One walk in program order finds them, and a loop is walked again only where its own last trip made a carried value
+    differ. `relied` holds the locals and tables that a load took to be alike, so that a store found later which says
+    otherwise asks for another walk."""
 
     def __init__(self, seeds: Iterable[Value], block: bool, workspaces: Iterable[Value]) -> None:
         self.found = set(seeds)
@@ -88,27 +94,33 @@ class _Divergence:
         self.shared: set[Value] = set()
         self.settled: set[int] = set()
         self.untrusted: set[Value] = set()
+        self.left: dict[int, set[Value]] = {}
         self.touches: dict[int, set[Value]] = {}
+        self.relied: set[Value | str] = set()
         self.device: frozenset[Value | Space] = frozenset({Space.GLOBAL, *self.workspaces})
         self.written: frozenset[Value | Space] = frozenset()
 
     def solve(self, region: Region) -> frozenset[Value]:
         self.index(region)
         for segment in _segments(region):
-            self.written = frozenset(key for op in walk(segment) for key in self.global_writes(op))
+            stores = (op for op in walk(segment) if isinstance(op, _STORES))
+            self.written = frozenset(key for op in stores for key in self.global_writes(op))
             self.sweep(segment, set(), record=True)
-        while True:
-            before = len(self.found) + len(self.locals) + len(self.untrusted)
+        self.region(region, under=False)
+        while not self.relied.isdisjoint(self.untrusted) or not self.relied.isdisjoint(self.locals):
+            self.relied.clear()
             self.region(region, under=False)
-            if len(self.found) + len(self.locals) + len(self.untrusted) == before:
-                return frozenset(self.found)
+        return frozenset(self.found)
 
     def index(self, region: Region) -> None:
         """Find the tables (each allocation, and the pointers and views that reach it through `ptr_add` and `view`),
-        each pointer's root, and every value the region defines."""
+        the operations that touch one, each pointer's root, and every value the region defines."""
         for op in walk(region):
             self.defined.update(op.results)
-            self.defined.update(arg for inner in op.regions() for arg in inner.args)
+            for inner in op.regions():
+                self.defined.update(inner.args)
+            if self.tables and not isinstance(op, _PLAIN) and (touched := self.touched(op)):
+                self.touches[id(op)] = touched
             match op:
                 case ops.AllocLocal() | ops.AllocShared():
                     self.tables[op.results[0]] = op.results[0]
@@ -120,12 +132,6 @@ class _Divergence:
                         self.tables[op.results[0]] = self.tables[op.ptr]
 
     def touched(self, op: Op) -> set[Value]:
-        """What `_touched` finds, once for each operation, since a nest walks its innermost body many times."""
-        if (found := self.touches.get(id(op))) is None:
-            found = self.touches[id(op)] = self._touched(op)
-        return found
-
-    def _touched(self, op: Op) -> set[Value]:
         """The tables an operation writes or may write: a store, and any operation but a read or a pointer's
         derivation that is handed a pointer into one (an atomic, a fragment or tile store, a call)."""
         if isinstance(op, ops.Load | ops.PtrAdd | ops.MakeView | ops.ViewDim | ops.TileLoad | ops.FragLoad):
@@ -163,7 +169,7 @@ class _Divergence:
 
     def sweep(self, region: Region, dirty: set[Value], *, record: bool) -> set[Value]:
         """Walk `region` in program order with the shared arrays written since the last barrier of the scope
-        (`dirty`)."""
+        (`dirty`), and give those at its end. `record` settles the loads that no such write can reach."""
         for op in region.ops:
             match op:
                 case ops.Barrier():
@@ -183,20 +189,32 @@ class _Divergence:
                         op.orelse, set(dirty), record=record
                     )
                 case _:
-                    dirty = dirty | self.touched(op)
+                    dirty.update(self.touches.get(id(op), ()))
         return dirty
 
     def sweep_loop(self, dirty: set[Value], record: bool, regions: tuple[Region, ...]) -> set[Value]:
-        """A loop's body starts with what was dirty before it and what its own last iteration left dirty."""
-        end = set(dirty)
-        for lap in range(2):
-            end = dirty | end
+        """A loop's body starts with what was dirty before it and what its own last iteration left dirty.
+
+        What an iteration leaves is found once for each loop, however deep the loops around it are."""
+        if (left := self.left.get(id(regions[-1]))) is None:
+            left = set()
             for region in regions:
-                end = self.sweep(region, end, record=record and lap == 1)
-        return dirty | end
+                left = self.sweep(region, left, record=False)
+            self.left[id(regions[-1])] = left
+        if record:
+            end = dirty | left
+            for region in regions:
+                end = self.sweep(region, end, record=True)
+        return dirty | left
 
     def differs(self, *values: Value) -> bool:
-        return any(v in self.found for v in values)
+        return not self.found.isdisjoint(values)
+
+    def follows(self, op: Op) -> None:
+        """Results that differ where an operand does, and the tables that the operation may write."""
+        if not self.found.isdisjoint(op.operands()):
+            self.found.update(op.results)
+        self.untrusted.update(self.touches.get(id(op), ()))
 
     def region(self, region: Region, *, under: bool) -> None:
         """`under`: the region runs only for some threads, so a local stored here differs whatever it stores."""
@@ -206,6 +224,8 @@ class _Divergence:
     def op(self, op: Op, under: bool) -> None:
         found, results = self.found, op.results
         match op:
+            case ops.Binary() | ops.Cast() | ops.Const() | ops.Math() | ops.Select() | ops.Unary():
+                self.follows(op)
             case ops.Index():
                 if op.kind in _PER_THREAD or (self.block and op.kind is ops.IndexKind.GROUP_ID):
                     found.update(results)
@@ -223,13 +243,15 @@ class _Divergence:
                 table = self.tables.get(op.ptr)
                 if table is not None and (under or self.differs(op.value, op.index)):
                     self.untrusted.add(table)
-                self.untrusted.update(self.touched(op) - {table})
+                self.untrusted.update(self.touches.get(id(op), set()) - {table})
             case ops.Scan() | ops.Shuffle() | ops.Match() | ops.Atomic():
                 found.update(results)
-                self.untrusted.update(self.touched(op))
+                self.untrusted.update(self.touches.get(id(op), ()))
             case ops.LocalGet():
                 if op.name in self.locals:
                     found.update(results)
+                else:
+                    self.relied.add(op.name)
             case ops.LocalSet():
                 if under or self.differs(op.value):
                     self.locals.add(op.name)
@@ -243,9 +265,7 @@ class _Divergence:
             case ops.While():
                 self.until(op, under)
             case _:
-                if self.differs(*op.operands()):
-                    found.update(results)
-                self.untrusted.update(self.touched(op))
+                self.follows(op)
 
     def loads_alike(self, op: ops.Load) -> bool:
         """Whether every thread of the scope reads the same value: at an index and a pointer they share, from
@@ -254,45 +274,50 @@ class _Divergence:
         workspace never, since other blocks store into it)."""
         if self.differs(op.ptr, op.index):
             return False
-        table = self.tables.get(op.ptr)
         if id(op) in self.settled:
             return True
-        return table is not None and table not in self.workspaces and table not in self.untrusted
+        table = self.tables.get(op.ptr)
+        if table is None or table in self.workspaces or table in self.untrusted:
+            return False
+        self.relied.add(table)
+        return True
+
+    def carry(self, given: tuple[Value, ...], *places: tuple[Value, ...]) -> bool:
+        """Whether a value of `given` that differs makes one differ that did not, in the same place of `places`."""
+        reached = {place[k] for k, each in enumerate(given) if each in self.found for place in places if k < len(place)}
+        fresh = not reached <= self.found
+        self.found |= reached
+        return fresh
 
     def loop(self, op: ops.For, under: bool) -> None:
-        bounds = self.differs(op.start, op.stop, op.step)
-        args = op.body.args
-        yields = ops.yielded(op.body)
-        if args and bounds:
-            self.found.add(args[0])
-        for k, (init, result) in enumerate(zip(op.inits, op.results, strict=False)):
-            differs = self.differs(init) or (k < len(yields) and self.differs(yields[k]))
-            if differs and k + 1 < len(args):
-                self.found.add(args[k + 1])
-            if differs or bounds:
-                self.found.add(result)
+        places = op.body.args[1:], op.results
+        if bounds := self.differs(op.start, op.stop, op.step):
+            self.found.update(op.body.args[:1], op.results)
+        self.carry(op.inits, *places)
         self.region(op.body, under=under or bounds)
+        while self.carry(ops.yielded(op.body), *places):
+            self.region(op.body, under=under or bounds)
 
     def branch(self, op: ops.If, under: bool) -> None:
-        then, other = ops.yielded(op.then), ops.yielded(op.orelse)
-        differing = self.differs(op.cond)
-        for k, result in enumerate(op.results):
-            if differing or (k < len(then) and self.differs(then[k])) or (k < len(other) and self.differs(other[k])):
-                self.found.add(result)
-        self.region(op.then, under=under or differing)
-        self.region(op.orelse, under=under or differing)
+        if differing := self.differs(op.cond):
+            self.found.update(op.results)
+        for region in op.regions():
+            self.region(region, under=under or differing)
+            self.carry(ops.yielded(region), op.results)
 
     def until(self, op: ops.While, under: bool) -> None:
+        places = op.cond.args, op.body.args, op.results
         end = op.cond.ops[-1] if op.cond.ops else None
-        pred_differs = isinstance(end, ops.Condition) and self.differs(end.pred)
-        yields = ops.yielded(op.body)
-        for k, init in enumerate(op.inits):
-            if self.differs(init) or pred_differs or (k < len(yields) and self.differs(yields[k])):
-                self.found.update(
-                    arg_set[k] for arg_set in (op.cond.args, op.body.args, op.results) if k < len(arg_set)
-                )
-        self.region(op.cond, under=under)
-        self.region(op.body, under=under or pred_differs)
+        self.carry(op.inits, *places)
+        while True:
+            self.region(op.cond, under=under)
+            differs = isinstance(end, ops.Condition) and self.differs(end.pred)
+            if differs and not self.found.issuperset(carried := {each for place in places for each in place}):
+                self.found |= carried
+                continue
+            self.region(op.body, under=under or differs)
+            if not self.carry(ops.yielded(op.body), *places):
+                return
 
 
 class _Checker:

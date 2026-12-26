@@ -141,6 +141,10 @@ class Table:
         self._rows[row.kind].append(row)
         return row
 
+    def answers(self, op: Op) -> bool:
+        """Whether any target has a row for operations of the class of `op`."""
+        return type(op) in self._rows
+
     def resolve(self, op: Op, site: Site) -> Row | None:
         """The row of `op` on its site's target: None where its class has no rows (every target spells it itself), else
         the best row. A class with rows and no match is `Refusal`: the node has no legal form in this table yet."""

@@ -2,10 +2,11 @@ from collections.abc import Callable, Collection, Generator, Iterable, Iterator,
 from contextlib import contextmanager
 from dataclasses import replace
 from itertools import chain, combinations, count, islice, product
+from types import MappingProxyType
 
 import numpy as np
 
-from .flow import READ, STORE, Access, ItemLoop, assigned, exposed, placing, written
+from .flow import READ, STORE, Access, Flow, ItemLoop
 from .ir import (
     Assign,
     Atomic,
@@ -52,6 +53,7 @@ class Trial:
     tensor, is a number that is another for each place it is read from, and is marked as not the real one.
 
     begins: whether many passes stand for all those of a `range` loop where only a launch can tell how many there are.
+    flows: what each block of the kernel hands on, by its id.
     fresh: numbers that tell apart what each loop and each atomic operation leaves.
     marks: the distances at which passes may come to one place again, of which `size` is more than twice the longest.
     most: about how many rows the trial may have, None where more than the ends of its loops matter.
@@ -74,10 +76,11 @@ class Trial:
         turned: Mapping[str, int],
         *,
         begins: bool = False,
+        flows: Mapping[int, Flow] = MappingProxyType({}),
         most: int | None = None,
     ) -> None:
         self.begins, self.loops, self.marks, self.most, self.turned = begins, loops, marks, most, turned
-        self.fresh, self.inside = count(), list[Reach]()
+        self.flows, self.fresh, self.inside = flows, count(), list[Reach]()
         self.names: dict[str, Numbers] = {}
         self.own = self.placing = frozenset[str]()
         self.places: dict[Expr, np.ndarray] = {}
@@ -106,16 +109,19 @@ class Trial:
 
     def branch(self, test: Numbers, then: Sequence[Stmt], orelse: Sequence[Stmt]) -> None:
         """Run both arms, each where the test sends a row to it."""
-        arms: list[dict[str, Numbers]] = []
-        for holds, body in ((True, then), (False, orelse)):
-            with self.within(self.rows.where(test, holds=holds)):
-                self.run(body)
-                arms.append(self.names)
-        first, second = arms
-        self.names = second | first
-        for name, one in first.items():
-            if (other := second.get(name, one)) is not one:
-                self.names[name] = np.where(test[0].astype(bool), one[0], other[0]), test[1] and one[1] and other[1]
+        arms = [self.names, self.names]
+        for arm, body in enumerate((then, orelse)):
+            if body:
+                with self.within(self.rows.where(test, holds=not arm)):
+                    self.run(body)
+                    arms[arm] = self.names
+        holds = test[0].astype(bool, copy=False)
+        for name in self.flows[id(then)].lasting | self.flows[id(orelse)].lasting:
+            one, other = (arm.get(name) for arm in arms)
+            if one is not None and other is not None and one is not other:
+                one = np.where(holds, one[0], other[0]), test[1] and one[1] and other[1]
+            if (found := one or other) is not None:
+                self.names[name] = found
 
     def counted(self, loop: For) -> Iterator[Numbers]:
         """Count a `range` loop on, a pass at a time: whether there is one more."""
@@ -125,10 +131,17 @@ class Trial:
             self.names[loop.var.name] = place, first[1]
             yield place < last[0], first[1] and last[1]
 
-    def enter(self, counts: Sequence[Expr], indexes: Sequence[Var]) -> list[int]:
-        """Give each pass over items a row, all or some that tell of them, and say how many there are."""
+    def enter(self, counts: Sequence[Expr], indexes: Sequence[Var], read: Collection[str] | None = None) -> list[int]:
+        """Give each pass over items a row, all or some that tell of them, and say how many there are.
+
+        read: the indexes that matter, where not all do. The first pass stands for all along the axis of another."""
         lengths = [max(0, int(np.max(self.number(each)[0]))) for each in counts]
-        axes = [self.spread(each, int(PASSES ** (1 / len(lengths)))) for each in lengths]
+        matters = [read is None or var.name in read for var in indexes]
+        limit = int(PASSES ** (1 / max(1, sum(matters))))
+        axes = [
+            self.spread(each, limit) if own else np.arange(min(each, 1))
+            for each, own in zip(lengths, matters, strict=True)
+        ]
         places = [each.ravel() for each in np.meshgrid(*axes, indexing="ij")]
         self.rows = Rows.of(places[0].size)
         self.names |= {var.name: (place, True) for var, place in zip(indexes, places, strict=True)}
@@ -136,7 +149,7 @@ class Trial:
 
     def forget(self, body: tuple[Stmt, ...]) -> None:
         """Take the names that a loop assigns as unknown, where it is not known which pass left them."""
-        for name in assigned(body, tiles=True) - self.own:
+        for name in self.flows[id(body)].lasting - self.own:
             self.names[name] = self.unknown(f"{name} {next(self.fresh)}")
 
     def from_start(self, place: Numbers, length: str) -> Numbers:
@@ -193,8 +206,7 @@ class Trial:
         found = self.loops[index]
         self.reached[index] = self.inside = []
         self.own = frozenset({index.name, *(var.name for var in found.indexes)})
-        self.placing = placing(loop.body)
-        self.written = written(loop.body)
+        self.placing, self.written = self.flows[id(loop.body)].placing, self.flows[id(loop.body)].written
         with self.within(self.rows):
             lengths = self.enter(found.counts, found.indexes)
             self.places[index] = np.stack([self.names[var.name][0] for var in found.indexes])
@@ -225,7 +237,7 @@ class Trial:
         """Run a `range` loop, whose passes are more rows of the same pass over items.
 
         Around the loops over items it stands at one of its passes."""
-        carried = exposed(loop.body, {loop.var.name}) & assigned(loop.body, tiles=True) & self.placing
+        carried = (self.flows[id(loop.body)].carried - {loop.var.name}) & self.placing
         if not self.own:
             self.forget(loop.body)
             self.names.pop(loop.var.name, None)

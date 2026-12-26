@@ -1,7 +1,9 @@
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import field, fields, replace
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum, auto
-from typing import TYPE_CHECKING
+from functools import cached_property, lru_cache
+from operator import attrgetter, is_not
+from typing import TYPE_CHECKING, get_args
 
 from .._internals.dataclass import node, value
 from ..errors import CaptureError, Span
@@ -433,6 +435,11 @@ class Local(Expr):
     body: Expr
 
 
+type Stmt = (
+    Assign | Store | TileAssign | TileStore | Accumulate | For | While | If | Sync | Effect | Breakpoint | Print | Raise
+)
+
+
 @node
 class Assign(Node):
     var: Var
@@ -547,11 +554,6 @@ class Raise(Node):
             raise ValueError(
                 f"a masked raise at {self.site.file}:{self.site.line} takes values of its condition's shape"
             )
-
-
-type Stmt = (
-    Assign | Store | TileAssign | TileStore | Accumulate | For | While | If | Sync | Effect | Breakpoint | Print | Raise
-)
 
 
 @node
@@ -688,7 +690,7 @@ class EntryCheck:
     errors: ProgramErrors
 
 
-@node
+@dataclass(frozen=True)
 class Kernel:
     name: str
     params: tuple[tuple[str, ParamType], ...]
@@ -715,6 +717,11 @@ class Kernel:
     adopted: tuple[tuple[str, Dtype], ...] = ()
     facts: tuple[Facts, ...] = ()
     checks: tuple[EntryCheck, ...] = ()
+
+    @cached_property
+    def nodes(self) -> tuple[Expr, ...]:
+        """Every expression of the body, each before the ones inside it, for the rules that read them all."""
+        return tuple(expressions(self.body))
 
     @property
     def abi(self) -> tuple[tuple[str, ParamType], ...]:
@@ -758,19 +765,88 @@ def tile_shape(slices: tuple[SliceExpr, ...]) -> tuple[int, ...]:
     return tuple(s.extent for s in slices if not s.squeeze)
 
 
+def _mentions[A](annotation: A, kind: type[Node]) -> bool:
+    """Whether a value of this annotation may be or hold a node of `kind`."""
+    own = getattr(annotation, "__value__", annotation)
+    return issubclass(own, kind) if isinstance(own, type) else any(_mentions(each, kind) for each in get_args(own))
+
+
+@lru_cache(maxsize=256)
+def _held(owner: type[Node], kind: type[Node]) -> Mapping[str, bool]:
+    """The fields of a node class that may hold a node of `kind`, and whether each always is one."""
+    return {each.name: isinstance(each.type, type) for each in fields(owner) if _mentions(each.type, kind)}
+
+
+@lru_cache(maxsize=256)
+def _reader(owner: type[Node]) -> Callable[[Node], Sequence[Expr]]:
+    """What reads the expressions of the nodes of one class, which every walk asks of each node."""
+    names = _held(owner, Expr)
+    if len(names) > 1 and all(names.values()):
+        return attrgetter(*names)
+
+    def read(node: Node) -> Sequence[Expr]:
+        held = (getattr(node, name) for name in names)
+        return [each for one in held for each in (one if isinstance(one, tuple) else (one,)) if isinstance(each, Expr)]
+
+    return read if names else lambda _: ()
+
+
+def children(node: Node) -> Sequence[Expr]:
+    """The expressions that a node holds itself, in the order of its fields."""
+    return _reader(type(node))(node)
+
+
+def nested(expression: Expr) -> Iterator[Expr]:
+    """The expression and every expression inside it, a shared one once."""
+    pending, seen = [expression], set[int]()
+    while pending:
+        if id(each := pending.pop()) not in seen:
+            seen.add(id(each))
+            yield each
+            pending += children(each)[::-1]
+
+
+def walk(body: Iterable[Stmt]) -> Iterator[Stmt]:
+    """Every statement of `body`, the nested ones too."""
+    pending = [*body][::-1]
+    while pending:
+        yield (each := pending.pop())
+        if isinstance(each, If):
+            pending += each.orelse[::-1] + each.then[::-1]
+        elif isinstance(each, For | While):
+            pending += each.body[::-1]
+
+
+def inside(node: Node) -> Iterator[Expr]:
+    """Every expression in a node, each before the ones inside it, without those of the statements that it holds."""
+    return (each for held in children(node) for each in nested(held))
+
+
+def expressions(body: Iterable[Stmt]) -> Iterator[Expr]:
+    """Every expression in the statements of `body` and in those inside them."""
+    return (each for own in walk(body) for each in inside(own))
+
+
+def evaluated(statement: Stmt) -> Sequence[Expr]:
+    """The expressions that a statement evaluates, so not the name that it sets."""
+    held = children(statement)
+    return held[1:] if isinstance(statement, Assign | For | TileAssign) else held
+
+
 def mapped[N: Node](node: N, step: Callable[[Expr], Expr]) -> N:
-    """`node` with `step` applied to each expression it holds, inside its other nodes too."""
+    """`node` with `step` applied to each expression it holds, inside its other nodes too, and itself where that
+    changes none."""
+
+    def stepped[V: Node | str | None](value: V) -> V | Expr:
+        return step(value) if isinstance(value, Expr) else mapped(value, step) if isinstance(value, Node) else value
+
     changes: dict[str, Node | tuple[Node | str, ...]] = {}
-    for item in fields(node):
-        value = getattr(node, item.name)
-        if isinstance(value, Expr):
-            changes[item.name] = step(value)
-        elif isinstance(value, Node):
-            changes[item.name] = mapped(value, step)
-        elif isinstance(value, tuple) and any(isinstance(v, Node) for v in value):
-            changes[item.name] = tuple(
-                step(v) if isinstance(v, Expr) else mapped(v, step) if isinstance(v, Node) else v for v in value
-            )
+    for name in _held(type(node), Node):
+        value = getattr(node, name)
+        if not isinstance(value, tuple):
+            changes |= {name: made} if (made := stepped(value)) is not value else {}
+        elif any(map(is_not, value, made := tuple([stepped(each) for each in value]), strict=True)):
+            changes[name] = made
     return replace(node, **changes) if changes else node
 
 
@@ -778,16 +854,7 @@ def mentions(e: Expr, name: str) -> bool:
     """Whether the tile `name` is read anywhere in `e`."""
     if isinstance(e, Var):
         return e.name == name
-    return any(mentions(child, name) for child in _operands(e))
-
-
-def _operands(node: Node) -> Iterator[Expr]:
-    for item in fields(node):
-        value = getattr(node, item.name)
-        if isinstance(value, Expr):
-            yield value
-        elif isinstance(value, tuple):
-            yield from (v for v in value if isinstance(v, Expr))
+    return any(mentions(child, name) for child in children(e))
 
 
 def reads_elementwise(e: Expr, name: str) -> bool:
@@ -798,7 +865,7 @@ def reads_elementwise(e: Expr, name: str) -> bool:
         case Var():
             return True
         case Unary() | Binary() | Math() | Cast() | Bitcast() | Select() | Local():
-            return all(reads_elementwise(child, name) for child in _operands(e))
+            return all(reads_elementwise(child, name) for child in children(e))
     return not mentions(e, name)
 
 
@@ -809,7 +876,7 @@ def boundaries(e: Expr, lane_exchange: Callable[[Intrinsic], bool]) -> Iterator[
     `lane_exchange` names the intrinsics that do."""
     if isinstance(e, Reduce | Transpose | Atomic) or (isinstance(e, Intrinsic) and lane_exchange(e)):
         yield e
-    for child in _operands(e):
+    for child in children(e):
         yield from boundaries(child, lane_exchange)
 
 

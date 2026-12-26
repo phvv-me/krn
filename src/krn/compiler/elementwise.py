@@ -25,6 +25,8 @@ from .ir import (
     TileType,
     Var,
     While,
+    evaluated,
+    inside,
     is_elementwise,
     mentions,
 )
@@ -43,6 +45,8 @@ class Names:
 def fold_locals(kernel: Kernel) -> Kernel:
     """Return `kernel` with each elementwise binding folded into the one statement that reads it."""
     statements = tuple(walk(kernel.body))
+    if not any(isinstance(each, TileAssign) for each in statements):
+        return kernel
     names = Names(
         bound=Counter(name for stmt in statements for name in _bound_names(stmt)),
         reads=Counter(name for stmt in statements for name in _read_names(stmt)),
@@ -156,26 +160,17 @@ def _nested(stmt: Stmt, names: Names) -> Stmt:
     return stmt
 
 
-def _expressions(stmt: Stmt) -> Iterator[Expr]:
-    """Yield the expressions a statement holds, except the variable it binds."""
-    binder = stmt.var if isinstance(stmt, TileAssign | Assign | For) else None
-    return (expr for expr in children(stmt) if expr is not binder)
-
-
 def _bound_names(stmt: Stmt) -> Iterator[str]:
     """Yield the names a statement binds: its own variable, and each local its expressions hold."""
     match stmt:
         case TileAssign(var=var) | Assign(var=var) | For(var=var):
             yield var.name
-    for root in _expressions(stmt):
-        for node in nested(root):
-            if isinstance(node, Local):
-                yield node.name
+    yield from (node.name for node in inside(stmt) if isinstance(node, Local))
 
 
 def _read_names(stmt: Stmt) -> set[str]:
     """Return the tile names a statement reads in its expressions."""
-    return {name for root in _expressions(stmt) for name in _expression_names(root)}
+    return {name for root in evaluated(stmt) for name in _expression_names(root)}
 
 
 def _expression_names(expr: Expr) -> set[str]:

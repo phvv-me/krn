@@ -61,6 +61,16 @@ class Around:
             return trial.number(meaning)
         return trial.unknown(name)
 
+    def _read(self, places: Sequence[Expr]) -> set[str]:
+        """The names that `places` read, and those that what they hold and count to reads."""
+        pending, found = [*places], set[str]()
+        while pending:
+            for name in {each.name for each in nested(pending.pop()) if isinstance(each, Var)} - found:
+                found.add(name)
+                pending += self.ranges.get(name, ())[:2]
+                pending += [self.meanings[name]] if name in self.meanings else []
+        return found
+
     def _tried(
         self,
         places: Sequence[Expr],
@@ -70,13 +80,16 @@ class Around:
         most: int | None = None,
         scale: int = 1,
     ) -> Trial:
-        """A trial of the loops around `places` with their names bound."""
+        """A trial of the loops around `places` with their names bound.
+
+        Where it is one of about `most` rows, the passes differ in what `places` and the tests read."""
         marks = sorted({*marked((*places, *self.tests)), *self.meanings.marks})
         trial = Trial({}, [scale * each for each in marks], turned, begins=begins, most=most)
         if self.items:
             for _, count in self.items:
                 self._bind(trial, count)
-            trial.enter([count for _, count in self.items], [var for var, _ in self.items])
+            read = None if most is None else self._read((*places, *self.tests))
+            trial.enter([count for _, count in self.items], [var for var, _ in self.items], read)
         for each in (*self.tests, *places):
             self._bind(trial, each)
         for each in self.tests:

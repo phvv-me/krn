@@ -792,11 +792,8 @@ class Held(retention.Held):
             self._rest -= 1
             return self._function(*args, **kwargs)
         recording, start = Recording(values, keys), launches()
-        token = active.set(recording)
-        try:
+        with active.set(recording):
             returned = self._function(*args, **kwargs)
-        finally:
-            active.reset(token)
         self._keep(recording if recording.read(returned, launches() - start) else None)
         return returned
 

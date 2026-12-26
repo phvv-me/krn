@@ -8,7 +8,7 @@ import numpy as np
 
 from ..errors import CaptureError, Span
 from .exceptions import NeedsConstant
-from .flow import READ, STORE, Access, ItemLoop, accessed, rewritten, written
+from .flow import READ, STORE, Access, ItemLoop, accessed, flows, rewritten, written
 from .ir import Atomic, Expr, Space, Stmt, Store, TileLoad, TileStore, While
 from .reach import Conflict, Reach, overwritten
 from .trial import Trial, marked, trials
@@ -39,10 +39,10 @@ def settled(body: tuple[Stmt, ...], loops: Mapping[Expr, ItemLoop], updates: Col
     met = [index for index, loop in whiles.items() if index in loops and not _is_apart(loop, loops[index])]
     if not met:
         return body
-    marks = marked(given for statement in walk(body) for given in children(statement))
+    hands, marks = flows(body), marked(given for statement in walk(body) for given in children(statement))
 
     def run(turned: Mapping[str, int]) -> Trial:
-        trial = Trial(loops, marks, turned)
+        trial = Trial(loops, marks, turned, flows=hands)
         trial.run(body)
         return trial
 

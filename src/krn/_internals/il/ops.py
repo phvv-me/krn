@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import field, fields, replace
 from enum import StrEnum, auto
 from functools import cache, lru_cache
-from operator import is_not
+from operator import attrgetter, is_not
 from types import GenericAlias, UnionType
 from typing import TYPE_CHECKING, ClassVar, TypeIs, get_args, get_origin
 
@@ -195,17 +195,10 @@ class Op:
         return _schema(cls)
 
     def operands(self) -> tuple[Value, ...]:
-        found: list[Value] = []
-        for name, many in _operand_names(type(self)):
-            held = getattr(self, name)
-            if many:
-                found.extend([each for each in held if each is not None])
-            elif held is not None:
-                found.append(held)
-        return tuple(found)
+        return _reader(type(self))(self)
 
     def regions(self) -> tuple[Region, ...]:
-        return tuple([getattr(self, name) for name in _region_names(type(self))])
+        return ()
 
     def map_operands(self, mapper: Callable[[Value], Value]) -> Op:
         """The operation reading `mapper(v)` for every operand `v`; regions and results are untouched."""
@@ -226,8 +219,13 @@ class Op:
 
     def map_regions(self, mapper: Callable[[Region], Region]) -> Op:
         """The operation with `mapper` applied to each of its regions."""
-        changes = {name: mapper(getattr(self, name)) for name in _region_names(type(self))}
-        return replace(self, **changes) if changes else self
+        if not (held := self.regions()):
+            return self
+        made = [mapper(region) for region in held]
+        if not any(map(is_not, held, made, strict=True)):
+            return self
+        names = (spec.name for spec in _schema(type(self)) if spec.kind is FieldKind.REGION)
+        return replace(self, **dict(zip(names, made, strict=True)))
 
     def remap(self, mapper: Callable[[Value], Value]) -> Op:
         """The operation with `mapper` applied to every value it reads or defines, operands first, then the regions,
@@ -237,15 +235,24 @@ class Op:
 
 
 @lru_cache(maxsize=256)
-def _region_names(cls: type[Op]) -> tuple[str, ...]:
-    return tuple(spec.name for spec in _schema(cls) if spec.kind is FieldKind.REGION)
+def _reader(cls: type[Op]) -> Callable[[Op], tuple[Value, ...]]:
+    """What reads the operands of an operation, made once for its class: the passes ask for them millions of times."""
+    held = [spec for spec in _schema(cls) if spec.kind in (FieldKind.OPERAND, FieldKind.OPERANDS)]
+    names, sure = [spec.name for spec in held], {f.name for f in fields(cls) if f.type is Value}
+    if len(names) > 1 and sure.issuperset(names):
+        return attrgetter(*names)
 
+    def read(op: Op) -> tuple[Value, ...]:
+        found: list[Value] = []
+        for name in names:
+            value = getattr(op, name)
+            if isinstance(value, tuple):
+                found += [each for each in value if each is not None]
+            elif value is not None:
+                found.append(value)
+        return tuple(found)
 
-@lru_cache(maxsize=256)
-def _operand_names(cls: type[Op]) -> tuple[tuple[str, bool], ...]:
-    """The fields that hold values, each with whether it holds several."""
-    held = {FieldKind.OPERAND: False, FieldKind.OPERANDS: True}
-    return tuple((spec.name, held[spec.kind]) for spec in _schema(cls) if spec.kind in held)
+    return read
 
 
 @cache
@@ -656,6 +663,9 @@ class For(Op):
     inits: tuple[Value, ...]
     body: Region
 
+    def regions(self) -> tuple[Region, ...]:
+        return (self.body,)
+
 
 @node
 class If(Op):
@@ -666,6 +676,9 @@ class If(Op):
     cond: Value
     then: Region
     orelse: Region
+
+    def regions(self) -> tuple[Region, ...]:
+        return self.then, self.orelse
 
 
 @node
@@ -678,6 +691,9 @@ class While(Op):
     inits: tuple[Value, ...]
     cond: Region
     body: Region
+
+    def regions(self) -> tuple[Region, ...]:
+        return self.cond, self.body
 
 
 @node
@@ -887,8 +903,8 @@ def argument_constants(kernel: Kernel) -> dict[str, ConstValue]:
 
 def block_threads(kernel: Kernel) -> int | None:
     """The threads of a block when every extent of the kernel's launch is a constant, else None."""
-    consts = {result: op.value for op in walk(kernel.body) if isinstance(op, Const) for result in op.results}
-    total = 1
+    extents, total = {*kernel.launch.block}, 1
+    consts = {op.results[0]: op.value for op in kernel.body.ops if isinstance(op, Const) and op.results[0] in extents}
     for extent in kernel.launch.block:
         value = consts.get(extent)
         if not isinstance(value, int):

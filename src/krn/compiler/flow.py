@@ -1,13 +1,29 @@
 """What the statements of a kernel read, assign and reach."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 
 from .._internals.dataclass import value
-from .ir import Assign, Atomic, Expr, For, If, Load, Stmt, Store, TileAssign, TileLoad, TileStore, Var, While
+from .ir import (
+    Assign,
+    Atomic,
+    Expr,
+    For,
+    If,
+    Load,
+    Stmt,
+    Store,
+    TileAssign,
+    TileLoad,
+    TileStore,
+    Var,
+    While,
+    evaluated,
+    expressions,
+)
 from .space import nested
-from .validity import bodies, children, walk
+from .validity import bodies, walk
 
 READ, STORE = "read", "store"
 
@@ -25,6 +41,21 @@ class ItemLoop:
     counts: tuple[Expr, ...]
     indexes: tuple[Var, ...]
     shares: tuple[Expr | int | bool, ...]
+
+
+@value
+class Flow:
+    """What one block of a kernel, in a loop or under a test, hands on, found once for all the trials of the kernel.
+
+    carried: the names that it assigns and that its next pass may read before.
+    lasting: those too, and the ones that it assigns for what follows it.
+    placing: the names that decide what it reaches (`placing`).
+    written: the tensors that it changes."""
+
+    carried: frozenset[str] = frozenset()
+    lasting: frozenset[str] = frozenset()
+    placing: frozenset[str] = frozenset()
+    written: frozenset[tuple[str, ...]] = frozenset()
 
 
 def accessed(body: Sequence[Stmt]) -> Iterator[Access]:
@@ -52,10 +83,8 @@ def exposed(body: Sequence[Stmt], settled: set[str]) -> set[str]:
     """The names that `body` may read before it assigns them; `settled` gains those it surely assigns."""
     found: set[str] = set()
     for each in body:
-        own = each.var if isinstance(each, Assign | TileAssign | For) else None
-        given = [each.value] if isinstance(each, Assign | TileAssign) else [at for at in children(each) if at != own]
-        found |= {name.name for at in given for name in nested(at) if isinstance(name, Var)} - settled
-        after = settled | ({own.name} if own else set())
+        found |= {*_uses(each)} - settled
+        after = settled | ({each.var.name} if isinstance(each, Assign | TileAssign | For) else set())
         arms = [(inner, {*after}) for inner in bodies(each)]
         found |= {name for inner, before in arms for name in exposed(inner, before)}
         if isinstance(each, If):
@@ -65,16 +94,29 @@ def exposed(body: Sequence[Stmt], settled: set[str]) -> set[str]:
     return found
 
 
-def expressions(body: Iterable[Stmt]) -> Iterator[Expr]:
-    """Every expression in the statements of `body` and in those inside them."""
-    for statement in walk(tuple(body)):
-        for child in children(statement):
-            yield from nested(child)
-
-
 def has_loops(statement: Stmt, loops: Collection[Expr]) -> bool:
     """Whether a statement is or holds one of these loops over items."""
     return any(isinstance(each, While) and each.items in loops for each in walk((statement,)))
+
+
+def flows(body: tuple[Stmt, ...]) -> Mapping[int, Flow]:
+    """What each block inside `body` hands on, by the id of the block."""
+    reads, found = dict[int, Counter[str]](), {id(()): Flow()}
+
+    def counted(block: tuple[Stmt, ...]) -> Counter[str]:
+        reads[id(block)] = total = Counter(name for each in block for name in _uses(each))
+        for inner in (inner for each in block for inner in bodies(each)):
+            total.update(counted(inner))
+        return total
+
+    uses = counted(body)
+    for holder, block in ((each, inner) for each in walk(body) for inner in bodies(each) if inner):
+        inside, made = reads[id(block)], assigned(block, tiles=True)
+        carried, ends = made & exposed(block, set()), {name for name in made if uses[name] > inside[name]}
+        found[id(block)] = Flow(carried=frozenset(carried), lasting=frozenset(carried | ends))
+        if isinstance(holder, While) and holder.items is not None:
+            found[id(block)] = replace(found[id(block)], placing=placing(block), written=written(block))
+    return found
 
 
 def named(body: Iterable[Stmt]) -> set[str]:
@@ -111,3 +153,8 @@ def rewritten(body: Sequence[Stmt], change: Callable[[Stmt], Sequence[Stmt] | No
 def written(body: tuple[Stmt, ...]) -> frozenset[tuple[str, ...]]:
     """The tensors that `body` changes."""
     return frozenset(each.tensor.path for each in accessed(body) if not isinstance(each, Load | TileLoad))
+
+
+def _uses(statement: Stmt) -> Iterator[str]:
+    """The names that a statement reads itself, one for each time, and not what it assigns or the ones inside it."""
+    return (each.name for at in evaluated(statement) for each in nested(at) if isinstance(each, Var))

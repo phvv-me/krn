@@ -9,7 +9,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from enum import Enum, StrEnum, auto
-from functools import cache
+from functools import cache, cached_property
+from opcode import opmap
 from types import FunctionType, GenericAlias, MappingProxyType, UnionType
 from typing import Literal, TypeAliasType, cast, get_args, get_origin
 
@@ -55,6 +56,7 @@ NATIVE = "native"
 APPROX_BITS = 11
 
 
+_JUMPS = frozenset(code for name, code in opmap.items() if name.startswith("POP_JUMP"))
 _SPELLINGS: dict[str, Spelling] = {}
 _LOWERS: dict[str, list[Callable[[str], bool]]] = {}
 
@@ -234,6 +236,11 @@ class Table:
         self.method: str | None = None
         self.shared = False
         self.bounds: dict[tuple[str, type[Target], Dtype], float] = {}
+
+    @cached_property
+    def shape(self) -> Shape:
+        """The shape that each body of the operation has."""
+        return _shape(self.function)
 
     def _changed(self) -> None:
         self.version += 1
@@ -456,11 +463,8 @@ def generation() -> int:
 def recording() -> Generator[dict[Table, int]]:
     """Record the operation tables a capture consults, with their versions, for the caller to keep with the capture."""
     consulted: dict[Table, int] = {}
-    token = _RECORDER.set(consulted)
-    try:
+    with _RECORDER.set(consulted):
         yield consulted
-    finally:
-        _RECORDER.reset(token)
 
 
 def stamp_of(consulted: Mapping[Table, int]) -> Stamp:
@@ -679,8 +683,9 @@ def _add(table: Table, spec: Specialization) -> None:
     a row that is refused leaves no half-registered entry behind."""
     if _is_generic(spec) and any(_is_generic(other) for other in table.specs):
         raise ShapeError(f"{table.name} has two generic bodies")
+    ranked = _rank(spec)
     for other in table.specs:
-        if _rank(other) == _rank(spec) and _overlaps(other, spec) and other.lowering != spec.lowering:
+        if _rank(other) == ranked and _overlaps(other, spec) and other.lowering != spec.lowering:
             names = ", ".join(cls.__name__ for cls in spec.rule.targets) or "any target"
             raise AmbiguousLowering(
                 f"{table.name}: two rows for {names} tie on target, minimum, operands, dtypes and modes, so neither is "
@@ -1243,6 +1248,8 @@ def overload[R, S](
 
 def _branches(implementation: FunctionType) -> bool:
     """Whether a body holds an `if` that does more than pick a value: an arm with a raise, a store or a loop."""
+    if _JUMPS.isdisjoint(implementation.__code__.co_code[::2]):
+        return False
     tree = ast.parse(textwrap.dedent(inspect.getsource(implementation)))
     picking = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Return, ast.If, ast.Pass)
     arms = (item for node in ast.walk(tree) if isinstance(node, ast.If) for item in (*node.body, *node.orelse))
@@ -1267,7 +1274,7 @@ def _bounded[A](annotation: A) -> frozenset[Dtype]:
 
 def annotated_operands(op: FunctionType, impl: FunctionType) -> frozenset[Dtype]:
     """The number types the parameters of a body of `@op.on` are annotated with."""
-    declared = [parameter[:2] for parameter in _shape(op).parameters]
+    declared = [parameter[:2] for parameter in _table(op).shape.parameters]
     if declared != [parameter[:2] for parameter in _shape(impl).parameters]:
         raise ShapeError(f"a body of {op.__qualname__}.on takes the parameters of {op.__qualname__}: {declared}")
     named = [parameter.annotation for parameter in annotations.signature(impl).parameters.values()]
@@ -1330,7 +1337,7 @@ def _bound_admits(param: Hashable, operands: frozenset[Dtype] | None) -> bool:
 
 def _check_shape(op: FunctionType, impl: FunctionType, operands: frozenset[Dtype] | None) -> None:
     """Refuse a body that has not the shape of its operation."""
-    expected, actual = _shape(op), _shape(impl)
+    expected, actual = _table(op).shape, _table(op).shape if impl is op else _shape(impl)
     mismatch = ShapeError(f"{impl.__qualname__} has shape {actual}, {op.__qualname__} has {expected}")
     if len(expected.type_parameters) != len(actual.type_parameters):
         raise mismatch

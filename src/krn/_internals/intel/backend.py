@@ -9,7 +9,6 @@ import numpy as np
 from ...backends.compiling import Compiling
 from ...backends.lowered import Lowered
 from ...compiler.dtypes import BF16, Kind
-from ...compiler.numerics import expressions
 from ...compiler.plan import plan
 from ...errors import CompileFailure, HardwareError, TargetError
 from ...exceptions.program import PendingLaunch, ProgramErrors
@@ -92,7 +91,7 @@ class IntelBackend(Compiling[Program]):
 
     def _refuse(self, kernel: IrKernel, target: Target) -> None:
         bfloat = isinstance(target, Intel) and BFLOAT in target.spirv_extensions
-        for found in expressions(kernel):
+        for found in kernel.nodes:
             dtype = found.dtype
             if not bfloat and BF16 in (dtype, dtype.part, dtype.lane):
                 why, instead = NO_BFLOAT

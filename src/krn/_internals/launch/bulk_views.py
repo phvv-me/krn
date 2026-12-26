@@ -2,7 +2,6 @@ from collections.abc import Mapping
 
 from ...compiler.constants import BULK_ALIGNMENT, BULK_COPY
 from ...compiler.ir import Intrinsic, Kernel, Load
-from ...compiler.numerics import expressions
 from ...errors import UnalignedArrayError
 from ...frontend.memory import Space
 from ...runtime.api import HostArgument
@@ -15,7 +14,7 @@ def bulk_tensors(kernel: Kernel) -> tuple[str, ...]:
     one: its storage is the block's own, which the copy addresses directly."""
     named = {
         operand.tensor.path[0]
-        for found in expressions(kernel)
+        for found in kernel.nodes
         if isinstance(found, Intrinsic) and found.name == BULK_COPY
         for operand in found.args[:2]
         if isinstance(operand, Load) and operand.tensor.space is Space.GLOBAL

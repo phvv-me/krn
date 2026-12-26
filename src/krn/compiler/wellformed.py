@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 
 from .._internals.dataclass import node
 from ..errors import CaptureError, Span
@@ -15,6 +15,7 @@ from .ir import (
     Intrinsic,
     Kernel,
     Load,
+    Local,
     Stmt,
     Store,
     TensorRef,
@@ -25,16 +26,17 @@ from .ir import (
     ValueType,
     Var,
     While,
+    evaluated,
     inlined,
     tile_shape,
 )
-from .space import expressions, nested
+from .space import nested
 from .validity import walk
 
 
 def check(kernel: Kernel) -> None:
     """Raise a `CaptureError` at the first rule the kernel breaks; a well-formed kernel returns None."""
-    _Check(kernel).run()
+    _Check(kernel, any(isinstance(each, Local) for each in kernel.nodes)).run()
 
 
 def runs_a_pass(lo: Expr, hi: Expr, step: int) -> bool:
@@ -45,17 +47,6 @@ def runs_a_pass(lo: Expr, hi: Expr, step: int) -> bool:
 
 def _name(path: tuple[str, ...]) -> str:
     return ".".join(path)
-
-
-def _reads(s: Stmt) -> Iterator[Expr]:
-    """The expressions a statement evaluates. An assignment's target is written, not read."""
-    match s:
-        case Assign(value=value) | TileAssign(value=value):
-            yield value
-        case For(lo=lo, hi=hi):
-            yield from (lo, hi)
-        case _:
-            yield from expressions(s)
 
 
 def _shape_text(shape: tuple[int, ...]) -> str:
@@ -75,6 +66,7 @@ class _Check:
     """The rules of one kernel, run in the order the module doc gives them."""
 
     kernel: Kernel
+    has_locals: bool
 
     def run(self) -> None:
         self.block(self.kernel.body, frozenset())
@@ -88,7 +80,7 @@ class _Check:
         return defined
 
     def statement(self, s: Stmt, defined: frozenset[str]) -> frozenset[str]:
-        for e in _reads(s):
+        for e in evaluated(s):
             self.read(e, defined)
         match s:
             case Assign(var=var, value=value) | TileAssign(var=var, value=value):
@@ -114,7 +106,7 @@ class _Check:
         return defined
 
     def read(self, e: Expr, defined: frozenset[str]) -> None:
-        for found in nested(inlined(e)):
+        for found in nested(inlined(e) if self.has_locals else e):
             if isinstance(found, Var) and found.name not in defined:
                 raise CaptureError(found.span, f"`{found.name}` is read before every path assigns it")
 
@@ -161,12 +153,11 @@ class _Check:
             if isinstance(s, Store | TileStore):
                 stores.add(s.tensor.path)
                 self.declared(s.tensor, s.span, declared)
-            for e in expressions(s):
-                for found in nested(e):
-                    if isinstance(found, Atomic):
-                        stores.add(found.tensor.path)
-                    if isinstance(found, Load | TileLoad | Dim | Atomic):
-                        self.declared(found.tensor, found.span, declared)
+        for found in self.kernel.nodes:
+            if isinstance(found, Atomic):
+                stores.add(found.tensor.path)
+            if isinstance(found, Load | TileLoad | Dim | Atomic):
+                self.declared(found.tensor, found.span, declared)
         undeclared = stores - self.kernel.written
         if undeclared:
             raise CaptureError(
@@ -199,12 +190,7 @@ class _Check:
 
     def launch(self) -> None:
         """A grid barrier needs a cooperative launch, and only a grid barrier does."""
-        grid = any(
-            isinstance(found, Intrinsic) and found.name == "grid.sync"
-            for s in walk(self.kernel.body)
-            for e in _reads(s)
-            for found in nested(e)
-        )
+        grid = any(isinstance(found, Intrinsic) and found.name == "grid.sync" for found in self.kernel.nodes)
         if grid != self.kernel.cooperative:
             raise CaptureError(
                 self.kernel.span,

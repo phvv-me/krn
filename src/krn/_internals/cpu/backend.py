@@ -17,7 +17,6 @@ from ...backends.pinned import Pinned, pointers
 from ...backends.prepared import Prepared
 from ...backends.staged import Staged
 from ...compiler.ir import Binary, Math, Select, Unary, slots
-from ...compiler.numerics import expressions
 from ...compiler.plan import CPU_WORKERS, plan
 from ...compiler.space import loops
 from ...errors import HardwareError, TargetError
@@ -113,7 +112,7 @@ class Program:
         functions is worth 56."""
         work = sum(
             MATH_ARITHMETIC if isinstance(found, Math) else isinstance(found, Binary | Unary | Select)
-            for found in expressions(self.kernel)
+            for found in self.kernel.nodes
         )
         return max(1, work // ITEM_ARITHMETIC)
 

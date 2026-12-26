@@ -6,8 +6,6 @@ from ..errors import Span, TargetError
 from ..facts import catalog
 from ..facts.targets import Feature, Target
 from .ir import Intrinsic, Kernel, TensorRef, is_elementwise
-from .space import expressions, nested
-from .validity import walk
 
 
 @value
@@ -79,8 +77,7 @@ def _needs(kernel: Kernel) -> Iterator[tuple[Feature, str]]:
 
 def _instructions(kernel: Kernel) -> Iterator[Intrinsic]:
     """Every catalog instruction the kernel calls, the ones nested in other expressions included."""
-    for expression in (each for statement in walk(kernel.body) for each in expressions(statement)):
-        yield from (found for found in nested(expression) if isinstance(found, Intrinsic) and not is_elementwise(found))
+    return (found for found in kernel.nodes if isinstance(found, Intrinsic) and not is_elementwise(found))
 
 
 def _unavailable(entry: catalog.Entry, target: Target) -> str:

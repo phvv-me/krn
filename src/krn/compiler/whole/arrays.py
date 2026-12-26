@@ -14,7 +14,7 @@ from ..comprehension import substituted
 from ..constants import LOAD, PRIVATE
 from ..dtypes import F32, Sketch, as_dtype, is_sketch_type
 from ..ir import TensorType
-from ..source import Module
+from ..source import CAPTURE, Module, Reading
 from ..views import root, uses
 from .elements import Elements
 from .flow import names, nodes_of
@@ -261,6 +261,14 @@ class _Lowering:
 
 
 def lower_whole_arrays(fn: ast.FunctionDef, module: Module, arrays: Mapping[str, TensorType]) -> ast.FunctionDef:
+    """`_lowered`, once in a capture."""
+    kept, key = (CAPTURE.get() or Reading()).lowered, (fn, tuple(arrays.items()))
+    if key not in kept:
+        kept[key] = _lowered(fn, module, arrays)
+    return kept[key]
+
+
+def _lowered(fn: ast.FunctionDef, module: Module, arrays: Mapping[str, TensorType]) -> ast.FunctionDef:
     """`fn` with each statement over whole arrays written out as loops; `fn` itself where it has none.
 
     They are its final `return` of expressions over arrays, with the locals that name parts of them; an update in place

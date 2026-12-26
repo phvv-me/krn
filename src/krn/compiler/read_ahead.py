@@ -27,7 +27,7 @@ from .ir import (
     swapped,
     tile_shape,
 )
-from .space import expressions, nested
+from .space import expressions
 from .validity import walk
 
 if TYPE_CHECKING:
@@ -122,8 +122,7 @@ class ReadAhead:
 
     def _streamed(self) -> Iterator[TileLoad]:
         """The tile reads of device memory in the loop's body whose slices move with its variable."""
-        tops = (top for step in walk(self.loop.body) for top in expressions(step))
-        for each in (part for top in tops for part in nested(top)):
+        for each in expressions(self.loop.body):
             moves = isinstance(each, TileLoad) and any(mentions(s.start, self.loop.var.name) for s in each.slices)
             if moves and each.tensor.space is Space.GLOBAL:
                 yield each

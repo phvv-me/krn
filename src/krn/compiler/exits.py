@@ -1,7 +1,7 @@
 import dataclasses
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
 
 from .._internals.dataclass import value
@@ -28,10 +28,11 @@ from .ir import (
     Unary,
     Var,
     While,
+    inside,
     is_elementwise,
 )
 from .signature import GROUPS, collective, group_of
-from .space import closed, expressions, nested, single_assignments
+from .space import closed, nested, single_assignments
 from .validity import walk
 
 EXIT_REFUSAL = (
@@ -98,17 +99,17 @@ class _Path:
 def check_exits(kernel: Kernel, joins: Sequence[Join] = ()) -> None:
     """Raise CaptureError at the first exit that could strand a barrier, or the first helper call that joins a
     collective under a branch its group does not share."""
-    known = _Known.of(kernel)
-    refused = [
-        join
-        for join in joins
-        if not _exempt(kernel, join.group)
-        and not all(is_uniform(guard, known, UNIFORM_FOR_GROUP[join.group]) for guard in join.guards)
-    ]
-    if refused:
-        first = min(refused, key=lambda join: (join.site.line, join.site.col))
+    if checked := [join for join in joins if not _exempt(kernel, join.group)]:
+        known = _Known.of(kernel)
+        checked = [
+            join
+            for join in checked
+            if not all(is_uniform(guard, known, UNIFORM_FOR_GROUP[join.group]) for guard in join.guards)
+        ]
+    if checked:
+        first = min(checked, key=lambda join: (join.site.line, join.site.col))
         raise CaptureError(first.site, JOIN_REFUSAL.format(name=first.name, place=GUARD_PLACE))
-    _check_participant_masks(kernel, known.definitions)
+    _check_participant_masks(kernel)
     _raise_first(_walk(kernel).failures)
 
 
@@ -153,19 +154,17 @@ def varies_by_lane(e: Expr, definitions: Mapping[str, Expr], seen: frozenset[str
     return False
 
 
-def _check_participant_masks(kernel: Kernel, definitions: Mapping[str, Expr]) -> None:
+def _check_participant_masks(kernel: Kernel) -> None:
     """Refuse, at the first warp operation the user wrote, a participant mask that provably differs between its lanes.
     krn's own library masks are exempt: a sub-warp tile's mask reads the lane index only to take its tile's base, so
     every lane of that tile computes the same mask (`Tile.mask`, frontend/groups/cg.py)."""
-    for statement in walk(kernel.body):
-        for expression in expressions(statement):
-            for found in nested(expression):
-                if not isinstance(found, Intrinsic) or (index := _participant_mask_index(found.name)) is None:
-                    continue
-                if found.span is not None and in_package(Path(found.span.file)):
-                    continue
-                if index < len(found.args) and varies_by_lane(found.args[index], definitions):
-                    raise CaptureError(found.span, MASK_REFUSAL.format(name=found.name))
+    for found in kernel.nodes:
+        if not isinstance(found, Intrinsic) or (index := _participant_mask_index(found.name)) is None:
+            continue
+        if found.span is not None and in_package(Path(found.span.file)):
+            continue
+        if index < len(found.args) and varies_by_lane(found.args[index], single_assignments(kernel.body)):
+            raise CaptureError(found.span, MASK_REFUSAL.format(name=found.name))
 
 
 def check_collectives(kernel: Kernel, warp_size: int) -> None:
@@ -182,7 +181,11 @@ def deferred_checks(kernel: Kernel) -> frozenset[int]:
 
 def _walk(kernel: Kernel, warp_size: int = 0) -> _Exits:
     checker = _Exits(kernel, warp_size)
-    checker.block(kernel.body, None, _Path(uniform=True, warp=True, grid=True, looped=False))
+    if any(checker.joins(each) for each in kernel.nodes) or any(isinstance(each, Sync) for each in walk(kernel.body)):
+        checker.block(kernel.body, None, _Path(uniform=True, warp=True, grid=True, looped=False))
+    else:
+        raising = (each for each in walk(kernel.body) if isinstance(each, Raise))
+        checker.deferred = {each.site.id for each in raising if each.cond is not None}
     return checker
 
 
@@ -226,14 +229,24 @@ class _Exits:
     """One walk over the body backwards, so every statement knows the first barrier that follows it in body order."""
 
     def __init__(self, kernel: Kernel, warp_size: int = 0) -> None:
-        self.kernel = kernel
-        self.known = _Known.of(kernel)
-        self.anywhere = _single_definitions(kernel.body)
-        self.warp_size = warp_size
+        self.kernel, self.warp_size = kernel, warp_size
         self.failures: list[tuple[Span, str]] = []
         self.collectives: list[tuple[Span, str]] = []
         self.deferred: set[int] = set()
         self.barriers: dict[int, bool] = {}
+
+    @cached_property
+    def known(self) -> _Known:
+        return _Known.of(self.kernel)
+
+    @cached_property
+    def anywhere(self) -> Mapping[str, Expr]:
+        return _single_definitions(self.kernel.body)
+
+    @staticmethod
+    def joins(found: Expr) -> bool:
+        """Whether an expression is itself a barrier or a collective."""
+        return isinstance(found, Intrinsic) and not is_elementwise(found) and collective(found.name)
 
     def block(self, body: tuple[Stmt, ...], after: Span | None, path: _Path) -> Span | None:
         """The first barrier reached from the top of `body`; `after` is the first one reached once `body` ends."""
@@ -268,7 +281,8 @@ class _Exits:
         """The path inside a branch or a loop whose conditions or bounds are `guards`."""
         own_uniform = all(self.uniform(guard) for guard in guards)
         warp = path.warp and (
-            in_package(Path(construct.span.file)) or all(self.warp_uniform(guard) for guard in guards)
+            in_package(Path(construct.span.file))
+            or all(is_uniform(guard, self.known, WARP_UNIFORM_INTRINSICS, warp_size=self.warp_size) for guard in guards)
         )
         grid = path.grid and all(is_uniform(guard, self.known, GRID_UNIFORM_INTRINSICS) for guard in guards)
         return dataclasses.replace(
@@ -301,8 +315,7 @@ class _Exits:
             return "block.sync", "block"
         checked = [
             found
-            for expression in expressions(statement)
-            for found in nested(expression)
+            for found in inside(statement)
             if isinstance(found, Intrinsic)
             and not is_elementwise(found)
             and collective(found.name)
@@ -344,18 +357,12 @@ class _Exits:
         """Whether the statement is a barrier or calls a collective operation, not counting nested statements. The
         answer is kept, since `first_barrier` asks it again for each `if` around the statement."""
         if (known := self.barriers.get(id(statement))) is None:
-            known = self.barriers[id(statement)] = isinstance(statement, Sync) or any(
-                isinstance(found, Intrinsic) and not is_elementwise(found) and collective(found.name)
-                for expression in expressions(statement)
-                for found in nested(expression)
-            )
+            known = isinstance(statement, Sync) or any(map(self.joins, inside(statement)))
+            self.barriers[id(statement)] = known
         return known
 
     def uniform(self, e: Expr) -> bool:
         return is_uniform(e, self.known)
-
-    def warp_uniform(self, e: Expr) -> bool:
-        return is_uniform(e, self.known, WARP_UNIFORM_INTRINSICS, warp_size=self.warp_size)
 
 
 def is_uniform(

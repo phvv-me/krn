@@ -3,23 +3,12 @@ from collections.abc import Iterator
 from ..errors import Span, TargetError
 from ..facts.targets import Feature, Target
 from .dtypes import F32, F64, F128, Dtype
-from .ir import (
-    Expr,
-    Kernel,
-    slots,
-)
-from .space import nested
-from .validity import children, walk
-
-
-def expressions(kernel: Kernel) -> Iterator[Expr]:
-    """Every expression of a kernel's body, each before the expressions inside it."""
-    return (found for statement in walk(kernel.body) for child in children(statement) for found in nested(child))
+from .ir import Expr, Kernel, slots
 
 
 def flush_rows(kernel: Kernel, target: Target) -> tuple[tuple[str, str, str], ...]:
     """The row of `explain()` for a kernel that computes in f32 on a target whose operations flush its subnormals."""
-    if not target.denormal_flushes or all(found.dtype != F32 for found in expressions(kernel)):
+    if not target.denormal_flushes or all(found.dtype != F32 for found in kernel.nodes):
         return ()
     return (("subnormals", "read and written as zero in f32", f"{target.arch} flushes them in hardware"),)
 
@@ -52,8 +41,11 @@ def refuse_float128(kernel: Kernel, target: Target) -> None:
 
 
 def _typed(kernel: Kernel) -> Iterator[tuple[Dtype, Span | None]]:
-    """The type and the place of each value, local and parameter of a kernel."""
-    yield from ((found.dtype, found.span) for found in expressions(kernel))
+    """The type and the place of the first value of each type, and of each local and parameter of a kernel."""
+    first: dict[int, Expr] = {}
+    for found in kernel.nodes:
+        first.setdefault(id(found.type), found)
+    yield from ((found.dtype, found.span) for found in first.values())
     yield from ((var.dtype, var.span) for var in (*kernel.locals, *kernel.tiles))
     yield from ((slot.dtype, kernel.span) for name, kind in kernel.abi for slot in slots(name, kind))
 

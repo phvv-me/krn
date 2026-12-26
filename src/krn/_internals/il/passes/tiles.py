@@ -12,6 +12,7 @@ from ....compiler.ir import Op as Arith
 from ...arithmetic import ceildiv
 from ...constants import LINE_BYTES, LOOP_KEPT
 from ...dataclass import node
+from ...within import Within
 from .. import ops
 from ..builder import Rewriter
 from ..context import Context, Pass, Refusal
@@ -1820,12 +1821,9 @@ class Lowering(Rewriter):
                     return Element(held, self.conjoin(*self.cells(self.plan.made(bound.view), bound, coords)[1]))
         raise AssertionError(home)
 
-    @contextmanager
-    def nearby(self, each: Sequence[tuple[Value, ...]]) -> Generator[None]:
+    def nearby(self, each: Sequence[tuple[Value, ...]]) -> Within[Lowering, Sequence[tuple[Value, ...]]]:
         """The elements at `each` as the run that a lane works on, one after another in its row."""
-        saved, self.near = self.near, each
-        yield
-        self.near = saved
+        return Within(self, "near", each)
 
     @staticmethod
     def _plain_orders(home: Shared) -> tuple[tuple[int, ...], ...]:

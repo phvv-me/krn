@@ -115,6 +115,19 @@ def derives(definition: StructDef | None, base: StructDef) -> bool:
     return False
 
 
+@lru_cache(maxsize=SYNTAX)
+def _doing(fn: ast.FunctionDef) -> tuple[bool, Collection[str], Collection[str]]:
+    """Whether the text of `fn` itself writes memory, the names in it, and those that it calls or calls a method of."""
+    found, stores = walked(fn), (ast.AugAssign, ast.Raise)
+    names = dict.fromkeys(each.id for each in found if isinstance(each, ast.Name))
+    paths = [path for each in found if isinstance(each, ast.Call) and (path := dotted(each.func))]
+    writes = any(isinstance(each, stores) for each in found) or any(
+        isinstance(each, ast.Subscript) and isinstance(each.ctx, ast.Store) for each in found
+    )
+    synced = any(path.startswith("atomic.") or path.endswith(".sync") for path in paths)
+    return writes or synced, names, dict.fromkeys(path.split(".")[0] for path in paths)
+
+
 def own_returns(fn: ast.FunctionDef) -> Iterator[ast.Return]:
     """The `return` statements of `fn`, leaving out those of the functions and classes it defines."""
     return (node for node in own_nodes(fn) if isinstance(node, ast.Return))
@@ -746,19 +759,12 @@ class Arguments(Instructions):
 
     def may_write(self, module: Module, fn: ast.FunctionDef, seen: frozenset[ast.FunctionDef] = frozenset()) -> bool:
         """Whether a helper's body can write memory, by a store, a barrier, a raise or a call that can."""
-        for item in walked(fn):
-            match item:
-                case ast.Subscript(ctx=ast.Store()) | ast.AugAssign() | ast.Raise():
-                    return True
-                case ast.Name(id=name) if self.writes_when_called(module, name, seen):
-                    return True
-                case ast.Call(func=func) if (path := dotted(func)) and (
-                    path.startswith("atomic.")
-                    or path.endswith(".sync")
-                    or isinstance(self.env.get(path.split(".")[0]), StructVal)
-                ):
-                    return True
-        return False
+        writes, names, called = _doing(fn)
+        return (
+            writes
+            or any(isinstance(self.env.get(name), StructVal) for name in called)
+            or any(self.writes_when_called(module, name, seen) for name in names)
+        )
 
     def writes_when_called(self, module: Module, name: str, seen: frozenset[ast.FunctionDef]) -> bool:
         """Whether a call of `name` can write: a function value, or a function of the program that writes."""

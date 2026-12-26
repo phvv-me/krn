@@ -29,7 +29,7 @@ from ..ops import (
     VoteKind,
     While,
 )
-from ..regions import Decision, Kernel, Region
+from ..regions import Decision, Kernel, Region, walk
 from ..size import SizeClass, group_lanes, size_class
 from ..types import INDEX, Level, PtrType, Space, Type, element
 from ..values import Provenance, Value
@@ -204,6 +204,9 @@ class _Lowering(Rewriter):
         self._divergent: frozenset[Value] = frozenset()
 
     def run(self, kernel: Kernel) -> Kernel:
+        found = (op for op in walk(kernel.body) if isinstance(op, Reduce | Scan | Vote))
+        if all(op.scope is not CollectiveScope.BLOCK for op in found):
+            return kernel
         self._divergent = divergent_values(kernel.body, (), block=True, workspaces=[w.ptr for w in kernel.workspaces])
         lowered = super().run(kernel)
         if not self.decisions:

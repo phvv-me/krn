@@ -55,7 +55,7 @@ class ArtifactStore:
 
     def _evict(self) -> None:
         """Remove the least recently used payloads past the bounds."""
-        found = [(path, path.stat()) for path in self.root.glob(f"*{self.suffix}")]
+        found = [(each, each.stat()) for each in os.scandir(self.root) if each.name.endswith(self.suffix)]
         payloads = sorted(found, key=lambda entry: entry[1].st_mtime)
         count, held = len(payloads), sum(status.st_size for _, status in payloads)
         for payload, status in payloads:
@@ -64,7 +64,7 @@ class ArtifactStore:
             if time.time() - status.st_mtime < ARTIFACT_GRACE:
                 return
             log.debug("%s is past its bound of payloads or bytes: evicting %s", self.root, payload.name)
-            payload.unlink()
+            os.unlink(payload)
             count, held = count - 1, held - status.st_size
 
 

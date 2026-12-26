@@ -382,7 +382,7 @@ class Inlining(Arguments):
         self.expanding.append(expansion)
         try:
             self.record_captures(fn, enclosing, owner, assigned)
-            pure = not self.may_write(module, fn) and not any(isinstance(arg, FunctionVal | StructVal) for arg in args)
+            pure = not any(isinstance(arg, FunctionVal | StructVal) for arg in args) and not self.may_write(module, fn)
             pending: list[tuple[str, Expr]] = []
             for optional, param, default, arg, span in zip(signature, params, defaults, args, spans, strict=True):
                 if arg is None and default is not None:

@@ -35,6 +35,9 @@ class Legalizer(Rewriter):
         if (handler := getattr(self, f"visit_{type(op).__name__}", None)) is not None:
             handler(op)
             return
+        if not self.table.answers(op):
+            self.copy(op)
+            return
         here = replace(self.site, source=op)
         found = self.table.resolve(op, here)
         if found is None or found.action is Direct.KEEP:

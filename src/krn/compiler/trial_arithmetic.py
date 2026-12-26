@@ -8,7 +8,7 @@ from .dtypes import Dtype, Kind
 from .ir import Binary, Cast, Const, Expr, Fill, Fn, Math, Op, Unary
 from .space import BINARY, UNARY
 
-FRACTION, FACTOR, NUMBERS, SHIFT = 1009.0, 741_103_597, 1 << 62, 29
+FRACTION, FACTOR, NUMBERS, SHIFT = 1009.0, 741_103_597, (1 << 62) - 1, 29
 
 
 def _divided(one: np.ndarray, other: np.ndarray) -> np.ndarray:
@@ -54,15 +54,17 @@ def scrambled(salt: str, parts: Sequence[np.ndarray]) -> np.ndarray:
     """Numbers of 62 bits, dtype int64, in the shape of `parts`, another for each other row of them."""
     found = np.array([crc32(salt.encode())])
     for each in (*parts, found, found):
-        found = (found + whole(each * FRACTION if each.dtype.kind == "f" else each)) * FACTOR % NUMBERS
+        found = found + whole(each * FRACTION if each.dtype.kind == "f" else each)
+        found *= FACTOR
+        found &= NUMBERS
         found ^= found >> SHIFT
-    return found - NUMBERS // 2
+    return found - NUMBERS // 2 - 1
 
 
 def whole(found: np.ndarray) -> np.ndarray:
     """`found` cut to the dtype int64, in its shape, 0 for what is not finite."""
     finite = np.nan_to_num(found, posinf=0, neginf=0) if found.dtype.kind == "f" else found
-    return finite.astype(np.int64)
+    return finite.astype(np.int64, copy=False)
 
 
 def worked(node: Expr, parts: Sequence[np.ndarray], *, is_known: bool) -> np.ndarray | None:

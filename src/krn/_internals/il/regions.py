@@ -78,10 +78,15 @@ class Kernel:
 
 def walk(region: Region) -> Iterator[Op]:
     """Every operation of a region in order, each region operation before the operations of its own regions."""
-    for op in region.ops:
-        yield op
-        for inner in op.regions():
-            yield from walk(inner)
+    pending = [iter(region.ops)]
+    while pending:
+        for op in pending[-1]:
+            yield op
+            if held := op.regions():
+                pending += [iter(inner.ops) for inner in reversed(held)]
+                break
+        else:
+            pending.pop()
 
 
 def without_unread(region: Region, read: set[int], *, may_go: Callable[[Op], bool]) -> Region:
@@ -91,9 +96,9 @@ def without_unread(region: Region, read: set[int], *, may_go: Callable[[Op], boo
     here read."""
     kept = []
     for op in reversed(region.ops):
-        if op.results and read.isdisjoint(result.id for result in op.results) and may_go(op):
+        if op.results and read.isdisjoint([result.id for result in op.results]) and may_go(op):
             continue
-        read.update(value.id for value in op.operands())
+        read.update([value.id for value in op.operands()])
         kept.append(op.map_regions(lambda inner: without_unread(inner, read, may_go=may_go)))
     return Region(region.args, tuple(reversed(kept)))
 
@@ -133,7 +138,12 @@ def uses(kernel: Kernel) -> dict[Value, list[Op]]:
 
 def max_id(kernel: Kernel) -> int:
     """The largest value id the kernel uses, so a builder can continue the numbering."""
-    return max((v.id for v in values_of(kernel)), default=-1)
+    found = [*kernel.params, *(w.ptr for w in kernel.workspaces), *kernel.body.args]
+    for op in walk(kernel.body):
+        found += op.results
+        for inner in op.regions():
+            found += inner.args
+    return max([value.id for value in found], default=-1)
 
 
 def remap_region(region: Region, mapper: Callable[[Value], Value]) -> Region:

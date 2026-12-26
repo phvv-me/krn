@@ -5,7 +5,7 @@ Tracing never waits for a device and never holds a tensor."""
 import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from pathlib import Path
 from time import perf_counter_ns
 from typing import Literal
@@ -99,21 +99,13 @@ def trace(*, on_event: Callable[[TraceEvent], None] | None = None) -> Generator[
 
     on_event: called with each event as it ends, where `breakpoint()` stops with the caller's frames in reach."""
     scope = Trace(on_event)
-    token = _active.set((*active(), scope))
-    try:
+    with _active.set((*active(), scope)):
         yield scope
-    finally:
-        _active.reset(token)
 
 
-@contextmanager
-def scheduled(decision: Decision | None) -> Generator[None]:
+def scheduled(decision: Decision | None) -> Token[Decision | None]:
     """Make `decision` the owner of the events of the block."""
-    token = _owner.set(decision)
-    try:
-        yield
-    finally:
-        _owner.reset(token)
+    return _owner.set(decision)
 
 
 def _caller() -> Span | None:
@@ -155,12 +147,9 @@ def finish(
         binding=replay.binding if replay else None,
         rebound=replay.rebound if replay else None,
     )
-    token = _active.set(())
-    try:
+    with _active.set(()):
         for scope in scopes:
             scope.receive(event)
-    finally:
-        _active.reset(token)
 
 
 @contextmanager

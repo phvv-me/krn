@@ -306,7 +306,6 @@ class Target(metaclass=Vendor):
     """The most threads of a block that scans a row: more lose to their barriers what each walks less."""
     unit_rows: ClassVar[int] = 0
     """The rows in the cache, each read by many others, that a unit folds well with a block each, 0 for any number."""
-    printf: ClassVar[bool] = False
     libraries: ClassVar[frozenset[str]] = frozenset()
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.NONE
     _wide_store_bytes: ClassVar[int] = 1
@@ -647,7 +646,6 @@ class NV(Target):
     shared_banks: ClassVar[int] = 32
     static_shared_bytes: ClassVar[int | None] = 48 * 1024
     libraries: ClassVar[frozenset[str]] = frozenset({"cublaslt"})
-    printf: ClassVar[bool] = True
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = _GPU_ATOMICS
     thread_slots: int = 84 * 1536
 
@@ -852,7 +850,7 @@ _APPLE_FLUSHES: Mapping[str, Flush] = {
 }
 
 
-@value
+@node
 class Apple(Target):
     """All rows have 32 lanes, no fp64, and no full 64-bit atomic set. A core runs 96 SIMD-groups at once.
 
@@ -885,7 +883,7 @@ class Apple(Target):
     walks_rows: ClassVar[bool] = True
     unit_rows: ClassVar[int] = 64
     thread_slots: int = 20 * 3072
-    family: int
+    family: int = field(kw_only=True)
 
     @property
     def generation(self) -> int | None:
@@ -944,7 +942,6 @@ class CPU(Target):
     vendor: ClassVar[str] = "cpu"
     dialect: ClassVar[str] = "host"
     lanes: ClassVar[Lanes] = Lanes.SINGLE
-    printf: ClassVar[bool] = True
     software_fallback_warns: ClassVar[bool] = False
     loop_blocks: ClassVar[bool] = True
     contiguous_items: ClassVar[bool] = True

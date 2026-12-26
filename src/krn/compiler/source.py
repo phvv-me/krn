@@ -89,42 +89,49 @@ def location_of(function: FunctionType) -> Location:
     return _resolved(code.co_filename), code.co_firstlineno
 
 
-def runtime_module(path: str) -> ModuleType | None:
-    """The loaded module whose file is `path`, or None when none is loaded from it (exec text, a notebook cell)."""
-    with _LOCK:
-        _read_new_modules()
-        if (module := _LOADED.get(path)) is not None:
-            return module
-        if path in _MISSING:
-            return None
-        if (module := _LOADED.get(str(Path(path).resolve()))) is not None:
-            return module
-        _MISSING.add(path)
-        return None
+class _Loaded:
+    """The loaded modules by the file that each came from."""
+
+    def __init__(self) -> None:
+        self._files: dict[str, ModuleType] = {}
+        self._lock = threading.Lock()
+        self._missing: set[str] = set()
+        self._newest = 0, ""
+        self._scanned: set[str] = set()
+
+    def _scan(self) -> None:
+        """Take the file of each module imported since the last scan, and forget the misses an import may have ended.
+
+        Another thread may take a module away meanwhile, as an import that fails does."""
+        if (newest := (len(sys.modules), next(reversed(sys.modules)))) == self._newest:
+            return
+        self._newest = newest
+        self._missing.clear()
+        for name in [name for name in list(sys.modules) if name not in self._scanned]:
+            self._scanned.add(name)
+            loaded = sys.modules.get(name)
+            if loaded is not None and (file := getattr(loaded, "__file__", None)) is not None:
+                self._files[file] = loaded
+
+    def module(self, path: str) -> ModuleType | None:
+        """The loaded module whose file is `path`, or None when none is loaded from it (exec text, a notebook cell).
+
+        One loaded through a link has a file of the same name first, so the links of few others are followed."""
+        with self._lock:
+            self._scan()
+            if path not in self._files and path not in self._missing:
+                real, name = os.path.realpath(path), os.path.basename(path)
+                files = sorted(reversed(self._files), key=lambda file: os.path.basename(file) != name)
+                exists = os.path.exists(real)
+                same = next((file for file in files if exists and os.path.realpath(file) == real), None)
+                if same is None:
+                    self._missing.add(path)
+                else:
+                    self._files[path] = self._files[same]
+            return self._files.get(path)
 
 
-def _read_new_modules() -> None:
-    """Records the file of each module imported since the last read, and forgets the misses an import may have ended.
-
-    Another thread may take a module away meanwhile, as an import that fails does."""
-    fresh = [name for name in list(sys.modules) if name not in _SCANNED]
-    if not fresh:
-        return
-    _SCANNED.update(fresh)
-    _MISSING.clear()
-    for name in fresh:
-        if (loaded := sys.modules.get(name)) is None:
-            continue
-        loaded_file = getattr(loaded, "__file__", None)
-        if loaded_file is not None:
-            _LOADED[loaded_file] = loaded
-            _LOADED[str(Path(loaded_file).resolve())] = loaded
-
-
-_LOADED: dict[str, ModuleType] = {}
-_SCANNED: set[str] = set()
-_MISSING: set[str] = set()
-_LOCK = threading.Lock()
+runtime_module = _Loaded().module
 
 
 @cache
@@ -170,6 +177,8 @@ def _source_file(value: type | FunctionType) -> str | None:
     notebook cell has no module file that `inspect` reads."""
     if isinstance(value, type) and (file := vars(value).get(STRUCT_FILE)) is not None:
         return file
+    if isinstance(value, FunctionType):
+        return value.__code__.co_filename
     try:
         return inspect.getsourcefile(value)
     except TypeError:
@@ -334,13 +343,27 @@ def slice_args(subscript: ast.expr) -> list[ast.expr]:
 PARSED: BoundedMap[tuple[Path, str], Module] = BoundedMap(PARSED_MODULES)
 UNCHANGED: BoundedMap[str, tuple[tuple[int, int, int, int], Module]] = BoundedMap(PARSED_MODULES)
 SETTLED_NS = 2_000_000_000
-_CAPTURE_READS: ContextVar[dict[Path, Module | None] | None] = ContextVar("capture_source_reads", default=None)
+
+
+class Reading:
+    """What a capture reads of its sources once, though it starts again for each constant that it needs.
+
+    lowered: its functions over the arrays with these types, with whole arrays written out as loops.
+    modules: the source at each path."""
+
+    def __init__(self) -> None:
+        self.lowered: dict[tuple[ast.FunctionDef, tuple[tuple[str, TensorType], ...]], ast.FunctionDef] = {}
+        self.modules: dict[Path, Module | None] = {}
+
+
+CAPTURE: ContextVar[Reading | None] = ContextVar("capture", default=None)
 
 
 @contextmanager
 def capture_sources() -> Generator[None]:
-    """Read each source file once during a capture. A later capture checks the filesystem again."""
-    with _CAPTURE_READS.set({}):
+    """Read each source file once during a capture, the captures inside it included. A later capture checks the
+    filesystem again."""
+    with CAPTURE.set(CAPTURE.get() or Reading()):
         yield
 
 
@@ -536,12 +559,11 @@ class Module:
     @classmethod
     def find(cls, path: Path) -> Module | None:
         """The parsed module at this path, consistent across lookups in a single capture."""
-        reads = _CAPTURE_READS.get()
-        if reads is None:
+        if (reading := CAPTURE.get()) is None:
             return cls._from_file(path)
-        if path not in reads:
-            reads[path] = cls._from_file(path)
-        return reads[path]
+        if path not in reading.modules:
+            reading.modules[path] = cls._from_file(path)
+        return reading.modules[path]
 
     @classmethod
     def _from_file(cls, path: Path) -> Module | None:

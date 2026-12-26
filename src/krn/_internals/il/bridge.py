@@ -5,8 +5,8 @@ from typing import NoReturn
 from ...compiler import exits, ir
 from ...compiler.dtypes import F32, F64, I64, PY_BOOL, PY_FLOAT, PY_INT, U1, U32, Dtype
 from ...compiler.plan import Plan, plan
-from ...compiler.space import ITEM_GRID, expressions, joins, nested
-from ...compiler.validity import children
+from ...compiler.space import ITEM_GRID, joins, nested
+from ...compiler.validity import children, walk
 from ...errors import Span, TargetError
 from ...facts.targets import Dtype as Format
 from ...frontend.atomic import plan as atomic_plan
@@ -138,9 +138,10 @@ class Bridge:
         self.once: dict[tuple[ir.Expr, frozenset[tuple[str, int]], tuple[str, ...]], Value] = {}
         self.once_in: list[ops.Op] | None = None
         self.parts: dict[tuple[ir.Intrinsic, int], Value] = {}
-        self.deferred = (
-            (exits.deferred_checks(kernel) | _stranding(kernel.body, after=False)) if kernel.can_fail else frozenset()
-        )
+        self.deferred = exits.deferred_checks(kernel) if kernel.can_fail else frozenset[int]()
+        if kernel.can_fail and joins(kernel.body):
+            self.deferred |= _stranding(kernel.body, after=False)
+        self.updating = any(map(self._updates, kernel.nodes))
 
     def run(self) -> Kernel:
         self._parameters()
@@ -277,17 +278,16 @@ class Bridge:
         expression updates memory builds every part where it stands."""
         if self.once_in is not self.b.open:
             self.once, self.once_in = {}, self.b.open
-        if any(self._updates(e) for e in expressions(statement)):
+        if self.updating and any(map(self._updates, ir.inside(statement))):
             self.once_in = None
 
-    def _updates(self, e: ir.Expr) -> bool:
-        """Whether `e` holds an atomic or a collective.
+    @staticmethod
+    def _updates(part: ir.Expr) -> bool:
+        """Whether `part` is an atomic or a collective.
 
         Building such a part twice is not building it once; a load alone reads the same value again."""
-        return any(
-            isinstance(part, ir.Atomic)
-            or (isinstance(part, ir.Intrinsic) and bool(part.args) and part.name.startswith(EFFECTFUL_PREFIXES))
-            for part in nested(e)
+        return isinstance(part, ir.Atomic) or (
+            isinstance(part, ir.Intrinsic) and bool(part.args) and part.name.startswith(EFFECTFUL_PREFIXES)
         )
 
     @staticmethod
@@ -816,18 +816,17 @@ def _has_effect(e: ir.Expr) -> bool:
 def _stranding(body: tuple[ir.Stmt, ...], *, after: bool) -> frozenset[int]:
     """The raise sites of `body` that a barrier or collective can follow: later in the body, in a loop that holds one,
     or after the statement that holds them (`after`). Their lanes must keep reaching it, so the bridge defers them."""
-    behind = [after] * len(body)
-    for index in range(len(body) - 2, -1, -1):
-        behind[index] = behind[index + 1] or joins((body[index + 1],))
-    found: set[int] = set()
-    for statement, later in zip(body, behind, strict=True):
-        match statement:
-            case ir.Raise(site=site) if later:
+    raising = [at for at, each in enumerate(body) if any(isinstance(inner, ir.Raise) for inner in walk((each,)))]
+    found, end = set[int](), len(body)
+    for at in reversed(raising):
+        after, end = after or joins(body[at + 1 : end]), at + 1
+        match body[at]:
+            case ir.Raise(site=site) if after:
                 found.add(site.id)
             case ir.If(then=then, orelse=orelse):
-                found |= _stranding(then, after=later) | _stranding(orelse, after=later)
+                found |= _stranding(then, after=after) | _stranding(orelse, after=after)
             case ir.For(body=inner) | ir.While(body=inner):
-                found |= _stranding(inner, after=later or joins(inner))
+                found |= _stranding(inner, after=after or joins(inner))
     return frozenset(found)
 
 

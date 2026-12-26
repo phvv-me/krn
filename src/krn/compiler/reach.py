@@ -43,7 +43,7 @@ class Rows:
     def where(self, test: Numbers, *, holds: bool) -> Rows:
         """These rows with one more test around them, which is to hold or to fail."""
         found = test[0].astype(bool) == holds
-        return replace(self, may=self.may & found if test[1] else self.may, sure=self.sure & found)
+        return Rows(may=self.may & found if test[1] else self.may, passes=self.passes, sure=self.sure & found)
 
 
 @value

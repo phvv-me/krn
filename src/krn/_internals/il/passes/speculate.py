@@ -7,6 +7,7 @@ waits for a read stays a branch, since its read would leave no earlier."""
 
 from collections.abc import Iterator
 from dataclasses import replace
+from functools import cached_property
 
 from ....compiler.dtypes import Dtype
 from ....compiler.ir import Op as Arith
@@ -25,10 +26,13 @@ class SpeculatePass(Pass):
     """Rewrites each branch that only reads elements of launch tensors and computes on them."""
 
     def run(self, kernel: Kernel, context: Context) -> Kernel:
-        if not context.target.branch_holds_loads:
+        arms = (arm for op in walk(kernel.body) if isinstance(op, If) and op.results for arm in op.regions())
+        if not context.target.branch_holds_loads or not any(
+            isinstance(each, Load) for arm in arms for each in walk(arm)
+        ):
             return kernel
         filled = {each.name for each in context.facts if each.filled}
-        rewrite = _Speculate({param for param in kernel.params if param.name in filled}, _waiting(kernel))
+        rewrite = _Speculate({param for param in kernel.params if param.name in filled})
         made = rewrite.run(kernel)
         if not rewrite.reads:
             return kernel
@@ -41,16 +45,20 @@ class _Speculate(Rewriter):
     """The rewrite. `tensors` are the launch tensors that hold an element, so element 0 of each may always be read, and
     `waiting` the values that wait for a read."""
 
-    def __init__(self, tensors: set[Value], waiting: set[Value]) -> None:
-        self.tensors, self.waiting = tensors, waiting
+    def __init__(self, tensors: set[Value]) -> None:
+        self.tensors = tensors
         self.reads = 0
+
+    @cached_property
+    def waiting(self) -> set[Value]:
+        return _waiting(self.kernel)
 
     def visit_If(self, op: If) -> None:
         then, orelse, guard = self.rewrite_region(op.then), self.rewrite_region(op.orelse), self.lookup(op.cond)
         inner = (*then.ops, *orelse.ops)
         reads = sum(isinstance(each, Load) for each in inner)
-        taken = op.results and reads and len(inner) <= MOST and op.cond not in self.waiting
-        if not (taken and all(map(self._runs_anywhere, inner))):
+        taken = op.results and reads and len(inner) <= MOST and all(map(self._runs_anywhere, inner))
+        if not taken or op.cond in self.waiting:
             self.builder.emit(replace(op, cond=guard, then=then, orelse=orelse))
             return
         self.reads += reads
@@ -89,9 +97,8 @@ def _waiting(kernel: Kernel) -> set[Value]:
         for op in walk(kernel.body):
             if isinstance(op, Load | Atomic) or not found.isdisjoint(op.operands()):
                 found.update(op.results)
-            for linked in _flows(op):
-                if not found.isdisjoint(linked):
-                    found.update(linked)
+            if op.regions():
+                found.update(*(linked for linked in _flows(op) if not found.isdisjoint(linked)))
     return found
 
 

@@ -1,6 +1,5 @@
 import math
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar, Token
 from dataclasses import field, fields, is_dataclass, replace
 from functools import cached_property, wraps
@@ -194,14 +193,9 @@ def current_settings() -> Settings:
     return tail[0] if (tail := _published[-1:]) else _defaults
 
 
-@contextmanager
-def snapshot_scope(snapshot: Settings) -> Generator[None]:
+def snapshot_scope(snapshot: Settings) -> Token[Settings | None]:
     """Keep nested compiler selectors on the request's snapshot."""
-    token = _scoped.set(snapshot)
-    try:
-        yield
-    finally:
-        _scoped.reset(token)
+    return _scoped.set(snapshot)
 
 
 def retained[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
@@ -209,11 +203,8 @@ def retained[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
 
     @wraps(fn)
     def run(*args: P.args, **kwargs: P.kwargs) -> R:
-        token = _scoped.set(current_settings())
-        try:
+        with _scoped.set(current_settings()):
             return fn(*args, **kwargs)
-        finally:
-            _scoped.reset(token)
 
     return run
 

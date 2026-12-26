@@ -370,7 +370,7 @@ class Names(Operators):
         """A module constant from its text: a number, or a tuple of them, nested to any depth, as a sequence."""
         if isinstance(written, ast.Tuple):
             return Seq(tuple(self.written_constant(path, part, node) for part in written.elts), path)
-        return self.expr(located(copy.deepcopy(written), node))
+        return self.expr(ast.copy_location(copy.copy(written), node))
 
     @staticmethod
     def stdlib_hint(path: str) -> str:

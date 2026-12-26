@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Callable, Mapping, Sequence
+from functools import cached_property
 from math import prod
 
 from .._internals.dataclass import value
@@ -76,8 +77,7 @@ class ReturnGrammar:
 
     def check(self) -> tuple[ReturnedArray, ...]:
         """The arrays that the body allocates and returns, in return order; refuses one with an element unwritten."""
-        allocations = self.allocations()
-        if not allocations:
+        if not (allocations := self.allocations):
             return ()
         names = self.returned()
         known = allocations.keys() | self.tensors.keys()
@@ -92,10 +92,11 @@ class ReturnGrammar:
     def handed(self) -> tuple[str, ...]:
         """The names the final `return` gives when one is a tensor parameter; else none.
         The call hands that parameter back as it was passed, and every other name is an array the kernel allocates."""
-        names, allocated = self.returned(), self.allocations()
+        names, allocated = self.returned(), self.allocations
         known = all(name in self.tensors or name in allocated for name in names)
         return tuple(names) if known and any(name in self.tensors for name in names) else ()
 
+    @cached_property
     def allocations(self) -> dict[str, ast.Call]:
         """The arrays the body allocates, each by its top-level `name = empty(...)` or `empty_like(...)`."""
         found: dict[str, ast.Call] = {}

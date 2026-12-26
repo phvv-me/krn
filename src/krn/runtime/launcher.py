@@ -3,9 +3,8 @@ import os
 import sys
 import threading
 import weakref
-from collections.abc import Callable, Collection, Generator, Hashable, Mapping, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, is_dataclass, replace
 from fractions import Fraction
 from functools import lru_cache, partial
@@ -333,11 +332,8 @@ class HeldLaunch:
         if self._failing is None:
             self._invoke(operands)
             return
-        token = _origin.set(_caller_origin(*self._failing, known=known))
-        try:
+        with _origin.set(_caller_origin(*self._failing, known=known)):
             self._invoke(operands)
-        finally:
-            _origin.reset(token)
 
     def replay(self, operands: tuple[HostArgument, ...]) -> None:
         """Queue the pinned launch held to `operands`, as a held library call does (`krn.ops.held`): tensors of the
@@ -562,14 +558,9 @@ def _gone() -> None:
     """The reference a held launch keeps for a tensor a held call replayed: it names no object."""
 
 
-@contextmanager
-def launched_from(origin: Origin) -> Generator[None]:
+def launched_from(origin: Origin) -> Token[Origin | None]:
     """While the block runs, a backend's launch reports its failures from `origin`."""
-    token = _origin.set(origin)
-    try:
-        yield
-    finally:
-        _origin.reset(token)
+    return _origin.set(origin)
 
 
 class Launcher[**P]:

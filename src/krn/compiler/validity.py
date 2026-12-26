@@ -1,6 +1,4 @@
-import dataclasses
 from collections.abc import Iterator, Mapping
-from functools import cache
 
 from .._internals import operation
 from .._internals.dataclass import value
@@ -32,23 +30,16 @@ from .ir import (
     Unary,
     Var,
     While,
+    children,
     inlined,
     is_elementwise,
+    walk,
 )
 
 
 def lane_exchange(node: Intrinsic) -> bool:
     """Whether an intrinsic reads the values of other lanes, which every lane of its group must reach together."""
     return operation.is_collective(node.name)
-
-
-def walk(body: tuple[Stmt, ...]) -> Iterator[Stmt]:
-    """Every statement of `body`, the nested ones too."""
-    for statement in body:
-        yield statement
-        if isinstance(statement, (For, While, If)):
-            for region in bodies(statement):
-                yield from walk(region)
 
 
 def bodies(statement: Stmt) -> Iterator[tuple[Stmt, ...]]:
@@ -59,21 +50,6 @@ def bodies(statement: Stmt) -> Iterator[tuple[Stmt, ...]]:
         case If(then=then, orelse=orelse):
             yield then
             yield orelse
-
-
-@cache
-def _field_names(kind: type[Expr | Stmt]) -> tuple[str, ...]:
-    """The fields of a node class, read once: the passes ask for the children of millions of nodes."""
-    return tuple(field.name for field in dataclasses.fields(kind))
-
-
-def children(e: Expr | Stmt) -> Iterator[Expr]:
-    for name in _field_names(type(e)):
-        value = getattr(e, name)
-        if isinstance(value, Expr):
-            yield value
-        elif isinstance(value, tuple):
-            yield from (v for v in value if isinstance(v, Expr))
 
 
 def can_be_invalid(e: Expr, masked: frozenset[str] | set[str]) -> bool:
@@ -194,4 +170,4 @@ def _feeds(e: Expr, axis: int, tiles: Mapping[str, Expr]) -> Iterator[tuple[Tile
             case Local():
                 pending.append((inlined(node), along))
             case Unary() | Binary() | Math() | Select() | Cast() | Intrinsic() if is_elementwise(node):
-                pending += [(child, along) for child in reversed([*children(node)])]
+                pending += [(child, along) for child in reversed(children(node))]

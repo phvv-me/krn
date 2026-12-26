@@ -2,13 +2,15 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
+from operator import is_
+from types import TracebackType
 from typing import TYPE_CHECKING
 
 from ...compiler.dtypes import I32, U1, U32, Dtype
 from ...compiler.ir import Fn
 from ...compiler.ir import Op as Arith
 from ...frontend.atomic import AtomicOp
-from ..dataclass import node
+from ..within import Within
 from . import ops
 from .ops import (
     ARITH_NAMES,
@@ -49,12 +51,22 @@ if TYPE_CHECKING:
     from ...errors import Span
 
 
-@node
 class RegionScope:
     """The region a `with builder.region(args)` collected, readable once the block ends."""
 
-    args: tuple[Value, ...]
-    ops: list[Op]
+    __slots__ = ("_stack", "args", "ops")
+
+    def __init__(self, stack: list[list[Op]], args: Sequence[Value]) -> None:
+        self._stack, self.args, self.ops = stack, tuple(args), list[Op]()
+
+    def __enter__(self) -> RegionScope:
+        self._stack.append(self.ops)
+        return self
+
+    def __exit__(
+        self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None
+    ) -> None:
+        self._stack.pop()
 
     @property
     def region(self) -> Region:
@@ -113,24 +125,13 @@ class Builder:
     def value(self, type_: Type, name: str | None = None) -> Value:
         return self.ids.value(type_, name)
 
-    @contextmanager
-    def at(self, span: Span | None) -> Generator[None]:
+    def at(self, span: Span | None) -> Within[Builder, Span | None]:
         """Stamp `span` on every operation emitted inside the block."""
-        saved, self.span = self.span, span
-        try:
-            yield
-        finally:
-            self.span = saved
+        return Within(self, "span", span)
 
-    @contextmanager
-    def region(self, args: Sequence[Value] = ()) -> Generator[RegionScope]:
+    def region(self, args: Sequence[Value] = ()) -> RegionScope:
         """Collect the operations emitted inside the block into a region with arguments `args`."""
-        scope = RegionScope(tuple(args), [])
-        self._stack.append(scope.ops)
-        try:
-            yield scope
-        finally:
-            self._stack.pop()
+        return RegionScope(self._stack, args)
 
     @property
     def current(self) -> tuple[Op, ...]:
@@ -142,16 +143,11 @@ class Builder:
         """The list the region being built collects into, whose identity tells one open region from another."""
         return self._stack[-1]
 
-    @contextmanager
-    def noted(self, *notes: Attr) -> Generator[None]:
+    def noted(self, *notes: Attr) -> Within[Builder, tuple[Attr, ...]]:
         """Add `notes` to every operation emitted inside the block, after the ones it carries.
 
         They are attrs such as `("row", "reduce add i32 NV>=sm_80")`."""
-        saved, self.notes = self.notes, (*self.notes, *notes)
-        try:
-            yield
-        finally:
-            self.notes = saved
+        return Within(self, "notes", (*self.notes, *notes))
 
     def emit(self, op: Op) -> Op:
         """Append an operation built by hand, with the builder's notes and its span when it has none.
@@ -172,7 +168,7 @@ class Builder:
         self, cls: Callable[..., Op], type_: Type, *args: OpArg, name: str | None = None, attrs: tuple[Attr, ...] = ()
     ) -> Value:
         result = self.value(type_, name)
-        self.emit(cls(*args, results=(result,), attrs=attrs))
+        self.emit(cls(*args, results=(result,), span=self.span, attrs=attrs))
         return result
 
     def const(
@@ -577,13 +573,18 @@ class Rewriter:
         with self.builder.region(region.args if args is None else args) as scope:
             for op in region.ops:
                 self.visit(op)
+        if args is None and len(scope.ops) == len(region.ops) and all(map(is_, scope.ops, region.ops, strict=True)):
+            return region
         return scope.region
 
     def visit(self, op: Op) -> None:
         getattr(self, f"visit_{type(op).__name__}", self.copy)(op)
 
     def copy(self, op: Op) -> None:
-        self.builder.emit(op.map_operands(self.lookup).map_regions(self.rewrite_region))
+        """Emit `op` over the new values and regions, itself where none of them is new."""
+        if not self.env.keys().isdisjoint(op.operands()):
+            op = op.map_operands(self.lookup)
+        self.builder.emit(op.map_regions(self.rewrite_region))
 
 
 __all__ = [

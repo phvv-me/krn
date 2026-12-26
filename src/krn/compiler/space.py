@@ -42,10 +42,15 @@ from .ir import (
     Unary,
     Var,
     While,
+    children,
+    expressions,
+    inside,
+    nested,
+    walk,
 )
 from .operators import BINARY, UNARY
 from .signature import collective
-from .validity import EmptyMean, bodies, children, walk
+from .validity import EmptyMean, bodies
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -166,22 +171,13 @@ def iteration_space(
 
 def synchronizes(body: tuple[Stmt, ...]) -> bool:
     """Whether the body calls `grid.sync()`, which needs a cooperative launch."""
-    return "grid.sync" in _intrinsics(body)
-
-
-def _intrinsics(body: tuple[Stmt, ...]) -> set[str]:
-    """The names of the intrinsics that a body reads or calls."""
-    found = (each for statement in walk(body) for expression in expressions(statement) for each in nested(expression))
-    return {each.name for each in found if isinstance(each, Intrinsic)}
+    return any(isinstance(each, Intrinsic) and each.name == "grid.sync" for each in expressions(body))
 
 
 def joins(body: tuple[Stmt, ...]) -> bool:
     """Whether the body joins a barrier or a collective, which every lane of its group must reach. A block's barrier is
     a `Sync` statement, which holds no expression, so the statements are checked as well as their expressions."""
-    return any(
-        isinstance(statement, Sync) or any(joins_value(expression) for expression in expressions(statement))
-        for statement in walk(body)
-    )
+    return any(isinstance(each, Sync) or any(map(joins_value, children(each))) for each in walk(body))
 
 
 def joins_value(expression: Expr) -> bool:
@@ -211,8 +207,7 @@ def _walks_a_line(body: tuple[Stmt, ...]) -> bool:
         or (isinstance(statement, For) and not _is_short(statement))
         or any(
             isinstance(found.type, TileType) and max(found.type.shape, default=1) > SHORT_LINE
-            for expression in expressions(statement)
-            for found in nested(expression)
+            for found in inside(statement)
         )
         for statement in walk(body)
     )
@@ -245,7 +240,7 @@ def _row_grid(rows: int, columns: int, threads: int, run: int) -> Blocks | None:
 
 def _is_placed(kernel: Kernel) -> bool:
     """Whether a kernel reads the number of its thread, lane or block, so that a launch decides its work."""
-    return any(name.startswith(PHYSICAL) for name in _intrinsics(kernel.body))
+    return any(isinstance(each, Intrinsic) and each.name.startswith(PHYSICAL) for each in kernel.nodes)
 
 
 def runs_once(kernel: Kernel) -> bool:
@@ -314,10 +309,9 @@ def block_axes_read(kernel: Kernel) -> set[str]:
     for statement in walk(kernel.body):
         if isinstance(statement, Assign) and statement.var.name.startswith(ITEM_GRID):
             continue
-        for expression in expressions(statement):
-            for found in nested(expression):
-                if isinstance(found, Intrinsic) and found.name.startswith("block.index."):
-                    read.add(found.name.removeprefix("block.index."))
+        for found in inside(statement):
+            if isinstance(found, Intrinsic) and found.name.startswith("block.index."):
+                read.add(found.name.removeprefix("block.index."))
     return read
 
 
@@ -442,10 +436,9 @@ def tile_uses(body: tuple[Stmt, ...]) -> Iterator[tuple[TensorRef, tuple[SliceEx
     for statement in walk(body):
         if isinstance(statement, TileStore) and statement.tensor.space is Space.GLOBAL:
             yield statement.tensor, statement.slices, True
-        for expression in expressions(statement):
-            for found in nested(expression):
-                if isinstance(found, TileLoad) and found.tensor.space is Space.GLOBAL:
-                    yield found.tensor, found.slices, False
+        for found in inside(statement):
+            if isinstance(found, TileLoad) and found.tensor.space is Space.GLOBAL:
+                yield found.tensor, found.slices, False
 
 
 def item_indexes(
@@ -460,8 +453,7 @@ def item_indexes(
     access that dimension without imposing a minimum length on the whole launch."""
     for statement in body:
         accesses: list[Store | Load | Atomic] = [statement] if isinstance(statement, Store) else []
-        for expression in expressions(statement):
-            accesses.extend(found for found in nested(expression) if isinstance(found, Load | Atomic))
+        accesses.extend(found for found in inside(statement) if isinstance(found, Load | Atomic))
         for access in accesses:
             tensor = access.tensor
             if tensor.space is Space.GLOBAL and tensor.path[0] in parameters:
@@ -548,27 +540,6 @@ def closed(expression: Expr, definitions: Mapping[str, Expr]) -> Expr:
     return expression
 
 
-def expressions(statement: Stmt) -> Iterator[Expr]:
-    """The expressions a statement holds directly, not those of the statements nested in it."""
-    return children(statement)
-
-
 def reads(kernel: Kernel) -> frozenset[tuple[str, ...]]:
     """The paths of the tensors the kernel loads from, as `kernel.written` names the ones it stores to."""
-    return frozenset(
-        found.tensor.path
-        for statement in walk(kernel.body)
-        for expression in expressions(statement)
-        for found in nested(expression)
-        if isinstance(found, Load | TileLoad | Atomic)
-    )
-
-
-def nested(expression: Expr) -> Iterator[Expr]:
-    """The expression and every expression inside it, a shared one once."""
-    pending, seen = [expression], set[int]()
-    while pending:
-        if id(each := pending.pop()) not in seen:
-            seen.add(id(each))
-            yield each
-            pending += reversed([*children(each)])
+    return frozenset(each.tensor.path for each in kernel.nodes if isinstance(each, Load | TileLoad | Atomic))

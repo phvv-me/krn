@@ -33,6 +33,7 @@ from ..ir import (
     TileType,
     Var,
     While,
+    evaluated,
     mapped,
 )
 from ..validity import bodies, children, walk
@@ -244,8 +245,7 @@ def _reads(body: tuple[Stmt, ...]) -> Counter[Place]:
     """How often `body` reads each local and each element."""
     found: Counter[Place] = Counter()
     for statement in walk(body):
-        set_here = statement.var if isinstance(statement, Assign | TileAssign | For) else None
-        found.update(each for root in children(statement) if root is not set_here for each in reads(root))
+        found.update(each for root in evaluated(statement) for each in reads(root))
     return found
 
 

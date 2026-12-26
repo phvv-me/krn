@@ -33,10 +33,6 @@ class Backend(ABC):
     def __repr__(self) -> str:
         return f"{type(self).__name__}()"
 
-    def is_available(self) -> bool:
-        """Whether this machine can run the backend."""
-        return self.unavailable_reason() is None
-
     @abstractmethod
     def unavailable_reason(self) -> str | None:
         """What this machine lacks to run the backend and the remedy, or None."""
