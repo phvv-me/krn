@@ -1,4 +1,4 @@
-"""Measure what no driver reports of a device, and write `src/krn/hw/pace_table.py` from the rows of every device.
+"""Measure what no driver reports of a device, and write `src/krn/hw/pace.toml` from the rows of every device.
 
 `python pace.py measure <out.json>` adds a row for each GPU of this machine, a minute each on an idle device. Run it a
 few times: the best reading of each figure stays, since a governor slows the clocks of a device that waits.
@@ -18,7 +18,8 @@ import krn
 from krn import Blocks, Matrix, T, Vector, block, items, kernel, math, target, warp
 from krn._internals.il.passes import chunks
 from krn.facts.targets import CPU
-from krn.hw.pace_table import SIZES as KIB
+from krn.hw.pace import SIZES as KIB
+from krn.hw.pace import TABLE
 from krn.runtime.api import Device
 from krn.types import f16, f32, u32
 
@@ -48,21 +49,9 @@ HOPS = 128
 STRIDE = 64
 STEADY = 6e-3
 QUEUED = 20e-3
-TABLE = Path(__file__).parents[3] / "src/krn/hw/pace_table.py"
-HEADER = '''\
-"""What `krn.hw.pace` reads, written by `tests/hardware/heuristics/pace.py` from its own timings and never by hand.
-
-A row is the units of the device, us a launch adds, us the host takes to queue one, ns an instruction takes that waits
-for the one before, the warp instructions a unit issues a ns, ns a block takes for an elementwise operation on a value
-of a row, then ns a dependent read takes, GB/s a unit streams and GB/s the device streams, each over the last of
-`SIZES`, in KiB."""
-
-from collections.abc import Mapping
-
-type Curve = tuple[float, ...]
-
-MEASURED: Mapping[str, tuple[int, float, float, float, float, float, Curve, Curve, Curve]] = {
-'''
+HEADER = """\
+# What tests/hardware/heuristics/pace.py measured of each device, which `krn.hw.pace.Pace` names. Never edit it by hand.
+"""
 
 app = App(help=__doc__)
 
@@ -261,14 +250,10 @@ def write(*paths: Path) -> None:
     rows: dict[str, Row] = {}
     for path in paths:
         rows |= json.loads(path.read_text())
-    lines = []
-    for arch, row in sorted(rows.items()):
-        lines += [
-            f'    "{arch}": (',
-            *(f"        {row[name]}," for name in ("units", "launch", "queue", "chain", "issue", "work")),
-        ]
-        lines += [f"        {tuple(row[name])}," for name in ("read", "unit", "device")] + ["    ),"]
-    TABLE.write_text(HEADER + "\n".join(lines) + f"\n}}\nSIZES = {KIB}\n")
+    tables = (
+        "\n".join([f"\n[{arch}]", *(f"{name} = {row[name]!r}" for name in BEST)]) for arch, row in sorted(rows.items())
+    )
+    TABLE.write_text(HEADER + "\n".join(tables) + "\n")
 
 
 if __name__ == "__main__":

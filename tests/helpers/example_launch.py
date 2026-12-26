@@ -10,7 +10,6 @@ from types import CodeType
 from unittest.mock import patch
 
 from krn import configure, debug
-from krn.hw.devices import intel
 from krn.runtime.launcher import Launcher
 
 from . import mirror
@@ -58,7 +57,7 @@ def arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def configured(*, hardware: bool, backend: str | None, target: str | None) -> None:
+def configured(*, backend: str | None, target: str | None) -> None:
     """Configure krn for an example run: krn's own library, the selected backend, and no OpenVINO unless a
     hardware run asks for it."""
     options = {"dispatch.mode": "ours"}
@@ -67,8 +66,6 @@ def configured(*, hardware: bool, backend: str | None, target: str | None) -> No
     if target is not None:
         options["target"] = target
     configure(**options)
-    if not hardware:
-        intel.openvino = None
 
 
 def observed_line(counts: Counter[str]) -> str:
@@ -78,7 +75,7 @@ def observed_line(counts: Counter[str]) -> str:
 
 def main() -> None:
     args = arguments()
-    configured(hardware=args.hardware, backend=args.backend, target=args.target)
+    configured(backend=args.backend, target=args.target)
     sys.argv = [str(args.path)]
     with observing() as counts:
         try:

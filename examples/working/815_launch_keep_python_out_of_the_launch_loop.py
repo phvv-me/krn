@@ -10,7 +10,7 @@ Every call adds 0.5 x to y, so after `CALLS` of them each y must equal the same 
 
 Milestone: 7
 Topics: launch overhead, bind, rebind, specialization cache
-Needs: 115_language_chain_tile_methods_and_update_in_place
+Needs: 100_language_write_saxpy_in_the_simt_style
 """
 
 import logging

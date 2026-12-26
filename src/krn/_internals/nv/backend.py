@@ -25,7 +25,7 @@ from ...errors import LaunchOrigin, Span, TargetError
 from ...exceptions.device_trap import refuse_without_debugger
 from ...exceptions.program import ProgramErrors
 from ...facts.targets import NV, Target
-from ...frontend.geometry import Blocks, Items, Tiles
+from ...frontend.geometry import Items, Tiles
 from ...runtime.compile_options import Opt
 from ...runtime.launch_arguments import LaunchTensor
 from ...runtime.launcher import Launcher, current_origin
@@ -96,7 +96,7 @@ class ContextDevice(ABC):
 @value
 class Encoded(Staged):
     """One launch as the driver takes it: the loaded function, its grid (None for an empty one, which queues no work),
-    the threads of a block, the cluster shape, the dynamic shared bytes, the C value of each parameter, the breakpoint
+    the threads of a block, the dynamic shared bytes, the C value of each parameter, the breakpoint
     sites a fault names and the positions of the arguments the kernel writes."""
 
     name: str
@@ -104,7 +104,6 @@ class Encoded(Staged):
     native: CoreKernel
     grid: tuple[int, int, int] | None
     threads: int
-    cluster: tuple[int, int, int] | None
     shared: int
     parameters: tuple[Argument, ...]
     traps: tuple[Span, ...]
@@ -126,7 +125,7 @@ class Encoded(Staged):
         """Launch on the stream of `handle`, with a fresh error buffer when the kernel can fail."""
         core, parameters = core_stack().stream(handle), self.parameters
         if self.errors is None:
-            self.native.launch(core, grid, self.threads, self.shared, parameters, cluster=self.cluster)
+            self.native.launch(core, grid, self.threads, self.shared, parameters)
             return
         if core.capturing:
             raise TargetError(f"graph capture of {self.name}", self.arch, CAPTURED_ERRORS, CAPTURED_ERRORS_INSTEAD)
@@ -135,7 +134,7 @@ class Encoded(Staged):
             parameters = (*parameters, ctypes.c_uint64(failures.address))
         else:
             self.failure.value = failures.address
-        self.native.launch(core, grid, self.threads, self.shared, parameters, cluster=self.cluster)
+        self.native.launch(core, grid, self.threads, self.shared, parameters)
         stream.expect(failures.read(current_origin() or self.origin))
 
     def prepare(self) -> Prepared | None:
@@ -179,7 +178,7 @@ class PreparedLaunch(Prepared):
 
         It carries the failure buffers of its launches (`HeldFailures`) when the kernel can fail."""
         encoded = self._encoded
-        if encoded.cluster is not None or (grid := encoded.grid) is None or not placed(arguments):
+        if (grid := encoded.grid) is None or not placed(arguments):
             return None
         values, held = list(encoded.parameters), []
         for place, slot in self._slots:
@@ -364,7 +363,6 @@ class NVBackend(Compiling[Program]):
                 kernel,
                 (x, y, z),
                 threads,
-                _cluster_shape(geometry),
                 shared,
                 arguments,
                 stream,
@@ -408,7 +406,6 @@ class NVBackend(Compiling[Program]):
             native=native,
             grid=None if 0 in (x, y, z) else (x, y, z),
             threads=planned.threads,
-            cluster=_cluster_shape(geometry),
             shared=shared,
             parameters=c_arguments(kernel.abi, arguments),
             traps=program.traps,
@@ -459,13 +456,12 @@ class NVBackend(Compiling[Program]):
         kernel: IrKernel,
         grid: tuple[int, int, int],
         threads: int,
-        cluster: tuple[int, int, int] | None,
         shared_bytes: int,
         arguments: Sequence[HostArgument],
         stream: Stream,
         target: str,
     ) -> None:
-        """One kernel launch on `stream`, in the clusters of `cluster` when one is given."""
+        """One kernel launch on `stream`."""
         core = core_stack().stream(_handle(stream))
         if kernel.errors is not None and core.capturing:
             raise TargetError(
@@ -484,9 +480,7 @@ class NVBackend(Compiling[Program]):
             workspace = core.allocate(GRID_WORKSPACE_BYTES)
             core.zero(workspace, GRID_WORKSPACE_BYTES)
             parameters.append(ctypes.c_uint64(workspace))
-        native.launch(
-            core, grid, threads, shared_bytes, tuple(parameters), cooperative=kernel.cooperative, cluster=cluster
-        )
+        native.launch(core, grid, threads, shared_bytes, tuple(parameters), cooperative=kernel.cooperative)
         if workspace is not None:
             core.free(workspace)
         if failures is not None:
@@ -635,11 +629,6 @@ def _cooperative_grid(
         f"{name} calls grid.sync() and needs all {blocks} blocks of {threads} threads resident at once, but {device} "
         f"holds {capacity} at once; launch at most {capacity} blocks, for example Blocks({capacity}, threads={threads})"
     )
-
-
-def _cluster_shape(geometry: Geometry) -> tuple[int, int, int] | None:
-    """The cluster shape a launch states with `Blocks(..., cluster=)`, None for a launch without one."""
-    return geometry.cluster if isinstance(geometry, Blocks) else None
 
 
 @cache

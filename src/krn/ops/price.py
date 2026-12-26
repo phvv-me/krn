@@ -4,8 +4,7 @@ from collections.abc import Iterable
 from math import ceil
 
 from .._internals.dataclass import value
-from ..hw.pace import Pace, at
-from ..hw.pace_table import Curve
+from ..hw.pace import Curve, Pace, at
 
 OVERLAP = 3.25
 RESIDENT = 16

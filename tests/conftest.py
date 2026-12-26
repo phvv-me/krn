@@ -13,7 +13,6 @@ from krn._internals.comments import comments, sources
 from krn._internals.nv import backend as nv_backend
 from krn._internals.shortest import longs
 from krn.errors import FormNotImplemented
-from krn.hw.devices import intel
 from krn.runtime import settings as settings_state
 
 pytest_plugins = ["tests.helpers.sticky", "tests.helpers.refusal_summary"]
@@ -135,13 +134,6 @@ def no_shared_builds(monkeypatch: pytest.MonkeyPatch) -> None:
     """The nv builds and programs held in process memory are shared by every key: each row starts with none."""
     monkeypatch.setattr(nv_backend, "_BUILDS", {})
     monkeypatch.setattr(nv_backend.backend, "_programs", {})
-
-
-@pytest.fixture(autouse=True)
-def optional_native_probes(monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config) -> None:
-    """OpenVINO's native plugin discovery aborts in the sandbox; opt into it with the other host probes."""
-    if not pytestconfig.getoption("hardware"):
-        monkeypatch.setattr(intel, "openvino", None)
 
 
 @pytest.hookimpl(wrapper=True)

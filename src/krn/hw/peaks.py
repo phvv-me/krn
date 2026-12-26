@@ -1,13 +1,18 @@
+import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import field
 from enum import StrEnum, auto
 from math import isfinite
+from pathlib import Path
 from types import MappingProxyType
 
 from .._internals.dataclass import value
-from ..facts.peaks import DEVICE_RATES, MEMORY_BANDWIDTH_GBS, RATES
 
 GIGA = 1e9
+PUBLISHED = tomllib.loads(Path(__file__).with_suffix(".toml").read_text())
+RATES: Mapping[str, Mapping[str, float]] = PUBLISHED["rates"]
+MEMORY_GBS: Mapping[str, float] = PUBLISHED["memory_gbs"]
+CLOCK_MHZ: Mapping[str, float] = PUBLISHED["clock_mhz"]
 
 
 class PeakSource(StrEnum):
@@ -94,22 +99,17 @@ def bandwidth(clock_khz: float | None, bus_bits: float | None, transfers: int = 
 def resolve(arch: str, name: str, units: int | None, clock_mhz: float | None, library: PeakRates) -> PeakRates:
     """Prefer library values individually; fill only known table quantities."""
     product = name.removeprefix("NVIDIA ").removeprefix("GeForce ")
-    row = DEVICE_RATES.get((arch, product), RATES.get(arch))
-    rates: dict[str, float] = {}
-    clock_mhz = clock_mhz or (row.clock_mhz if row is not None else None)
-    if row is not None and units is not None and clock_mhz is not None and units > 0 and clock_mhz > 0:
-        rates = {dtype: ops * units * clock_mhz / 1000 for dtype, ops in row.operations_per_cycle.items()}
-    sources = dict.fromkeys(rates, PeakSource.TABLE)
-    rates.update(library.flops)
-    sources.update(library.flops_sources)
-    memory = library.memory_bandwidth_gbs
-    memory_source = library.memory_bandwidth_source
-    if memory is None and (table := MEMORY_BANDWIDTH_GBS.get(name)) is not None:
-        memory, memory_source = table.gbs, PeakSource.TABLE
+    row = RATES.get(f"{arch} {product}", RATES.get(arch, {}))
+    clock_mhz = clock_mhz or CLOCK_MHZ.get(arch)
+    cycles = (units or 0) * (clock_mhz or 0.0) / 1000
+    rates = {dtype: ops * cycles for dtype, ops in row.items()} if cycles > 0 else {}
+    memory, memory_source = library.memory_bandwidth_gbs, library.memory_bandwidth_source
+    if memory is None and (found := MEMORY_GBS.get(name)) is not None:
+        memory, memory_source = found, PeakSource.TABLE
     return PeakRates(
         memory_bandwidth_gbs=memory,
         memory_bandwidth_source=memory_source,
-        flops=rates,
-        flops_sources=sources,
-        clock_mhz=clock_mhz if rates else None,
+        flops=rates | dict(library.flops),
+        flops_sources=dict.fromkeys(rates, PeakSource.TABLE) | dict(library.flops_sources),
+        clock_mhz=clock_mhz if rates or library.flops else None,
     )

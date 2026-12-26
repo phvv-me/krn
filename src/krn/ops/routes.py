@@ -8,7 +8,6 @@ from ..hw.devices.base import Adapter
 from ..hw.routes import measured
 from ..types.numbers.floating import name_of
 from .constants import OWN
-from .graph_ir import Op
 
 NONE: Mapping[str, float] = {}
 
@@ -46,16 +45,6 @@ class Work:
     @classmethod
     def convolution(cls, outputs: int, taps: int) -> Work:
         return cls(flops=2.0 * outputs * taps)
-
-    @classmethod
-    def graph(cls, ops: Sequence[Op]) -> Work:
-        """The operations of the graph's products, and the bytes of every other result read and written."""
-        products = [op for op in ops if op.name == "matmul"]
-        moved = (op for op in ops if op.name not in ("matmul", "input"))
-        return cls(
-            flops=sum(2.0 * prod(op.shape) * ops[op.inputs[0]].shape[1] for op in products),
-            nbytes=sum(2.0 * prod(op.shape) * from_sketch(op.dtype).storage_bytes for op in moved),
-        )
 
     @classmethod
     def lines(cls, source: Tensor, axis: int) -> Work:

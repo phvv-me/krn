@@ -7,16 +7,15 @@ from .._internals.il import block_threads
 from .._internals.launch import il_path
 from ..compiler.admission import target_refusal
 from ..compiler.exits import check_collectives
-from ..compiler.ir import Breakpoint, Intrinsic
+from ..compiler.ir import Breakpoint
 from ..compiler.numerics import check as check_numerics
-from ..compiler.numerics import expressions, flush_rows
+from ..compiler.numerics import flush_rows
 from ..compiler.plan import plan
 from ..compiler.validity import walk
 from ..compiler.wellformed import check as check_well_formed
 from ..constants import PROGRAMS
-from ..errors import CaptureError, Span, TargetError
-from ..facts.targets import Feature, Target, all_targets
-from ..frontend.geometry import MAX_CLUSTER, Blocks
+from ..errors import Span, TargetError
+from ..facts.targets import Target, all_targets
 from ..runtime.budget import BoundedMap
 from .backend import Backend
 from .lowered import Lowered, launch_digest
@@ -26,8 +25,6 @@ if TYPE_CHECKING:
     from ..compiler.ir import Kernel as IrKernel
     from ..frontend.geometry import Geometry
     from ..runtime.api import Event, HostArgument, Stream
-
-CLUSTER_NAMES = ("cluster.", "dsmem.")
 
 
 class Compiling[P](Backend):
@@ -60,14 +57,13 @@ class Compiling[P](Backend):
         """Refuse by name what this backend alone does not build. The base refuses nothing."""
 
     def admit(self, kernel: IrKernel, target: Target, geometry: Geometry) -> None:
-        """Check the kernel's form and its collectives, then the features, numbers, clusters and breakpoints the target
-        or this backend lacks."""
+        """Check the kernel's form and collectives, then what the target or this backend lacks: a feature, a number or
+        a breakpoint."""
         check_well_formed(kernel)
         check_collectives(kernel, target.warp_size)
         if (refusal := target_refusal(kernel, target)) is not None:
             raise refusal.error()
         check_numerics(kernel, target)
-        _refuse_clusters(kernel, target, geometry)
         if not self.has_debugger and (sites := breakpoint_sites(kernel)):
             raise TargetError(
                 f"breakpoint() in {kernel.name}",
@@ -137,25 +133,3 @@ class Compiling[P](Backend):
 def breakpoint_sites(kernel: IrKernel) -> tuple[Span, ...]:
     """The source spans of the kernel's `breakpoint()` statements, which a device fault of its launches names."""
     return tuple(statement.span for statement in walk(kernel.body) if isinstance(statement, Breakpoint))
-
-
-def _refuse_clusters(kernel: IrKernel, target: Target, geometry: Geometry) -> None:
-    """Refuse a cluster launch the target cannot run, and a kernel that reads cluster ranks or shared memory under a
-    launch with no cluster shape: its blocks run together only in the shape the launch states."""
-    shape = geometry.cluster if isinstance(geometry, Blocks) else None
-    if shape is not None and not target.has(Feature.CLUSTERS):
-        raise TargetError(
-            "a cluster launch",
-            target.arch,
-            "the blocks of a cluster run together, which this target does not do",
-            "launch without cluster=, or use a target with thread block clusters (sm_90a and later)",
-        )
-    if shape is None and any(
-        isinstance(found, Intrinsic) and found.name.startswith(CLUSTER_NAMES) for found in expressions(kernel)
-    ):
-        raise CaptureError(
-            kernel.span,
-            "a kernel that reads cluster ranks or shared memory runs only in a cluster launch, and this launch has no "
-            "cluster shape: pass Blocks(..., cluster=(x, y, z)) with the shape the kernel was written for, each axis "
-            f"1 to {MAX_CLUSTER} blocks",
-        )

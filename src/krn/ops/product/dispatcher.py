@@ -95,13 +95,11 @@ class Dispatcher:
         labels = [
             f"{field} unstated" if getattr(effective, field) is None else f"{field} different" for field in violated
         ]
-        entry = candidate.opaque(problem, self.target)
-        vendor = "" if entry is None else f"; {entry.name} runs inside one vendor instruction: {entry.documented}"
         raise TargetError(
             f"{problem.op} arithmetic",
             self.target.arch,
             f"{candidate.name} does not confirm {', '.join(violated)} ({', '.join(labels)}) "
-            f"with environment {environment}{vendor}",
+            f"with environment {environment}",
             "request only the arithmetic this route realizes, or unset the variable named above",
         )
 
@@ -360,7 +358,7 @@ def _dispatcher(key: str, target: Target) -> Dispatcher:
     found: dict[Op, list[Candidate]] = {op: [candidate for candidate in listed if candidate.op == op] for op in Op}
     mode = Mode(snapshot.dispatch.mode)
     per_op = {op: Mode(value) for op in Op if (value := getattr(snapshot.dispatch, op.value)) is not None}
-    adapter = next((each.adapter for each in System().devices if each.adapter.target == target), None)
+    adapter = next((each for each in (System().cpu_adapter, *System().adapters) if each.target == target), None)
     return Dispatcher(target, found, mode, per_op, adapter, scope=NumericContract.of(snapshot.numerics))
 
 

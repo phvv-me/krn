@@ -1,34 +1,11 @@
-import ast
 import inspect
 from functools import cache
 
+from ..frontend.fluent import Fluent
 from .operation import registered
 from .operation_source import named_function
 
-
-@cache
-def _functions(owner: type) -> dict[str, ast.FunctionDef]:
-    """The functions of `owner`'s class body by name. A name defined twice, such as an overload and its implementation,
-    keeps its last definition, as it does at run time."""
-    (cls,) = ast.parse(inspect.getsource(owner)).body
-    assert isinstance(cls, ast.ClassDef)
-    return {node.name: node for node in cls.body if isinstance(node, ast.FunctionDef)}
-
-
-def _operation_of(node: ast.AST | None) -> str | None:
-    """The operation `x` of a call `math.x(self, ...)`, else None."""
-    match node:
-        case ast.Call(func=ast.Attribute(value=ast.Name(id="math"), attr=operation), args=[ast.Name(id="self"), *_]):
-            return operation
-    return None
-
-
-def _returned_operation(definition: ast.FunctionDef) -> str | None:
-    """The operation the single return of a method's body calls, else None."""
-    match [node for node in ast.walk(definition) if isinstance(node, ast.Return)]:
-        case [ast.Return(value=value)]:
-            return _operation_of(value)
-    return None
+NORMALIZERS = frozenset({"log_softmax", "softmax"})
 
 
 def is_operation(dotted: str) -> bool:
@@ -43,12 +20,12 @@ def is_operation(dotted: str) -> bool:
 @cache
 def delegate_target(owner: type, name: str) -> str | None:
     """The dotted name of the operation the method `name` of `owner` lowers as, or None when it is not a delegate: a
-    property named as a reduction or as a function of `krn.math`, or a method whose body is
-    `return math.<name>(self, ...)`."""
-    if isinstance(inspect.getattr_static(owner, name, None), property):
-        targets = (f"krn.frontend.reductions.{name}", f"krn.math.{name}")
-    elif (definition := _functions(owner).get(name)) is not None and _returned_operation(definition) == name:
-        targets = (f"krn.math.{name}",)
+    property named as a reduction, or a method of `Fluent` or a normalizer named as a function of `krn.math`."""
+    static = inspect.getattr_static(owner, name, None)
+    if isinstance(static, property):
+        target = f"krn.frontend.reductions.{name}"
+    elif name in vars(Fluent) or name in NORMALIZERS:
+        target = f"krn.math.{name}"
     else:
         return None
-    return next(filter(is_operation, targets), None)
+    return target if is_operation(target) else None

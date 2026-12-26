@@ -2,16 +2,14 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import overload
 
-from ...types import Integer, Ordered, Scalar, cfp, u1, u32, u64
+from ...types import Integer, Ordered, Scalar, cfp, u32, u64
 from ..kernel import kernel, static_assert
-from ..memory import Vector
 from ..records import struct
-from ..scopes import ffs, popc, shared_array
-from . import block, cluster, grid, warp
+from ..scopes import shared_array
+from . import block, warp
 
 BLOCK_THREADS = 1024
 type Operator[T] = Callable[[T, T], T]
-type PairOperator[T, U] = Callable[[T, U, T, U], tuple[T, U]]
 
 
 @overload
@@ -83,19 +81,6 @@ def greater[T: (Ordered, int, float)](a: T, b: T) -> T:
 
 
 @overload
-def bit_and[T: Integer](a: T, b: T) -> T: ...
-
-
-@overload
-def bit_and(a: int, b: int) -> int: ...
-
-
-@kernel
-def bit_and[T: (Integer, int)](a: T, b: T) -> T:
-    return a & b
-
-
-@overload
 def bit_or[T: Integer](a: T, b: T) -> T: ...
 
 
@@ -106,61 +91,6 @@ def bit_or(a: int, b: int) -> int: ...
 @kernel
 def bit_or[T: (Integer, int)](a: T, b: T) -> T:
     return a | b
-
-
-@overload
-def bit_xor[T: Integer](a: T, b: T) -> T: ...
-
-
-@overload
-def bit_xor(a: int, b: int) -> int: ...
-
-
-@kernel
-def bit_xor[T: (Integer, int)](a: T, b: T) -> T:
-    return a ^ b
-
-
-@overload
-def ranks_above[T: Scalar](a: T, b: T) -> bool: ...
-
-
-@overload
-def ranks_above(a: int, b: int) -> bool: ...
-
-
-@kernel
-def ranks_above[T: (Ordered, int, float)](a: T, b: T) -> bool:
-    """Whether `a` beats `b` for argmax: a larger number, or a NaN over any number (NaN ranks above every number)."""
-    return a > b or (a != a and b == b)
-
-
-@overload
-def ranks_equal[T: Scalar](a: T, b: T) -> bool: ...
-
-
-@overload
-def ranks_equal(a: int, b: int) -> bool: ...
-
-
-@kernel
-def ranks_equal[T: (Ordered, int, float)](a: T, b: T) -> bool:
-    """Whether `a` and `b` tie for argmax: equal numbers, or two NaNs."""
-    return a == b or (a != a and b != b)
-
-
-@overload
-def ranks_below[T: Scalar](a: T, b: T) -> bool: ...
-
-
-@overload
-def ranks_below(a: int, b: int) -> bool: ...
-
-
-@kernel
-def ranks_below[T: (Ordered, int, float)](a: T, b: T) -> bool:
-    """Whether `a` beats `b` for argmin: a smaller number, or a NaN over any number, as numpy's argmin returns a NaN."""
-    return a < b or (a != a and b == b)
 
 
 @struct
@@ -208,14 +138,6 @@ class Group(ABC):
     @abstractmethod
     def _exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T: ...
 
-    def reverse_inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        """Member i combines members i to the end, in order. A tile and a thread block have it; other groups refuse."""
-        static_assert(
-            False,
-            "reverse_inclusive_scan is built for tiles and thread blocks: scan forward and index from the end",
-        )
-        return x
-
 
 @struct
 class ThreadBlock(Group):
@@ -230,13 +152,6 @@ class ThreadBlock(Group):
 
     def sync(self) -> None:
         block.sync()
-
-    def mask(self) -> u64:
-        static_assert(
-            False,
-            "a thread block spans several warps, so it has no lane mask; partition a tile or a coalesced group instead",
-        )
-        return u64(0)
 
     def _reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
         x = tiled_partition(self, warp.size()).reduce(x, op)
@@ -311,27 +226,6 @@ class ThreadBlock(Group):
         block.sync()
         return x
 
-    def inclusive_scan_pair[T: Scalar, U: Scalar](self, x: T, u: U, op: PairOperator[T, U]) -> tuple[T, U]:
-        """`inclusive_scan` over two values at once, by the same two levels: each warp scans its tile, then composes the
-        totals of the warps before it."""
-        x, u = warp.block_scan_order(x), warp.block_scan_order(u)
-        tile = tiled_partition(self, warp.size())
-        slots_x = shared_array(type(x), BLOCK_THREADS // warp.size())
-        slots_u = shared_array(type(u), BLOCK_THREADS // warp.size())
-        x, u = tile.inclusive_scan_pair(x, u, op)
-        if warp.lane() == warp.size() - 1:
-            slots_x[warp.index()] = x
-            slots_u[warp.index()] = u
-        block.sync()
-        if warp.index() > 0:
-            carry_x = slots_x[0]
-            carry_u = slots_u[0]
-            for w in range(1, warp.index()):
-                carry_x, carry_u = op(carry_x, carry_u, slots_x[w], slots_u[w])
-            x, u = op(carry_x, carry_u, x, u)
-        block.sync()
-        return x, u
-
     def _exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T:
         tile = tiled_partition(self, warp.size())
         slots = shared_array(type(x), BLOCK_THREADS // warp.size())
@@ -350,46 +244,9 @@ class ThreadBlock(Group):
         block.sync()
         return x
 
-    def reverse_inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        """Each warp scans from its last thread down over the threads it has, which the last warp may have fewer of;
-        then each warp combines the totals of the warps after it."""
-        tile = tiled_partition(self, warp.size())
-        dtype = type(x)
-        warps = (self.size() + warp.size() - 1) // warp.size()
-        slots = shared_array(dtype, BLOCK_THREADS // warp.size())
-        valid = min(self.size() - warp.index() * warp.size(), warp.size())
-        x = tile._reverse_scan(x, op, valid)
-        if warp.lane() == 0:
-            slots[warp.index()] = x
-        block.sync()
-        if warp.index() + 1 < warps:
-            carry = slots[warp.index() + 1]
-            for w in range(warp.index() + 2, warps):
-                carry = op(carry, slots[w])
-            x = op(x, carry)
-        block.sync()
-        return x
-
 
 @struct
-class Subgroup(Group):
-    """A group inside one warp, identified by `mask()`: the lanes of the calling warp that are members."""
-
-    @abstractmethod
-    def mask(self) -> u64: ...
-
-    @abstractmethod
-    def shfl_up[T: Scalar](self, x: T, delta: int) -> T: ...
-
-    def _exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T:
-        x = self.shfl_up(self.inclusive_scan(x, op), 1)
-        if self.thread_rank() == 0:
-            x = identity
-        return x
-
-
-@struct
-class Tile(Subgroup):
+class Tile(Group):
     """`tiled_partition(parent, lanes)`: aligned segments of `lanes` threads of a warp, ranked inside the segment."""
 
     parent: Group
@@ -401,12 +258,6 @@ class Tile(Subgroup):
     def thread_rank(self) -> u32:
         return warp.lane() % self.lanes
 
-    def meta_group_rank(self) -> u32:
-        return self.parent.thread_rank() // self.lanes
-
-    def meta_group_size(self) -> u32:
-        return self.parent.size() // self.lanes
-
     def mask(self) -> u64:
         return (
             u64((1 << self.lanes) - 1)
@@ -417,37 +268,21 @@ class Tile(Subgroup):
     def sync(self) -> None:
         warp.sync(self.mask(), self.lanes)
 
-    def shfl[T: Scalar](self, x: T, rank: int) -> T:
-        return warp.shfl(x, rank, self.lanes, self.mask())
-
     def shfl_up[T: Scalar](self, x: T, delta: int) -> T:
         return warp.shfl_up(x, delta, self.lanes, self.mask())
-
-    def shfl_down[T: Scalar](self, x: T, delta: int) -> T:
-        return warp.shfl_down(x, delta, self.lanes, self.mask())
 
     def shfl_xor[T: Scalar](self, x: T, lane_mask: int) -> T:
         return warp.shfl_xor(x, lane_mask, self.lanes, self.mask())
 
-    def any(self, predicate: u1 | bool) -> bool:
-        return warp.any(predicate, self.mask())
-
-    def all(self, predicate: u1 | bool) -> bool:
-        return warp.all(predicate, self.mask())
-
-    def ballot(self, predicate: u1 | bool) -> u64:
-        return (warp.ballot(predicate, self.mask()) >> int(warp.lane() - self.thread_rank())) & (
-            u64(0xFFFFFFFFFFFFFFFF) >> (64 - self.lanes)
-        )
-
-    def match_any[T: Scalar](self, x: T) -> u64:
-        return (warp.match_any(x, self.mask()) >> int(warp.lane() - self.thread_rank())) & (
-            u64(0xFFFFFFFFFFFFFFFF) >> (64 - self.lanes)
-        )
-
     def _reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
         for offset in [self.lanes >> k for k in range(1, 7) if self.lanes >> k != 0]:
             x = op(x, self.shfl_xor(x, offset))
+        return x
+
+    def _exclusive_scan[T: Scalar](self, x: T, op: Operator[T], identity: T) -> T:
+        x = self.shfl_up(self.inclusive_scan(x, op), 1)
+        if self.thread_rank() == 0:
+            x = identity
         return x
 
     def _inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
@@ -458,182 +293,10 @@ class Tile(Subgroup):
                 x = op(y, x)
         return x
 
-    def inclusive_scan_pair[T: Scalar, U: Scalar](self, x: T, u: U, op: PairOperator[T, U]) -> tuple[T, U]:
-        """`inclusive_scan` over two values at once, for an operator on pairs such as an affine step (`x`, `u`) that
-        composes with its left neighbour. A tuple cannot be shuffled, so each channel gets its own shuffle."""
-        x = warp.scan_order(x)
-        for offset in [1 << k for k in range(6) if (1 << k) < self.lanes]:
-            left_x = self.shfl_up(x, int(offset))
-            left_u = self.shfl_up(u, int(offset))
-            if self.thread_rank() >= offset:
-                x, u = op(left_x, left_u, x, u)
-        return x, u
-
-    def reverse_inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        """Lane i combines lanes i to the end of the tile, in order: the scan of the tile read from its last lane."""
-        return self._reverse_scan(x, op, u32(self.lanes))
-
-    def _reverse_scan[T: Scalar](self, x: T, op: Operator[T], valid: u32 | int) -> T:
-        """The reverse scan over the first `valid` lanes of the tile; lanes past them are never read."""
-        x = warp.block_scan_order(x)
-        for offset in [1 << k for k in range(6) if (1 << k) < self.lanes]:
-            y = self.shfl_down(x, int(offset))
-            if self.thread_rank() + int(offset) < valid:
-                x = op(x, y)
-        return x
-
-    def argmax[T: Scalar](self, value: T, index: u32) -> tuple[T, u32]:
-        """The largest `value` and the lowest `index` that holds it, over the tile. A NaN ranks above every number."""
-        return self._arg_reduce(value, index, ranks_above)
-
-    def argmin[T: Scalar](self, value: T, index: u32) -> tuple[T, u32]:
-        """The smallest `value` and the lowest `index` that holds it, over the tile. A NaN ranks below every number."""
-        return self._arg_reduce(value, index, ranks_below)
-
-    def _arg_reduce[T: Scalar](self, value: T, index: u32, beats: Callable[[T, T], bool]) -> tuple[T, u32]:
-        for offset in [self.lanes >> k for k in range(1, 7) if self.lanes >> k != 0]:
-            other = self.shfl_xor(value, offset)
-            other_index = self.shfl_xor(index, offset)
-            if beats(other, value) or (ranks_equal(other, value) and other_index < index):
-                value = other
-                index = other_index
-        return value, index
-
-
-@struct
-class Coalesced(Subgroup):
-    """The threads of a warp that are together now (`coalesced_threads`) or share a label (`labeled_partition`)."""
-
-    members: u64
-
-    def size(self) -> u32:
-        return popc(self.members)
-
-    def thread_rank(self) -> u32:
-        return popc(self.members & warp.lanemask_lt())
-
-    def mask(self) -> u64:
-        return self.members
-
-    def sync(self) -> None:
-        warp.sync(self.members)
-
-    def _lane(self, rank: u32) -> u32:
-        m = self.members
-        for _r in range(rank):
-            m = m & (m - 1)
-        return u32(ffs(m) - 1)
-
-    def shfl[T: Scalar](self, x: T, rank: int) -> T:
-        lane = warp.lane()
-        if rank >= 0 and rank < int(self.size()):
-            lane = self._lane(u32(rank))
-        return warp.shfl(x, int(lane), warp.size(), self.members)
-
-    def shfl_up[T: Scalar](self, x: T, delta: int) -> T:
-        rank = self.thread_rank()
-        source = rank
-        if rank >= delta:
-            source = rank - delta
-        return self.shfl(x, int(source))
-
-    def shfl_down[T: Scalar](self, x: T, delta: int) -> T:
-        rank = self.thread_rank()
-        source = rank
-        if rank + delta < self.size():
-            source = rank + delta
-        return self.shfl(x, int(source))
-
-    def any(self, predicate: u1 | bool) -> bool:
-        return warp.any(predicate, self.members)
-
-    def all(self, predicate: u1 | bool) -> bool:
-        return warp.all(predicate, self.members)
-
-    def _relative(self, absolute: u64) -> u64:
-        result = u64(0)
-        rank = u32(0)
-        for lane in range(warp.size()):
-            bit = u64(1) << lane
-            if self.members & bit != 0:
-                if absolute & bit != 0:
-                    result = result | (u64(1) << int(rank))
-                rank = rank + 1
-        return result
-
-    def ballot(self, predicate: u1 | bool) -> u64:
-        absolute = warp.ballot(predicate, self.members)
-        return self._relative(absolute)
-
-    def match_any[T: Scalar](self, x: T) -> u64:
-        absolute = warp.match_any(x, self.members)
-        return self._relative(absolute)
-
-    def _inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        x = warp.block_scan_order(x)
-        for k in range(6):
-            offset = u32(1 << k)
-            if offset < self.size():
-                y = self.shfl_up(x, int(offset))
-                if self.thread_rank() >= offset:
-                    x = op(y, x)
-        return x
-
-    def _reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        x = self.inclusive_scan(x, op)
-        return self.shfl(x, int(self.size() - 1))
-
-
-@struct
-class Grid:
-    """`this_grid()`: every thread of the launch. `sync` needs every block resident (a cooperative launch)."""
-
-    def sync(self) -> None:
-        grid.sync()
-
-    def thread_rank(self) -> u64:
-        return grid.thread_rank()
-
-    def block_rank(self) -> u64:
-        return u64(grid.block_rank())
-
-    def num_threads(self) -> u64:
-        return grid.num_threads()
-
-    def num_blocks(self) -> u64:
-        return u64(grid.num_blocks())
-
-    def size(self) -> u64:
-        return self.num_threads()
-
-
-@struct
-class Cluster:
-    """`this_cluster()`: the blocks of a thread block cluster, on targets with `Feature.CLUSTERS`."""
-
-    def sync(self) -> None:
-        cluster.sync()
-
-    def block_rank(self) -> u32:
-        return cluster.block_rank()
-
-    def num_blocks(self) -> u32:
-        return cluster.num_blocks()
-
 
 @kernel
 def this_thread_block() -> ThreadBlock:
     return ThreadBlock()
-
-
-@kernel
-def this_grid() -> Grid:
-    return Grid()
-
-
-@kernel
-def this_cluster() -> Cluster:
-    return Cluster()
 
 
 @kernel
@@ -647,64 +310,8 @@ def tiled_partition(parent: Group, lanes: int) -> Tile:
 
 
 @kernel
-def coalesced_threads() -> Coalesced:
-    members = warp.active_mask()
-    return Coalesced(members)
-
-
-@kernel
-def labeled_partition[T: Scalar](parent: Subgroup, label: T) -> Coalesced:
-    members = warp.match_any(label, parent.mask())
-    return Coalesced(members)
-
-
-@kernel
-def binary_partition(parent: Subgroup, predicate: u1) -> Coalesced:
-    members = warp.match_any(u32(predicate), parent.mask())
-    return Coalesced(members)
-
-
-@overload
-def reduce[T: Scalar](group: Group, x: T, op: Operator[T]) -> T: ...
-
-
-@overload
-def reduce[N: (int, float)](group: Group, x: N, op: Operator[N]) -> N: ...
-
-
-@kernel
-def reduce(group, x, op):
-    return group.reduce(x, op)
-
-
-@kernel
-def inclusive_scan[T: Scalar](group: Group, x: T, op: Operator[T]) -> T:
-    return group.inclusive_scan(x, op)
-
-
-@kernel
-def exclusive_scan[T: Scalar](group: Group, x: T, op: Operator[T], identity: T) -> T:
-    return group.exclusive_scan(x, op, identity)
-
-
-@kernel
 def warp_sum[T: Scalar](x: T) -> T:
     return tiled_partition(this_thread_block(), warp.size()).reduce(x, plus)
-
-
-@kernel
-def warp_exclusive_sum[T: Integer](x: T) -> T:
-    return tiled_partition(this_thread_block(), warp.size()).exclusive_scan(x, plus, type(x)(0))
-
-
-@kernel
-def warp_argmax[T: Scalar](value: T, index: u32) -> tuple[T, u32]:
-    return tiled_partition(this_thread_block(), warp.size()).argmax(value, index)
-
-
-@kernel
-def warp_argmin[T: Scalar](value: T, index: u32) -> tuple[T, u32]:
-    return tiled_partition(this_thread_block(), warp.size()).argmin(value, index)
 
 
 @kernel
@@ -730,27 +337,3 @@ def block_max[T: Scalar](x: T) -> T:
 @kernel
 def block_min[T: Scalar](x: T) -> T:
     return this_thread_block().reduce(x, less)
-
-
-@kernel
-def amemcpy[T: Scalar](group: Group, dst: Vector[T], src: Vector[T], count: int) -> None:
-    """Copy elements cooperatively; visibility is guaranteed after wait(group)."""
-    rounds = (count + group.size() - 1) // group.size()
-    k = u32(0)
-    while k < rounds:
-        i = group.thread_rank() + k * group.size()
-        if i < count:
-            dst[i] = src[i]
-        k = k + 1
-
-
-@kernel
-def wait(group: Group) -> None:
-    group.sync()
-
-
-@kernel
-def invoke_one[*Args](group: Group, fn: Callable[[*Args], None], *args: *Args) -> None:
-    """Rank zero calls fn without communication inside it; lowered natively at capture."""
-    if group.thread_rank() == 0:
-        fn(*args)

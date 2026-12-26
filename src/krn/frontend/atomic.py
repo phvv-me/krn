@@ -56,22 +56,15 @@ ORDER_SENSITIVE = frozenset({AtomicOp.ADD, AtomicOp.SUB})
 
 
 class MemoryScope(StrEnum):
-    """Who may observe the operation, narrowest first: the members are listed in the order `covers` compares them."""
+    """Who may observe the operation, narrowest first."""
 
     THREAD = auto()
-    SUBGROUP = auto()
     BLOCK = auto()
     DEVICE = auto()
-    SYSTEM = auto()
-
-    def covers(self, other: MemoryScope) -> bool:
-        """Whether an operation at this scope satisfies a request for `other`: device covers block, never system."""
-        members = tuple(MemoryScope)
-        return members.index(self) >= members.index(other)
 
 
 SPACE_SCOPES: dict[Space, frozenset[MemoryScope]] = {
-    Space.GLOBAL: frozenset({MemoryScope.BLOCK, MemoryScope.DEVICE, MemoryScope.SYSTEM}),
+    Space.GLOBAL: frozenset({MemoryScope.BLOCK, MemoryScope.DEVICE}),
     Space.SHARED: frozenset({MemoryScope.BLOCK}),
 }
 
@@ -129,50 +122,21 @@ class AtomicScope:
     Strategy = Strategy
     plan = staticmethod(plan)
 
-    def add[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """Atomically add, returning the old value."""
-        intercepted_by_capture("atomic.add")
+    def _update[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
+        """Combine the element with `value` by the operation of the name, `exch` storing `value` itself."""
+        intercepted_by_capture("an atomic operation")
 
-    def sub[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """`tensor[index] -= value`."""
-        intercepted_by_capture("atomic.sub")
+    def _count[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, limit: T | float) -> T:
+        """A counter that wraps: `inc` goes to 0 from `limit` or above, and `dec` to `limit` from 0 or above `limit`."""
+        intercepted_by_capture("an atomic operation")
 
-    def and_[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """`tensor[index] &= value` on integers."""
-        intercepted_by_capture("atomic.and_")
+    add = sub = and_ = or_ = xor = exch = max = min = _update
 
-    def or_[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """`tensor[index] |= value` on integers."""
-        intercepted_by_capture("atomic.or_")
-
-    def xor[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """`tensor[index] ^= value` on integers."""
-        intercepted_by_capture("atomic.xor")
-
-    def exch[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """`tensor[index] = value`, and the old value comes back."""
-        intercepted_by_capture("atomic.exch")
-
-    def inc[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, limit: T | float) -> T:
-        """`tensor[index] = 0 if tensor[index] >= limit else tensor[index] + 1`, a counter that wraps."""
-        intercepted_by_capture("atomic.inc")
-
-    def dec[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, limit: T | float) -> T:
-        """`tensor[index] = limit if it is 0 or above limit else tensor[index] - 1`."""
-        intercepted_by_capture("atomic.dec")
-
-    def max[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """`tensor[index] = max(tensor[index], value)`."""
-        intercepted_by_capture("atomic.max")
-
-    def min[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, value: T | float) -> T:
-        """`tensor[index] = min(tensor[index], value)`."""
-        intercepted_by_capture("atomic.min")
+    inc = dec = _count
 
     def cas[T: Scalar, D: Rank](self, tensor: Tensor[T, D], index: Index, expected: T | float, value: T | float) -> T:
         """`if tensor[index] == expected: tensor[index] = value`, as one step, and the old value says whether it worked.
-        It is strong: it fails only when the element differs, never spuriously.
-        """
+        It is strong: it fails only when the element differs, never spuriously."""
         intercepted_by_capture("atomic.cas")
 
 

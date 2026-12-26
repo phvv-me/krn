@@ -12,7 +12,7 @@ Every tile of the device result must equal the tile written out one span at a ti
 
 Milestone: 9
 Topics: structs of arrays, warp per item, real application
-Needs: 440_threads_scan_and_compact_tile_block_and_array, 425_threads_exchange_values_between_warp_lanes
+Needs: 425_threads_exchange_values_between_warp_lanes
 """
 
 import logging

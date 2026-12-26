@@ -9,7 +9,7 @@ tolerance of 1e-3, the float16 bound of the output's store.
 
 Milestone: 7
 Topics: async launches, streams, TaskGroup, timeouts
-Needs: 115_language_chain_tile_methods_and_update_in_place
+Needs: none
 """
 
 import asyncio
@@ -38,8 +38,8 @@ def gemm(a: T.mf16, b: T.mf16, c: T.mf32, bm=64, bn=64, bk=32) -> None:
 @kernel
 def bias_gelu(h: T.mf32, bias: T.vf32, y: T.mf16, bm=64, bn=64) -> None:
     rows, cols = block.tile(bm, bn)
-    v = h[rows, cols].add(bias[cols])
-    y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
+    v = h[rows, cols] + bias[cols]
+    y[rows, cols] = v / ((v * -SIGMOID_SCALE).exp() + 1.0)
 
 
 async def run_batch(

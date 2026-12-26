@@ -1,4 +1,3 @@
-import sys
 from abc import ABC
 from typing import TYPE_CHECKING, Literal, NoReturn, Self, overload
 
@@ -7,15 +6,9 @@ from ..classes import Class
 from ..rounding import Rounding
 
 if TYPE_CHECKING:
-    from .floating import FloatingPoint, Selector
+    pass
 
 L = Literal
-
-
-def planned(feature: str) -> NoReturn:
-    """A placeholder export refuses on the host and names the roadmap feature that will build it."""
-    qualname = sys._getframe(1).f_code.co_qualname
-    raise NotImplementedError(f"{qualname} cannot run on the host: it is planned in {feature} and not in this release")
 
 
 def host_arithmetic(value: Scalar) -> NoReturn:
@@ -70,14 +63,8 @@ class Scalar:
         """The bits of this value read as `dtype`, of the same width: `bitcast(x, dtype)`."""
         intercepted_by_capture("Scalar.view")
 
-    @overload
-    def to[U: Scalar](self, dtype: type[U], rounding: Rounding | None = None, *, exact: bool = False) -> U: ...
-    @overload
-    def to(self, dtype: Selector, rounding: Rounding | None = None) -> FloatingPoint: ...
-    def to[U: Scalar](
-        self, dtype: type[U] | Selector, rounding: Rounding | None = None, *, exact: bool = False
-    ) -> U | FloatingPoint:
-        """Convert explicitly; a selector resolves when the kernel is captured."""
+    def to[U: Scalar](self, dtype: type[U], rounding: Rounding | None = None, *, exact: bool = False) -> U:
+        """Convert explicitly."""
         intercepted_by_capture("Scalar.to")
 
 
@@ -88,37 +75,13 @@ class Ordered(Scalar, ABC):
     def __add__(self, other: Self) -> Self:
         return host_arithmetic(self)
 
-    def __sub__(self, other: Self) -> Self:
-        return host_arithmetic(self)
-
-    def __mul__(self, other: Self) -> Self:
-        return host_arithmetic(self)
-
     def __neg__(self) -> Self:
         return host_arithmetic(self)
 
     def __lt__(self, other: Ordered | float) -> bool:
         return host_arithmetic(self)
 
-    def __le__(self, other: Ordered | float) -> bool:
-        return host_arithmetic(self)
-
-    def __gt__(self, other: Ordered | float) -> bool:
-        return host_arithmetic(self)
-
-    def __ge__(self, other: Ordered | float) -> bool:
-        return host_arithmetic(self)
-
-    def __pos__(self) -> Self:
-        return host_arithmetic(self)
-
     def __trunc__(self) -> int:
-        return host_arithmetic(self)
-
-    def __floor__(self) -> int:
-        return host_arithmetic(self)
-
-    def __ceil__(self) -> int:
         return host_arithmetic(self)
 
     @overload
@@ -127,3 +90,11 @@ class Ordered(Scalar, ABC):
     def __round__(self, ndigits: int) -> Self: ...
     def __round__(self, ndigits: int | None = None) -> int | Self:
         return host_arithmetic(self)
+
+    __sub__ = __mul__ = __add__
+
+    __pos__ = __neg__
+
+    __le__ = __gt__ = __ge__ = __lt__
+
+    __floor__ = __ceil__ = __trunc__

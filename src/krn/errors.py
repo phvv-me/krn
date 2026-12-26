@@ -7,41 +7,6 @@ import numpy as np
 
 from krn._internals.dataclass import node, value
 
-__all__ = [
-    "AccessError",
-    "ArgumentError",
-    "BackendUnavailable",
-    "CaptureError",
-    "CompileFailure",
-    "ConstantOverflowError",
-    "ConstantShiftError",
-    "ConstantValueError",
-    "ConstantZeroDivisionError",
-    "DeviceError",
-    "DeviceLookupError",
-    "EinError",
-    "HardwareError",
-    "KernelError",
-    "KernelErrorGroup",
-    "LaunchOrigin",
-    "LayoutError",
-    "MethodNotImplemented",
-    "OwnershipError",
-    "PerformanceWarning",
-    "PlacementError",
-    "PrecisionWarning",
-    "ProbeError",
-    "QuarantinedError",
-    "SettingError",
-    "SignatureWarning",
-    "Span",
-    "StaleDeviceError",
-    "StreamOwnerError",
-    "TargetError",
-    "UnalignedArrayError",
-    "UnsupportedViewError",
-]
-
 
 class PrecisionWarning(UserWarning):
     """krn reduces numeric precision because the user asked for it at a call site."""
@@ -186,32 +151,9 @@ class SettingError(ValueError):
         super().__init__(f"{variable}={value!r}: expected {expected}")
 
 
-class EinError(ValueError):
-    """An `ein` expression krn does not run, or operands that do not fit it. The message names the input, the form
-    expected and the way out."""
-
-
 class LayoutError(ValueError):
     """A layout refusal: an array's strides, alignment or extents do not meet what the kernel declares, or what a view
     operation or a bulk copy needs. The message names the argument, its layout and the copy or view that fixes it."""
-
-
-class UnsupportedViewError(LayoutError):
-    """An array view krn cannot execute yet: its memory is not C-contiguous, as a transpose, a Fortran order or a
-    strided slice is. The message names the strides, the reason and the copy that makes the array contiguous."""
-
-    def __init__(self, array: np.ndarray) -> None:
-        super().__init__(
-            f"a view of shape {array.shape} with strides {array.strides} is not C-contiguous, and krn executes only "
-            "C-contiguous memory for now; pass an explicit copy, np.ascontiguousarray(array), which keeps the values "
-            "and their logical order"
-        )
-
-
-def require_c_contiguous(array: np.ndarray) -> None:
-    """Refuse a view before any memory is wrapped or copied, so the caller sees the copy it must make."""
-    if not array.flags.c_contiguous:
-        raise UnsupportedViewError(array)
 
 
 class UnalignedArrayError(LayoutError):
@@ -277,9 +219,6 @@ class QuarantinedError(RuntimeError):
     """A launch refused because its stream saw a device fault; the fault is the cause."""
 
 
-LAUNCHED = "launched at "
-
-
 INFERRED = "inferred from the arguments"
 
 
@@ -297,7 +236,7 @@ class LaunchOrigin:
     def note(self) -> str:
         """The note a delivered failure carries, naming the launch site."""
         where = "an unknown line" if self.file is None else f"{self.file}:{self.line}"
-        return f"{LAUNCHED}{where} (kernel {self.kernel} on {self.target})"
+        return f"launched at {where} (kernel {self.kernel} on {self.target})"
 
 
 class KernelErrorGroup(ExceptionGroup):
@@ -320,11 +259,6 @@ class KernelErrorGroup(ExceptionGroup):
         self.lost = lost
         self.multiplicities = tuple(multiplicities)
         self.origin: LaunchOrigin | None = None
-
-    @property
-    def total_observed(self) -> int:
-        """The lanes that failed, those with no record included."""
-        return sum(self.multiplicities) + self.lost
 
     @overload
     def derive[E: Exception](self, excs: Sequence[E], /) -> ExceptionGroup[E]: ...

@@ -11,7 +11,6 @@ from . import apple
 from .dispatcher import dispatcher
 from .work import product_seconds
 
-NPU = "npu"
 log = logging.getLogger(__name__)
 
 
@@ -19,7 +18,7 @@ def _costs(operands: Operands, problem: Problem, stream: Stream | None) -> Mappi
     """The seconds of each measured body of the product as a call, the Neural Engine's left out.
 
     `_named_engine` says why it is."""
-    return _without_engine(product_seconds(operands.out.device.adapter, problem, planned=False))
+    return product_seconds(operands.out.device.adapter, problem, planned=False)
 
 
 def _key(operands: Operands, problem: Problem, stream: Stream | None) -> Hashable:
@@ -39,28 +38,9 @@ def _placed(operands: Operands, problem: Problem, stream: Stream | None) -> Devi
     return operands.out.device
 
 
-def _named_engine(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
-    """The Neural Engine's product, for a call pinned to it alone.
-
-    The engine rounds the product of two entries to a multiple of 2**-16, where every other body keeps float32: one of
-    entries under 1/64 was 10% off on an M4 Pro and an M5 Ultra, and MPS's within float16's own rounding (December
-    22). The types do not show that, so only `dispatch.matmul=npu`, `krn.lang.apple.npu.matmul` and
-    `krn.ops.engines.matmul` reach it."""
-    if _pinned() != NPU:
-        raise Declined("the Neural Engine rounds the products of small entries away, and takes a product by name alone")
-    return apple.prepared_neural_engine(operands, problem, stream)
-
-
 def _plan_costs(operands: Operands, problem: Problem, stream: Stream | None) -> Mapping[str, float]:
     """The seconds of each measured body of the product as a plan, which pays a body's setup once."""
-    return _without_engine(product_seconds(operands.out.device.adapter, problem, planned=True))
-
-
-def _without_engine(seconds: Mapping[str, float]) -> Mapping[str, float]:
-    """`seconds` without the Neural Engine's.
-
-    A body the rule gives no number goes last, so no rule sends the engine a call."""
-    return {label: took for label, took in seconds.items() if label != NPU}
+    return product_seconds(operands.out.device.adapter, problem, planned=True)
 
 
 def _prepared_portable(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
@@ -101,12 +81,6 @@ def multiplied(operands: Operands, problem: Problem, stream: Stream | None) -> N
         if isinstance(refused, LibraryTargetError):
             raise
         raise Declined(str(refused)) from refused
-
-
-@multiplied.on(Apple, label=NPU, prepare=_named_engine)
-def neural_engine(operands: Operands, problem: Problem, stream: Stream | None) -> None:
-    """The Neural Engine beside the GPU, for a float16 product pinned to it."""
-    _named_engine(operands, problem, stream)()
 
 
 multiplied.on(Apple, label="mps", prepare=apple.prepared_mps)(apple.metal_performance_shaders)

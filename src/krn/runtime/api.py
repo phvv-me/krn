@@ -2,12 +2,10 @@ import asyncio
 import hashlib
 import logging
 import threading
-import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator, Hashable, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar, Token
 from dataclasses import fields, is_dataclass
-from datetime import UTC, datetime
 from fractions import Fraction
 from functools import cached_property, partial
 from importlib import import_module
@@ -19,7 +17,6 @@ from typing import Literal as L
 import numpy as np
 
 from .._devices.allocation import Route
-from .._devices.facts import Telemetry
 from .._devices.placement import Placement, Selection, select, startup_default
 from .._devices.session import DeviceSession
 from ..backends import Backend
@@ -32,10 +29,8 @@ from ..frontend.geometry import Blocks, Items, Tiles
 from ..frontend.memory import SupportsDLPack, Tensor, Vector
 from ..frontend.tile import Rank
 from ..hw.devices.base import Adapter
-from ..hw.devices.capabilities import Capabilities
 from ..hw.enums import DeviceKind, Vendor
 from ..hw.system import System
-from ..types.numbers.floating import FloatingPoint, Selector
 from ..types.numbers.scalar import Scalar
 from . import held_calls
 from .budget import BoundedMap
@@ -285,11 +280,6 @@ class Device(ABC):
     def refusal(self) -> str | None:
         """Why no backend launches on this device, with the remedy. None when one does."""
 
-    @cached_property
-    def capabilities(self) -> Capabilities:
-        """What this device can do, as one table: kind, memory model, limits, features and element types."""
-        return Capabilities(adapter=self.adapter)
-
     @property
     def shares_host(self) -> bool:
         """Whether this device's kernels read host arrays in place (`Adapter.shares_host`), so a NumPy argument is a
@@ -444,28 +434,6 @@ class Device(ABC):
             return (limits.subgroup_size,)
         return (self.target.warp_size,)
 
-    def readings(
-        self, *, interval: float | None = None, during: Callable[[], None] | None = None, every: float | None = None
-    ) -> Telemetry:
-        """A fresh reading of this device's sensors, never cached."""
-        if (interval is not None and during is not None) or (every is not None and during is None):
-            raise ValueError("readings takes an interval or a call to read during, and `every` only with the call")
-        if every is not None and every <= 0:
-            raise ValueError("every must be positive")
-        if during is not None:
-            started = time.perf_counter()
-            sensors = self.adapter.during(during, every)
-            interval = sensors.window_s or time.perf_counter() - started
-        else:
-            sensors = self.adapter.snapshot() if interval is None else self.adapter.sample(interval=interval)
-        return Telemetry(
-            name=self.adapter.name,
-            token=self.token,
-            taken_at=datetime.now(UTC),
-            interval=interval,
-            _sensors=sensors,
-        )
-
     @property
     def settings(self) -> Settings:
         """An explicit device snapshot, or the current launch snapshot."""
@@ -559,18 +527,15 @@ class Device(ABC):
     def _empty[T: Scalar](self, dtype: type[T], rows: int, columns: int, /) -> Tensor[T, L[2]]: ...
     @overload
     def _empty[T: Scalar](self, dtype: type[T], *shape: int) -> Tensor[T]: ...
-    @overload
-    def _empty(self, dtype: Selector, *shape: int) -> Tensor[FloatingPoint]: ...
-    def _empty[T: Scalar](self, dtype: type[T] | Selector, *shape: int) -> Tensor[T] | Tensor[FloatingPoint]:
-        """Uninitialized dense memory of `shape`. One length gives a vector and two a matrix. A selector such as
-        `T.fp.mmax(16)` resolves for the target."""
+    def _empty[T: Scalar](self, dtype: type[T], *shape: int) -> Tensor[T]:
+        """Uninitialized dense memory of `shape`. One length gives a vector and two a matrix."""
         self.require_current()
         tensor = self._maker(dtype, *(dims := tuple(map(index, shape))))()
         held_calls.allocated(tensor, dtype, dims)
         return tensor
 
     @abstractmethod
-    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> Callable[[], Tensor]:
+    def _maker(self, dtype: type[Scalar], *shape: int) -> Callable[[], Tensor]:
         """What makes the tensor of one `_empty` call, with the work that does not change between calls done now, so a
         held call allocates with it at each replay."""
 
@@ -660,7 +625,7 @@ class UnlaunchedDevice(Device):
     def release_idle(self) -> None:
         """A device krn cannot open holds nothing of krn's."""
 
-    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> NoReturn:
+    def _maker(self, dtype: type[Scalar], *shape: int) -> NoReturn:
         self._refuse()
 
     def copy_bytes(

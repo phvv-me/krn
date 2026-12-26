@@ -52,7 +52,6 @@ SHUFFLES = {
 VOTES = {
     "warp.all": (VoteKind.ALL, CollectiveScope.GROUP),
     "warp.any": (VoteKind.ANY, CollectiveScope.GROUP),
-    "warp.eq": (VoteKind.EQ, CollectiveScope.GROUP),
     "block.all": (VoteKind.ALL, CollectiveScope.BLOCK),
     "block.any": (VoteKind.ANY, CollectiveScope.BLOCK),
     "block.count": (VoteKind.COUNT, CollectiveScope.BLOCK),
@@ -65,13 +64,11 @@ GROUP_REDUCTIONS = {
     "warp.reduce_or": CombineOp.OR,
     "warp.reduce_xor": CombineOp.XOR,
 }
-MATCHES = {"warp.match_any": MatchKind.ANY, "warp.match_all": MatchKind.ALL}
 AMONG = {"warp.all": ir.Op.EQ, "warp.any": ir.Op.NE}
 EFFECTFUL_PREFIXES = (
     "warp.",
     "block.",
     "grid.",
-    "cluster.",
     "cache.st",
     "acopy.",
     "apple.matmul2d_",
@@ -80,7 +77,6 @@ EFFECTFUL_PREFIXES = (
     "nv.movmatrix",
     "mbarrier.",
     "bulk.",
-    "dsmem.",
     "tcgen05.",
 )
 REPEATED = ir.Load | ir.TileLoad | ir.Unary | ir.Binary | ir.Math | ir.Cast | ir.Bitcast | ir.Select | ir.Local
@@ -99,10 +95,6 @@ ADDRESSED: dict[str, tuple[tuple[int, ...], bool]] = {
     "mbarrier.wait": ((0,), False),
     "mbarrier.wait_parity": ((0,), False),
     "bulk.copy": ((0, 1, 3), False),
-    "dsmem.load": ((0,), True),
-    "cluster.sync": ((), False),
-    "cluster.block_rank": ((), True),
-    "cluster.num_blocks": ((), True),
     "tcgen05.alloc": ((0,), False),
     "tcgen05.relinquish": ((), False),
     "tcgen05.dealloc": ((), False),
@@ -124,8 +116,6 @@ REFUSED_PREFIXES = {
     "acopy.": "an asynchronous copy waits for the planned ring and nv.cp_async",
     "mbarrier.": "this transaction barrier call has no legal row yet",
     "bulk.": "a bulk store has no legal row yet",
-    "dsmem.": "a store into distributed shared memory has no legal row yet",
-    "cluster.": "this cluster call has no legal row yet",
 }
 
 
@@ -816,8 +806,8 @@ class Bridge:
             return self._define(
                 ops.Reduce(GROUP_REDUCTIONS[name], self._value(args[0]), CollectiveScope.GROUP), e.type, e.span
             )
-        if name in MATCHES:
-            match = ops.Match(MATCHES[name], self._value(args[0]), self._members(args[1]))
+        if name == "warp.match_any":
+            match = ops.Match(MatchKind.ANY, self._value(args[0]), self._members(args[1]))
             return self._define(match, e.type, e.span)
         if name in ADDRESSED:
             return self._by_address(e)

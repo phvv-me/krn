@@ -17,33 +17,6 @@ from ..declarations import intercepted_by_capture, native_only
 from ..scopes import Mask
 from . import cg
 
-__all__ = [
-    "active_mask",
-    "all",
-    "any",
-    "argmax",
-    "argmin",
-    "ballot",
-    "eq",
-    "exclusive_sum",
-    "index",
-    "lane",
-    "lanemask_eq",
-    "lanemask_ge",
-    "lanemask_gt",
-    "lanemask_le",
-    "lanemask_lt",
-    "match_all",
-    "match_any",
-    "shfl",
-    "shfl_down",
-    "shfl_up",
-    "shfl_xor",
-    "size",
-    "sum",
-    "sync",
-]
-
 
 def size() -> int:
     """Lanes per warp, a capture-time constant of the target."""
@@ -83,11 +56,6 @@ def any(predicate: u1 | bool, mask: Mask | None = None) -> bool:
     intercepted_by_capture("warp.any")
 
 
-def eq(predicate: u1 | bool, mask: Mask | None = None) -> bool:
-    """Whether `predicate` has the same value in every lane of `mask`."""
-    intercepted_by_capture("warp.eq")
-
-
 def shfl[T: Scalar](x: T, src: int | Integer, width: int | None = None, mask: Mask | None = None) -> T:
     """Read `src % width` within this lane's segment; width defaults to the warp size. Broadcast: every lane that names
     the same `src` receives the same `x`."""
@@ -113,11 +81,6 @@ def match_any[T: Scalar](x: T, mask: Mask | None = None) -> Mask:
     """The lanes of `mask` whose `x` has this lane's bit pattern, so +0.0 and -0.0 differ and a NaN matches only its own
     payload."""
     intercepted_by_capture("warp.match_any")
-
-
-def match_all[T: Scalar](x: T, mask: Mask | None = None) -> tuple[Mask, u1]:
-    """`(mask, True)` when every lane of `mask` has the same bit pattern of `x`, `(0, False)` otherwise."""
-    intercepted_by_capture("warp.match_all")
 
 
 _SIMD_INTEGERS: dict[Dtype, str] = {
@@ -177,43 +140,12 @@ def _sum_of_flags(x: u1) -> i32:
 def _sum_nv_signed(x: i32):
     """The lanes executing the call, so a partial warp names its own lanes and not the ones it lacks: a full mask names
     lanes that never execute, which PTX leaves undefined."""
-    together = cg.coalesced_threads()
-    return _redux_add(x, u32(together.members))
+    return _redux_add(x, u32(active_mask()))
 
 
 @overload(sum, NV, minimum=NV[80])
 def _sum_nv_unsigned(x: u32):
-    together = cg.coalesced_threads()
-    return _redux_add(x, u32(together.members))
-
-
-@native(
-    Apple,
-    collective=True,
-    impure=True,
-    air={dtype: f"air.simd_prefix_exclusive_sum.{suffix}" for dtype, suffix in _SIMD_INTEGERS.items()},
-)
-@collective(Group.WARP)
-@operation
-def exclusive_sum[T: Integer](x: T) -> T:
-    """Lane `i` receives the sum of the lanes below it; lane 0 receives 0."""
-    return cg.warp_exclusive_sum(x)
-
-
-@collective(Group.WARP)
-@operation
-def argmax[T: Scalar](value: T, index: u32) -> tuple[T, u32]:
-    """The largest `value` over the lanes and the lowest `index` that holds it, in every lane. A NaN ranks above every
-    number, so the lowest index among the NaN lanes wins when one exists (numpy's convention)."""
-    return cg.warp_argmax(value, index)
-
-
-@collective(Group.WARP)
-@operation
-def argmin[T: Scalar](value: T, index: u32) -> tuple[T, u32]:
-    """The smallest `value` over the lanes and the lowest `index` that holds it, in every lane. A NaN ranks below every
-    number, so the lowest index among the NaN lanes wins when one exists (numpy's argmin, which also returns a NaN)."""
-    return cg.warp_argmin(value, index)
+    return _redux_add(x, u32(active_mask()))
 
 
 _SUMMABLE = (INTEGERS - {U1}) | {F16, BF16, F32, F64}
@@ -226,17 +158,6 @@ refuse(
     instead="sum the tensor with `x.sum()` under reproducibility=portable, which runs the canonical 32-lane tree on "
     "the CPU, or launch the kernel on a GPU",
 )
-ONE_LANE = (
-    "warp.{} over the CPU's one-lane warp is each lane's own value, but on every other target it combines 32 lanes, "
-    "and the CPU has no 32-lane warp to combine"
-)
-ONE_LANE_INSTEAD = (
-    "reduce the tensor on the host or with a whole-tensor reduction under reproducibility=portable, or launch the "
-    "kernel on a GPU"
-)
-refuse(exclusive_sum, CPU, reason=ONE_LANE.format("exclusive_sum"), instead=ONE_LANE_INSTEAD)
-refuse(argmax, CPU, reason=ONE_LANE.format("argmax"), instead=ONE_LANE_INSTEAD)
-refuse(argmin, CPU, reason=ONE_LANE.format("argmin"), instead=ONE_LANE_INSTEAD)
 
 
 @operation
@@ -265,28 +186,3 @@ refuse(
     "results in launch order, so it has no canonical order",
     instead="scan a tile of a warp, whose tree is canonical, or use integers, which are exact in any order",
 )
-
-
-def lanemask_lt() -> Mask:
-    """Mask of the lanes below the calling lane."""
-    intercepted_by_capture("warp.lanemask_lt")
-
-
-def lanemask_le() -> Mask:
-    """Mask of the lanes at or below the calling lane."""
-    intercepted_by_capture("warp.lanemask_le")
-
-
-def lanemask_eq() -> Mask:
-    """Mask of the lanes equal to the calling lane."""
-    intercepted_by_capture("warp.lanemask_eq")
-
-
-def lanemask_ge() -> Mask:
-    """Mask of the lanes at or above the calling lane."""
-    intercepted_by_capture("warp.lanemask_ge")
-
-
-def lanemask_gt() -> Mask:
-    """Mask of the lanes above the calling lane."""
-    intercepted_by_capture("warp.lanemask_gt")

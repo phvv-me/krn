@@ -34,30 +34,14 @@ class frac[I: sint, U: uint](Ordered):
     def __radd__(self, other: I | int) -> Self:
         return host_arithmetic(self)
 
-    def __sub__(self, other: Self | I | int) -> Self:
-        return host_arithmetic(self)
-
-    def __rsub__(self, other: I | int) -> Self:
-        return host_arithmetic(self)
-
-    def __mul__(self, other: Self | I | int) -> Self:
-        return host_arithmetic(self)
-
-    def __rmul__(self, other: I | int) -> Self:
-        return host_arithmetic(self)
-
-    def __truediv__(self, other: Self | I | int) -> Self:
-        """The quotient; a zero divisor is an integer division by zero."""
-        return host_arithmetic(self)
-
-    def __rtruediv__(self, other: I | int) -> Self:
-        return host_arithmetic(self)
-
     def __neg__(self) -> Self:
         return host_arithmetic(self)
 
-    def __abs__(self) -> Self:
-        return host_arithmetic(self)
+    __sub__ = __mul__ = __truediv__ = __add__
+
+    __rsub__ = __rmul__ = __rtruediv__ = __radd__
+
+    __abs__ = __neg__
 
 
 numbers.Rational.register(frac)

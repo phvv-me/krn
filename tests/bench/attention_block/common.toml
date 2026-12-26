@@ -40,5 +40,5 @@ work.ops = "8 * tokens * hidden ** 2 + 2 * tokens * (tokens + 1) * hidden"
     "../../../src/krn/ops/product/*.py", "../../../src/krn/ops/product/ours/*.py",
     "../../../src/krn/layout.py", "../../../src/krn/ops/tensor_copy.py",
     "../../../src/krn/lang/nv/cublas.py", "../../../src/krn/lang/nv/cublaslt.py",
-    "../../../src/krn/lang/apple/npu.py", "../../../src/krn/lang/apple/mps.py", "../../../src/krn/_internals/apple/ane.py",
+    "../../../src/krn/lang/apple/mps.py",
 ]

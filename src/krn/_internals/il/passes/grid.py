@@ -9,7 +9,6 @@ from collections.abc import Mapping
 from dataclasses import replace
 from math import prod
 
-from ....frontend.geometry import Blocks
 from ...constants import GRID_FOLDED
 from ..builder import Builder, Rewriter
 from ..context import Context, Pass
@@ -32,8 +31,7 @@ class GridPass(Pass):
 
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         limits = self.limits or context.target.grid_limits
-        clustered = isinstance(context.geometry, Blocks) and context.geometry.cluster is not None
-        if limits is None or self.scalars is None or clustered:
+        if limits is None or self.scalars is None:
             return kernel
         try:
             grid = (*launch_extents(kernel, self.scalars)[0], 1, 1)[:3]

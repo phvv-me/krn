@@ -35,7 +35,6 @@ if TYPE_CHECKING:
 
     from .._internals.layout import ViewDescriptor
     from ..runtime.api import Device, HostArgument
-    from ..types.numbers.floating import Selector
     from ..types.numbers.scalar import Scalar
 
 MISSES = 3
@@ -46,8 +45,7 @@ log = logging.getLogger(__name__)
 
 type Returned = Tensor | tuple[Returned, ...] | int | float | complex | str | None
 type Told = (
-    tuple[Tensor, type[Scalar] | Selector, tuple[int, ...]]
-    | tuple[HeldLaunch, tuple[tuple[HostArgument, ...], int | None]]
+    tuple[Tensor, type[Scalar], tuple[int, ...]] | tuple[HeldLaunch, tuple[tuple[HostArgument, ...], int | None]]
 )
 
 
@@ -62,7 +60,7 @@ class Empty:
     """An allocation of the call's: `device._empty(dtype, *shape)`, which `make` does as the device prepared it."""
 
     device: Device
-    dtype: type[Scalar] | Selector
+    dtype: type[Scalar]
     shape: tuple[int, ...]
     make: Callable[[], Tensor]
 
@@ -375,7 +373,7 @@ class Recording(Recorder):
         self._storages.setdefault(tensor._storage_id, (slot, tensor))
         return slot
 
-    def allocated(self, tensor: Tensor, dtype: type[Scalar] | Selector, shape: tuple[int, ...]) -> None:
+    def allocated(self, tensor: Tensor, dtype: type[Scalar], shape: tuple[int, ...]) -> None:
         self.told.append((tensor, dtype, shape))
 
     def launched(self, hot: HeldLaunch, operands: tuple[HostArgument, ...]) -> None:

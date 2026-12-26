@@ -29,8 +29,6 @@ from krn.ops.candidates import Declined
 from krn.ops.convolution import Conv
 from krn.ops.convolution.call import Call, convolved
 from krn.ops.general import General
-from krn.ops.graph import Graph, executed
-from krn.ops.graph_ir import Net
 from krn.ops.held import Returned, held
 from krn.ops.product.arguments import matmul_problem, read_types
 from krn.ops.product.stacks import stacked
@@ -44,7 +42,7 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("routes")
 
 type Row = dict[str, str | float | list[int] | None]
-type Argument = Tensor | Call | Net | str | int | bool
+type Argument = Tensor | Call | str | int | bool
 
 TYPES = {"f32": np.float32, "f16": np.float16, "bf16": ml_dtypes.bfloat16}
 HALVES = ("f32", "f16")
@@ -55,7 +53,7 @@ ROUNDS = 7
 WARM = 0.08
 MOST = 4096
 QUEUED = 1 << 30
-FUNCTIONS = ("executed", "matmul", "stacked", "scanned", "along", "convolved", "attended")
+FUNCTIONS = ("matmul", "stacked", "scanned", "along", "convolved", "attended")
 HELD = ("along", "attended", "convolved", "stacked")
 PRODUCTS = (
     *((side, side, side) for side in (16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192)),
@@ -292,20 +290,9 @@ class Sweep:
             cell = Cell("convolved", kind, (*image, *filters), call.work)
             yield from self._bodies(convolved, cell, (x, w, out, call))
 
-    def executed(self) -> Iterator[Row]:
-        """A feed-forward layer as a graph: a product, a row bias and a GELU."""
-        for kind, (m, k, n) in product(HALVES, LAYERS):
-            graph, dtype = Graph(), GRAPH_TYPES[kind]
-            x, w, b = graph.input((m, k), dtype), graph.input((k, n), dtype), graph.input((n,), dtype)
-            graph.output((x @ w).bias(b).gelu())
-            program = graph.compile().program
-            tensors = (*(self._tensor(shape, kind) for shape in ((m, k), (k, n), (n,))), self._tensor((m, n), kind))
-            cell = Cell("executed", kind, (m, k, n), Work.graph(program.ops))
-            yield from self._bodies(executed, cell, (program, *tensors))
-
     def matmul(self) -> Iterator[Row]:
         target = self.device.target
-        names = ("ours", "npu", "mps", "mpsgraph") if isinstance(target, Apple) else ("ours", "cublaslt")
+        names = ("ours", "mps", "mpsgraph") if isinstance(target, Apple) else ("ours", "cublaslt")
         for kind, (m, n, k) in product(TYPES, PRODUCTS):
             a, b = self._tensor((m, k), kind), self._tensor((k, n), kind)
             out = krn.empty((m, n), dtype=a.dtype, device=self.device)

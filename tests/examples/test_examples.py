@@ -37,9 +37,7 @@ GROUPS = (
 )
 HOST_ONLY = {
     "008_baseline_import_krn_in_a_fresh_interpreter.py": "[inspect]",
-    "022_baseline_catalog_spellings_and_float_selectors.py": "[inspect]",
     "027_baseline_family_audit_picks_and_refuses_ties.py": "[inspect]",
-    "305_diagnostics_read_compile_errors.py": "[capture]",
     "315_diagnostics_render_errors_with_rich.py": "[capture]",
     "808_launch_import_surface_in_a_fresh_interpreter.py": "[inspect]",
 }

@@ -11,7 +11,7 @@ process under the tool, with a timeout, and the report is read back and counted.
 
 Milestone: 5
 Topics: bounds, sanitizers
-Needs: 440_threads_scan_and_compact_tile_block_and_array
+Needs: none
 """
 
 import logging

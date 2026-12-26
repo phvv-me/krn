@@ -29,8 +29,8 @@ log = logging.getLogger("110_language_write_gelu_with_a_bias_in_tile_style")
 def gelu_bias(x: T.mf16, bias: T.vf16, y: T.mf16, height=32, width=256) -> None:
     """y = gelu(x + bias) with the sigmoid approximation x * sigmoid(1.702 x), computed in float32."""
     rows, cols = block.tile(height, width)
-    v = x[rows, cols].to(T.f32).add(bias[cols].to(T.f32))
-    y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
+    v = x[rows, cols].to(T.f32) + bias[cols].to(T.f32)
+    y[rows, cols] = v / ((v * -SIGMOID_SCALE).exp() + 1.0)
 
 
 def main() -> None:

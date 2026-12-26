@@ -12,7 +12,6 @@ from ..._internals.nv import libraries
 from ...compiler.arithmetic_spec import ArithmeticSpec
 from ...compiler.contract import Contraction, ReductionOrder, Reproducibility
 from ...compiler.enums import Family, Format
-from ...facts.opacity import OpaqueBehavior, opaque_for
 from ...facts.targets import NV, Target
 from ...frontend.memory import Vector
 from ...ops.candidates import (
@@ -92,11 +91,6 @@ _ACCUMULATE: Mapping[str, Format] = {
     "COMPUTE_32F_FAST_TF32": Format.F32,
     "COMPUTE_64F": Format.F64,
 }
-_OPAQUE_OPERATIONS: Mapping[str, str] = {
-    "COMPUTE_32F_FAST_TF32": "accumulate.tf32",
-    "COMPUTE_32F_EMULATED_16BFX9": "accumulate.bf16x9",
-}
-"""The `facts.opacity` operation of each reduced compute; FP8 fast accumulation is `accumulate.fp8.fast`."""
 
 
 class Scheme(IntFlag):
@@ -628,18 +622,6 @@ class CublasLt(MatmulCandidate):
 
     def effective(self, problem: Problem, environ: Mapping[str, str]) -> ArithmeticSpec:
         return effective_arithmetic(problem, environ)
-
-    def opaque(self, problem: Problem, target: Target) -> OpaqueBehavior | None:
-        """The FP8 accumulation or the reduced compute this routine runs, whichever the call selects.
-
-        Without FAST_ACCUM cuBLASLt promotes to f32 between instructions, so what it fuses is the target's own FP8
-        matrix instruction."""
-        if _fast_accumulation(problem):
-            return opaque_for(target, "accumulate.fp8.fast")
-        if _is_fp8(problem):
-            return opaque_for(target, "accumulate.fp8") or opaque_for(target, "accumulate.fp8.mma")
-        operation = _OPAQUE_OPERATIONS.get(compute_type(problem.precision, problem.dtypes))
-        return None if operation is None else opaque_for(target, operation)
 
     def library_version(self) -> str:
         try:

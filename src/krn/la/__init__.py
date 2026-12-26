@@ -1,3 +1,4 @@
+from .. import math
 from ..frontend.kernel import kernel
 from ..frontend.memory import Tile, arange
 from ..ops.candidates import Compute, Epilogue, ProductOptions
@@ -20,7 +21,7 @@ def tril_half_diagonal(a: Tile[f32, L[2]]) -> Tile[f32, L[2]]:
     """The lower triangle of A with the diagonal halved: the Phi operator of the Cholesky adjoint."""
     rows = arange(a.shape[0], 0, rank=2)
     cols = arange(a.shape[1], 1, rank=2)
-    return a.where(rows > cols, (a * 0.5).where(rows >= cols, 0.0))
+    return math.where(rows > cols, a, math.where(rows >= cols, a * 0.5, 0.0))
 
 
 @kernel

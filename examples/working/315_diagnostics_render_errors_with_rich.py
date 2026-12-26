@@ -1,7 +1,7 @@
 """Three real failures, rendered by Rich the way an application shows them
 
 krn installs no handler, so the application decides how errors look. Each failure below is raised for real, and a
-recording Rich console renders its traceback: an invalid setting, a cluster barrier the RTX 4090 target sm_89 and the
+recording Rich console renders its traceback: an invalid setting, a fence the RTX 4090 target sm_89 and the
 Apple M4 target apple_m4 both lack, and a kernel construct the capture refuses. Each traceback names the application
 frame, the failing expression, the target and a remedy, and none prints a tensor. Nothing is launched on a device: the
 setting is refused by its own check, and the kernels are captured for sm_89 and apple_m4, which the card does not stand
@@ -21,7 +21,7 @@ from rich.console import Console
 from rich.traceback import Traceback
 
 import krn
-from krn import T, cluster, grid, kernel, targets
+from krn import T, grid, kernel, targets, thread
 from krn.debug import capture
 from krn.errors import CaptureError, SettingError, TargetError
 
@@ -30,10 +30,10 @@ RTX_4090 = targets.Target.of("sm_89")
 
 
 @kernel
-def barrier_clusters(x: T.vf32, out: T.vf32) -> None:
-    """Each block of a cluster waits at the cluster barrier: an instruction the sm_89 target does not have."""
+def fence_accesses(x: T.vf32, out: T.vf32) -> None:
+    """The fence before a bulk copy: an instruction the sm_89 target does not have."""
     i = grid.thread_rank()
-    cluster.sync()
+    thread.fence_proxy_async()
     out[i] = x[i]
 
 
@@ -44,7 +44,7 @@ def set_literal(x: T.vf32, out: T.vf32) -> None:
     out[0] = len(xs)
 
 
-SET_REFUSAL = re.compile(r":\s*\d+\s*:\s*\d+\s*: error: a set has no fixed layout")
+SET_REFUSAL = re.compile(r":[\d\s]+:[\d\s]+: error: a set has no fixed layout")
 
 
 def render(error: BaseException) -> str:
@@ -74,22 +74,24 @@ def main() -> None:
 
     x, out = np.zeros(8, dtype=np.float32), np.zeros(8, dtype=np.float32)
     try:
-        capture(barrier_clusters, x, out, target=RTX_4090)
+        capture(fence_accesses, x, out, target=RTX_4090)
     except TargetError as error:
         barrier = render(error)
     else:
-        raise AssertionError("cluster.sync was captured for sm_89")
-    assert all(part in _flat(barrier) for part in ("cluster.sync", "sm_89", "Instead:")), barrier
-    log.info("[capture] target refused cluster.sync:\n%s", barrier)
+        raise AssertionError("thread.fence_proxy_async was captured for sm_89")
+    assert all(part in _flat(barrier) for part in ("thread.fence_proxy_async", "sm_89", "Instead:")), barrier
+    log.info("[capture] target refused thread.fence_proxy_async:\n%s", barrier)
 
     try:
-        capture(barrier_clusters, x, out, target=targets.Target.of("apple_m4"))
+        capture(fence_accesses, x, out, target=targets.Target.of("apple_m4"))
     except TargetError as error:
         apple_barrier = render(error)
     else:
-        raise AssertionError("cluster.sync was captured for apple_m4")
-    assert all(part in _flat(apple_barrier) for part in ("cluster.sync", "apple_m4", "Instead:")), apple_barrier
-    log.info("[capture] apple_m4 refused cluster.sync:\n%s", apple_barrier)
+        raise AssertionError("thread.fence_proxy_async was captured for apple_m4")
+    assert all(part in _flat(apple_barrier) for part in ("thread.fence_proxy_async", "apple_m4", "Instead:")), (
+        apple_barrier
+    )
+    log.info("[capture] apple_m4 refused thread.fence_proxy_async:\n%s", apple_barrier)
 
     try:
         capture(set_literal, x, out, target=RTX_4090)

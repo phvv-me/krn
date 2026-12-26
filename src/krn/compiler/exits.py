@@ -51,14 +51,12 @@ UNIFORM_INTRINSICS = (
     "block.index.",
     "block.dim.",
     "grid.dim.",
-    "cluster.dim_blocks.",
-    "cluster.block_index.",
     "grid.block_rank",
 )
 WARP_UNIFORM_INTRINSICS = (*UNIFORM_INTRINSICS, "warp.index")
-GRID_UNIFORM_INTRINSICS = ("block.dim.", "grid.dim.", "cluster.dim_blocks.")
+GRID_UNIFORM_INTRINSICS = ("block.dim.", "grid.dim.")
 UNIFORM_FOR_GROUP = {"warp": WARP_UNIFORM_INTRINSICS, "block": UNIFORM_INTRINSICS, "grid": GRID_UNIFORM_INTRINSICS}
-PARTICIPANT_SOURCES = frozenset({"warp.active_mask", "warp.ballot", "warp.match_any", "warp.match_all"})
+PARTICIPANT_SOURCES = frozenset({"warp.active_mask", "warp.ballot", "warp.match_any"})
 QUERIES = frozenset({"warp.active_mask"})
 JOIN_REFUSAL = "`{name}` joins a barrier or a collective, so every thread of its group must reach it, but this {place}"
 BRANCH_PLACE = "call is under a runtime `if` that some threads skip: move the call out of the branch"
@@ -130,7 +128,6 @@ PARTICIPANT_MASK_ARGUMENT: Mapping[str, int] = {
     "warp.shfl_xor": 3,
     "warp.ballot": 1,
     "warp.match_any": 1,
-    "warp.match_all": 1,
 }
 LANE_VARYING = ("warp.lane", "thread.", "block.thread_rank", "grid.thread_rank")
 MASK_REFUSAL = (

@@ -35,14 +35,14 @@ def collective(name: str) -> bool:
 
 def group_of(target: str) -> str:
     """The threads that must all reach a collective: the group its operation declares, else its warp, its block, or the
-    grid of a grid or cluster operation."""
+    grid of a grid operation."""
     if (declared := operation.group_named(target)) is not None:
         return declared
     if target in INTRINSIC_GROUPS:
         return INTRINSIC_GROUPS[target]
     if target.startswith("warp."):
         return "warp"
-    return "grid" if target.startswith(("grid.", "cluster.", "cg.")) else "block"
+    return "grid" if target.startswith(("grid.", "cg.")) else "block"
 
 
 @value

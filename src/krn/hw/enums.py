@@ -2,6 +2,8 @@ from enum import IntEnum, StrEnum, auto
 
 
 class Vendor(IntEnum):
+    """A vendor by its PCI id."""
+
     NV = 0x10DE
     AMD = 0x1002
     INTEL = 0x8086
@@ -13,8 +15,6 @@ class Vendor(IntEnum):
 class DeviceKind(StrEnum):
     CPU = auto()
     GPU = auto()
-    NPU = auto()
-    SOFTWARE = auto()
 
 
 class MemoryModel(StrEnum):
@@ -34,46 +34,3 @@ class MemoryModel(StrEnum):
     def shares_host(self) -> bool:
         """Whether kernels read host arrays in place at about the speed of the device's own allocations."""
         return self in {MemoryModel.HOST, MemoryModel.UNIFIED}
-
-
-class Group(StrEnum):
-    """The groups of a device's capability table, in the order it prints them."""
-
-    DEVICE = auto()
-    MEMORY = auto()
-    LIMITS = auto()
-    FEATURES = auto()
-    ELEMENTS = auto()
-    LIBRARIES = auto()
-
-
-class Source(StrEnum):
-    """Where an answer came from: the driver at discovery, the architecture's hand-written row, other rows, or a probe
-    compile of one kernel that uses it."""
-
-    DRIVER = auto()
-    TABLE = auto()
-    DERIVED = auto()
-    PROBE = auto()
-
-
-class ElementUse(StrEnum):
-    """What a target does with an element type: load and store it, multiply it natively, convert it natively."""
-
-    STORAGE = auto()
-    PRODUCT = auto()
-    CONVERSION = auto()
-
-
-class Evidence(StrEnum):
-    UUID = auto()
-    PCI = auto()
-    REGISTRY = auto()
-    HOST = auto()
-    DESCRIPTOR = auto()
-
-
-class Severity(StrEnum):
-    INFO = auto()
-    WARNING = auto()
-    ERROR = auto()

@@ -18,11 +18,11 @@ from pathlib import Path
 import numpy as np
 from timed import Timed
 
+from krn.hw.routes import TABLE
 from krn.hw.routes import rows as table_rows
 from krn.ops.attention.call import attended
 from krn.ops.constants import OWN
 from krn.ops.convolution.call import convolved
-from krn.ops.graph import executed
 from krn.ops.product.multiplied import multiplied
 from krn.ops.product.stacks import stacked
 from krn.ops.tensor_reduce import along
@@ -31,20 +31,18 @@ from krn.ops.tensor_scan import scanned
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger("fit")
 
-type Routes = dict[tuple[str, str], dict[str, tuple[float, float]]]
+type Routes = dict[str, dict[str, dict[str, tuple[float, float]]]]
 type Table = dict[str, Routes]
 
 GENERALS = {
     "along": along,
     "attended": attended,
     "convolved": convolved,
-    "executed": executed,
     "matmul": multiplied,
     "scanned": scanned,
     "stacked": stacked,
 }
 
-TABLE = Path(__file__).parents[3] / "src/krn/hw/route_table.py"
 FEWEST = 2
 CONTESTED = 2
 HIT = 1.05
@@ -52,14 +50,10 @@ MISSED = 1.5
 MICRO = 1e6
 FLOORS = 80
 SHARES = np.logspace(-4, 1, 500)
-HEADER = '''\
-"""The measured routes `krn.hw.routes` reads, written by `tests/hardware/heuristics/fit.py` from the sweep's rows and
-never by hand: architecture or family, then (function, type), then label, giving (floor seconds, share of peak)."""
-
-from collections.abc import Mapping
-
-MEASURED: Mapping[str, Mapping[tuple[str, str], Mapping[str, tuple[float, float]]]] = {
-'''
+HEADER = """\
+# The measured routes `krn.hw.routes` reads, written by tests/hardware/heuristics/fit.py and never by hand: an
+# architecture or a family of them, a function and a type, then each body as [floor in seconds, share of the peak rate].
+"""
 
 
 def timed(paths: Iterable[Path]) -> list[Timed]:
@@ -96,11 +90,11 @@ def routes(rows: Iterable[Timed]) -> Routes:
     groups: defaultdict[tuple[str, str, str], list[Timed]] = defaultdict(list)
     for row in rows:
         groups[row.function, row.dtype, row.label].append(row)
-    fitted: Routes = defaultdict(dict)
+    fitted: Routes = {}
     for (function, dtype, label), group in sorted(groups.items()):
         if len(group) >= FEWEST:
-            fitted[function, dtype][label] = route(group)
-    return dict(fitted)
+            fitted.setdefault(function, {}).setdefault(dtype, {})[label] = route(group)
+    return fitted
 
 
 def table(rows: Sequence[Timed]) -> Table:
@@ -110,19 +104,16 @@ def table(rows: Sequence[Timed]) -> Table:
 
 
 def written(fitted: Table) -> str:
-    """The table as the module `krn.hw.route_table`, in the formatter's own layout."""
-    lines = [HEADER.rstrip("\n")]
-    for key, groups in fitted.items():
-        lines.append(f'    "{key}": {{')
-        for (function, dtype), bodies in groups.items():
-            entries = [f'"{label}": ({floor!r}, {share!r})' for label, (floor, share) in bodies.items()]
-            head = f'        ("{function}", "{dtype}"): {{'
-            if len(one := f"{head}{', '.join(entries)}}},") <= 120:
-                lines.append(one)
-            else:
-                lines += [head, *(f"            {entry}," for entry in entries), "        },"]
-        lines.append("    },")
-    return "\n".join([*lines, "}", ""])
+    """The table as the file `krn.hw.routes` reads."""
+    lines = [HEADER]
+    for key, functions in fitted.items():
+        lines.append(f"[{key}]")
+        for function, types in functions.items():
+            for dtype, bodies in types.items():
+                entries = (f"{label} = [{floor!r}, {share!r}]" for label, (floor, share) in bodies.items())
+                lines.append(f"{function}.{dtype} = {{ {', '.join(entries)} }}")
+        lines.append("")
+    return "\n".join(lines)
 
 
 @dataclass(slots=True)

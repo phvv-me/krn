@@ -10,27 +10,15 @@ Python 3.14 on macOS or Linux. A CUDA device also needs its NVIDIA driver, which
 |---|---|---|
 | CPU | none | `krn[cpu]` |
 | NVIDIA GPU | the NVIDIA driver for CUDA 13; cuda.core, libNVVM and nvJitLink come with the extra, which the default cuda-python backend needs | `krn[nvidia]` |
-| Apple GPU | macOS with Xcode's Metal Toolchain, whose `metal-as` is found through `xcrun` | `krn[apple]`, for the Metal bindings and its hardware readers |
-| Intel GPU | Experimental Level Zero, Xe driver and Intel compute runtime | `krn[intel]`, for LLVM and hardware readers |
-| AMD GPU | Experimental HIP, COMGR and amdgpu, and `rocm-device-libs` (conda-forge or ROCm) for the math functions | `krn[amd]`, for LLVM and hardware packages |
+| Apple GPU | macOS with Xcode's Metal Toolchain, whose `metal-as` is found through `xcrun` | `krn[apple]`, for the Metal bindings |
+| Intel GPU | Experimental Level Zero, Xe driver and Intel compute runtime | `krn[intel]`, for LLVM |
+| AMD GPU | Experimental HIP, COMGR and amdgpu, and `rocm-device-libs` (conda-forge or ROCm) for the math functions | `krn[amd]`, for LLVM and hip-python |
 
 `krn.devices()` yields each device krn can launch on here, in index order: the GPUs whose backend loads, and no adapter krn refuses. `krn.device(i)` is the device at index `i` of that list, `krn.device(device.token)` names a device by its token, and `krn.device()` is the default usable device.
 On a machine with no usable GPU there is no default: `krn.device()` raises a `DeviceLookupError` that says why.
 Check the [current qualification status](../roadmap/hardware.md) before timing. A visible adapter can still fail to initialize.
 
-`krn.hw.System()` detects the machine when it is built, once a process (`System.forget()` drops what it found). `system.devices` is the host CPU first, then each GPU and NPU, and each is a `krn.hw.Capabilities` that holds one attribute for every answer: `kind`, `vendor`, `target`, `limits`, `features`, `elements`, `libraries` and the memory `model`.
-A device takes the driver's answer where it gave one and the hand-written row of its architecture otherwise, and `table()` prints every answer with its source.
-The model is `HOST`, `UNIFIED` (an Apple GPU, an NVIDIA GB10 or Jetson Thor), `COHERENT` (a GH200) or `DISCRETE` (a PCIe card), and a kernel reads a host array in place, as `krn.tensor(x, copy=False)` asks, only where `shares_host` is true.
-
-```python
-from krn.facts.targets import Feature
-from krn.hw import System
-
-gpu = System().devices[1]  # devices[0] is the host CPU
-print(gpu.model, gpu.shares_host)  # unified True, on an M4 Pro
-print(gpu.has(Feature.TENSOR_CORE), gpu.shared_bytes)
-print(gpu.table())
-```
+A kernel reads a host array in place, as `krn.tensor(x, copy=False)` asks, only where `device.shares_host` is true: an Apple GPU, an NVIDIA GB10 or Jetson Thor, and a GH200. A PCIe card copies.
 
 ## Arguments and specialization
 
@@ -48,7 +36,6 @@ A Python `bool` is the one-bit type `T.u1`, which a comparison also returns: a m
 An annotation still checks as before.
 A literal dimension is a promise the launch checks by name: `Vector[T.f32, Literal[4]]` refuses a length-5 array before any device work, and a dimension shared by two arguments is not yet expressible. `x.T` and `x.transpose(*axes)` are views of the same storage that copy nothing, `x.copy()` makes a dense device copy that owns its storage (for a vector or a matrix), and a kernel defined in a `@struct` binds the struct as `self`, so `Scale(factor=T.f32(2.0)).apply(x, out)` runs it.
 The host methods `x.sum`, `x.max`, `x.min` and `x.mean` take `axis` and `keepdims`, reduce one axis or every axis, and return a device tensor of the operand's type: a sum or mean of a float of 32 bits or fewer folds in f32, and a mean of an integer is refused by name.
-The host index strings `x.ein("a [b] -> a", op="sum")`, `x.ein("b c -> c b")` and `a.ein("m k, k n -> m n", b)` name every axis: a permutation or a flattened group `(a b)` is a view, a bracketed group is reduced by sum, mean, max or min, and two inputs that share one axis are a matrix product, with the other forms refused by name ([`198_language_name_axes_with_ein.py`](../examples/working/198_language_name_axes_with_ein.py)).
 In a notebook a kernel may sit in a later cell than the structs and krn names it uses, which it reads from the notebook's namespace, and a struct redefined in a new cell is read by the next launch ([`199_language_define_kernels_across_cells.ipynb`](../examples/working/199_language_define_kernels_across_cells.ipynb)).
 The host scans `x.softmax(axis)` and `x.cumsum(axis)` take one axis, negative ones included, and return a device tensor of the operand's shape and type: a softmax refuses an integer by name, a softmax or cumsum of a float of 32 bits or fewer folds in f32, an integer cumsum wraps in its own type, and a cumsum of a mask counts in i32. `krn.math` holds the reductions of a tile as plain functions `f(x, axis=-1, keepdims=False)`, NumPy's names: `mean`, `var`, `std`, `rms`, `mean_abs`, `amax`, `amin`, `ptp` and `logsumexp`, with `softmax` and `log_softmax` over an axis, and linear algebra is `krn.la` (NumPy's `linalg`): the vector norm `la.norm` (`ord` 1, 2 or `math.inf`), `la.normalize`, and the tile products `la.matmul`, `la.matvec`, `la.vecmat` and `la.vecdot`.
 Each reduction is a kernel, so it is called in a kernel, passed to one as an argument, or bound by `functools.partial`, and a parameter that receives a kernel needs no annotation. Every operation of `krn.math` is passed the same way, as `math.atan2` or `math.softmax`. `krn.la.normalize(x, axes, center=..., scale=...)` is every normalization over the `axes` trailing axes of a device float tensor in one function, `(x - center) / scale` on each line, the center a reduction of the line and the scale one of the moved line: `center=math.mean, scale=partial(math.rms, eps=1e-5)` is a layer norm, `scale=math.rms` alone an RMS norm, `scale=la.norm` divides by the Euclidean norm, `math.mean_abs` by the mean magnitude, and `center=math.amin, scale=math.ptp` maps onto [0, 1]; `la.softmax(x, axes)` and `la.log_softmax` are the softmaxes.
@@ -185,7 +172,7 @@ compiles once for each row length. The first call with a new length takes 50 to
 
 A slice with a runtime end takes its width from `bounded(start, stop, C)`: a tile of `C` lanes whose lanes at or past `stop` are invalid, so a dot counts them as zero and a store does not write them. A plain `x[start:stop]` between places that a thread computes is such a tile by itself: as wide as the two can be apart, 5 for `x[max(0, i - 2) : i + 3]`, or as the whole axis, as `x[: i + 1]`. Its bounds mean what they do in NumPy, so one below 0 counts from the end.
 
-A chain of tile methods, `x[r, c].map(f).exp().clip(0.0, 1.0)`, is one expression per element with no temporary in memory. `Kernel.explain` lists each step with its line and column and each region boundary with its reason, and it also says where the launch would run: the device of each argument, the winner and why it won, the stream, the backend, and whether the specialization is cached or compiles; an explicit device that cannot run the arguments is explained as a refusal. [fluent-chain example](../examples/working/130_language_chain_a_fluent_expression.py) runs one.
+A chain of tile methods, `(x[r, c] * scale).exp().clip(0.0, 1.0)`, is one expression per element with no temporary in memory. `Kernel.explain` lists each step with its line and column and each region boundary with its reason, and it also says where the launch would run: the device of each argument, the winner and why it won, the stream, the backend, and whether the specialization is cached or compiles; an explicit device that cannot run the arguments is explained as a refusal. [fluent-chain example](../examples/working/130_language_chain_a_fluent_expression.py) runs one.
 
 A function a kernel calls is written with Python's own `if`, `else` and early `return`, and serves one value and a tile alike.
 On one value the `if` is a branch.
@@ -278,7 +265,7 @@ NVIDIA can also select cuBLAS strided batched GEMM.
 The result defaults to the input type.
 Supply an FP32 `out` to retain the FP32 accumulator for half-precision operands.
 
-On an Apple GPU the host `@` is one `General` with a body for each way the device has to multiply: krn's own kernel, MPS, MPSGraph (bfloat16) and, for a call that asks for it, the Neural Engine, which takes the first rows of a float16 result while MPS takes the rest.
+On an Apple GPU the host `@` is one `General` with a body for each way the device has to multiply: krn's own kernel, MPS and MPSGraph (bfloat16).
 Inspect `krn.la.explain_matmul(a, b).decision` for one call and
 `krn.la.plan_matmul(a, b).decision` for a prepared product. Preparing
 executes the first product and binds its buffers. The two rankings can
@@ -287,24 +274,14 @@ FP32 inputs, the call ranked krn first and the plan ranked cuBLASLt
 first. A dense plan records its accepted body in `bodies`. Each replay
 keeps that decision and gets a fresh [invocation](#separating-repeated-executions).
 
-For supported products, request the Apple Neural Engine inside
-`with krn.configure(dispatch=krn.Dispatch(matmul="npu")):`.
-Apple also exposes `krn.lang.apple.mps.matmul`, `mpsgraph.matmul` and
-`npu.matmul` directly. Use `krn.ops.engines.engines(device)` to list
-matrix engines and `krn.ops.engines.explain` to inspect the instruction.
-The engine pays where it is fast beside the GPU: at 4096 cubed the pair
-runs 2.2 times as fast as MPS on an M4 Pro and 1.16 times on an M5
-Ultra, whose GPU has matrix units of its own. It rounds the product of
-two entries to a multiple of 2**-16, so scale operands whose entries all
-lie under 1/64 by a power of two first.
-For a sequence of products, element-wise operations, bias, softmax,
-reductions or transpose, `krn.ops.graph.Graph` can reuse a compiled graph.
+Apple also exposes `krn.lang.apple.mps.matmul` and `mpsgraph.matmul`
+directly.
 
 A general host function has one body a class of device (`krn.ops.General`): its own body is krn's kernels, and `@name.on(NV)` or `@name.on(Apple)` adds a body that calls a vendor library, reached as `krn.lang.<vendor>.<library>` (`krn.lang.nv.cublas`, `krn.lang.nv.cudnn`, `krn.lang.apple.mpsgraph`).
 Nothing is tuned or timed at run time: a function's `costs` rule gives a number for each body from the sizes and types of a call's arguments and the device's facts, the call tries the bodies in that order, and one call takes one body in every process, which `name.label(...)` names before the call. `krn.ops.routes.seconds` is the rule krn's own functions use: each body has a measured route (`krn.hw.routes.Route`: the seconds a call costs whatever its size, and the share of the device's peak rate it reaches on a large problem), and a call's work (`krn.ops.routes.Work`: operations, bytes moved, and how many of the device's compute units a small grid leaves idle) at the device's peak rates (`device.adapter.peak.seconds`) gives each body's seconds.
-The routes live in one table (`krn.hw.route_table`), fitted once a device by `tests/hardware/heuristics` (`routes.py` times every body apart, `fit.py` fits the table and logs how far its picks are from the fastest body); an architecture nobody measured reads its family's rows (`sm`, `apple`), and with no row at all the vendor's body goes first.
+The routes live in one table (`krn/hw/routes.toml`), fitted once a device by `tests/hardware/heuristics` (`routes.py` times every body apart, `fit.py` fits the table and logs how far its picks are from the fastest body); an architecture nobody measured reads its family's rows (`sm`, `apple`), and with no row at all the vendor's body goes first.
 A library of one's own writes `@partial(General, costs=...)`, a function of the call's own arguments that returns any numbers that order its bodies, and `plan_costs=...` where a plan of the call orders them differently.
-Products, products of stacks, convolutions, reductions over an axis, running sums, attention and graphs choose this way.
+Products, products of stacks, convolutions, reductions over an axis, running sums and attention choose this way.
 
 `for ks in pipelined(n, 8, stages=3)` reads tiles ahead.
 Where the tiles feed a matrix product (`acc += a[rows, ks] @ b[ks, cols]`), the product's operand stages are a ring of 3 slots on an NVIDIA card: each step queues asynchronous copies of the step 2 ahead straight from device memory into shared memory, multiplies from its own slot while they travel, then waits for the next step's copies and synchronizes the block once.
@@ -317,7 +294,7 @@ A slice whose ends move one base by two constants, `a[rows, k + 8 : k + 16]`, ha
 A product of tiles in fp8, fp6 or fp4 multiplies the stored bytes where the card's matrix unit takes the pair, and `explain()` names the instruction (`instruction of the dot`). e4m3 and e5m2, alone or together, take `mma.sync m16n8k32` from sm_89; every pairing of e4m3, e5m2, e3m2, e2m3 and e2m1 takes it on sm_120a and sm_121a, as `kind::f8f6f4` for a pair of 6 and 4-bit codes and as the block-scaled `kind::mxf8f6f4` with both scales 1 for a pair with a byte of e4m3 or e5m2, which runs at twice the rate (485 against 244 TFLOPS of raw instructions on the RTX 5080) and gives the same exact products.
 The step of the k loop is 32 or a multiple of it (a step of 16 converts the operands to float16, as a card without the instruction does; so does a pair of different narrow floats the card lacks, e5m2 by e2m1 on an RTX 4090), and on sm_120a the right operand's columns are a multiple of 16.
 An RTX 5080 multiplies 4096 cubed in 674 us in e4m3 or e5m2 (204 TFLOPS), 787 for 6-bit pairs and 760 for a pair of e2m1, against 2,103 through float16 and 1,394 for stored float16; an RTX 4090 in 707 against 1,624 and 915.
-The RTX 4090's fp8 instruction keeps 13 bits below the largest addend of a sum (`facts.opacity`), where the RTX 5080's keeps them all.
+The RTX 4090's fp8 instruction keeps 13 bits below the largest addend of a sum, where the RTX 5080's keeps them all.
 A product whose accumulators leave through a cast to float16 or bfloat16 converts them as the fragments are stored, with no tile of float32 in shared memory in between.
 A block-scaled product, `acc += a[rows, ks].scaled(sa[rows, runs]) @ w[cols, ks].scaled(sw[cols, runs]).transpose()`, multiplies codes by their scales inside the instruction, `(a * sa) @ (w * sw)`, on sm_120a and sm_121a (`mma.sync`) and on sm_110a, a Jetson Thor (`tcgen05.mma`): `a` is (m, k) codes one to a byte, `w` the (n, k) weights, and `sa` and `sw` hold one scale for each run of k.
 For MX, one e8m0 scale covers each run of 32. With any of the five types, `kind::mxf8f6f4` reads 32 of k per instruction.
@@ -354,17 +331,13 @@ requires SM75 or newer and PTX 7.8 or newer.
 
 ### Tensor memory reductions
 
-`krn.lang.nv.tcgen05.reduce_max(address, columns)` and `reduce_min`
-return one FP32 extremum per lane across adjacent tensor memory columns.
-All lanes of a warp pass the same base address. The width must be a
-compile-time power of two from 2 through 128. Each operation waits for
-the load. Callers still own allocation, producer synchronization and
-deallocation. Check `krn.Feature.TENSOR_MEMORY_REDUCTION` separately from
-`TENSOR_MEMORY`. The compiler enables reductions on sm_103a and sm_110a.
-
-If you also need the inputs, `tcgen05.load_max` and `load_min` return
-a tuple with the extremum first and the columns in address order.
-For example, a softmax kernel can reuse the scores immediately.
+`krn.lang.nv.tcgen05.load_max(address, 32)` returns the largest of a
+lane's 32 adjacent FP32 columns and then the columns in address order, so
+a softmax kernel reuses its scores at once. All lanes of a warp pass the
+same base address, and the width is a compile-time power of two from 2
+through 128. It waits for the loaded registers. The caller owns the
+allocation, the producer's synchronization and the deallocation. It needs
+`krn.Feature.TENSOR_MEMORY_REDUCTION` (sm_103a and sm_110a).
 
 ```python
 tile = tcgen05.load_max(address, 32)
@@ -373,15 +346,11 @@ for i, score in enumerate(tile[1:]):
     weights[row, i] = math.exp(score - peak)
 ```
 
-For columns alone, `tcgen05.load_columns(address, 32)` returns a
-32-tuple. It requires only `TENSOR_MEMORY` and takes the same widths.
-All three calls wait for the loaded registers before returning.
-
-The [PTX instruction](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html)
-supports a maximum or minimum across columns. Use separate accumulators
-for softmax mass and weighted values. The register and packed online
-attention kernels already hold partial scores in registers. They use
-shared memory for staging or merging only when the selected plan calls for it.
+`tcgen05.load_columns(address, 32)` returns the 32 columns alone and needs
+only `TENSOR_MEMORY`. The
+[PTX instruction](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html)
+takes a maximum across columns and no sum, so softmax mass needs its own
+accumulator.
 
 ## Shared matrix loads
 
@@ -1606,7 +1575,7 @@ A `@struct` of device tensors and numbers is an argument like a tensor: a call w
 A `functools.partial` of a kernel that binds device tensors is kept the same way, by its kernel and the tensors and numbers it binds, so a partial written again at each call launches without a new plan.
 On an NVIDIA device a launch passes every tensor pointer on a multiple of 16 bytes: memory krn allocates starts on one, and imported memory that does not is passed from the multiple below it, with the difference in its offset.
 A tile store or a fold along a row therefore moves each run of 16 bytes in one access, 16 fp8 values, 8 halves or 4 f32 at a time, where it moved one element an access before.
-On an Apple GPU the library calls take Apple's own libraries where they read krn's tensors in place: `la.matmul` is the MPS product (operands held transposed included) and a bfloat16 product is an MPSGraph one, a float16 product pinned to the Neural Engine reads the tensors' pages in place through an IOSurface that wraps them (`krn.lang.apple.npu`, a private framework), and `krn.ops.convolution.Conv`, the host reductions `x.sum`, `x.mean`, `x.max` and `x.min` over an axis, and `x.cumsum` and `x.cumprod` along any axis are MPSGraph operations over float32 and float16 tensors that are dense and start their buffer (the `apple` extra installs the binding); any other tensor, and the positions `x.argmax` and `x.argmin`, run krn's own kernels.
+On an Apple GPU the library calls take Apple's own libraries where they read krn's tensors in place: `la.matmul` is the MPS product (operands held transposed included) and a bfloat16 product is an MPSGraph one, and `krn.ops.convolution.Conv`, the host reductions `x.sum`, `x.mean`, `x.max` and `x.min` over an axis, and `x.cumsum` and `x.cumprod` along any axis are MPSGraph operations over float32 and float16 tensors that are dense and start their buffer (the `apple` extra installs the binding); any other tensor, and the positions `x.argmax` and `x.argmin`, run krn's own kernels.
 
 `Conv(stride=(2, 1, 3), groups=2)(x, w)` applies a grouped 3-D convolution. The same call accepts per-axis padding and dilation, and `transposed=True` selects transposed convolution. KRN’s strided kernel reads permuted inputs and filters directly for ranks one through three. A zero-sized output keeps its shape and device. If padding or a transposed filter gives an empty input a nonempty output, every output element is zero.
 

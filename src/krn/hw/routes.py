@@ -1,11 +1,15 @@
-from collections.abc import Mapping
+import tomllib
+from collections.abc import Mapping, Sequence
 from functools import cache
+from pathlib import Path
 from types import MappingProxyType
 
 from .._internals.dataclass import value
-from .route_table import MEASURED
 
-type Table = Mapping[str, Mapping[tuple[str, str], Mapping[str, tuple[float, float]]]]
+TABLE = Path(__file__).with_suffix(".toml")
+
+type Bodies = Mapping[str, Sequence[float]]
+type Table = Mapping[str, Mapping[str, Mapping[str, Bodies]]]
 
 
 @value
@@ -24,25 +28,25 @@ class Route:
         return self.floor + least / self.share
 
 
-def rows(table: Table, arch: str, function: str, dtype: str) -> Mapping[str, tuple[float, float]]:
-    """The (floor, share) of each body of `function` for `dtype` on `arch` in `table`.
+def rows(table: Table, arch: str, function: str, dtype: str) -> Bodies:
+    """The [floor, share] of each body of `function` for `dtype` on `arch` in `table`.
 
     The architecture's own rows, and its family's (`sm`, `apple`: the cards measured so far taken together) for an
     architecture nobody measured and for a body its sweep did not run (a library its environment lacked)."""
-    family, own = table.get(arch.partition("_")[0], {}), table.get(arch, {})
-    return {**family.get((function, dtype), {}), **own.get((function, dtype), {})}
+    family, own = (table.get(key, {}).get(function, {}).get(dtype, {}) for key in (arch.partition("_")[0], arch))
+    return {**family, **own}
+
+
+@cache
+def _shipped() -> Table:
+    return tomllib.loads(TABLE.read_text())
 
 
 @cache
 def measured(arch: str, function: str, dtype: str) -> Mapping[str, Route]:
-    """The routes of `function`'s bodies for `dtype` on `arch`, by label.
+    """The routes of `function`'s bodies for `dtype` on `arch`, by label, as `tests/hardware/heuristics` fitted them.
 
-    They are `rows` of the shipped table, as `tests/hardware/heuristics/routes.py` timed them and `fit.py` fitted
-    them, and none where neither the architecture nor its family was measured. A plan's rows are under the function's
+    There are none where neither the architecture nor its family was measured. A plan's rows are under the function's
     name with `_plan`."""
-    return MappingProxyType(
-        {
-            label: Route(floor=floor, share=share)
-            for label, (floor, share) in rows(MEASURED, arch, function, dtype).items()
-        }
-    )
+    found = rows(_shipped(), arch, function, dtype)
+    return MappingProxyType({label: Route(floor=floor, share=share) for label, (floor, share) in found.items()})

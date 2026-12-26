@@ -828,7 +828,7 @@ class Module:
         return all(isinstance(m, type) and issubclass(m, Scalar) and not is_sketch_type(m) for m in members)
 
     def evaluate(self, node: ast.expr) -> Sketch | None:
-        """A compile-time value built from literals and `krn` names only: `T.fp.emax(8)`, `T.uint[T.L[3]]`."""
+        """A compile-time value built from literals and `krn` names only: `T.uint[T.L[3]]`."""
         for part in ast.walk(node):
             if isinstance(part, ast.Name):
                 self.known(part.id)

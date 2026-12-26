@@ -10,7 +10,7 @@ integer oracle. A scalar operand and a signed average are refused by name at cap
 
 Milestone: 4
 Topics: packed words, SIMD lanes, saturating arithmetic, lane-wise refusal, averages
-Needs: 435_threads_add_saturating_simd_lanes
+Needs: none
 """
 
 import logging

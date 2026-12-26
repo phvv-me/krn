@@ -20,7 +20,7 @@ class CoreKernel:
 
     def __init__(self, kernel: Kernel) -> None:
         self.kernel = kernel
-        self._configs: dict[tuple[tuple[int, int, int], int, int, bool, tuple[int, int, int] | None], LaunchConfig] = {}
+        self._configs: dict[tuple[tuple[int, int, int], int, int], LaunchConfig] = {}
         self._packed: tuple[tuple[Argument, ...], ctypes.Array[ctypes.c_void_p]] = ((), (ctypes.c_void_p * 0)())
 
     def _attribute(self, device: int, attribute: cu.CUfunction_attribute) -> int:
@@ -37,14 +37,13 @@ class CoreKernel:
         arguments: tuple[Argument, ...],
         *,
         cooperative: bool = False,
-        cluster: tuple[int, int, int] | None = None,
     ) -> None:
         """Queue one launch of a `grid` of blocks of `block` threads on `stream`, without waiting for it.
 
-        `cooperative` keeps every block resident at once, and `cluster` runs the blocks in clusters of that shape."""
+        `cooperative` keeps every block resident at once."""
         if not isinstance(stream, CoreStream):
             raise TypeError(f"a CUDA kernel launches on a CUDA stream, not {type(stream).__name__}")
-        if not cooperative and cluster is None:
+        if not cooperative:
             held, pointers = self._packed
             if held is not arguments:
                 pointers = (ctypes.c_void_p * len(arguments))(*map(ctypes.addressof, arguments))
@@ -65,11 +64,10 @@ class CoreKernel:
             )[0]
             check(status, "cuLaunchKernel")
             return
-        key = (grid, block, shared_bytes, cooperative, cluster)
+        key = (grid, block, shared_bytes)
         if (config := self._configs.get(key)) is None:
             config = self._configs[key] = LaunchConfig(
-                grid=_cluster_grid(grid, cluster),
-                cluster=cluster,
+                grid=grid,
                 block=block,
                 shmem_size=shared_bytes,
                 is_cooperative=cooperative,
@@ -107,15 +105,3 @@ class CoreKernel:
     def resident_blocks(self, block: int, shared_bytes: int) -> int:
         """Blocks of `block` threads that fit a multiprocessor with `shared_bytes` of dynamic shared memory."""
         return self.kernel.occupancy.max_active_blocks_per_multiprocessor(block, shared_bytes)
-
-
-def _cluster_grid(grid: tuple[int, int, int], cluster: tuple[int, int, int] | None) -> tuple[int, int, int]:
-    """The grid in the units `cuda.core` counts: clusters when a cluster is set, blocks otherwise. A grid the cluster
-    does not divide is refused, since a partial cluster has no block to run in it."""
-    if cluster is None:
-        return grid
-    if any(blocks % size for blocks, size in zip(grid, cluster, strict=True)):
-        raise ValueError(
-            f"grid {grid} is not a whole number of clusters of {cluster} blocks: pick a grid the cluster divides"
-        )
-    return (grid[0] // cluster[0], grid[1] // cluster[1], grid[2] // cluster[2])

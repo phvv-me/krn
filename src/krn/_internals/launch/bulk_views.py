@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 
-from ...compiler.capture import BULK_ALIGNMENT, BULK_COPIES
+from ...compiler.capture import BULK_ALIGNMENT, BULK_COPY
 from ...compiler.ir import Intrinsic, Kernel, Load
 from ...compiler.numerics import expressions
 from ...errors import UnalignedArrayError
@@ -16,7 +16,7 @@ def bulk_tensors(kernel: Kernel) -> tuple[str, ...]:
     named = {
         operand.tensor.path[0]
         for found in expressions(kernel)
-        if isinstance(found, Intrinsic) and found.name in BULK_COPIES
+        if isinstance(found, Intrinsic) and found.name == BULK_COPY
         for operand in found.args[:2]
         if isinstance(operand, Load) and operand.tensor.space is Space.GLOBAL
     }

@@ -35,6 +35,5 @@ class Mode(StrEnum):
     CUSPARSE = auto()
     MPS = auto()
     MPSGRAPH = auto()
-    NPU = auto()
     OURS = auto()
     VENDOR = auto()

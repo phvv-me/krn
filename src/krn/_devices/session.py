@@ -3,7 +3,6 @@ from typing import TYPE_CHECKING
 
 from .._internals.dataclass import value
 from ..errors import DeviceLookupError
-from ..hw.enums import DeviceKind, Vendor
 
 if TYPE_CHECKING:
     from ..hw.devices.base import Adapter
@@ -59,25 +58,9 @@ class DeviceSession:
 
 def _ordered_gpus(system: System) -> tuple[Adapter, ...]:
     """Visible GPU adapters in alias order: integrated last, then vendor groups in probe order, then the runtime
-    ordinal (the CUDA_VISIBLE_DEVICES order), then the PCI bus id, then the probe's own index."""
-    groups: dict[Vendor, int] = {}
-    for adapter in system.adapters:
-        groups.setdefault(adapter.vendor, len(groups))
-    gpus = [adapter for adapter in system.visible_adapters if adapter.kind == DeviceKind.GPU]
-    return tuple(
-        sorted(
-            gpus,
-            key=lambda d: (
-                d.integrated is True,
-                groups[d.vendor],
-                d.ordinal is None,
-                d.ordinal or 0,
-                d.pci_bus_id is None,
-                d.pci_bus_id or "",
-                d.index,
-            ),
-        )
-    )
+    ordinal (the CUDA_VISIBLE_DEVICES order)."""
+    vendors = [adapter.vendor for adapter in system.adapters]
+    return tuple(sorted(system.adapters, key=lambda d: (d.integrated is True, vendors.index(d.vendor), d.ordinal or 0)))
 
 
 def _default(usable: tuple[Device, ...]) -> Device | None:

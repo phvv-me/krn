@@ -15,8 +15,9 @@ from kbench import setup
 from kbench.plugin import NamedRefusal
 
 import krn
-from krn import Blocks, Vector, block, catalog, grid, items, kernel, math, shared_array, thread
+from krn import Blocks, Vector, block, grid, items, kernel, math, shared_array, thread
 from krn import types as T
+from krn.facts import catalog
 from krn.lang.nv import bulk, mbarrier
 from tests.bench.common.py.block_operands import measure, place_inputs
 

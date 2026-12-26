@@ -4,8 +4,7 @@
 in the tensors' Metal buffers and queued on the current stream, with no copy. A transposed view is read by a flag of the
 product, a row-strided one by its row pitch. `matmul` raises `Declined` for what MPS does not take (another type, a
 tensor that is not a Metal buffer of rows of adjacent elements), naming the reason, and `takes` answers the same
-question without calling. The host `@` (`krn.la.matmul`) reaches it as the body `mps` of one `General`, and the Neural
-Engine's split gives it the rows the engine leaves (`first`).
+question without calling. The host `@` (`krn.la.matmul`) reaches it as the body `mps` of one `General`.
 """
 
 import platform
@@ -97,50 +96,28 @@ def takes(a: Matrix, b: Matrix, out: Matrix) -> bool:
     return refusal(a, b, out) is None
 
 
-def matmul(a: Matrix, b: Matrix, out: Matrix | None = None, *, first: int = 0, stream: Stream | None = None) -> Matrix:
-    """`out[first:] = a[first:] @ b` with MPS, queued on `stream` (the current one) and not waited for, and `out`: the
-    result is made in the type of `a` when none is given. `first` is the row to start at, for a product another device
-    shares. A transposed `out` is refused, as every type and layout MPS does not read."""
-    return _plan(a, b, out, first, stream)()
+def matmul(a: Matrix, b: Matrix, out: Matrix | None = None, *, stream: Stream | None = None) -> Matrix:
+    """`out = a @ b` with MPS, queued on `stream` (the current one) and not waited for, and `out`: the result is made in
+    the type of `a` when none is given. A transposed `out` is refused, as every type and layout MPS does not read."""
+    return prepare(a, b, out, stream=stream)()
 
 
-def prepare(
-    a: Matrix, b: Matrix, out: Matrix | None = None, *, first: int = 0, stream: Stream | None = None
-) -> Callable[[], Matrix]:
+def prepare(a: Matrix, b: Matrix, out: Matrix | None = None, *, stream: Stream | None = None) -> Callable[[], Matrix]:
     """What `matmul` does for these matrices, with everything that depends on them made once: the kernel, the
     descriptors, the stream's queue. The call it returns takes no argument, queues the product and returns `out`."""
-    return _plan(a, b, out, first, stream)
-
-
-def _plan(a: Matrix, b: Matrix, out: Matrix | None, first: int, stream: Stream | None) -> Callable[[], Matrix]:
-    """The queueing of the product of `a` by `b` rows `first` on, as a call that holds what it built: the kernel and the
-    three matrices over the buffers."""
     stream = product_stream(a, b, out, stream)
-    if not 0 <= first <= a.shape[0]:
-        raise ValueError(f"first product row must be between 0 and {a.shape[0]}, got {first}")
     if (queue := metal_stream(stream)) is None:
         raise Declined(f"MPS encodes on a Metal command queue, and a {type(stream).__name__} has none")
     if out is None:
         out = a.device._empty(a.dtype, a.shape[0], b.shape[1])
     if reason := refusal(a, b, out):
         raise Declined(reason)
-    if first == a.shape[0]:
-        return lambda: out
-    (a_buffer, a_offset, a_row, a_transposed), b_held, (out_buffer, out_offset, out_row, out_transposed) = (
-        _held(a),
-        _held(b),
-        _held(out),
-    )
-    if out_transposed or (first and a_transposed):
+    left, right, into = _held(a), _held(b), _held(out)
+    if into[3]:
         raise LayoutDeclined("MPS writes rows of adjacent elements, and `out` is a transposed view")
-    m, k = a.shape
-    n = b.shape[1]
-    kernel = _product(out_buffer.device(), a_transposed, b_held[3], (m - first, n, k), threading.get_ident())
-    matrices = (
-        _matrix((a_buffer, a_offset + first * a_row, a_row, a_transposed), m - first, k, a.dtype),
-        _matrix(b_held, k, n, b.dtype),
-        _matrix((out_buffer, out_offset + first * out_row, out_row, out_transposed), m - first, n, out.dtype),
-    )
+    (m, k), n = a.shape, b.shape[1]
+    kernel = _product(into[0].device(), left[3], right[3], (m, n, k), threading.get_ident())
+    matrices = _matrix(left, m, k, a.dtype), _matrix(right, k, n, b.dtype), _matrix(into, m, n, out.dtype)
     result = out
 
     def run() -> Matrix:

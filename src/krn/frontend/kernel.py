@@ -898,10 +898,6 @@ def static_assert(condition: bool, message: str) -> None:
     """Fail the capture with the user's file and line when the condition is false. The condition must be constant."""
 
 
-def static_warn(condition: bool, message: str) -> None:
-    """Warn at capture, once per kernel specialization, when the condition is false."""
-
-
 def requires[F](*features: Feature) -> Callable[[F], F]:
     """Name the features a kernel needs of its target."""
     return _unchanged
@@ -909,15 +905,3 @@ def requires[F](*features: Feature) -> Callable[[F], F]:
 
 def _unchanged[F](fn: F) -> F:
     return fn
-
-
-def fused[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
-    """Mark a helper whose steps must all join its caller's expression."""
-    return fn
-
-
-class Out:
-    """Marks the result operand inside an asm template."""
-
-
-OUT = Out()

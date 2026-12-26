@@ -223,11 +223,6 @@ class Dialect(ABC):
         narrowed = f' syncscope("{self.syncscopes[scope]}")' if scope in self.syncscopes else ""
         function.emit(f"fence{narrowed} {order}")
 
-    def sleep(self, function: Function, nanoseconds: str) -> None:
-        """Sleep for about `nanoseconds` where the target has an instruction for it. A target without one returns at
-        once, as `sleep` documents, so it prints nothing."""
-        del function, nanoseconds
-
     def attributes(self, symbol: str) -> str:
         """The function attributes of the declaration of `symbol`, with their leading space."""
         return ""
@@ -328,9 +323,6 @@ class NVVM(Dialect):
 
     def barrier(self, function: Function) -> None:
         function.call("llvm.nvvm.barrier0", "void", ())
-
-    def sleep(self, function: Function, nanoseconds: str) -> None:
-        function.invoke("llvm.nvvm.nanosleep", "void", (("i32", nanoseconds),))
 
     def tail(self, named: Sequence[str], kernels: Sequence[Function], threads: int, nodes: Nodes) -> list[str]:
         """The NVVM IR version as `!0`, the line tables' lines, then the `!nvvm.annotations` line that bounds each

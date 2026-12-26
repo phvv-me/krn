@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..frontend.memory import Tensor
-    from ..types.numbers.floating import Selector
     from ..types.numbers.scalar import Scalar
     from .api import HostArgument
     from .launcher import HeldLaunch
@@ -17,7 +16,7 @@ class Recorder(ABC):
     """What one call of a held function does on its devices, as the runtime tells it."""
 
     @abstractmethod
-    def allocated(self, tensor: Tensor, dtype: type[Scalar] | Selector, shape: tuple[int, ...]) -> None:
+    def allocated(self, tensor: Tensor, dtype: type[Scalar], shape: tuple[int, ...]) -> None:
         """A device made `tensor` for `_empty(dtype, *shape)`."""
 
     @abstractmethod
@@ -35,7 +34,7 @@ class Recorder(ABC):
 active: ContextVar[Recorder | None] = ContextVar("krn_held_recording", default=None)
 
 
-def allocated(tensor: Tensor, dtype: type[Scalar] | Selector, shape: tuple[int, ...]) -> None:
+def allocated(tensor: Tensor, dtype: type[Scalar], shape: tuple[int, ...]) -> None:
     if (recording := active.get()) is not None:
         recording.allocated(tensor, dtype, shape)
 

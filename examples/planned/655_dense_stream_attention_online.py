@@ -11,7 +11,7 @@ second case is ragged in both query and key tiles and is checked against a float
 
 Milestone: 13
 Topics: attention, online softmax, streamed key tiles, ragged tails
-Needs: 520_tiles_softmax_rows_longer_than_a_tile, 600_dense_write_a_tiled_gemm
+Needs: 600_dense_write_a_tiled_gemm
 """
 
 import logging

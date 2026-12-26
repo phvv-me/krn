@@ -42,7 +42,6 @@ from ...runtime.recorded_graph import RecordedGraph
 from ...runtime.settings import Warn
 from ...runtime.shared_pool import spares
 from ...runtime.storage import TensorStorage
-from ...types.numbers.floating import Selector
 from ...types.numbers.integer import u64
 from ...types.numbers.scalar import Scalar
 from ..driver import CUDAError
@@ -498,13 +497,12 @@ class CUDADevice(CardDevice[CUDAStream, CUDATensor], ContextDevice):
         self._allocated += buffers.nbytes
         return CUDATensor(self, _Pooled(self._pool_record, memory, buffers), dtype, view, types)
 
-    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> Callable[[], Tensor]:
-        """`_empty` of `dtype` and `shape` on the launch stream, resolved now: what a held call allocates at each
+    def _maker(self, dtype: type[Scalar], *shape: int) -> Callable[[], Tensor]:
+        """`_empty` of `dtype` and `shape` on the launch stream: what a held call allocates at each
         replay, in a context the replay checked is this one. A stream captures for its whole life or never (`graph`
         captures on a stream of its own), so the stream's state now is its state at every replay."""
-        resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
-        view, nbytes = self._layouts(resolved, shape)
-        return partial(self._leased, resolved, card_types(resolved), view, self._buffers(nbytes, self.launch_stream()))
+        view, nbytes = self._layouts(dtype, shape)
+        return partial(self._leased, dtype, card_types(dtype), view, self._buffers(nbytes, self.launch_stream()))
 
     def _memory(self, nbytes: int, stream: CUDAStream) -> NativeBuffer:
         """Device memory for work on `stream`, ordered as `_ordering` places it."""

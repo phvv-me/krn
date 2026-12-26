@@ -30,7 +30,7 @@ from .space import nested
 PURE = (Var, Const, Binary, Unary, Cast, Select, Param, Dim, Math)
 ALL = (Op.AND, Op.LAND)
 ANY = (Op.OR, Op.LOR)
-POSITIVE = frozenset({"block.num_threads", "cluster.num_blocks", "warp.size"})
+POSITIVE = frozenset({"block.num_threads", "warp.size"})
 POSITIVE_AXES = ("block.dim.", "grid.dim.")
 
 type Number = int | float | bool
@@ -64,7 +64,7 @@ class Guarded:
     def _least(self, reading: Reading) -> int | None:
         """The least value an integer reading takes, or None when nothing bounds it.
 
-        It is 1 for a count a launch keeps at 1 or more (the threads of a block, the blocks of a cluster, an extent of
+        It is 1 for a count a launch keeps at 1 or more (the threads of a block, an extent of
         the grid) and for an entry or an array extent the call keyed so, a constant's own value, and what sums,
         products, differences by a constant and quotients by a positive constant of them give, with a count rounded up
         to a multiple of another (`(n + 16 - 1) // 16`, `(n + high - 1) // high`) at least 1. One bounded side bounds a

@@ -8,7 +8,7 @@ against an independent oracle written with Python integers, so every word matche
 
 Milestone: 4
 Topics: counter-based random numbers, Philox, known-answer vectors, one draw per thread
-Needs: 430_threads_reduce_and_scan_with_cooperative_groups
+Needs: none
 """
 
 import logging

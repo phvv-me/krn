@@ -11,7 +11,6 @@ from ..compiler.contract import Invariance, NumericContract, Reproducibility
 from ..compiler.enums import Family
 from ..compiler.resolve import OperationRequirement, resolve
 from ..errors import TargetError
-from ..facts.opacity import OpaqueBehavior
 from ..facts.targets import Target
 from ..frontend.memory import Matrix, Tensor, Vector
 from ..runtime.api import Device, Stream
@@ -241,11 +240,6 @@ class Candidate[O: OperationOperands](ABC):
         """The arithmetic this route runs the problem with, under the environment variables that change it. A route
         that does not report one states nothing, so every field of an explicit request is refused as unverifiable."""
         return ArithmeticSpec(family=Family.DOT if problem.op is Op.SPMV else Family.MATRIX)
-
-    def opaque(self, problem: Problem, target: Target) -> OpaqueBehavior | None:
-        """The vendor compute this route runs inside one instruction, whose internal arithmetic the call cannot inspect,
-        or None when the route's arithmetic is its own."""
-        return None
 
     def contract_refusal(self, contract: NumericContract) -> str | None:
         """Why the bits of this candidate do not meet the requested contract, or None if they do."""

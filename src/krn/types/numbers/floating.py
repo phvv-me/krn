@@ -1,12 +1,7 @@
 import numbers
-from abc import ABC, abstractmethod
-from enum import StrEnum, auto
 from functools import cache
 from typing import ClassVar, Literal, Self, get_args, get_origin, overload
 
-from ..._internals.dataclass import node
-from ...errors import TargetError
-from ...facts.targets import Dtype, Feature, Target
 from .integer import Integer, i8x4, i16x2, i32, i64, sint, u8x4, u16x2, u64, uint
 from .rational import frac
 from .scalar import L, Ordered, Scalar, host_arithmetic
@@ -53,7 +48,7 @@ class FloatingPoint[E: int, M: int, S](Ordered):
     @overload
     def __add__(self, other: complex) -> cfp[Self]: ...
     def __add__(self, other: FloatingPoint | Integer | complex) -> FloatingPoint | cfp[Self]:
-        """The sum in the operand's type, or the complex value of its parts beside a complex literal.
+        """An arithmetic operator gives the operand's type, or the complex value of its parts beside a complex literal.
 
         Beside a float of another format it is the one of the two that holds the other, which the compiler names
         (CONTRIBUTING rule 53); the type here is then any float."""
@@ -66,57 +61,6 @@ class FloatingPoint[E: int, M: int, S](Ordered):
     def __radd__(self, other: Integer | complex) -> Self | cfp[Self]:
         return host_arithmetic(self)
 
-    @overload
-    def __sub__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
-    @overload
-    def __sub__(self, other: FloatingPoint) -> FloatingPoint: ...
-    @overload
-    def __sub__(self, other: complex) -> cfp[Self]: ...
-    def __sub__(self, other: FloatingPoint | Integer | complex) -> FloatingPoint | cfp[Self]:
-        """The difference, typed as the sum is."""
-        return host_arithmetic(self)
-
-    @overload
-    def __rsub__(self, other: Integer | float) -> Self: ...
-    @overload
-    def __rsub__(self, other: complex) -> cfp[Self]: ...
-    def __rsub__(self, other: Integer | complex) -> Self | cfp[Self]:
-        return host_arithmetic(self)
-
-    @overload
-    def __mul__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
-    @overload
-    def __mul__(self, other: FloatingPoint) -> FloatingPoint: ...
-    @overload
-    def __mul__(self, other: complex) -> cfp[Self]: ...
-    def __mul__(self, other: FloatingPoint | Integer | complex) -> FloatingPoint | cfp[Self]:
-        """The product, typed as the sum is."""
-        return host_arithmetic(self)
-
-    @overload
-    def __rmul__(self, other: Integer | float) -> Self: ...
-    @overload
-    def __rmul__(self, other: complex) -> cfp[Self]: ...
-    def __rmul__(self, other: Integer | complex) -> Self | cfp[Self]:
-        return host_arithmetic(self)
-
-    @overload
-    def __truediv__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
-    @overload
-    def __truediv__(self, other: FloatingPoint) -> FloatingPoint: ...
-    @overload
-    def __truediv__(self, other: complex) -> cfp[Self]: ...
-    def __truediv__(self, other: FloatingPoint | Integer | complex) -> FloatingPoint | cfp[Self]:
-        """The quotient, typed as the sum is."""
-        return host_arithmetic(self)
-
-    @overload
-    def __rtruediv__(self, other: Integer | float) -> Self: ...
-    @overload
-    def __rtruediv__(self, other: complex) -> cfp[Self]: ...
-    def __rtruediv__(self, other: Integer | complex) -> Self | cfp[Self]:
-        return host_arithmetic(self)
-
     def __pow__(self, exponent: FloatingPoint[E, M, S] | float) -> Self:
         return host_arithmetic(self)
 
@@ -126,34 +70,19 @@ class FloatingPoint[E: int, M: int, S](Ordered):
     def __neg__(self) -> Self:
         return host_arithmetic(self)
 
-    def __abs__(self) -> Self:
-        return host_arithmetic(self)
+    __sub__ = __mul__ = __truediv__ = __add__
 
-    def __floordiv__(self, other: FloatingPoint[E, M, S] | float) -> Self:
-        return host_arithmetic(self)
+    __rsub__ = __rmul__ = __rtruediv__ = __radd__
 
-    def __rfloordiv__(self, other: float) -> Self:
-        return host_arithmetic(self)
+    __floordiv__ = __mod__ = __pow__
 
-    def __mod__(self, other: FloatingPoint[E, M, S] | float) -> Self:
-        return host_arithmetic(self)
+    __rfloordiv__ = __rmod__ = __rpow__
 
-    def __rmod__(self, other: float) -> Self:
-        return host_arithmetic(self)
+    __abs__ = __neg__
 
 
 class fp[E: int, M: int, S = ieee](FloatingPoint[E, M, S]):
     """Floating point of E exponent bits, M mantissa bits and special-value convention S."""
-
-    @staticmethod
-    def emax(bits: int) -> Selector:
-        """The `bits`-wide float with the most exponent bits that the target has: e5m2 for 8, bfloat16 for 16."""
-        return FloatPick(Extreme.MOST_EXPONENT, bits)
-
-    @staticmethod
-    def mmax(bits: int) -> Selector:
-        """The `bits`-wide float with the most mantissa bits that the target has: e4m3 for 8, float16 for 16."""
-        return FloatPick(Extreme.MOST_MANTISSA, bits)
 
 
 class cfp[F: FloatingPoint](Scalar):
@@ -177,33 +106,17 @@ class cfp[F: FloatingPoint](Scalar):
     def __radd__(self, other: F | complex) -> Self:
         return host_arithmetic(self)
 
-    def __sub__(self, other: Self | F | complex) -> Self:
-        return host_arithmetic(self)
-
-    def __rsub__(self, other: F | complex) -> Self:
-        return host_arithmetic(self)
-
-    def __mul__(self, other: Self | F | complex) -> Self:
-        return host_arithmetic(self)
-
-    def __rmul__(self, other: F | complex) -> Self:
-        return host_arithmetic(self)
-
-    def __truediv__(self, other: Self | F | complex) -> Self:
-        """The quotient by Smith's method, in NumPy's order of operations."""
-        return host_arithmetic(self)
-
-    def __rtruediv__(self, other: F | complex) -> Self:
-        return host_arithmetic(self)
-
     def __neg__(self) -> Self:
-        return host_arithmetic(self)
-
-    def conj(self) -> Self:
         return host_arithmetic(self)
 
     def __abs__(self) -> F:
         return host_arithmetic(self)
+
+    __sub__ = __mul__ = __truediv__ = __add__
+
+    __rsub__ = __rmul__ = __rtruediv__ = __radd__
+
+    conj = __neg__
 
 
 numbers.Real.register(FloatingPoint)
@@ -263,37 +176,8 @@ class f4e2m1x2(Scalar):
 PACKED: tuple[type[Scalar], ...] = (i8x4, u8x4, i16x2, u16x2, f16x2, bf16x2, f4e2m1x2)
 
 
-class Selector(ABC):
-    """A type that the target chooses when a kernel is captured, such as `fp.emax(8)` or `acc(f16)`."""
-
-    @abstractmethod
-    def resolve(self, target: Target) -> type[Scalar]: ...
-
-
-class Extreme(StrEnum):
-    MOST_EXPONENT = auto()
-    MOST_MANTISSA = auto()
-
-
-@node
-class FloatInfo:
-    dtype: type[Scalar]
-    bits: int
-    exponent: int
-    mantissa: int
-
-
-FLOATS: dict[Dtype, FloatInfo] = {
-    Dtype.F64: FloatInfo(f64, 64, 11, 52),
-    Dtype.F32: FloatInfo(f32, 32, 8, 23),
-    Dtype.BF16: FloatInfo(bf16, 16, 8, 7),
-    Dtype.F16: FloatInfo(f16, 16, 5, 10),
-    Dtype.F8E4M3FN: FloatInfo(f8e4m3fn, 8, 4, 3),
-    Dtype.F8E4M3FNUZ: FloatInfo(f8e4m3fnuz, 8, 4, 3),
-    Dtype.F8E5M2: FloatInfo(f8e5m2, 8, 5, 2),
-    Dtype.F8E5M2FNUZ: FloatInfo(f8e5m2fnuz, 8, 5, 2),
-    Dtype.F4E2M1: FloatInfo(f4e2m1, 4, 2, 1),
-}
+JOINED: tuple[type[fp], ...] = (f8e5m2, f16, bf16, f32, f64)
+"""The floats that join in the one that holds the other, where one does."""
 
 
 def product_type(left: type[fp], right: type[fp]) -> type[fp]:
@@ -301,22 +185,27 @@ def product_type(left: type[fp], right: type[fp]) -> type[fp]:
     return right if widens_to(left, right) else left if widens_to(right, left) else f32
 
 
+def _widths(dtype: type[Scalar]) -> tuple[int, int] | None:
+    """The exponent and mantissa bits of a float that joins, None for any other type."""
+    if dtype not in JOINED:
+        return None
+    exponent, mantissa, _ = get_args(dtype)
+    return get_args(exponent)[0], get_args(mantissa)[0]
+
+
 def widens_to(source: type[Scalar], target: type[Scalar]) -> bool:
     """Whether every source value is exactly representable in target."""
     if source == target:
         return True
-    floats: dict[type[Scalar], FloatInfo] = {
-        info.dtype: info for info in FLOATS.values() if get_args(info.dtype)[2] is ieee
-    }
-    source_float, target_float = floats.get(source), floats.get(target)
+    source_float, target_float = _widths(source), _widths(target)
     if source_float is not None and target_float is not None:
-        return source_float.exponent <= target_float.exponent and source_float.mantissa <= target_float.mantissa
+        return source_float[0] <= target_float[0] and source_float[1] <= target_float[1]
     source_origin, target_origin = get_origin(source), get_origin(target)
     if source_origin not in (uint, sint):
         return False
     source_bits = get_args(get_args(source)[0])[0]
     if target_float is not None:
-        return source_bits <= target_float.mantissa + 1
+        return source_bits <= target_float[1] + 1
     if target_origin not in (uint, sint):
         return False
     target_bits = get_args(get_args(target)[0])[0]
@@ -327,52 +216,6 @@ def widens_to(source: type[Scalar], target: type[Scalar]) -> bool:
     )
 
 
-@node
-class FloatPick(Selector):
-    """The float of the target that has the most exponent or mantissa bits at a given width."""
-
-    by: Extreme
-    bits: int | None = None
-
-    def resolve(self, target: Target) -> type[Scalar]:
-        candidates = [info for token, info in FLOATS.items() if token in target.storage or token is Dtype.F32]
-        if Feature.FLOAT64 not in target.features:
-            candidates = [info for info in candidates if info.bits != 64]
-        if self.bits is not None:
-            candidates = [info for info in candidates if info.bits == self.bits]
-        if not candidates:
-            width = "" if self.bits is None else f"{self.bits}-bit "
-            raise TargetError(
-                f"a {width}float selector",
-                target.arch,
-                f"the target stores no {width}float, so the selector has nothing to pick",
-                f"name the float type this target stores, such as T.f32, or launch the kernel on a target that stores "
-                f"a {width}float",
-            )
-        match self.by:
-            case Extreme.MOST_EXPONENT:
-                best = max(candidates, key=lambda info: info.exponent)
-            case Extreme.MOST_MANTISSA:
-                best = max(candidates, key=lambda info: info.mantissa)
-        return best.dtype
-
-
-@node
-class Accumulator(Selector):
-    """The type a sum of products of `of` is kept in: float64 for float64, float32 for other floats, and for integers
-    the narrowest of int32, int64 or uint64 that holds every value, so a wider policy never narrows."""
-
-    of: type[Scalar] | Selector
-
-    def resolve(self, target: Target) -> type[Scalar]:
-        inner = self.of.resolve(target) if isinstance(self.of, Selector) else self.of
-        if isinstance(origin := get_origin(inner), type) and issubclass(origin, Integer):
-            return i32 if widens_to(inner, i32) else i64 if widens_to(inner, i64) else u64
-        return f64 if inner == f64 else f32
-
-
-@overload
-def acc(dtype: Selector) -> Selector: ...
 @overload
 def acc(dtype: type[fp]) -> type[fp]: ...
 @overload
@@ -381,9 +224,12 @@ def acc(dtype: type[FloatingPoint]) -> type[FloatingPoint]: ...
 def acc(dtype: type[Integer]) -> type[Integer]: ...
 @overload
 def acc(dtype: type[Scalar]) -> type[Scalar]: ...
-def acc(dtype: Selector | type[Scalar]) -> Selector | type[Scalar]:
-    """The accumulator type of `dtype`: `acc(f16)` is `f32`, and `acc(fp.mmax(16))` follows the selector."""
-    return Accumulator(dtype) if isinstance(dtype, Selector) else Accumulator(dtype).resolve(Target.of("sm_90a"))
+def acc(dtype: type[Scalar]) -> type[Scalar]:
+    """The type a sum of products of `dtype` is kept in: float64 for float64, float32 for other floats, and for integers
+    the narrowest of int32, int64 or uint64 that holds every value."""
+    if isinstance(origin := get_origin(dtype), type) and issubclass(origin, Integer):
+        return i32 if widens_to(dtype, i32) else i64 if widens_to(dtype, i64) else u64
+    return f64 if dtype == f64 else f32
 
 
 @cache

@@ -92,7 +92,7 @@ COMPUTED = (Binary, Math, Select, TileReduce, TileScan, Unary)
 PURE = tuple(kind for kind in CLONEABLE if kind not in (*EFFECTS, TileRaise))
 PURE_NAMES = (*LANEWISE, "ldexp", "grid.", "block.")
 GRID_PLACES = (IndexKind.BLOCK_ID, IndexKind.GRID_DIM, IndexKind.BLOCK_RANK)
-GRID_NAMES = ("grid.", "cluster.")
+GRID_NAMES = ("grid.",)
 
 type _Shape = tuple[tuple[int, ...], int, Machine]
 

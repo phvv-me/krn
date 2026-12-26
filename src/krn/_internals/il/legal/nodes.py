@@ -452,32 +452,6 @@ class NVTmemFence(VendorOp):
 
 
 @node
-class NVClusterSync(VendorOp):
-    """`barrier.cluster.arrive` then `barrier.cluster.wait`: every thread of the cluster meets."""
-
-    mnemonic: ClassVar[str] = "nv.cluster_sync"
-
-
-@node
-class NVClusterRank(VendorOp):
-    """The rank of this block in its cluster (`ctarank`), or with `count` the blocks of the cluster (`nctarank`)."""
-
-    mnemonic: ClassVar[str] = "nv.cluster_rank"
-
-    count: bool
-
-
-@node
-class NVDsmemLoad(VendorOp):
-    """The element at shared `ptr` as the block of cluster rank `rank` holds it: `mapa`, then a load."""
-
-    mnemonic: ClassVar[str] = "nv.dsmem_load"
-
-    ptr: Value
-    rank: Value
-
-
-@node
 class NVCvtToNarrow(VendorOp):
     """`cvt.rn.satfinite.<format>x2.f32`: the two f32 `hi` and `lo` as the two codes of a narrow float, packed in a u16
     with `lo` in the low byte."""

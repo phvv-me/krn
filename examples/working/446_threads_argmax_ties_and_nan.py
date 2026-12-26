@@ -8,7 +8,7 @@ enters it.
 
 Milestone: 4
 Topics: tile reductions, argmax, argmin, ties, NaN ordering
-Needs: 500_tiles_pool_blocks_with_max_and_mean
+Needs: none
 """
 
 import logging

@@ -33,50 +33,13 @@ class Integer(Ordered):
     def __radd__(self, other: float) -> Self | f32:
         return host_arithmetic(self)
 
-    @overload
-    def __sub__(self, other: Integer | int) -> Self: ...
-    @overload
-    def __sub__(self, other: float) -> f32: ...
-    def __sub__(self, other: Integer | float) -> Self | f32:
-        return host_arithmetic(self)
-
-    @overload
-    def __rsub__(self, other: int) -> Self: ...
-    @overload
-    def __rsub__(self, other: float) -> f32: ...
-    def __rsub__(self, other: float) -> Self | f32:
-        return host_arithmetic(self)
-
-    @overload
-    def __mul__(self, other: Integer | int) -> Self: ...
-    @overload
-    def __mul__(self, other: float) -> f32: ...
-    def __mul__(self, other: Integer | float) -> Self | f32:
-        return host_arithmetic(self)
-
-    @overload
-    def __rmul__(self, other: int) -> Self: ...
-    @overload
-    def __rmul__(self, other: float) -> f32: ...
-    def __rmul__(self, other: float) -> Self | f32:
-        return host_arithmetic(self)
-
     def __truediv__(self, other: float) -> f32:
-        return host_arithmetic(self)
-
-    def __rtruediv__(self, other: float) -> f32:
         return host_arithmetic(self)
 
     def __floordiv__(self, other: Integer | int) -> Self:
         return host_arithmetic(self)
 
     def __rfloordiv__(self, other: int) -> Self:
-        return host_arithmetic(self)
-
-    def __mod__(self, other: Integer | int) -> Self:
-        return host_arithmetic(self)
-
-    def __rmod__(self, other: int) -> Self:
         return host_arithmetic(self)
 
     def __divmod__(self, other: Integer | int) -> tuple[Self, Self]:
@@ -89,45 +52,7 @@ class Integer(Ordered):
         """The nonnegative exponent must be known at capture."""
         return host_arithmetic(self)
 
-    def __and__(self, other: Integer | int) -> Self:
-        return host_arithmetic(self)
-
-    def __rand__(self, other: int) -> Self:
-        return host_arithmetic(self)
-
-    def __or__(self, other: Integer | int) -> Self:
-        return host_arithmetic(self)
-
-    def __ror__(self, other: int) -> Self:
-        return host_arithmetic(self)
-
-    def __xor__(self, other: Integer | int) -> Self:
-        return host_arithmetic(self)
-
-    def __rxor__(self, other: int) -> Self:
-        return host_arithmetic(self)
-
-    def __invert__(self) -> Self:
-        return host_arithmetic(self)
-
-    def __lshift__(self, other: Integer | int) -> Self:
-        return host_arithmetic(self)
-
-    def __rlshift__(self, other: int) -> Self:
-        return host_arithmetic(self)
-
-    def __rshift__(self, other: Integer | int) -> Self:
-        return host_arithmetic(self)
-
-    def __rrshift__(self, other: int) -> Self:
-        return host_arithmetic(self)
-
     def __neg__(self) -> Self:
-        return host_arithmetic(self)
-
-    def __abs__(self) -> Self:
-        """Magnitude: an unsigned value is its own, and a signed minimum has none in its type, so it raises
-        OverflowError."""
         return host_arithmetic(self)
 
     @property
@@ -138,6 +63,18 @@ class Integer(Ordered):
     def tile(self, size: int, *, origin: int = 0) -> slice:
         """The slice [origin + self * size, origin + self * size + size): the part of a dimension that `self` owns."""
         intercepted_by_capture("Integer.tile")
+
+    __sub__ = __mul__ = __add__
+
+    __rsub__ = __rmul__ = __radd__
+
+    __rtruediv__ = __truediv__
+
+    __mod__ = __and__ = __or__ = __xor__ = __lshift__ = __rshift__ = __floordiv__
+
+    __rmod__ = __rand__ = __ror__ = __rxor__ = __rlshift__ = __rrshift__ = __rfloordiv__
+
+    __invert__ = __abs__ = __neg__
 
 
 type Idx = Integer | int
@@ -196,23 +133,10 @@ class Packed(Scalar):
     def __add__(self, other: Self) -> Self:
         return host_arithmetic(self)
 
-    def __sub__(self, other: Self) -> Self:
-        return host_arithmetic(self)
-
     def __neg__(self) -> Self:
         return host_arithmetic(self)
 
-    def __lt__(self, other: Self) -> Self:
-        return host_arithmetic(self)
-
-    def __le__(self, other: Self) -> Self:
-        return host_arithmetic(self)
-
-    def __gt__(self, other: Self) -> Self:
-        return host_arithmetic(self)
-
-    def __ge__(self, other: Self) -> Self:
-        return host_arithmetic(self)
+    __sub__ = __lt__ = __le__ = __gt__ = __ge__ = __add__
 
 
 class i8x4(Packed):

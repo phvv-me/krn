@@ -82,7 +82,7 @@ RANKS: Mapping[IndexKind, Callable[[Coordinates], str]] = {
     IndexKind.BLOCK_RANK: Coordinates.block_rank,
 }
 UNROLLED_TRIPS = 64
-ELEMENT_PREFIXES = ("cache.", "acopy.", "mbarrier.", "bulk.", "dsmem.")
+ELEMENT_PREFIXES = ("cache.", "acopy.", "mbarrier.", "bulk.")
 LOOP_COMPARE = {
     (Kind.SINT, True): "slt",
     (Kind.SINT, False): "sgt",

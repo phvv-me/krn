@@ -33,15 +33,12 @@ from .nodes import (
     MmaShape,
     NarrowFormat,
     NVBulkLoad,
-    NVClusterRank,
-    NVClusterSync,
     NVCpAsync,
     NVCpAsyncCommit,
     NVCpAsyncWait,
     NVCpAsyncWaitAll,
     NVCvtFromNarrow,
     NVCvtToNarrow,
-    NVDsmemLoad,
     NVLdMatrix,
     NVMbarrierArrive,
     NVMbarrierArriveExpectTx,
@@ -383,10 +380,6 @@ def _wait_all(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     return ()
 
 
-def _clusters(op: ops.Intrinsic, site: Site) -> None:
-    _need(op, site, Feature.CLUSTERS in site.target.features, "it launches no clusters", "launch plain blocks")
-
-
 def _mbarrier_init(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     bar, count = op.args
     emit_void(b, NVMbarrierInit, bar, convert(b, count, I32))
@@ -415,26 +408,6 @@ def _bulk_copy(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     destination, source, nbytes, bar = op.args
     emit_void(b, NVBulkLoad, destination, bar, source, convert(b, nbytes, I32))
     return ()
-
-
-def _cluster_sync(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-    _clusters(op, site)
-    emit_void(b, NVClusterSync)
-    return ()
-
-
-def _cluster_rank(count: bool) -> Build:
-    def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-        _clusters(op, site)
-        return (convert(b, emit(b, NVClusterRank, I32, count), op.results[0].type),)
-
-    return build
-
-
-def _dsmem_load(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-    _clusters(op, site)
-    pointer, rank = op.args
-    return (emit(b, NVDsmemLoad, op.results[0].type, pointer, convert(b, rank, I32)),)
 
 
 def _tensor_memory(op: ops.Intrinsic, site: Site) -> None:
@@ -616,10 +589,6 @@ NV_BUILDS: Mapping[str, Build] = {
     "mbarrier_wait": _mbarrier_wait(parity=False),
     "mbarrier_wait_parity": _mbarrier_wait(parity=True),
     "bulk_copy": _bulk_copy,
-    "cluster_sync": _cluster_sync,
-    "cluster_block_rank": _cluster_rank(count=False),
-    "cluster_num_blocks": _cluster_rank(count=True),
-    "dsmem_load": _dsmem_load,
     "tcgen05_alloc": _tmem_alloc,
     "tcgen05_relinquish": _tmem_relinquish,
     "tcgen05_dealloc": _tmem_dealloc,

@@ -9,7 +9,7 @@ and its restore and makes no claim that another card was chosen.
 
 Milestone: 0
 Topics: settings, device pins, restore
-Needs: 010_baseline_discover_targets_in_four_levels
+Needs: none
 """
 
 import logging
@@ -18,7 +18,7 @@ from dataclasses import FrozenInstanceError
 import numpy as np
 
 import krn
-from krn import Run, Settings, T, configure, host, items, kernel
+from krn import Run, Settings, T, configure, items, kernel
 
 log = logging.getLogger("015_baseline_read_and_change_settings")
 
@@ -31,7 +31,7 @@ def scale(x: T.vf32, out: T.vf32) -> None:
 
 def main() -> None:
     settings = Settings()
-    machine = host.System()
+    machine = krn.device()
     log.info(
         "[inspect] machine target %s; run.device %s, graphs %s",
         machine.target.arch,

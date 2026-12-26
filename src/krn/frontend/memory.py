@@ -1,16 +1,14 @@
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
 from enum import StrEnum, auto
 from operator import index
 from types import CapsuleType
-from typing import TYPE_CHECKING, NoReturn, Protocol, SupportsIndex, get_origin, overload, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, SupportsIndex, get_origin, overload, runtime_checkable
 from typing import Literal as L
 
-from ..types.numbers.floating import FloatingPoint, Selector
+from ..types.numbers.floating import FloatingPoint
 from ..types.numbers.integer import Integer, i32
 from ..types.numbers.scalar import Scalar
 from .declarations import intercepted_by_capture
-from .records import AUTO, Auto
 from .tensor import Tensor
 from .tile import Rank, Tile
 
@@ -39,10 +37,10 @@ def shape_dims(shape: Shape) -> tuple[int, ...]:
     return dims
 
 
-def names_element(value: Shape | Tensor | type[Scalar] | Selector) -> bool:
-    """Whether `value` names an element type rather than a shape: a scalar class, a selector, or a parametrized type
+def names_element(value: Shape | Tensor | type[Scalar]) -> bool:
+    """Whether `value` names an element type rather than a shape: a scalar class, or a parametrized type
     such as `T.f32` (`fp[...]`), which is no class, and which a shape's reading would unpack."""
-    return isinstance(value, type | Selector) or isinstance(get_origin(value), type)
+    return isinstance(value, type) or isinstance(get_origin(value), type)
 
 
 def kernel_form_on_host(name: str, form: str, host: str) -> TypeError:
@@ -74,14 +72,13 @@ type Tensor3[E: Scalar, A = int, B = int, C = int] = Tensor[E, L[3]]
 
 
 class Space(StrEnum):
-    """Where storage lives: the launch tensors, or a tile in registers, local, shared, cluster or tensor memory."""
+    """Where storage lives: the launch tensors, or a tile in registers, local, shared or tensor memory."""
 
     GLOBAL = auto()
     REGISTERS = auto()
     SHARED = auto()
     TENSOR_MEMORY = auto()
     LOCAL = auto()
-    CLUSTER_SHARED = auto()
 
     @classmethod
     def of(cls, name: str) -> Space:
@@ -139,10 +136,6 @@ def zeros[U: Scalar, R: Rank](
 ) -> Tile[U, R]: ...
 @overload
 def zeros[R: Rank](
-    dtype: Selector, /, *extent: int, space: Space | SpaceName = Space.REGISTERS
-) -> Tile[FloatingPoint, R]: ...
-@overload
-def zeros[R: Rank](
     rows: int, cols: int, /, *extent: int, space: Space | SpaceName = Space.REGISTERS
 ) -> Tile[FloatingPoint, R]: ...
 @overload
@@ -150,14 +143,14 @@ def zeros[E: Scalar, R: Rank](
     shape: Shape, /, *, dtype: type[E] | None = None, device: DeviceArg = None
 ) -> Tensor[E, R]: ...
 def zeros(
-    shape_or_dtype: type[Scalar] | Selector | Shape,
+    shape_or_dtype: type[Scalar] | Shape,
     /,
     *extent: int,
     space: Space | SpaceName = Space.REGISTERS,
     dtype: type[Scalar] | None = None,
     device: DeviceArg = None,
 ) -> Tile | Tensor:
-    """A tile of zeros in a kernel body; the dtype may be a type or a selector such as `acc(f16)` or `fp.mmax(16)`, or
+    """A tile of zeros in a kernel body; the dtype may be
     left out (`zeros(64, 64)`) for an accumulator that its first accumulation types."""
     if names_element(shape_or_dtype) or extent or space != Space.REGISTERS:
         raise kernel_form_on_host("zeros", "dtype, *extent", "krn.zeros(shape, dtype=..., device=...)")
@@ -176,12 +169,8 @@ def full[E: Scalar, R: Rank](
 def full[U: Scalar, R: Rank](
     shape_or_dtype: type[U], value: float, *extent: int, space: Space | SpaceName = Space.REGISTERS
 ) -> Tile[U, R]: ...
-@overload
-def full[R: Rank](
-    shape_or_dtype: Selector, value: float, *extent: int, space: Space | SpaceName = Space.REGISTERS
-) -> Tile[FloatingPoint, R]: ...
 def full(
-    shape_or_dtype: type[Scalar] | Selector | Shape,
+    shape_or_dtype: type[Scalar] | Shape,
     value: bool | int | float,
     *extent: int,
     space: Space | SpaceName = Space.REGISTERS,
@@ -194,53 +183,11 @@ def full(
     return HOST_FACTORIES["full"](shape_or_dtype, value, dtype=dtype, device=device)
 
 
-@overload
-def eye[U: Scalar](dtype: type[U], rows: int, cols: int, /, offset: int = 0) -> Tile[U, L[2]]: ...
-@overload
-def eye(dtype: Selector, rows: int, cols: int, /, offset: int = 0) -> Tile[FloatingPoint, L[2]]: ...
-@overload
 def eye[E: Scalar](
     rows: int, cols: int | None = None, /, *, dtype: type[E] | None = None, device: DeviceArg = None
-) -> Tensor[E, L[2]]: ...
-def eye(
-    dtype_or_rows: type[Scalar] | Selector | int,
-    rows_or_cols: int | None = None,
-    cols: int | None = None,
-    /,
-    offset: int = 0,
-    *,
-    dtype: type[Scalar] | None = None,
-    device: DeviceArg = None,
-) -> Tile | Tensor:
-    """A rank-two register tile with ones where the column is the row plus `offset`, and zeros elsewhere. On the host,
-    `eye(n, m=None, dtype=..., device=...)` is the identity-like matrix of `n` rows and `m` columns on `device`."""
-    if not isinstance(dtype_or_rows, int) or cols is not None or offset:
-        raise kernel_form_on_host("eye", "dtype, rows, cols, offset", "krn.eye(n, m=None, dtype=..., device=...)")
-    return HOST_FACTORIES["eye"](dtype_or_rows, rows_or_cols, dtype=dtype, device=device)
-
-
-def acopy[T: Scalar, R: Rank](source: Tile[T, R]) -> NoReturn:
-    """Issue the load of a slice without waiting for it: `a_next = acopy(a[rows, ks])`, then `await a_next`."""
-    raise TypeError("acopy issues an asynchronous load inside a @kernel function; async kernels are not lowered yet")
-
-
-@dataclass(frozen=True)
-class Uniform:
-    """Every warp loads and computes: a multi-stage ring of asynchronous copies (cp.async, direct-to-LDS)."""
-
-
-UNIFORM = Uniform()
-
-
-@dataclass(frozen=True)
-class WarpSpecialized:
-    """Producer warps move tiles, consumer warps multiply: TMA with barriers on sm_90a and sm_100a."""
-
-    producers: int = 1
-    consumers: int = 2
-
-
-type Schedule = Uniform | WarpSpecialized
+) -> Tensor[E]:
+    """The identity-like matrix of `rows` rows and `cols` columns on `device`."""
+    return HOST_FACTORIES["eye"](rows, cols, dtype=dtype, device=device)
 
 
 @overload
@@ -289,9 +236,7 @@ def bounded(start: int | Integer, stop: int | Integer, capacity: int) -> slice:
     intercepted_by_capture("bounded")
 
 
-def pipelined(
-    extent: int, tile: int, *, stages: int | None = None, schedule: Schedule | Auto = AUTO
-) -> Iterator[slice]:
+def pipelined(extent: int, tile: int, *, stages: int | None = None) -> Iterator[slice]:
     """Software-pipeline a loop over the tiles of an axis, yielding each tile as a slice: `for ks in pipelined(K,
     bk)`. `stages` is how many tiles are in flight: left out, the compiler picks it for the target and the loop, and
     1 reads each tile as its step runs."""

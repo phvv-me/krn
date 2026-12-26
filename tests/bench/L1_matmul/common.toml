@@ -663,10 +663,8 @@ triangle = "lower"
     "../../../src/krn/ops/product/ours/*.py",
     "../../../src/krn/layout.py",
     "../../../src/krn/_internals/apple/guards.py",
-    "../../../src/krn/_internals/apple/ane.py",
     "../../../src/krn/lang/apple/mps.py",
     "../../../src/krn/lang/apple/mpsgraph.py",
-    "../../../src/krn/lang/apple/npu.py",
     "../../../src/krn/lang/nv/cublas.py",
     "../../../src/krn/lang/nv/cublaslt.py",
 ]

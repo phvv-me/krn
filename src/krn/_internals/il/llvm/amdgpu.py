@@ -74,10 +74,6 @@ class AMDGPU(Dialect):
         function.call("llvm.amdgcn.s.barrier", "void", ())
         function.emit('fence syncscope("workgroup") acquire')
 
-    def sleep(self, function: Function, nanoseconds: str) -> None:
-        units = function.compute(f"lshr i32 {nanoseconds}, {SLEEP_SHIFT}")
-        function.invoke("llvm.amdgcn.s.sleep.var", "void", (("i32", units),))
-
     def definition(self, kernel: Function, threads: int, nodes: Nodes) -> str:
         """The threads of a block, and an order of instructions for speed.
 

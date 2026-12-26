@@ -6,19 +6,13 @@ from .dialect import AXES
 from .family import Family
 from .operand import Operand
 
-CLOCKS = {"thread.clock": "i32", "thread.clock64": "i64", "thread.globaltimer": "i64"}
-MASKS = {
-    "warp.active_mask": "activemask",
-    **{
-        f"warp.lanemask_{relation}": f"read.ptx.sreg.lanemask.{relation}" for relation in ("lt", "le", "eq", "ge", "gt")
-    },
-}
+MASKS = {"warp.active_mask": "activemask"}
 
 
 class Coordinates(Family):
-    """Prints where a thread runs: its ranks, its warp's lane masks and its clocks."""
+    """Prints where a thread runs: its ranks and the lanes of its warp that run with it."""
 
-    names = frozenset({*CLOCKS, *MASKS})
+    names = frozenset(MASKS)
 
     def _linear(self, scope: str, extent: str) -> str:
         """The linear index of the thread or block along its three axes, in 32 bits."""
@@ -46,10 +40,7 @@ class Coordinates(Family):
         return self._linear("tid", "ntid")
 
     def value(self, name: str, dtype: Dtype, operands: Sequence[Operand], span: Span | None) -> str:
-        """One of `CLOCKS`, or one of `MASKS` as the 64-bit value of the same lanes."""
-        if name in CLOCKS:
-            register = name.removeprefix("thread.")
-            return self.function.call(f"llvm.nvvm.read.ptx.sreg.{register}", CLOCKS[name], ())
+        """One of `MASKS` as the 64-bit value of the same lanes."""
         mask = self.function.call(f"llvm.nvvm.{MASKS[name]}", "i32", ())
         return self.function.compute(f"zext i32 {mask} to i64")
 

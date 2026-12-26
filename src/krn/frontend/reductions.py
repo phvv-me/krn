@@ -95,16 +95,6 @@ def _mean(services: Services, args: Args, _shape: Shape, span: Span) -> Expr:
     return _convert(services, result, services.binary(Op.DIV, total, services.convert(operand.dtype, count)))
 
 
-def _norm(services: Services, args: Args, _shape: Shape, span: Span) -> Expr:
-    """The Euclidean norm: the square root of the sum of squares, folded in the accumulator."""
-    base, axis, keepdims, element = _tile("norm", args, span, floats=True)
-    accumulator, result = accumulation(element, services.bound("A"), services.bound("R"), "norm", span)
-    operand = _convert(services, accumulator, base)
-    squares = services.binary(Op.MUL, operand, operand)
-    total = services.reduce(Reduction.SUM, squares, axis, keepdims)
-    return _convert(services, result, services.math(Fn.SQRT, [total]))
-
-
 def _logsumexp(services: Services, args: Args, _shape: Shape, span: Span) -> Expr:
     """log(sum(e^x)) over the axis, computed stably: each row's largest lane, where it is finite, is subtracted before
     the exponentials and added back after the logarithm."""
@@ -148,15 +138,6 @@ def mean[F: Scalar, A: Scalar, R: Scalar](
 ) -> F:
     """Mean of the valid lanes over an axis, for float tiles only. An f32 accumulator rounds: 2**24 + 1 is 16777216."""
     intercepted_by_capture("mean")
-
-
-@compose_aligned(_norm, Target)
-@operation
-def norm[F: Scalar, A: Scalar, R: Scalar](
-    x: F, axis: int = -1, keepdims: bool = False, *, Acc: type[A] | None = None, D: type[R] | None = None
-) -> F:
-    """Euclidean norm over an axis, for float tiles only: the square root of the sum of squares in the accumulator."""
-    intercepted_by_capture("norm")
 
 
 @compose_aligned(_logsumexp, Target)

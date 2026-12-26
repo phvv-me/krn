@@ -39,8 +39,8 @@ def gemm(a: T.mf16, b: T.mf16, c: T.mf32, bm=64, bn=64, bk=32) -> None:
 @kernel
 def bias_gelu(h: T.mf32, bias: T.vf32, y: T.mf16, bm=64, bn=64) -> None:
     rows, cols = block.tile(bm, bn)
-    v = h[rows, cols].add(bias[cols])
-    y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
+    v = h[rows, cols] + bias[cols]
+    y[rows, cols] = v / ((v * -SIGMOID_SCALE).exp() + 1.0)
 
 
 def layer(x: Matrix[T.f16], w: Matrix[T.f16], h: Matrix[T.f32], y: Matrix[T.f16], bias: Vector[T.f32]) -> None:

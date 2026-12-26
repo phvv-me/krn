@@ -2,7 +2,7 @@
 
 Milestone: 13
 Topics: kernel arguments, callbacks, partial, masks, attention
-Needs: 650_dense_compute_flash_attention
+Needs: none
 """
 
 import logging

@@ -7,7 +7,7 @@ each member names the line of its own launch.
 
 Milestone: 1
 Topics: launch origin, failure notes, several failing launches, synchronize
-Needs: 160_language_recover_lanes_with_device_exceptions
+Needs: none
 """
 
 import logging

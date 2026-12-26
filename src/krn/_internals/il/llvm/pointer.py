@@ -1,6 +1,5 @@
 GLOBAL_SPACE = 1
 SHARED_SPACE = 3
-CLUSTER_SPACE = 7
 
 
 class Pointer:

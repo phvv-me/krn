@@ -32,7 +32,7 @@ def vendor_bodies(device: krn.host.Device) -> tuple[frozenset[str], frozenset[Re
     Neural Engine, MPS and MPSGraph on an Apple GPU, which guarantee the device's own bits, and none on a CPU."""
     if candidate := next((c for c in CUBLASLT if c.name in device.target.libraries), None):
         return frozenset({candidate.name}), candidate.guarantees
-    if names := device.target.libraries & {"npu", "mps", "mpsgraph"}:
+    if names := device.target.libraries & {"mps", "mpsgraph"}:
         return frozenset(names), frozenset({Reproducibility.NATIVE})
     return None
 

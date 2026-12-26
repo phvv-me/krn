@@ -7,7 +7,7 @@ from ..compiler.dtypes import from_sketch, to_sketch
 from ..errors import TargetError, require_aligned
 from ..frontend.memory import HOST_FACTORIES, DeviceArg, Shape, SupportsDLPack, Tensor, shape_dims
 from ..frontend.tile import Rank
-from ..types.numbers.floating import Selector, f32
+from ..types.numbers.floating import f32
 from ..types.numbers.integer import i64, u1
 from ..types.numbers.scalar import Scalar
 from . import api
@@ -16,7 +16,6 @@ from .arguments import CARD_NUMPY, card_dtype, numpy_dtype
 from .interop import ArrayExport, Nested, Request, Source, host_array, read_export
 
 type ArrayLike = Tensor | np.ndarray | Nested
-type Element = type[Scalar] | Selector
 
 
 def _target(device: DeviceArg) -> Device:
@@ -31,11 +30,6 @@ def _target(device: DeviceArg) -> Device:
             return api.device(device)
 
 
-def _resolve(element: Element, target: Device) -> type[Scalar]:
-    """The element type a call builds, with a selector resolved for the target."""
-    return element.resolve(target.target) if isinstance(element, Selector) else element
-
-
 def _inferred(value: bool | int | float) -> type[Scalar]:
     """The element type torch gives a Python value: bool for a bool, int64 for an int, float32 for a float."""
     match value:
@@ -47,11 +41,10 @@ def _inferred(value: bool | int | float) -> type[Scalar]:
             return f32
 
 
-def filled(shape: Shape, fill: bool | int | float, element: Element, target: Device) -> Tensor:
+def filled(shape: Shape, fill: bool | int | float, element: type[Scalar], target: Device) -> Tensor:
     """A tensor of `shape` holding `fill`, built on the host and copied to `target` once."""
-    resolved = _resolve(element, target)
-    value = from_sketch(resolved).literal(fill, "krn.full: the value")
-    held = numpy_dtype(resolved, CARD_NUMPY)
+    value = from_sketch(element).literal(fill, "krn.full: the value")
+    held = numpy_dtype(element, CARD_NUMPY)
     return target._upload(_paired(np.full(shape_dims(shape), value, dtype=_part(held)), held), route=Route.FACTORY)
 
 
@@ -70,12 +63,12 @@ def _paired(values: np.ndarray, held: np.dtype) -> np.ndarray:
     return records
 
 
-def _allocated(shape: Shape, element: Element, target: Device) -> Tensor:
+def _allocated(shape: Shape, element: type[Scalar], target: Device) -> Tensor:
     """Uninitialized memory of `shape` on `target`."""
-    return target._empty(_resolve(element, target), *shape_dims(shape))
+    return target._empty(element, *shape_dims(shape))
 
 
-def _like(x: ArrayLike, dtype: Element | None, target: Device) -> tuple[tuple[int, ...], Element]:
+def _like(x: ArrayLike, dtype: type[Scalar] | None, target: Device) -> tuple[tuple[int, ...], type[Scalar]]:
     """The shape of `x` and the element type a call takes from it: its own dtype, unless `dtype` names another."""
     if isinstance(x, Tensor):
         return tuple(x.shape), x.dtype if dtype is None else dtype
@@ -190,37 +183,36 @@ def asarray(obj: Source, dtype: type[Scalar] | None = None, device: DeviceArg = 
     return _make(obj, dtype, device, None)
 
 
-def zeros(shape: Shape, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def zeros(shape: Shape, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """Zeros of `shape` on `device`, float32 unless `dtype` names another type."""
     target = _target(device)
     return filled(shape, 0, f32 if dtype is None else dtype, target)
 
 
-def ones(shape: Shape, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def ones(shape: Shape, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """Ones of `shape` on `device`, float32 unless `dtype` names another type."""
     target = _target(device)
     return filled(shape, 1, f32 if dtype is None else dtype, target)
 
 
-def full(shape: Shape, fill: bool | int | float, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def full(shape: Shape, fill: bool | int | float, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """A tensor of `shape` holding `fill`, whose type is that of the fill unless `dtype` names one, and which must
     fit."""
     target = _target(device)
     return filled(shape, fill, _inferred(fill) if dtype is None else dtype, target)
 
 
-def empty(shape: Shape, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def empty(shape: Shape, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """Uninitialized memory of `shape` on `device`, float32 unless `dtype` names another type."""
     target = _target(device)
     return _allocated(shape, f32 if dtype is None else dtype, target)
 
 
-def eye(n: int, m: int | None = None, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def eye(n: int, m: int | None = None, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """A matrix of `n` rows and `m` columns (`n` when omitted) with ones on the diagonal, float32 unless `dtype` names
     another type."""
     target = _target(device)
-    resolved = _resolve(f32 if dtype is None else dtype, target)
-    held = numpy_dtype(resolved, CARD_NUMPY)
+    held = numpy_dtype(f32 if dtype is None else dtype, CARD_NUMPY)
     return target._upload(_paired(np.eye(n, m, dtype=_part(held)), held), route=Route.FACTORY)
 
 
@@ -228,7 +220,7 @@ def arange(
     start: int | float,
     stop: int | float | None = None,
     step: int | float = 1,
-    dtype: Element | None = None,
+    dtype: type[Scalar] | None = None,
     device: DeviceArg = None,
 ) -> Tensor:
     """The values from `start` up to `stop` by `step` (from 0 when `stop` is omitted), int64 for ints and float32 for
@@ -237,26 +229,27 @@ def arange(
     if stop is None:
         start, stop = 0, start
     default = f32 if any(isinstance(value, float) for value in (start, stop, step)) else i64
-    resolved = _resolve(default if dtype is None else dtype, target)
-    held = numpy_dtype(resolved, CARD_NUMPY)
+    held = numpy_dtype(default if dtype is None else dtype, CARD_NUMPY)
     return target._upload(_paired(np.arange(start, stop, step, dtype=_part(held)), held), route=Route.FACTORY)
 
 
-def zeros_like(x: ArrayLike, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def zeros_like(x: ArrayLike, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """Zeros with the shape of `x` and its dtype unless `dtype` names another, on `device`."""
     target = _target(device)
     shape, element = _like(x, dtype, target)
     return filled(shape, 0, element, target)
 
 
-def ones_like(x: ArrayLike, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def ones_like(x: ArrayLike, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """Ones with the shape of `x` and its dtype unless `dtype` names another, on `device`."""
     target = _target(device)
     shape, element = _like(x, dtype, target)
     return filled(shape, 1, element, target)
 
 
-def full_like(x: ArrayLike, fill: bool | int | float, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def full_like(
+    x: ArrayLike, fill: bool | int | float, dtype: type[Scalar] | None = None, device: DeviceArg = None
+) -> Tensor:
     """A tensor with the shape of `x` holding `fill`, with the dtype of `x` unless `dtype` names another, on
     `device`."""
     target = _target(device)
@@ -264,7 +257,7 @@ def full_like(x: ArrayLike, fill: bool | int | float, dtype: Element | None = No
     return filled(shape, fill, element, target)
 
 
-def empty_like(x: ArrayLike, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
+def empty_like(x: ArrayLike, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """Uninitialized memory with the shape of `x` and its dtype unless `dtype` names another, on `device`."""
     target = _target(device)
     shape, element = _like(x, dtype, target)

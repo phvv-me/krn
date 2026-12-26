@@ -7,7 +7,7 @@ against NumPy: the text that is inspected is the text that runs.
 
 Milestone: 4
 Topics: lowering, IR, inspection, device text
-Needs: 305_diagnostics_read_compile_errors
+Needs: none
 """
 
 import logging

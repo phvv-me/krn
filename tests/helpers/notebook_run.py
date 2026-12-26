@@ -18,7 +18,7 @@ class Run:
     """One notebook's run in its kernel: the level counts, and the card's device scope on a card row."""
 
     def __init__(self, *, hardware: bool, mirrored: bool, backend: str | None, target: str | None) -> None:
-        example_launch.configured(hardware=hardware, backend=backend, target=target)
+        example_launch.configured(backend=backend, target=target)
         self._scopes = ExitStack()
         self._counts = self._scopes.enter_context(example_launch.observing())
         self._device = self._scopes.enter_context(mirror.scope()) if mirrored else None

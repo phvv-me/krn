@@ -3,8 +3,8 @@ Device numbers are registered with the `numbers` ABCs without being ints or floa
 refused
 
 `T.u8(3)` is an Integral and `T.f32(1.0)` is a Real, yet neither is an `int` or a `float`, so the host sees the number
-protocols and not a Python number. `math.sqrt` and list indexing take a device number through those protocols, and
-`T.is_instance` answers the question `isinstance` cannot ask of a subscripted alias. Arithmetic on a host box raises a
+protocols and not a Python number. `math.sqrt` and list indexing take a device number through those protocols.
+`isinstance` cannot ask about a subscripted alias such as `T.f32`. Arithmetic on a host box raises a
 TypeError that says to compute in a kernel or convert with `int(x)` or `float(x)`. Inside a kernel the compiler writes
 every conversion that loses no value (CONTRIBUTING rule 53): u8 with u32 adds in u32, which holds every u8. A
 conversion that can change a value stays written: i32 with u32 is refused by name, and `T.u32(x)` is the spelling that
@@ -58,9 +58,7 @@ def main(device: krn.host.Device) -> None:
         assert math.sqrt(T.f16(9.0)) == 3.0
         assert [10, 20, 30][T.u8(1)] == 20
         assert T.u8(3) == 3
-        assert T.is_instance(T.f32(1.0), T.f32)
-        assert not T.is_instance(1.0, T.f32)
-        log.info("%s numbers ABCs, math.sqrt, list indexing and T.is_instance agree with the protocols", level)
+        log.info("%s numbers ABCs, math.sqrt and list indexing agree with the protocols", level)
 
         with testing.refuses(TypeError, "Subscripted generics cannot be used with class and instance checks"):
             isinstance(1.0, T.f32)

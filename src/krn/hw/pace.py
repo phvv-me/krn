@@ -1,12 +1,18 @@
+import tomllib
 from functools import cache
 from itertools import pairwise
 from math import log2
+from pathlib import Path
 
 from .._internals.dataclass import value
 from ..facts.targets import registry
-from .pace_table import MEASURED, SIZES, Curve
 
+TABLE = Path(__file__).with_suffix(".toml")
 KIB = 1024
+SIZES = (16, 256, 1024, 4096, 16384, 32768, 65536, 131072, 262144)
+"""The KiB a curve was measured at: a shorter curve has the last of them."""
+
+type Curve = tuple[float, ...]
 
 
 @value
@@ -37,15 +43,15 @@ class Pace:
     @cache
     def of(cls, arch: str) -> Pace:
         """What `tests/hardware/heuristics/pace.py` measured on `arch`, or on its vendor's nearest generation."""
-        targets = registry()
+        measured, targets = tomllib.loads(TABLE.read_text()), registry()
         vendor, own = targets[arch].vendor, targets[arch].generation or 0
-        near = [name for name in MEASURED if targets[name].vendor == vendor]
+        near = [name for name in measured if targets[name].vendor == vendor]
         if not near:
             raise LookupError(f"no {vendor} device was measured: run tests/hardware/heuristics/pace.py on one")
         found = arch if arch in near else min(near, key=lambda name: abs((targets[name].generation or 0) - own))
-        units, launch, queue, chain, issue, work, read, unit, device = MEASURED[found]
-        times = {"launch": launch, "queue": queue, "chain": chain, "issue": issue, "work": work}
-        return cls(units=units, read=read, unit=unit, device=device, **times)
+        row = measured[found]
+        row |= {name: tuple(row[name]) for name in ("read", "unit", "device")}
+        return cls(**row)
 
 
 def at(curve: Curve, nbytes: float) -> float:

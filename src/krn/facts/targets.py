@@ -23,7 +23,7 @@ class Flush(Flag):
 class Feature(StrEnum):
     """What a kernel may need from a target. `requires(...)` and `target.has(...)` are checked at capture time.
 
-    ASYNC_MMA names `wgmma` on sm_90a. TENSOR_MEMORY covers `tcgen05` allocation, loads, stores and MMA.
+    TENSOR_MEMORY covers `tcgen05` allocation, loads, stores and MMA.
     TENSOR_MEMORY_REDUCTION adds `tcgen05.ld.red`. BLOCK_SCALED_MMA covers scaled `mma.sync` on sm_120a
     and sm_121a and scaled MFMA on gfx950. TENSOR_OPS is the matrix unit in each GPU core of an Apple M5, which
     multiplies whole tiles where they lie in memory (Metal 4's `matmul2d`).
@@ -38,13 +38,10 @@ class Feature(StrEnum):
     TENSOR_CORE = auto()
     ASYNC_COPY = auto()
     BULK_COPY = auto()
-    ASYNC_MMA = auto()
     GRID_SYNC = auto()
     TENSOR_MEMORY = auto()
-    CLUSTERS = auto()
     BLOCK_SCALED_MMA = auto()
     PACKED_LANES = auto()
-    SYSTEM_ATOMICS = auto()
     TENSOR_MEMORY_REDUCTION = auto()
     TENSOR_OPS = auto()
 
@@ -66,7 +63,6 @@ class Dtype(StrEnum):
     F4E2M1 = auto()
     I8 = auto()
     I4 = auto()
-    B1 = auto()
     I32 = auto()
 
     @classmethod
@@ -102,19 +98,6 @@ class Dtype(StrEnum):
 REDUCTION_WARP = 32
 
 
-class Opaque(StrEnum):
-    """A compute whose rounding or fusion a vendor documents only in part, so `facts.opacity` quotes it for the targets
-    that run it. A target lists the ones it runs in its `opaque` field."""
-
-    MMA_SYNC = auto()
-    MMA_FP8 = auto()
-    WGMMA_FP8 = auto()
-    SIMDGROUP_MATRIX = auto()
-    CUBLAS_TF32 = auto()
-    CUBLAS_BF16X9 = auto()
-    CUBLAS_FP8_FAST = auto()
-
-
 class MatrixUnit(StrEnum):
     """The matrix unit a printer forms a product on. Its shape is the block one product computes (rows, columns,
     depth), which the dot gate reads; NONE has none. Hopper's wgmma has no printer, so sm_90a names mma.sync's block."""
@@ -139,7 +122,6 @@ class Lanes(StrEnum):
     """How a target's threads run together: the schedule admits block sizes and vector widths by this."""
 
     GROUPS = auto()
-    SUBGROUPS = auto()
     SINGLE = auto()
 
 
@@ -252,19 +234,6 @@ class Condition:
         return " | ".join(" & ".join(map(str, term)) for term in self.terms)
 
 
-type Fact = (
-    str
-    | int
-    | Mapping[str, Flush]
-    | frozenset[str]
-    | frozenset[Feature]
-    | frozenset[Dtype]
-    | frozenset[Opaque]
-    | frozenset[tuple[Dtype, Dtype, Dtype]]
-    | None
-)
-
-
 @value
 class ScaledMatrix:
     """A block-scaled matrix instruction, as its vendor writes it.
@@ -304,8 +273,7 @@ class Target(metaclass=Vendor):
     vendor: ClassVar[str] = "any"
     dialect: ClassVar[str] = ""
     """The printer dialect that prints this target, by the name its printer registers (`nvvm`, `air`)."""
-    lanes: ClassVar[Lanes]
-    group_name: ClassVar[str] = ""
+    lanes: ClassVar[Lanes] = Lanes.GROUPS
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType({})
     no_float64: ClassVar[str] = ""
     software_fallback_warns: ClassVar[bool] = True
@@ -474,29 +442,12 @@ class Target(metaclass=Vendor):
     scaled: frozenset[str] = frozenset()
     denormal_flushes: Mapping[str, Flush] | None = field(default=None, hash=False)
     convert: frozenset[Dtype] = frozenset()
-    opaque: frozenset[Opaque] = frozenset()
     tensor_core: frozenset[tuple[Dtype, Dtype, Dtype]] = frozenset()
     tensor_ops: frozenset[tuple[Dtype, Dtype, Dtype]] = frozenset()
     thread_slots: int = 0
     """The threads the device runs at once: a common card's here, and a device's own once its driver answered.
 
     What a launch gives a thread, and how a long row is cut, follow from it (`compiler.plan`, `il.size`)."""
-
-    @staticmethod
-    def _canonical(fact: Fact) -> str | int | list[str] | None:
-        """A field of a target as text that is the same in every process: a set or a table as its sorted entries."""
-        match fact:
-            case Mapping():
-                return sorted(map(repr, fact.items()))
-            case frozenset():
-                return sorted(map(repr, fact))
-            case _:
-                return fact
-
-    @property
-    def _facts(self) -> dict[str, Fact]:
-        """Every field of this target by name."""
-        return {f.name: getattr(self, f.name) for f in fields(self)}
 
     def __post_init__(self) -> None:
         if self.warp_size & (self.warp_size - 1):
@@ -511,7 +462,11 @@ class Target(metaclass=Vendor):
         """A digest of every fact of this target, the same in every process.
 
         A cache key holds it to tell a target a driver refined from the row it came from."""
-        facts = {name: self._canonical(fact) for name, fact in self._facts.items()}
+        facts = dict[str, str | list[str]]()
+        for each in fields(self):
+            fact = getattr(self, each.name)
+            entries = fact.items() if isinstance(fact, Mapping) else fact if isinstance(fact, frozenset) else None
+            facts[each.name] = repr(fact) if entries is None else sorted(map(repr, entries))
         return sha256(f"{type(self).__name__}{facts}".encode()).hexdigest()
 
     @property
@@ -664,7 +619,6 @@ _F8F6F4 = (*_FP8, _F.F6E3M2, _F.F6E2M3, _F.F4E2M1)
 _F8F6F4_ARCHS = frozenset({"sm_120a", "sm_121a"})
 _FP8_DEPTH = 32
 _PTX_SCALES = {E8M0: "ue8m0", E4M3FN: "ue4m3"}
-_FP8_OPAQUE = {"sm_89": frozenset({Opaque.MMA_FP8}), "sm_90a": frozenset({Opaque.WGMMA_FP8})}
 _PTX_TYPES = {
     _F.F16: "f16",
     _F.BF16: "bf16",
@@ -692,8 +646,6 @@ def _tensor_core(arch: str) -> frozenset[tuple[Dtype, Dtype, Dtype]]:
 class NV(Target):
     vendor: ClassVar[str] = "nv"
     dialect: ClassVar[str] = "nvvm"
-    lanes: ClassVar[Lanes] = Lanes.GROUPS
-    group_name: ClassVar[str] = "warps"
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.MMA_16X8X16
     _wide_store_bytes: ClassVar[int] = 16
     packs_groups: ClassVar[bool] = True
@@ -808,9 +760,9 @@ class NV(Target):
     def table(cls) -> dict[str, Target]:
         turing = _CORE | {Feature.TENSOR_CORE, Feature.GRID_SYNC, Feature.PACKED_LANES}
         ampere = _CORE | {Feature.TENSOR_CORE, Feature.ASYNC_COPY, Feature.GRID_SYNC, Feature.PACKED_LANES}
-        hopper = ampere | {Feature.BULK_COPY, Feature.ASYNC_MMA, Feature.CLUSTERS}
-        datacenter = ampere | {Feature.BULK_COPY, Feature.CLUSTERS, Feature.TENSOR_MEMORY, Feature.FLOAT128}
-        consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128, Feature.CLUSTERS}
+        hopper = ampere | {Feature.BULK_COPY}
+        datacenter = ampere | {Feature.BULK_COPY, Feature.TENSOR_MEMORY, Feature.FLOAT128}
+        consumer = ampere | {Feature.BULK_COPY, Feature.BLOCK_SCALED_MMA, Feature.FLOAT128}
         mx = frozenset({"nvfp4", "mxfp4", "mxfp8"})
         consumer_mx = mx | {"mxfp6"}
         rows = {
@@ -826,7 +778,6 @@ class NV(Target):
             "sm_121a": (99, consumer, _BLACKWELL, consumer_mx, _NARROW_FP8),
             "sm_107a": (327, datacenter, _RUBIN, mx, _NARROW_FP8),
         }
-        opaque = frozenset({Opaque.MMA_SYNC, Opaque.CUBLAS_TF32, Opaque.CUBLAS_BF16X9, Opaque.CUBLAS_FP8_FAST})
         measured_denormals = {"sm_86", "sm_89", "sm_90a", "sm_110a", "sm_120a", "sm_121a"}
         return {
             arch: cls(
@@ -839,7 +790,6 @@ class NV(Target):
                 scaled,
                 {} if arch in measured_denormals else None,
                 convert,
-                opaque | _FP8_OPAQUE.get(arch, frozenset()),
                 tensor_core=_tensor_core(arch),
             )
             for arch, (kib, features, dtypes, scaled, convert) in rows.items()
@@ -855,8 +805,6 @@ class AMD(Target):
 
     vendor: ClassVar[str] = "amd"
     dialect: ClassVar[str] = "amdgpu"
-    lanes: ClassVar[Lanes] = Lanes.GROUPS
-    group_name: ClassVar[str] = "wavefronts"
     unit_threads: ClassVar[int] = 2048
     branch_holds_loads: ClassVar[bool] = True
     _wide_store_bytes: ClassVar[int] = 64
@@ -931,12 +879,10 @@ class Apple(Target):
 
     vendor: ClassVar[str] = "apple"
     dialect: ClassVar[str] = "air"
-    lanes: ClassVar[Lanes] = Lanes.GROUPS
-    group_name: ClassVar[str] = "SIMD-groups"
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.SIMDGROUP_8X8
     _wide_store_bytes: ClassVar[int] = 32
     unit_threads: ClassVar[int] = 3072
-    libraries: ClassVar[frozenset[str]] = frozenset({"mps", "mpsgraph", "npu"})
+    libraries: ClassVar[frozenset[str]] = frozenset({"mps", "mpsgraph"})
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(
         {op: _ATOMIC_INTS for op in ("and", "or", "xor", "exch", "max", "min", "cas")}
         | {op: _ATOMIC_INTS | {"f32"} for op in ("add", "sub")}
@@ -999,7 +945,6 @@ class Apple(Target):
                 types,
                 denormal_flushes=_APPLE_FLUSHES,
                 family=family,
-                opaque=frozenset({Opaque.SIMDGROUP_MATRIX}),
                 tensor_core=_APPLE_TENSOR_CORE,
                 tensor_ops=_APPLE_TENSOR_OPS if family >= 10 else frozenset(),
             )
@@ -1053,19 +998,15 @@ class Intel(Target):
     """An Intel GPU, named by its Xe architecture, and its level is the major of the IP version its driver reports
     (`Intel[20]`).
 
-    `xe_lp` is the UHD 770 (Raptor Lake-S GT1, IP 12): integrated, no matrix unit, and no FP64 except by the driver's
-    software fp64, which krn does not enable. `xe2_hpg` is Battlemage (IP 20.1 and 20.2), as Level Zero reported it on
-    the Arc Pro B70 (8086:e223) on December 10, 2026: 16 lanes a sub-group (32 on request), 128 KiB of shared local
-    memory a group, FP64 and 64-bit atomics in hardware, and float atomic add and min/max on f32 and f64. Its XMX unit
-    is reached through `SPV_INTEL_subgroup_matrix_multiply_accumulate` (an fp16 `dpas.8x8` ran there), which krn prints
-    no product on yet, so the row lists no matrix unit; bf16 is left out, since a `bfloat` value needs
-    `SPV_KHR_bfloat16`, which the driver does not take. Each of its cores holds 8 vector engines, each of 8 hardware
-    threads of 16 lanes."""
+    `xe2_hpg` is Battlemage (IP 20.1 and 20.2), as Level Zero reported it on the Arc Pro B70 (8086:e223) on December 10,
+    2026: 16 lanes a sub-group (32 on request), 128 KiB of shared local memory a group, FP64 and 64-bit atomics in
+    hardware, and float atomic add and min/max on f32 and f64. Its XMX unit is reached through
+    `SPV_INTEL_subgroup_matrix_multiply_accumulate` (an fp16 `dpas.8x8` ran there), which krn prints no product on yet,
+    so the row lists no matrix unit; bf16 is left out, since a `bfloat` value needs `SPV_KHR_bfloat16`, which the driver
+    does not take. Each of its cores holds 8 vector engines, each of 8 hardware threads of 16 lanes."""
 
     vendor: ClassVar[str] = "intel"
     dialect: ClassVar[str] = "spirv"
-    lanes: ClassVar[Lanes] = Lanes.SUBGROUPS
-    group_name: ClassVar[str] = "sub-groups"
     unit_threads: ClassVar[int] = 8 * 8 * 16
     extends_index: ClassVar[bool] = True
     _wide_store_bytes: ClassVar[int] = 32
@@ -1073,14 +1014,9 @@ class Intel(Target):
     scan_threads: ClassVar[int] = 16
     """One group: 1,000 running sums of 1,000 singles took an Arc B70 9 us so and 16 by eight groups (2026-12-25)."""
     tensor_alignment: ClassVar[int] = 16
-    no_float64: ClassVar[str] = (
-        "the UHD 770 has no hardware 64-bit floating point; the driver supplies it in software only under switches krn "
-        "does not set"
-    )
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(
         {op: kinds for op, kinds in _GPU_ATOMICS.items() if op not in ("inc", "dec")}
     )
-    PCI_IDS: ClassVar[dict[int, str]] = {0xA780: "xe_lp", 0xE223: "xe2_hpg"}
     IP_VERSIONS: ClassVar[dict[tuple[int, int], str]] = {(20, 1): "xe2_hpg", (20, 2): "xe2_hpg"}
     thread_slots: int = 256 * 8 * 16
     ip: int = 0
@@ -1091,13 +1027,7 @@ class Intel(Target):
         return self.ip
 
     @classmethod
-    def of_pci(cls, product_id: int) -> Self | None:
-        """The row of a PCI product id, or None for an id no row was measured on."""
-        return None if (arch := cls.PCI_IDS.get(product_id)) is None else cls.of(arch)
-
-    @classmethod
     def table(cls) -> dict[str, Target]:
-        xe_lp = cls("xe_lp", 16, 64 * 1024, frozenset({Feature.SHARED_MEMORY}), _fmt(_F.F32, _F.I8), frozenset(), ip=12)
         xe2_hpg = cls(
             "xe2_hpg",
             16,
@@ -1111,7 +1041,7 @@ class Intel(Target):
             ip=20,
             spirv_extensions=_XE2_HPG_SPIRV,
         )
-        return {"xe_lp": xe_lp, "xe2_hpg": xe2_hpg}
+        return {"xe2_hpg": xe2_hpg}
 
 
 @cache

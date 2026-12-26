@@ -6,7 +6,6 @@ from .. import types as T
 from .._devices.allocation import Allocation
 from .._internals.layout import ViewDescriptor
 from ..compiler.dtypes import Dtype, folded, from_sketch, to_sketch
-from ..frontend.ein import Op
 from ..frontend.tensor import Reduction, Tensor
 from ..frontend.tile import Rank
 from ..layout import Layout, layout_of
@@ -17,7 +16,6 @@ from ..runtime.storage import TensorStorage
 from ..types.numbers.integer import u1
 from .held import held
 from .tensor_copy import dense_copy
-from .tensor_ein import ein
 from .tensor_elementwise import elementwise_methods
 from .tensor_reduce import axis_index, reduce
 from .tensor_scan import along_rows, masked_cumsum_middle, own_scan, row_scan, running, scanned, softmax
@@ -132,9 +130,6 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, 
                 "or a vector: mask the source or scan unmasked"
             )
         return running(self, axis, masked_cumsum_middle, result, where)
-
-    def ein(self, expr: str, *others: Tensor, op: Op | None = None) -> Tensor[E]:
-        return ein(self, expr, others, op)
 
     def softmax(self, axis: int = -1) -> Tensor[E]:
         return softmax(self, axis)

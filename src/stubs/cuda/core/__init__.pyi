@@ -4,6 +4,7 @@ import ctypes
 from typing import NamedTuple
 
 from cuda.bindings.driver import CUevent, CUkernel, CUmemoryPool, CUstream
+from cuda.core import system
 
 class ComputeCapability(NamedTuple):
     major: int
@@ -24,7 +25,12 @@ type KernelArgument = (
 )
 
 class DeviceProperties:
-    l2_cache_size: int
+    direct_managed_mem_access_from_host: bool
+    global_memory_bus_width: int
+    max_shared_memory_per_block_optin: int
+    memory_clock_rate: int
+    pageable_memory_access: bool
+    pageable_memory_access_uses_host_page_tables: bool
     warp_size: int
     max_threads_per_multiprocessor: int
     max_blocks_per_multiprocessor: int
@@ -85,6 +91,7 @@ class Device:
     @property
     def properties(self) -> DeviceProperties: ...
     def set_current(self) -> None: ...
+    def to_system_device(self) -> system.Device: ...
     def create_stream(self) -> Stream: ...
     @property
     def memory_resource(self) -> MemoryResource: ...
@@ -168,7 +175,3 @@ class DeviceMemoryResource(MemoryResource):
     def attributes(self) -> DeviceMemoryResourceAttributes: ...
     @property
     def handle(self) -> CUmemoryPool: ...
-
-class GraphMemoryResource:
-    def __init__(self, device_id: int | Device) -> None: ...
-    def allocate(self, size: int, *, stream: Stream) -> Buffer: ...

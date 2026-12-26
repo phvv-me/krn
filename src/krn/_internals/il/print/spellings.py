@@ -4,10 +4,8 @@ from ....compiler.dtypes import BF16, F16, F32
 from ....errors import TargetError
 from ..llvm.dialect import AIR_BARRIER_FLAGS, AIR_BARRIER_ORDER
 from ..llvm.function import Function
-from ..llvm.llvm_type import ScalarType
 from ..llvm.math_functions import MathFunctions
 from ..llvm.operand import Operand, build, lanes
-from ..llvm.pointer import CLUSTER_SPACE, Pointer
 
 type Attr = str | int | bool
 type Spell = Callable[[Function, Mapping[str, Attr], Sequence[Operand]], str]
@@ -29,7 +27,6 @@ MBARRIER_INIT = "llvm.nvvm.mbarrier.init.shared"
 MBARRIER_TRY_WAIT = "llvm.nvvm.mbarrier.try.wait.parity.scope.cta.space.cta"
 MBARRIER_TRY_WAIT_STATE = "llvm.nvvm.mbarrier.try.wait.scope.cta.space.cta"
 WAIT_TRIES = 1 << 26
-MAPA = "llvm.nvvm.mapa.shared.cluster"
 STORE = "air.simdgroup_matrix_8x8_store.v64f32.p3f32"
 DEVICE_STORE = "air.simdgroup_matrix_8x8_store.v64f32.p1f32"
 BLOCKS = {
@@ -292,29 +289,6 @@ def _tmem_reduce(function: Function, attrs: Mapping[str, Attr], operands: Sequen
 @spells("nv.tcgen05_fence")
 def _tmem_fence(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
     return _ptx(function, f"tcgen05.fence::{'before' if attrs['before'] else 'after'}_thread_sync;", "")
-
-
-@spells("nv.cluster_sync")
-def _cluster_sync(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
-    function.call("llvm.nvvm.barrier.cluster.arrive", "void", ())
-    function.call("llvm.nvvm.barrier.cluster.wait", "void", ())
-    return ""
-
-
-@spells("nv.cluster_rank")
-def _cluster_rank(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
-    register = "nctarank" if attrs["count"] else "ctarank"
-    return function.call(f"llvm.nvvm.read.ptx.sreg.cluster.{register}", "i32", ())
-
-
-@spells("nv.dsmem_load")
-def _dsmem_load(function: Function, attrs: Mapping[str, Attr], operands: Sequence[Operand]) -> str:
-    """The element behind the cluster window that `mapa` gives the block-shared address in the block of that rank."""
-    pointer, rank = operands
-    window = function.invoke(MAPA, Pointer.of(CLUSTER_SPACE), ((pointer.type, pointer.text), (rank.type, rank.text)))
-    dtype = pointer.dtype
-    stored = ScalarType.of(dtype, None)
-    return function.compute(f"load {stored}, {Pointer.of(CLUSTER_SPACE)} {window}, align {dtype.storage_bytes}")
 
 
 @spells("nv.vote_sync")

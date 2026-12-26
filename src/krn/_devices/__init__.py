@@ -7,7 +7,6 @@ from ..errors import (
     StaleDeviceError,
     StreamOwnerError,
 )
-from .facts import Telemetry
 from .placement import Selection, Source, select, startup_default
 from .session import DeviceSession
 
@@ -22,7 +21,6 @@ __all__ = [
     "Source",
     "StaleDeviceError",
     "StreamOwnerError",
-    "Telemetry",
     "select",
     "startup_default",
 ]

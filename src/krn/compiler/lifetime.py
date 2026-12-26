@@ -35,8 +35,8 @@ from .validity import children, walk
 
 
 def block_barrier(name: str) -> bool:
-    """Whether a call of `name` is a barrier of a block, grid or cluster, which every thread of the group must reach."""
-    return name.startswith(("block.", "grid.", "cluster.")) and collective(name)
+    """Whether a call of `name` is a barrier of a block or grid, which every thread of the group must reach."""
+    return name.startswith(("block.", "grid.")) and collective(name)
 
 
 OWN_ELEMENT = frozenset({"block.thread_rank", "grid.thread_rank", "thread.index.x"})

@@ -211,7 +211,6 @@ class Explanation:
                     "y": grid.y,
                     "z": grid.z,
                     "threads": grid.threads,
-                    "cluster": [*grid.cluster] if grid.cluster is not None else None,
                 }
                 for grid in self.grids
             ],
@@ -786,8 +785,7 @@ def _samples(
 
 def emit(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> str:
     """Emit the first launch module. For every module of a split kernel use `inspect_kernel(...).phases`.
-    The default geometry is a single item.
-    For a two-block cluster, pass `launch=Blocks(2, threads=128, cluster=(2, 1, 1))`."""
+    The default geometry is a single item."""
     from krn.compiler import api
 
     return api.emit(kernel, target, launch=launch)

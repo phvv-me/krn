@@ -10,9 +10,7 @@ from ..frontend.records import Auto
 from ..quantization import Special
 from ..types.numbers import floating, integer, rational, scalar
 
-type Sketch = (
-    ModuleType | FunctionType | BuiltinFunctionType | floating.Selector | type | int | float | str | Auto | Enum
-)
+type Sketch = ModuleType | FunctionType | BuiltinFunctionType | type | int | float | str | Auto | Enum
 
 
 class Kind(StrEnum):

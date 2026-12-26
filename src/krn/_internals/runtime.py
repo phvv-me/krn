@@ -26,7 +26,6 @@ from ..runtime.dense_views import DenseViews
 from ..runtime.interop import ArrayExport, HostMemory, host_export
 from ..runtime.permission import Permission, instead_of_sharing, require_element, share_reason
 from ..runtime.storage import TensorStorage
-from ..types.numbers.floating import Selector
 from ..types.numbers.scalar import Scalar
 from .layout import Lowering, ViewDescriptor
 
@@ -198,9 +197,8 @@ class StreamDevice[S: Stream, H: HostTensor](Device):
     def _made(self, dtype: type[Scalar], view: ViewDescriptor, nbytes: int) -> H:
         return self.tensor(self, self._lease(nbytes), dtype, view)
 
-    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> Callable[[], Tensor]:
-        resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
-        return partial(self._made, resolved, *self._layout(resolved, shape))
+    def _maker(self, dtype: type[Scalar], *shape: int) -> Callable[[], Tensor]:
+        return partial(self._made, dtype, *self._layout(dtype, shape))
 
     def _over(self, storage: TensorStorage, dtype: type[Scalar], view: ViewDescriptor) -> H:
         """The tensor `view` addresses in `storage`."""

@@ -1,12 +1,12 @@
 """Failures a caller can read: a missing target feature and a refused launch, rendered plainly
 
-The kernel waits at a cluster barrier with `cluster.sync`, which the RTX 4090 target sm_89 and the Apple M4 target
-apple_m4 both lack: thread block clusters need Hopper or a newer NVIDIA target. Capture refuses it before any backend
-runs, with a `TargetError` that names the feature, the target, the reason and the targets that have it. The same kernel
-captures for sm_120a, and the shuffle kernel `swap_partner` captures for sm_89 and runs on the device here, so the
-refusal belongs to the target and not to the kernel. The three renderings never replace the exception: the object caught
-is the object rendered. A launch with the wrong dtype or rank is refused on the host before any device work, and the
-refusal names the argument and maps to the caller's line.
+The kernel orders its accesses before a bulk copy with `thread.fence_proxy_async`, which the RTX 4090 target sm_89 and
+the Apple M4 target apple_m4 both lack: the instruction needs Hopper or a newer NVIDIA target. Capture refuses it before
+any backend runs, with a `TargetError` that names the feature, the target, the reason and the targets that have it. The
+same kernel captures for sm_120a, and the shuffle kernel `swap_partner` captures for sm_89 and runs on the device here,
+so the refusal belongs to the target and not to the kernel. The three renderings never replace the exception: the object
+caught is the object rendered. A launch with the wrong dtype or rank is refused on the host before any device work, and
+the refusal names the argument and maps to the caller's line.
 
 Milestone: 0
 Topics: errors, TargetError, capture, rich, launch validation
@@ -23,7 +23,7 @@ from rich.console import Console
 from rich.traceback import Traceback
 
 import krn
-from krn import Blocks, Vector, cluster, grid, host, items, kernel, targets, warp
+from krn import Blocks, Vector, grid, host, items, kernel, targets, thread, warp
 from krn import types as T
 from krn.debug import capture
 from krn.errors import TargetError
@@ -31,7 +31,7 @@ from krn.errors import TargetError
 log = logging.getLogger("300_diagnostics_render_a_useful_failure")
 THIS = Path(__file__).resolve()
 RTX_4090 = targets.Target.of("sm_89")
-FACTS = ("cluster.sync", "sm_89", "CLUSTERS", "sm_120a")
+FACTS = ("thread.fence_proxy_async", "sm_89", "sm_90a", "sm_120a")
 
 
 @kernel
@@ -41,9 +41,9 @@ def swap_partner(x: Vector[T.f32], out: Vector[T.f32]) -> None:
 
 
 @kernel
-def barrier_clusters(x: Vector[T.f32], out: Vector[T.f32]) -> None:
+def fence_accesses(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     i = grid.thread_rank()
-    cluster.sync()
+    thread.fence_proxy_async()
     out[i] = x[i]
 
 
@@ -110,7 +110,7 @@ def main() -> None:
     level = f"[device {device.target.arch}]"
     invalid_launch(device, level)
 
-    error = refusal(barrier_clusters, RTX_4090)
+    error = refusal(fence_accesses, RTX_4090)
     renderings = {
         "str(error)": str(error),
         "traceback.format_exception(error)": "".join(traceback.format_exception(error)),
@@ -122,13 +122,13 @@ def main() -> None:
         for fact in FACTS:
             assert fact in normalized, f"{title} lacks {fact!r}"
     assert error.__traceback__ is not None
-    assert error.feature == "cluster.sync" and error.target == "sm_89"
-    apple = refusal(barrier_clusters, targets.Target.of("apple_m4"))
-    assert apple.feature == "cluster.sync" and apple.target == "apple_m4", apple
-    assert "CLUSTERS" in str(apple), str(apple)
-    log.info("[capture] apple_m4 refuses the same barrier: %s", str(apple).splitlines()[0])
+    assert error.feature == "thread.fence_proxy_async" and error.target == "sm_89"
+    apple = refusal(fence_accesses, targets.Target.of("apple_m4"))
+    assert apple.feature == "thread.fence_proxy_async" and apple.target == "apple_m4", apple
+    assert "NVIDIA" in str(apple), str(apple)
+    log.info("[capture] apple_m4 refuses the same fence: %s", str(apple).splitlines()[0])
 
-    capture(barrier_clusters, target=targets.Target.of("sm_120a"))
+    capture(fence_accesses, target=targets.Target.of("sm_120a"))
     log.info("[capture] sm_120a captures the same kernel: the refusal belongs to the target, not to the kernel")
     capture(swap_partner, target=RTX_4090)
     log.info("[capture] sm_89 captures the shuffle kernel: a warp shuffle is a feature sm_89 has")

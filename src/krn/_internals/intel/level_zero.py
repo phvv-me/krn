@@ -9,10 +9,12 @@ from ctypes import byref, c_char, c_char_p, c_int32, c_int64, c_size_t, c_uint8,
 from functools import cache, cached_property, partial
 from typing import ClassVar
 
-from ...errors import DeviceError
+from ...errors import DeviceError, HardwareError
 from ...hw.enums import Vendor
-from ...hw.libraries import Libraries, LibraryHandle
-from ...hw.pci import PCI
+from ...hw.pci import display_vendors
+
+LIBRARY = "libze_loader.so.1"
+REMEDY = "Install Intel's Level Zero loader and GPU compute runtime (level-zero and intel-level-zero-gpu)"
 
 type Argument = ctypes._CData | ctypes._CArgObject | bytes | int | None
 
@@ -242,7 +244,10 @@ class Loader:
     """The Level Zero loader of this process, with its GPU drivers initialized once (`zeInitDrivers`)."""
 
     def __init__(self) -> None:
-        self.lib: LibraryHandle = Libraries.load("level_zero").handle
+        try:
+            self.lib = ctypes.CDLL(LIBRARY)
+        except OSError as error:
+            raise HardwareError(f"{LIBRARY} did not load: {error}", REMEDY) from error
         self.drivers: tuple[c_void_p, ...] = ()
         desc = InitDriverTypeDesc(flags=GPU_DRIVERS)
         self.drivers = self._handles(lambda count, found: self.call("zeInitDrivers", count, found, byref(desc)))
@@ -294,8 +299,8 @@ def _started() -> Loader | LevelZeroError | NoIntelGPU:
 
     The loader is opened only where the system lists an Intel GPU. A failed start is kept and never tried again:
     `zeInitDrivers` of libze_loader 1.28.2 faults on its second call after one that found no driver."""
-    if not (pci := PCI()).lists_gpu(Vendor.INTEL):
-        return NoIntelGPU(pci.display_vendors() or frozenset())
+    if (vendors := display_vendors()) is not None and Vendor.INTEL not in vendors:
+        return NoIntelGPU(vendors)
     try:
         return Loader()
     except LevelZeroError as error:

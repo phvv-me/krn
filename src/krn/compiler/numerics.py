@@ -1,7 +1,6 @@
 from collections.abc import Iterable, Iterator
 
 from ..errors import SettingError, Span, TargetError
-from ..facts.opacity import opaque_for
 from ..facts.portability import PORTABLE, Portable
 from ..facts.targets import Feature, Target
 from ..runtime.settings import current_settings
@@ -259,9 +258,7 @@ def _number(dtype: Dtype) -> bool:
 
 def _refusal(name: str, dtype: Dtype, target: Target) -> tuple[str, str] | None:
     """Why `target` does not repeat the operation bit for bit, as the feature it is refused as and the reason; None when
-    it does. An opaque compute is quoted from `facts.opacity`; an operation the table omits has no shared algorithm."""
-    if (opaque := opaque_for(target, name)) is not None:
-        return name, f"{opaque.name} on {target.arch} is opaque: {opaque.documented}"
+    it does. An operation the table omits has no shared algorithm."""
     if name.startswith("reduce "):
         order = "the routine's reduction order differs across targets, and the canonical order is not built"
         return f"{name} on {dtype}", f"{order} (#reduce-canonical)"

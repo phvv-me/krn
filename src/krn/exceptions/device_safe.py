@@ -3,9 +3,8 @@ import builtins
 from .._internals.dataclass import value
 
 PAYLOAD_RULE = (
-    "a raise passes positional arguments only, each an int, float or bool scalar expression (one record word), a "
-    "constant str, or an f-string of scalars (a float states its format, {x:.3f}), with at most errors.slots scalar "
-    "words per raise; keywords, *args, a runtime str, tensors, tiles, structs and any other object are refused"
+    "a raise passes positional arguments only, each a number, a constant str or an f-string of numbers whose floats "
+    "state a format ({x:.3f}), in at most errors.slots words"
 )
 REFUSED: dict[tuple[type[BaseException], ...], str] = {
     (BaseExceptionGroup, GeneratorExit, KeyboardInterrupt, StopAsyncIteration, StopIteration, SystemExit): (

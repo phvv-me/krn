@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 from ...compiler.contract import Reproducibility
 from ...frontend.memory import Matrix, Tensor
-from ...lang.apple import mps, mpsgraph, npu
+from ...lang.apple import mps, mpsgraph
 from ...runtime.api import Stream
 from ...types.numbers.floating import bf16
 from ..candidates import Compute, Declined, Epilogue, Operands, Problem
@@ -53,9 +53,3 @@ def prepared_mps(operands: Operands, problem: Problem, stream: Stream | None) ->
     """The MPS product of `operands`, its kernel and matrix descriptors made once."""
     _native(problem, "MPS")
     return _discarding(mps.prepare(operands.a, operands.b, operands.out, stream=stream))
-
-
-def prepared_neural_engine(operands: Operands, problem: Problem, stream: Stream | None) -> Callable[[], None]:
-    """The Neural Engine product of `operands`, its program and surfaces made once."""
-    _native(problem, "the NPU")
-    return _discarding(npu.prepare(operands.a, operands.b, operands.out, stream=stream))

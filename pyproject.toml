@@ -32,7 +32,7 @@ dependencies = [
 krn = "krn.profile.bench.host:default_host"
 
 [project.optional-dependencies]
-# Extras are opt-in; platform markers cannot detect hardware. `krn.hw.report(System())` names the extras a machine needs.
+# Extras are opt-in; platform markers cannot detect hardware.
 nvidia = [
   "cuda-core>=1.2,<2; sys_platform == 'linux'",
   # libNVVM, nvJitLink and cuda-bindings move together: libNVVM 13.5 emits PTX 9.5, which nvJitLink 13.4 refuses.
@@ -45,7 +45,6 @@ nvidia = [
   "nvidia-cuda-nvdisasm>=13.5,<14; sys_platform == 'linux'",
 ]
 nvidia-libs = [
-  "nvidia-cusparselt-cu13>=0.8.1,<1; sys_platform == 'linux'",
   "nvmath-python[cu13]>=1.0,<2; sys_platform == 'linux'",
   "nvidia-cudnn-cu13>=9.28.1.4,<9.29; sys_platform == 'linux'",
 ]
@@ -57,7 +56,7 @@ nvidia-dx = [
   "nvmath-python[cu13-dx]>=1.0,<2; sys_platform == 'linux'",
 ]
 nvidia-cccl = ["cuda-cccl>=1.3; sys_platform == 'linux'"]
-# Reference and oracle libraries for tests and benchmarks; never recommended by the hardware report.
+# Reference and oracle libraries for tests and benchmarks.
 refs = [
   "mlx>=0.32,<1; sys_platform == 'darwin'",
   "nvmath-python[cu13-dx]>=1.0,<2; sys_platform == 'linux'",
@@ -77,23 +76,13 @@ apple = [
   "pyobjc-framework-MetalPerformanceShadersGraph>=13,<14; sys_platform == 'darwin'",
 ]
 # hip-python itself is a py3 wheel, but its rocm-bindings dependencies are CPython abi3 manylinux wheels for x86_64 only.
-# amdsmi is AMD's own Python wrapper; it loads libamd_smi from the ROCm install.
 # The math functions come from ocml.bc in rocm-device-libs, which conda-forge and ROCm carry and PyPI does not.
 amd = [
   "hip-python>=10,<11; sys_platform == 'linux' and platform_machine == 'x86_64'",
-  "amdsmi>=7.0,<8; sys_platform == 'linux'",
   "llvmlite>=0.50,<1; sys_platform == 'linux'",
 ]
-# Intel: Sysman live readings through pyzes, static properties of the CPU, iGPU and NPU through OpenVINO.
 intel = [
   "llvmlite>=0.50,<1; sys_platform == 'linux'",
-  "pyzes>=0.1.4,<1; sys_platform == 'linux'",
-  "openvino>=2025,<2027; sys_platform != 'linux' or platform_machine == 'x86_64'",
-]
-# Wide-coverage hardware readers: any GPU through WebGPU adapters, and the CPU, cache and PCI topology on Linux.
-probe = [
-  "wgpu>=0.32,<1",
-  "pyhwloc>=3,<4; sys_platform == 'linux'",
 ]
 # The leaderboard's device window on NVIDIA: mainboard's profiler reads CUPTI activity through these.
 perf = [
@@ -121,7 +110,6 @@ dev = [
   "hypothesis>=6.170",
   "mpmath>=1.3,<2",  # the references of the math table, of the narrow grids and of the f128 tests; Linux had it from no extra
   "lark>=1.3.1, <2",  # the grammar of the IR text (owner, 2026-11-16: use lark, drop the hand-written reader)
-  "wgpu>=0.32,<1",
   # Parses and verifies printed NVVM IR on any host, NVIDIA or not; later the CPU backend's JIT.
   "llvmlite>=0.50,<1",
   # Host bf16 and fp8 arrays for the tests that feed bf16 kernels; numpy has no bfloat16.

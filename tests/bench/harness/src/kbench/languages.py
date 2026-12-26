@@ -167,7 +167,6 @@ LANGUAGES: dict[str, Language] = {
 }
 PLANS = (
     "krn.ops.product.plan:MatmulPlan",
-    "krn.ops.graph:GraphPlan",
     "krn.runtime.api:Graph",
     "nvmath.linalg.advanced:Matmul",
     "torch.cuda:CUDAGraph",

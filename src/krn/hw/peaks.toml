@@ -1,0 +1,41 @@
+# The FLOP (integer types: operations) a compute unit issues each cycle at the best dense rate of a type, by architecture
+# or by architecture and product, each from the page of its vendor above it.
+[rates]
+# https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/
+sm_80 = { f64 = 128, f32 = 128, tf32 = 1024, f16 = 2048, bf16 = 2048, int8 = 4096 }
+# https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.pdf
+sm_86 = { f64 = 4, f32 = 256, f16 = 512, int8 = 2048 }
+# https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf
+sm_89 = { f64 = 4, f32 = 256, tf32 = 256, f16 = 512, bf16 = 512, fp8 = 2048, int8 = 2048 }
+# https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/
+sm_90a = { f64 = 256, f32 = 256, tf32 = 2048, f16 = 4096, bf16 = 4096, fp8 = 8192, int8 = 8192 }
+# https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf
+sm_110a = { f32 = 256, tf32 = 4096, f16 = 8192, bf16 = 8192, fp8 = 16384, fp4 = 32768, int8 = 16384 }
+# https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf
+sm_120a = { f32 = 256, tf32 = 256, f16 = 512, bf16 = 512, fp8 = 2048, fp4 = 4096, int8 = 2048 }
+# https://www.nvidia.com/en-us/products/workstations/dgx-spark/
+sm_121a = { f32 = 256, tf32 = 256, f16 = 512, bf16 = 512, fp8 = 2048, fp4 = 4096, int8 = 2048 }
+# https://rocmdocs.amd.com/en/develop/reference/gpu-arch/mi300.html
+gfx942 = { f64 = 256, f32 = 256, tf32 = 1024, f16 = 2048, bf16 = 2048, fp8 = 4096, int8 = 4096 }
+# https://github.com/philipturner/metal-benchmarks
+apple_m4 = { f32 = 256, f16 = 256, bf16 = 256 }
+# https://flopper.io/gpu/apple-m5-ultra for f32; the halves are the power of two over the 122 TOPS that the matrix units of 80 cores reached on 2026-12-22, since Apple publishes no rate
+apple_m5 = { f32 = 256, f16 = 1024, bf16 = 1024 }
+# https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.pdf
+"sm_86 RTX 3090" = { f64 = 4, f32 = 256, tf32 = 256, f16 = 512, bf16 = 512, int8 = 2048 }
+
+# Memory bandwidth in decimal GB/s, by the name of a device whose driver reports none.
+[memory_gbs]
+# https://www.apple.com/newsroom/2024/10/apple-introduces-m4-pro-and-m4-max/
+"Apple M4 Pro" = 273.0
+# https://support.apple.com/en-us/128107
+"Apple M5 Ultra" = 1200.0
+# https://www.nvidia.com/en-us/products/workstations/dgx-spark/
+"NVIDIA GB10" = 273.0
+# https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf
+"NVIDIA Thor" = 273.0
+
+# The top clock of an architecture whose driver reports none.
+[clock_mhz]
+apple_m4 = 1578
+apple_m5 = 1611

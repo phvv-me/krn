@@ -12,7 +12,7 @@ two kernels that raise in a handler without `from` are held as text (`krn.debug.
 
 Milestone: 1
 Topics: try and except, tuple handlers, subclass match, unmatched errors, else, finally, rethrow, chained causes
-Needs: 160_language_recover_lanes_with_device_exceptions
+Needs: none
 """
 
 import logging

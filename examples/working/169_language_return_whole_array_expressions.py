@@ -1,6 +1,6 @@
 """A whole-array expression returns a new array of the type its elements have, and a longer operand is refused by name
 
-`x + y`, `2 * x - y.relu()` and `(x * x).sqrt() - x.exp().neg()` are written out as one loop by the compiler, so each
+`x + y`, `2 * x - y.relu()` and `(x * x).sqrt() + x.exp()` are written out as one loop by the compiler, so each
 kernel's body is the expression and nothing else: the launch allocates the result, one element per item, on the input's
 device. The result takes the operands' element type, a Python number adopts it, and a float16 `y` beside a float32 `x`
 gives float32 elements, as it does in a loop; a type checker refuses that kernel, so it is held as text
@@ -50,8 +50,8 @@ def blend(x: T.vf32, y: T.vf32) -> T.vf32:
 
 
 @kernel
-def root_minus_exp(x: T.vf32) -> T.vf32:
-    return (x * x).sqrt() - x.exp().neg()
+def root_plus_exp(x: T.vf32) -> T.vf32:
+    return (x * x).sqrt() + x.exp()
 
 
 @testing.on_each_device
@@ -66,7 +66,7 @@ def main(device: krn.host.Device) -> None:
         np.testing.assert_allclose(blend(x, y).numpy(), 2 * x - np.maximum(y, 0), rtol=TOLERANCE)
         x64 = x.astype(np.float64)
         expected = np.abs(x64) + np.exp(x64)
-        np.testing.assert_allclose(root_minus_exp(x).numpy(), expected, rtol=TOLERANCE, atol=TOLERANCE)
+        np.testing.assert_allclose(root_plus_exp(x).numpy(), expected, rtol=TOLERANCE, atol=TOLERANCE)
         np.testing.assert_array_equal(x, before)
         log.info("%s the four whole-array expressions agree with numpy on %d floats; x is unchanged", level, x.size)
 

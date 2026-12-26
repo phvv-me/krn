@@ -29,9 +29,7 @@ def square_root(x: T.mf32, out: T.mf32) -> None:
 @kernel
 def square_root_inplace(x: T.mf32) -> None:
     rows, cols = block.tile(1), slice(0, 4)
-    tile = x[rows, cols]
-    tile.sqrt_()
-    x[rows, cols] = tile
+    x[rows, cols] = x[rows, cols].sqrt()
 
 
 def main() -> None:

@@ -9,7 +9,7 @@ needs a card that can hold the whole grid resident, and this Mac cannot give one
 
 Milestone: 4
 Topics: cooperative groups, grid barriers, admission, target capability refusals
-Needs: 430_threads_reduce_and_scan_with_cooperative_groups
+Needs: none
 """
 
 import logging
