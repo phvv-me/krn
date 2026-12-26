@@ -8,7 +8,7 @@ from ..facts.targets import REDUCTION_WARP, Target
 from ..runtime.settings import Settings
 from . import ir
 from .contract import ReductionOrder
-from .space import nested, spelled
+from .space import spelled
 from .validity import children, lane_exchange, walk
 
 ELEMENT_THREADS = 256
@@ -112,8 +112,6 @@ def _places(found: Counter[str]) -> str:
 
 def _joins(step: ir.Step, ends: set[Span]) -> str:
     """How a step joins the chain. A step that ends the elementwise region is named by its region row, not as joined."""
-    if step.name.endswith("_"):
-        return "in place: stores back into its receiver"
     if step.span in ends:
         return "a region boundary: its region row gives why"
     return "joins its consumer's expression"
@@ -147,29 +145,8 @@ def contract_row(kernel: ir.Kernel) -> tuple[str, str, str]:
     contract = kernel.contract
     return (
         "contract",
-        f"reproducibility {contract.reproducibility}, reduction order {contract.reduction_order}, "
-        f"contraction {contract.contraction}",
+        f"reproducibility {contract.reproducibility}, reduction order {contract.reduction_order}",
         "frozen at capture: no setting changes it after the kernel is captured",
-    )
-
-
-def relayout_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
-    """One row per relayout site the kernel inserts, in evaluation order: where it sits and what it moves between."""
-    found = [
-        node
-        for statement in walk(kernel.body)
-        for root in children(statement)
-        for node in nested(root)
-        if isinstance(node, ir.Relayout)
-    ]
-    sites = {node.span: node for node in found}
-    return tuple(
-        (
-            f"relayout {number}",
-            f"{node.source.kind.name.lower()} to {node.layout.kind.name.lower()} at {node.span.line}:{node.span.col}",
-            "moves elements between lanes through shared memory, between two barriers the relayout carries",
-        )
-        for number, node in enumerate(sites.values(), 1)
     )
 
 
@@ -182,6 +159,4 @@ def _region(node: ir.Stmt | ir.Expr) -> tuple[str, str]:
             return ir.describe(node), "stages its operands: a region of its own"
         case ir.Reduce():
             return ir.describe(node), "its result is staged behind a barrier, and later steps form a new region"
-        case ir.Relayout():
-            return ir.describe(node), "moves elements between lanes through shared memory, so it is a region of its own"
     return ir.describe(node), "reads elements other than its own, so it needs a region of its own"

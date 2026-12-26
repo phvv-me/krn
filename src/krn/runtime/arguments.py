@@ -60,7 +60,7 @@ except ImportError:
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-    from ..compiler.capture import ConstValue
+    from ..compiler.builder.values import ConstValue
     from .api import HostArgument
 
 type Argument = HostArgument

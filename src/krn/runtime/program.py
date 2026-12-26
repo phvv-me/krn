@@ -13,15 +13,14 @@ from .._internals.dataclass import value
 from .._internals.launch.callables import operands
 from .._internals.launch.staging import DEVICE_SPACE, STORAGE_RANGE
 from ..backends.phased import Phased, taking
-from ..compiler.allocation import GlobalAllocation, OutputPlan
-from ..compiler.capture import own_returns
+from ..compiler.builder.arguments import own_returns
 from ..compiler.constants import LOAD
-from ..compiler.dtypes import F32, from_sketch, to_sketch
+from ..compiler.dtypes import F32, Dtype, from_sketch, to_sketch
 from ..compiler.program.constants import EMPTY
 from ..compiler.program.errors import StepError
 from ..compiler.program.parts import Program, Step, declared
 from ..compiler.program.syntax import placed
-from ..compiler.returns import plan_output
+from ..compiler.returns import OutputPlan, plan_output
 from ..compiler.source import Module
 from ..debug import Explanation
 from ..enums import Hold
@@ -145,8 +144,7 @@ class Run:
         if isinstance(shape, np.ndarray | Tensor):
             shape, dtype = tuple(shape.shape), dtype or shape.dtype
         extents, kind = (shape,) if isinstance(shape, int) else tuple(shape), from_sketch(dtype) if dtype else F32
-        allocation = GlobalAllocation(shape=extents, dtype=kind, capacity=None, target="")
-        return self._home(allocation, [each.content for each in self.held.values()])
+        return self._home(kind, extents, [each.content for each in self.held.values()])
 
     def _evaluate(self, node: ast.expr) -> Found:
         """What Python computes for an expression between two launches."""
@@ -184,9 +182,9 @@ class Run:
                     "assignments and branches alone",
                 )
 
-    def _home(self, allocation: GlobalAllocation, busy: Collection[HostArgument]) -> Tensor:
+    def _home(self, dtype: Dtype, shape: tuple[int, ...], busy: Collection[HostArgument]) -> Tensor:
         """An array for what the call makes, one that is not among `busy`."""
-        return self.steps.home(self.stream, to_sketch(allocation.dtype), allocation.shape, busy)
+        return self.steps.home(self.stream, to_sketch(dtype), shape, busy)
 
     def _loop(self, loop: ast.For | ast.While) -> ast.stmt | None:
         """Run a loop whose passes may launch steps, and give the `return` that ended it."""
@@ -203,7 +201,7 @@ class Run:
         busy = [each.content for name, each in self.held.items() if name not in step.makes or name in step.takes]
         found: dict[str, Tensor] = {}
         for each in planned:
-            found[each.name] = self._home(each.allocation, [*busy, *found.values()])
+            found[each.name] = self._home(each.dtype, each.shape, [*busy, *found.values()])
         return found
 
     def _passes(self, loop: ast.For | ast.While) -> Iterator[None]:
@@ -241,7 +239,7 @@ class Run:
         if (found := self.steps.plan(step, numbers, shared, arguments)) is None:
             return self.run(step.parts)
         launcher, built = found
-        plans = [plan_output(handle, arguments, target=launcher.device.target.arch) for handle in built[0].outputs]
+        plans = [plan_output(handle, arguments) for handle in built[0].outputs]
         outputs = self._outputs(step, plans)
         self.held |= {
             name: Held(content=each, number=step.once) for name, each in zip(step.makes, outputs.values(), strict=True)

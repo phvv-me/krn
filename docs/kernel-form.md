@@ -1,7 +1,7 @@
 # Kernel form
 
-What a kernel's signature states, what the checkers say with no ignore left, and the proposal to take PyTorch tensors
-directly. State of December 19, 2026. The roadmap's [Kernel form](../roadmap/compiler.md#kernel-form) owns the order of
+What a kernel's signature states, how its source becomes the compiler's IR, and the proposal to take PyTorch tensors
+directly. State of December 26, 2026. The roadmap's [Kernel form](../roadmap/compiler.md#kernel-form) owns the order of
 work.
 
 ## Signatures
@@ -50,76 +50,42 @@ Measured on RTX 5080 (December 19): the tile products without their 16 `u32(...)
 and extents gave the same PTX (3,750 instructions) and the same times. `[0.0, ...]` takes its type from the loop that
 rebinds it.
 
-## No ignores and no comments
+## From source to IR
 
-Owner, December 19: "Remove all noqa or ignores from the krn codebase and check again. Let's try to remove all comments
-in general and just leave TODO or FIXME".
+`compiler/capture.py` reads a kernel's source once for each set of argument types and builds its IR. The class that does
+it, `Builder`, is a stack of layers in `compiler/builder/`. Each layer calls the ones below it, and names the few
+methods it needs from above as abstract ones.
 
-- 137 inline directives left the code: `noqa`, `type: ignore`, `pyrefly: ignore`, `ty: ignore`, `fmt: skip` and
-  `isort: split`.
-- `pyproject.toml` went from 1,014 to 303 lines: about 50 pyrefly sub-configs, about 50 ty overrides, the ruff
-  per-file ignores and the global rule ignores are gone.
-- 1,442 comments left 506 Python files. `python -m krn._internals.comments --write src tests examples docs` removes
-  them, and `tests/conftest.py` refuses to start a session while one is left. The syntax tree of every file was equal
-  before and after.
-- The stubs (`.pyi`) are read too: 15 comment lines and 2 `fmt: skip` left 8 stub files, their content moved into
-  docstrings. NVIDIA's copyright and SPDX lines in the three nvmath stubs stay, as the license asks, in the module
-  docstring.
-- Two things read a comment and broke. Three packages kept their import order with `isort: split`, and the sorted
-  order was an import cycle, so their order is restored by hand and ruff reports it. Two Metal debug tests found a
-  line by a marker comment, and now find it by its statement.
-
-## What the checkers say
-
-| Checker | With every relaxation removed | Now |
-| --- | --- | --- |
-| ruff | 70 | 0 |
-| pyrefly | 319 | 0 |
-| ty | 326 | 0 |
-
-The tree passed before only because the relaxations hid these findings. They reached zero on December 20, with no
-ignore and no relaxation.
-
-Fixed by cause: integer operators take an integer of another width; `Ordered` comparisons take an ordered
-value or a float; the block and warp votes return `bool`; a tensor store takes any scalar or tile; cooperative-group
-operators are constrained to ordered types; kernels passed as arguments state their result; runs of registers are
-`list[E]` and fixed runs are tuples; `PackedRows.locate` is abstract; `Tile.scaled` and `@` take any pair of float
-tiles, the compiler refusing what a target lacks; a tile has `abs`; a fraction orders as every `Ordered` does; a
-tile's `mma` takes an operand of another element type.
-
-### How each cause was closed
-
-| Cause | What closed it |
+| Layer | What it answers |
 | --- | --- |
-| A test or example written wrong on purpose, to show a refusal (an undefined name, a missing argument, a dict pattern, an element type the operation does not take) | The refused code is held as text and imported with `krn.debug.from_text(source, name)`, so the capture reads it as it reads a file and the checkers never see it. A test names the module `refused_<test stem>`. Each text is a whole module with its own imports and structs. New public entry, awaiting the owner's yes. |
-| A wrong argument passed on the host on purpose | Examples 813 and 825 pass the arguments apart from the call (`_refused(krn.tensor, TypeError, object(), device=device)`), since an example imports no test helper. |
-| An optional tensor passed as `Matrix \| int` with a flag beside it | [Optional operands](#optional-operands). |
-| A `range` counter or a shape extent is `int` to a checker and `i64` in a kernel | Parameters that take either are a type parameter beside `int` (`I \| int` with `I: Integer`), or a concrete `i64 \| int` where only that width is meant. |
-| A Python float where an `f32` is declared (`return 0.0`, `Gain(factor=3.0)`) | The constructor: `T.f32(0.0)`. This is an explicit conversion the compiler could read, against the rule that krn infers casts, so the short form still wants a checker-clean spelling. Owner's choice. |
-| Floats of two formats in one expression | `FloatingPoint` operators take a float of another format and return `FloatingPoint`; the compiler names the format (CONTRIBUTING rule 53). |
-| A function written once for a scalar and a tile | Union overloads on `min`, `max` and the binary operation form: `X \| Tile[X]`. |
-| An integer `@` product | The stub returns `Tile[i32, L[2]]`, which is what the compiler builds. |
-| Branches the compiler resolves at specialization | Rewritten so each arm types alone (`type(x)(…)`, a slice written on the entry value). |
+| `scope` | What a statement may name and hold, and the refusal that shows its line |
+| `composites` | Arithmetic of complex values and fractions |
+| `operators` | Operators and conversions of numbers and tiles, with their checks |
+| `names` | What a name, an attribute or a subscript reads |
+| `sequences` | Tuples, ranges and comprehensions fixed at capture |
+| `tiles` | How tiles are made, sliced, folded and multiplied |
+| `operations` | Calls of krn's functions, by the target's row for the operands |
+| `instructions` | Calls of an instruction of a warp, a block or a vendor, and atomic updates |
+| `arguments` | How an argument binds to a parameter and types it |
+| `inlining` | Helpers, partials and bodies written out where they are called |
+| `calls` | Which kind of call a call is |
+| `statements` | Assignments, stores, raises and returns |
+| `loops` | Branches and loops |
 
-Explicit conversions written for the checkers, each one a place where the compiler already knew the type:
-`u64(b[index])` in `lang/nv/panels.py`; `T.u1(keep[…])` and `acc(1)` in `ops/tensor_scan.py`;
-`type(x)(…)` in `hashlib/bytewise.py`; `T.i32(v.shape[1])`; and `T.f32(…)` for a literal in examples 131, 142, 199,
-668 and 670.
+Four analyses settle in which order the passes of a loop may run, each on what it can see:
 
-### What a checker cannot read
+- `whole/items.py` reads the source before any type is known. It makes a `range` loop whose passes store apart into a
+  loop over `items`, and joins two such loops into one.
+- `whole/updates.py` and `Statements.update_shared` read an update of the source, as `out[k[i]] += v`. Where its place
+  does not tell the passes apart, the update becomes one step of the device. The trial below cannot replace this: it
+  runs small lengths only, so it misses a place that comes round after many passes or is read from memory.
+- `races.py` runs the loops over `items` of the IR on small lengths and refuses two passes that meet in one element.
+- `_internals/il/passes/trips.py` works on the lowered kernel, where a `range` loop of one thread may take several trips
+  at once.
 
-- A kernel that returns a comprehension (`return [f(v) for v in x]`, CONTRIBUTING decision 7) declares a vector and
-  returns what Python types as a list. No annotation serves both: `-> list[T.f32]` is refused by the capture, and it
-  would type the launch as a list on the host. Example 175 holds its kernels as text until this is decided. The
-  choices are to keep the form as it is, to prefer `x.map(f)`, which types, or to admit `-> list[E]` and type the
-  launch apart from the call inside a kernel.
-- `row.sum()` of a vector is a scalar in a kernel and a rank-0 tensor on the host, and the stub states the host's.
-  A helper that returns it writes `row[:].sum()`, the tile's sum, which is a scalar to both.
-- `tile.to_(dtype)` keeps the tile's own dtype, and the stub says so. A kernel whose signature names that dtype is
-  refused when it writes the conversion ("this conversion changes nothing"), and a generic one cannot pass `T.f32`
-  where the stub wants `type[F]`. The test of it is generic and names the operand's own type:
-  `def tile_to_own_dtype[F: T.fp](x: Matrix[F], out: Matrix[F])` with `x[rows, cols].to_(x.dtype)`.
-- A `Kernel` call has one type for the launch from the host and the call inside a kernel.
+A kernel handles no error: it raises new ones, and has no `try`, `match` or `del`. A returned array is
+`out = empty(...)` or `empty_like(x)` at the top level, each element stored once in loops over its own axes, and
+`return out` at the end. Every other array is an argument.
 
 ## Language gaps found
 
@@ -148,120 +114,6 @@ Explicit conversions written for the checkers, each one a place where the compil
   same device tensors are six launches on the Battlemage (`xe2_hpg`) and one launch and five replays on the RTX 3090,
   the Radeon R9700 and the CPU of the same host (December 20). `Staged.prepare` is written for CUDA, HIP, Metal and
   the CPU only. A check that counts replays on every device fails there.
-- `math.nextafter` of f64 operands is refused on the AMD targets, which have native f64, with "nextafter takes f32 or
-  f64 operands: convert the operand to f32", a remedy that contradicts its own first half. The Intel Battlemage target
-  lowers the float64 directed operations (`add_rd` and the rest), which the test of them did not expect until
-  December 20.
-
-## What the typed signatures broke, and the check that found it
-
-The integration suite passed with these in the tree. The leaderboard run once in its check-only mode
-(`--bench-disable`, every problem at `size_100`) failed 47 cells on the Mac, by four causes, all closed December 19:
-
-| Cause | Cells | Fix |
-| --- | --- | --- |
-| `Tensor` gained a third type parameter (`Storage`), and the rank reader of `.on` bodies took an annotation of exactly two, so a rank-3 body matched a matrix (`normalize_rows`) | 16 | The reader takes two or more (`_internals/operation.py`). |
-| A Python literal beside typed numbers adopts their type; the rule knew a bare `int` parameter, not `p: int \| float`, so `partial(power, p=2)` arrived as an f32 | the same 16 | A union of Python number types keeps the literal (`Builder.stays_python`). |
-| `_erfc_far(z: f32, ...)` also takes a tile on Apple | 6 | `f32 \| Tile[f32]`. |
-| `crc` and `xxh_bytes` typed their byte range `u32` or as the polynomial's type, and a loop counter is `i64` | 4 | The range has its own parameter, `I: Integer`. |
-| `la.spmm` refuses bf16 on the CPU place by name, and the leaderboard version let the refusal through (standing, not from the signatures) | 15 | The version records the named refusal. |
-
-A callback's result is written `Kernel[..., Tile[A] | A]` where it may be a scalar (`origin`, `total`).
-
-With the fixes the Mac's check passes: 1,486 cells passed, 2,018 were skipped by a named refusal and none failed, in
-42 minutes. On the two NVIDIA cards the same check, GPU place, left one failing cell each, known since board 9 (L1_058 in
-bfloat16 at batch 100): 801 passed on the RTX 5080 and 783 on the RTX 4090. Run this check after a change to typed
-signatures, the capture or the dispatch.
-
-## Device checks of December 20
-
-Every device that answered ran the integration suite and the leaderboard check (`--bench-disable`, `size_100`, krn's
-rows) on the code with all four checkers at zero. gold and purple ran other people's jobs and were left alone;
-crimson, silo and thor did not answer; Miyabi was not used.
-
-| Device | Integration suite | Leaderboard check, first round |
-| --- | --- | --- |
-| M4 Pro (GPU and CPU) | 3,716 passed, 4 failed (15 before this round) | 1,485 passed, 1 failed once and passed in 5 later runs |
-| RTX 5080 (odin) | 3,870 passed, 2 failed (11 before) | 801 passed, 1 failed |
-| RTX 4090 (odin) | 3,624 passed, 11 failed (20 before) | 783 passed, 1 failed |
-| RTX 3090 (loki) | in the host's suite below | 792 passed, 1 failed |
-| Radeon R9700 (loki) | in the host's suite below | 657 passed, 189 failed |
-| Arc Pro B70, Battlemage (loki) | in the host's suite below | 596 passed, 225 failed |
-
-Those counts are the first round's. Three causes were behind every failing cell, and each is closed
-(`docs/leaderboard-bugs.md`, the section of December 20):
-
-- A session with no `--bench-seed` draws its inputs anew, and krn's own convolution kernel was at the edge of the
-  folder's float32 tolerance: L1_058 at batch 100 needed an `atol` of 7.4e-5 to 9.5e-5 against 1e-4 on the Radeon,
-  the Battlemage and the CPU places, so the cell failed by the draw. A chain of products (`acc += a @ b` in a loop)
-  now sums each product from zero and adds it to the accumulator, which needs 1.3e-5 to 1.9e-5 at the same time.
-- The NVIDIA cards' cell is L1_058 in bfloat16 at batch 100, known since board 9: cuDNN sums a half type's products
-  below float32. The folder states a bfloat16 `atol` of 0.00078125, float32's widened as bfloat16's `rtol` is.
-- The Radeon's and the Battlemage's cells were refusals by name. `tests/bench/leaderboard.toml` lists them under
-  `[refused]` by a phrase of the message, and such a cell's row is `unsupported` with krn's reason. A refusal no
-  phrase names still fails its cell. The rows are debts, not support.
-
-The second round ran the whole check on the final tree with one named seed (`--bench-seed=20261220`):
-
-| Device | Passed | Skipped | Failed |
-| --- | --- | --- | --- |
-| M4 Pro (GPU and CPU) | 1,486 | 2,018 | 0 |
-| RTX 5080 (odin) | 802 | 950 | 0 |
-| RTX 4090 (odin) | 784 | 968 | 0 |
-| RTX 3090 (loki) | 793 | 959 | 0 |
-| Radeon R9700 (loki) | 657 | 1,095 | 0 |
-| Arc Pro B70, Battlemage (loki) | 596 | 1,156 | 0 |
-
-Closed on December 22: kernels that raise run on the R9700, and the Battlemage builds a checked 8-bit product
-([structure](../roadmap/structure.md#every-vendor-on-its-card)). The tables below are the first round's.
-
-The refusals the first round counted as failures, now `unsupported` rows:
-
-| Device | Cause | Cells |
-| --- | --- | --- |
-| Radeon R9700 | A math function with no portable form has no native row (`log`, `sin`, `tan`, `sinh`, `tanh`, `erf`, `acos` and the functions built on them) | 114 |
-| Radeon R9700 | "a kernel that can raise is not available on gfx1201" | 42 |
-| Radeon R9700 | No product body takes bf16 operands (`NoCandidate`) | 29 |
-| Radeon R9700 | "the hip backend records no graph yet" | 4 |
-| Battlemage | "a bf16 value ... is not available on xe2_hpg" | 207 |
-| Battlemage | No product body takes bf16 operands (`NoCandidate`) | 15 |
-| Battlemage | "the level_zero backend records no graph yet" | 3 |
-
-What still fails in the suites:
-
-- M4 Pro: nothing since December 22. The four `test_guard_observation.py::test_matmul_guard` cases (97 and 128
-  columns) expected the row panel (`spmm_group`) where the planner takes `spmm_checked_tiles`. They now pass a
-  strided right operand, which still takes the row panel.
-- Both NVIDIA cards:
-  `test_framework_memory_torch.py::test_krn_asarray_views_a_torch_cpu_tensor_through_dlpack_and_records_the_route`.
-- RTX 4090 only: nine cases of the CuTe route (`test_route_differential.py`, `test_tile_backends_a1.py`).
-
-Tests brought back in line with the code this round, each a standing failure on every device:
-
-| Test | What was stale |
-| --- | --- |
-| `test_leaderboard_resume.py::test_collecting_the_leaderboard_contains_only_the_configured_cells` | The expected labels lacked the board's fourth axis: a problem with `sparse_input` has one cell a sparsity mode, named after the place. |
-| `test_board_devices.py::test_four_small_fp32_programs` | It passed `pack_mx` and `integer_gram` their signatures of before `tail_four` and `planes`. |
-| `test_directed_sum.py`, the float64 directed operations | It expected only NVIDIA and the CPU to lower them; Battlemage has float64 in hardware and lowers them too. |
-| `test_record_replay.py`, the plan's JSON | `Explanation.to_json()` wrote the grids as launch parameters and left out `shared_bytes`; it follows `asdict` again, as the guide says. |
-| `test_record_replay.py`, the kept receipts | The six receipts of December 14 held launch keys of before later compiler work. Rewritten with `--write-receipts`; keys are equal across processes and the outputs' digests did not change. |
-
-loki's suite ran on its four devices at once (RTX 3090, Radeon R9700, Battlemage, CPU) and was cut at its bound at 98%:
-2,946 passed and 875 failed. A test stops at its first failing device, so the counts by device are lower bounds. Nine
-of the files with the most failures were run again with one line a failure (341 failures): none on the RTX 3090 or the
-CPU, 240 on the Radeon and 101 on the Battlemage, by these causes.
-
-| Device | Cause | Failures |
-| --- | --- | --- |
-| Radeon R9700 | A math function with no portable form has no native row: `exp2`, `log2`, `log1p`, `asinh`, `acos`, `erf`, `erfc`, `pow` and the functions built on them (`gelu`, `softplus`) | 169 |
-| Radeon R9700 | "a kernel that can raise is not available on gfx1201": the shared printer's report of a failed lane is not written for HIP | 71 |
-| Battlemage | "a bf16 value ... is not available on xe2_hpg": LLVM's SPIR-V backend has no bfloat type | 40 |
-| Battlemage | The driver refuses the SPIR-V LLVM wrote for a checked product (`__spirv_SMulExtended`'s return type) | 36 |
-| Battlemage | LLVM's SPIR-V backend stops its process on the module | 17 |
-| Battlemage | An integer below a byte (`u3` to `u7`, `i3` to `i7`) gives a wrong value | 8 |
-
-The Battlemage needed no setup: the `xe` driver, Level Zero 1.36 and the compute runtime were installed, and krn
-lists the card as `xe2_hpg`.
 
 ## PyTorch tensors as arguments
 

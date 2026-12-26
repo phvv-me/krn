@@ -8,7 +8,6 @@ from .._internals.launch import il_path
 from ..compiler.admission import target_refusal
 from ..compiler.exits import check_collectives
 from ..compiler.ir import Breakpoint
-from ..compiler.numerics import check as check_numerics
 from ..compiler.numerics import flush_rows
 from ..compiler.plan import plan
 from ..compiler.validity import walk
@@ -63,7 +62,6 @@ class Compiling[P](Backend):
         check_collectives(kernel, target.warp_size)
         if (refusal := target_refusal(kernel, target)) is not None:
             raise refusal.error()
-        check_numerics(kernel, target)
         if not self.has_debugger and (sites := breakpoint_sites(kernel)):
             raise TargetError(
                 f"breakpoint() in {kernel.name}",

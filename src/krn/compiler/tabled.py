@@ -1,15 +1,12 @@
-import cmath
 import math
 from bisect import bisect_right
 from collections.abc import Callable
-from fractions import Fraction
-from functools import cache, partial
+from functools import cache
 
 import numpy as np
 
 from ..quantization import E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E5M2FNUZ, E8M0, FloatFormat, Special
-from .dtypes import Dtype, complex_of, fp
-from .host_values import SPECIAL
+from .dtypes import Dtype, fp
 from .ir import TABLE_PREFIX
 
 TABLED: dict[Dtype, FloatFormat] = {
@@ -29,207 +26,38 @@ def _expit(x: float) -> float:
     return 1.0 / (1.0 + np.exp(-x))
 
 
-def _erf(x: float) -> float:
-    return math.erf(x)
-
-
-def _erfc(x: float) -> float:
-    return math.erfc(x)
-
-
 def _gelu(x: float) -> float:
     """x times the standard normal distribution at x, the exact Gaussian form."""
     return 0.5 * x * math.erfc(-x / math.sqrt(2.0))
 
 
-def _remainder(x: float, y: float) -> float:
-    """The IEEE remainder, which NumPy's `remainder` is not: a zero divisor or an infinite x is a NaN."""
-    return math.remainder(x, y) if y != 0 and math.isfinite(x) and y == y else math.nan
-
-
-def _sign(x: float) -> float:
-    """-1, 0 or 1 with the sign of x, a zero as it is: `krn.math.sign` keeps a signed zero, where NumPy gives +0."""
-    return x if x == 0 else float(np.sign(x))
-
-
-UNARY: dict[str, Callable[[float], float]] = {
-    "sqrt": np.sqrt,
-    "cbrt": np.cbrt,
-    "square": np.square,
+_NUMPY = (
+    "sqrt cbrt square exp exp2 expm1 log log2 log10 log1p sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh "
+    "floor ceil trunc rint deg2rad rad2deg radians degrees"
+)
+UNARY: dict[str, Callable[[float], float]] = {name: getattr(np, name) for name in _NUMPY.split()} | {
     "recip": np.reciprocal,
     "rsqrt": lambda x: 1.0 / np.sqrt(x),
-    "sign": _sign,
-    "exp": np.exp,
-    "exp2": np.exp2,
+    "sign": lambda x: x if x == 0 else np.sign(x),
     "exp10": lambda x: np.power(10.0, x),
-    "expm1": np.expm1,
-    "log": np.log,
-    "log2": np.log2,
-    "log10": np.log10,
-    "log1p": np.log1p,
-    "sin": np.sin,
-    "cos": np.cos,
-    "tan": np.tan,
-    "asin": np.arcsin,
-    "acos": np.arccos,
-    "atan": np.arctan,
-    "sinh": np.sinh,
-    "cosh": np.cosh,
-    "tanh": np.tanh,
-    "asinh": np.arcsinh,
-    "acosh": np.arccosh,
-    "atanh": np.arctanh,
-    "floor": np.floor,
-    "ceil": np.ceil,
-    "trunc": np.trunc,
-    "rint": np.rint,
     "nearbyint": np.rint,
     "round": np.rint,
-    "erf": _erf,
-    "erfc": _erfc,
+    "erf": math.erf,
+    "erfc": math.erfc,
     "expit": _expit,
     "sigmoid": _expit,
     "relu": lambda x: np.maximum(x, 0.0),
     "softplus": lambda x: np.logaddexp(0.0, x),
     "silu": lambda x: x * _expit(x),
     "gelu": _gelu,
-    "deg2rad": np.deg2rad,
-    "rad2deg": np.rad2deg,
-    "radians": np.deg2rad,
-    "degrees": np.rad2deg,
-    **SPECIAL,
 }
-BINARY: dict[str, Callable[[float, float], float]] = {
-    "add": np.add,
-    "sub": np.subtract,
-    "mul": np.multiply,
-    "div": np.divide,
-    "pow": np.power,
-    "float_power": np.power,
-    "atan2": np.arctan2,
-    "hypot": np.hypot,
-    "fmax": np.fmax,
-    "fmin": np.fmin,
-    "fmod": np.fmod,
-    "remainder": _remainder,
-    "fdim": lambda x, y: np.maximum(x - y, 0.0) if x == x and y == y else math.nan,
-    "logaddexp": np.logaddexp,
-    "logaddexp2": np.logaddexp2,
-}
-TERNARY: dict[str, Callable[[float, float, float], float]] = {"fma": lambda x, y, z: x * y + z}
-TERNARY_BITS = 6
 SELECTING = frozenset(
     {"clip", "where", "replace_eq", "replace_ne", "replace_lt", "replace_le", "replace_gt", "replace_ge"}
 )
-KEPT = frozenset({"real", "conj", "conjugate"})
-TESTS: dict[str, Callable[[float], bool]] = {"isnan": np.isnan, "isinf": np.isinf, "isfinite": np.isfinite}
-SIGNS: dict[str, Callable[..., int]] = {
-    "negative": lambda sign, a: a ^ sign,
-    "abs": lambda sign, a: a & ~sign,
-    "fabs": lambda sign, a: a & ~sign,
-    "absolute": lambda sign, a: a & ~sign,
-    "signbit": lambda sign, a: int(a & sign != 0),
-    "copysign": lambda sign, a, b: (a & ~sign) | (b & sign),
-}
-ORDERS: dict[str, Callable[[float, float], bool]] = {
-    "lt": np.less,
-    "le": np.less_equal,
-    "gt": np.greater,
-    "ge": np.greater_equal,
-    "eq": np.equal,
-    "ne": np.not_equal,
-}
-
-
-COMPLEX: dict[Dtype, FloatFormat] = {complex_of(fp(2, 1)): E2M1}
-PAIRS: dict[Dtype, FloatFormat] = {complex_of(fp(4, 3)): E4M3FN}
-
-
-def _quotient(x: complex, y: complex) -> complex:
-    """x / y of 2 complex values with finite parts and a nonzero y, each part the float64 nearest the exact one."""
-    a, b, c, d = (Fraction(part) for part in (x.real, x.imag, y.real, y.imag))
-    size = c * c + d * d
-    real, imag = float((a * c + b * d) / size), float((b * c - a * d) / size)
-    return complex(real or math.copysign(0.0, x.real * y.real), imag or math.copysign(0.0, x.imag * y.real))
-
-
-def _divided(x: complex, y: complex) -> complex:
-    return _quotient(x, y) if y != 0 else complex(np.complex128(x) / np.complex128(y))
-
-
-def _signed(exact: Callable[[complex], complex], host: Callable[[complex], complex], z: complex) -> complex:
-    """A function of a complex value with the sign C99 gives each zero part, as `exp(x - 0j)` is `e**x - 0j`."""
-    try:
-        return exact(z)
-    except OverflowError, ValueError:
-        above = complex(host(np.complex128(complex(z.real, abs(z.imag)))))
-        return above.conjugate() if math.copysign(1.0, z.imag) < 0 else above
-
-
-COMPLEX_UNARY: dict[str, Callable[[complex], complex]] = {
-    "sqrt": partial(_signed, cmath.sqrt, np.sqrt),
-    "exp": partial(_signed, cmath.exp, np.exp),
-    "log": partial(_signed, cmath.log, np.log),
-    "sin": partial(_signed, cmath.sin, np.sin),
-    "cos": partial(_signed, cmath.cos, np.cos),
-    "tan": partial(_signed, cmath.tan, np.tan),
-    "sinh": partial(_signed, cmath.sinh, np.sinh),
-    "cosh": partial(_signed, cmath.cosh, np.cosh),
-    "tanh": partial(_signed, cmath.tanh, np.tanh),
-    "square": np.square,
-    "recip": lambda z: _divided(1.0 + 0.0j, z),
-}
-COMPLEX_BINARY: dict[str, Callable[[complex, complex], complex]] = {
-    "add": np.add,
-    "sub": np.subtract,
-    "mul": np.multiply,
-    "div": _divided,
-}
-COMPLEX_ORDERS: dict[str, Callable[[complex, complex], bool]] = {"eq": np.equal, "ne": np.not_equal}
-COMPLEX_REAL: dict[str, Callable[[complex], float]] = {"abs": np.abs, "absolute": np.abs}
-COMPLEX_SIGNS = {"negative": 0x88, "conj": 0x80, "conjugate": 0x80}
-
-
-@cache
-def complex_table(fmt: FloatFormat, name: str) -> bytes | None:
-    """The table of the function or the test `name` over every byte of a complex value of 2 parts of `fmt`, or every
-    pair of bytes with the first in the high bits; None where the function has no table."""
-    codes, mask = range(1 << (2 * fmt.bits)), (1 << fmt.bits) - 1
-    if (flipped := COMPLEX_SIGNS.get(name)) is not None:
-        return bytes(code ^ flipped for code in codes)
-    values = [np.complex128(complex(fmt.table[code & mask], fmt.table[code >> fmt.bits])) for code in codes]
-
-    def joined(z: complex) -> int:
-        return encode(fmt, float(np.real(z))) | encode(fmt, float(np.imag(z))) << fmt.bits
-
-    with np.errstate(all="ignore"):
-        if (unary := COMPLEX_UNARY.get(name)) is not None:
-            return bytes(joined(unary(values[a])) for a in codes)
-        if (real := COMPLEX_REAL.get(name)) is not None:
-            return bytes(encode(fmt, float(real(values[a]))) for a in codes)
-        if (binary := COMPLEX_BINARY.get(name)) is not None:
-            return bytes(joined(binary(values[a], values[b])) for a in codes for b in codes)
-        if (order := COMPLEX_ORDERS.get(name)) is not None:
-            return bytes(int(order(values[a], values[b])) for a in codes for b in codes)
-    return None
-
-
-@cache
-def part_tables(fmt: FloatFormat, name: str) -> tuple[bytes, bytes] | None:
-    """The 2 tables of the function `name` of one complex value of 2 parts of `fmt`, or None where it has none."""
-    if (unary := COMPLEX_UNARY.get(name)) is None:
-        return None
-    values, codes = fmt.table, range(1 << fmt.bits)
-    with np.errstate(all="ignore"):
-        results = [unary(np.complex128(complex(values[a], values[b]))) for a in codes for b in codes]
-    reals = bytes(encode(fmt, float(np.real(result))) for result in results)
-    return reals, bytes(encode(fmt, float(np.imag(result))) for result in results)
 
 
 def encode(fmt: FloatFormat, value: float) -> int:
     """The code of the float of `fmt` nearest `value`, a tie to the even code."""
-    if fmt.special is Special.FNU:
-        return _scale_code(fmt, value)
     sizes = fmt.table[: 1 << (fmt.bits - 1)]
     largest = max(code for code, size in enumerate(sizes) if math.isfinite(size))
     sign, fnuz = 1 << (fmt.bits - 1), fmt.special is Special.FNUZ
@@ -244,57 +72,14 @@ def encode(fmt: FloatFormat, value: float) -> int:
     return code | sign if negative else code
 
 
-def _scale_code(fmt: FloatFormat, value: float) -> int:
-    """The code of the unsigned power of two of `fmt` that `value` rounds to."""
-    top = (1 << fmt.bits) - 1
-    if not value > 0:
-        return top
-    if math.isinf(value):
-        return top - 1
-    mantissa, exponent = math.frexp(value)
-    return min(max(exponent - 1 + fmt.exp_bias + (mantissa >= 0.75), 0), top - 1)
-
-
-def _signs_of_values(fmt: FloatFormat, name: str) -> bytes:
-    """The table of a sign function of a format with no sign bit to act on: a function of the value."""
-    values, codes = fmt.table, range(1 << fmt.bits)
-    if name == "copysign":
-        return bytes(encode(fmt, math.copysign(values[a], values[b])) for a in codes for b in codes)
-    if name == "signbit":
-        return bytes(int(values[a] < 0) for a in codes)
-    return bytes(encode(fmt, -values[a] if name == "negative" else abs(values[a])) for a in codes)
-
-
 @cache
-def table(fmt: FloatFormat, name: str) -> bytes | None:
-    """The table of the function or the test `name` over every code of `fmt`, or None where it has none."""
-    codes = range(1 << fmt.bits)
-    if name in KEPT:
-        return bytes(codes)
-    if name == "imag":
-        return bytes([encode(fmt, 0.0)] * len(codes))
-    if name in SIGNS and fmt.special in (Special.FNUZ, Special.FNU):
-        return _signs_of_values(fmt, name)
-    if (signed := SIGNS.get(name)) is not None:
-        sign = 1 << (fmt.bits - 1)
-        if name == "copysign":
-            return bytes(signed(sign, a, b) for a in codes for b in codes)
-        return bytes(signed(sign, a) for a in codes)
-    values = fmt.table
+def table(dtype: Dtype, name: str) -> bytes | None:
+    """The table of the function `name` over every code of `dtype`, or None where it has none."""
+    fmt, function = TABLED.get(dtype), UNARY.get(name)
+    if fmt is None or fmt.special is Special.FNU or function is None:
+        return None
     with np.errstate(all="ignore"):
-        if (unary := UNARY.get(name)) is not None:
-            return bytes(encode(fmt, float(unary(np.float64(values[a])))) for a in codes)
-        if (test := TESTS.get(name)) is not None:
-            return bytes(int(test(np.float64(values[a]))) for a in codes)
-        if (binary := BINARY.get(name)) is not None:
-            pairs = ((np.float64(values[a]), np.float64(values[b])) for a in codes for b in codes)
-            return bytes(encode(fmt, float(binary(x, y))) for x, y in pairs)
-        if (order := ORDERS.get(name)) is not None:
-            return bytes(int(order(values[a], values[b])) for a in codes for b in codes)
-        if (ternary := TERNARY.get(name)) is not None and fmt.bits <= TERNARY_BITS:
-            triples = ((values[a], values[b], values[c]) for a in codes for b in codes for c in codes)
-            return bytes(encode(fmt, ternary(x, y, z)) for x, y, z in triples)
-    return None
+        return bytes(encode(fmt, float(function(np.float64(value)))) for value in fmt.table)
 
 
 def intrinsic(bits: int, data: bytes) -> str:

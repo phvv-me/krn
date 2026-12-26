@@ -73,19 +73,6 @@ class LaunchError(ValueError):
         super().__init__(f"{kernel.name}: the launch geometry cannot be inferred, {reason}; {FIXES}")
 
 
-class SingleBlockError(ValueError):
-    """A whole-tensor reduction of a kernel runs in one block, and this launch has more: each block would fold every
-    element again and write its own partial result."""
-
-    def __init__(self, kernel: Kernel, blocks: int) -> None:
-        reduction = kernel.single_block.reduction if kernel.single_block is not None else "reduce"
-        super().__init__(
-            f"{kernel.name}: `{reduction}()` over a whole tensor is folded in one block, and this launch has {blocks} "
-            "blocks, so each block would write its own partial result; launch `Blocks(1, threads=...)` for it, or "
-            "reduce the tensor on the host"
-        )
-
-
 class ShapeError(ValueError):
     """An `items` loop indexes a tensor shorter than the loop covers, so an access would run past its end."""
 
@@ -264,13 +251,13 @@ def _is_placed(kernel: Kernel) -> bool:
 def runs_once(kernel: Kernel) -> bool:
     """Whether one thread runs a kernel from top to end: a plain program with loops, none over `items`."""
     loops = any(isinstance(each, For | While) for each in walk(kernel.body))
-    return loops and not kernel.space and kernel.single_block is None and not _is_placed(kernel)
+    return loops and not kernel.space and not _is_placed(kernel)
 
 
 def geometry(kernel: Kernel, values: Sequence[Operand], threads: int) -> Items | Blocks:
     """The launch the body of `kernel` asks for, from `values`, the arguments in parameter order."""
     if not kernel.space:
-        if kernel.single_block is not None or next(tile_uses(kernel.body), None) is not None:
+        if next(tile_uses(kernel.body), None) is not None:
             return Blocks(1)
         if _is_placed(kernel):
             raise LaunchError(kernel, "its body has no `items(n)` loop and slices no tensor with `block.tile`")

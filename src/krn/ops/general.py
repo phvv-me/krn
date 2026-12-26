@@ -83,13 +83,13 @@ class General[**P, R: Returned]:
 
         A vendor's library promises its own arithmetic alone, so it leaves a scope that asks for more."""
         numerics = current_settings().numerics
-        if numerics.reproducibility is Reproducibility.NATIVE and not numerics.invariance:
+        if numerics.reproducibility is Reproducibility.NATIVE:
             return bodies
         if kept := [body for body in bodies if body not in self.libraries]:
             return kept
         raise Declined(
             f"dispatch.mode pins {self.name} to {self.labels[bodies[0]]}, a vendor's library, which cannot promise "
-            f"reproducibility={numerics.reproducibility} or an invariance: leave the mode at auto, or ask for native"
+            f"reproducibility={numerics.reproducibility}: leave the mode at auto, or ask for native"
         )
 
     def _ordered(

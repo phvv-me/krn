@@ -8,13 +8,11 @@ from ..errors import Span
 from .dtypes import PY_INT
 from .ir import (
     Binary,
-    Blocked,
     Cast,
     Const,
     Dim,
     Expr,
     For,
-    FromFragment,
     If,
     Intrinsic,
     Kernel,
@@ -31,7 +29,6 @@ from .ir import (
     TileLoad,
     TileType,
     Transpose,
-    Try,
     Unary,
     Var,
     While,
@@ -49,7 +46,7 @@ def walk(body: tuple[Stmt, ...]) -> Iterator[Stmt]:
     """Every statement of `body`, the nested ones too."""
     for statement in body:
         yield statement
-        if isinstance(statement, (For, While, If, Try)):
+        if isinstance(statement, (For, While, If)):
             for region in bodies(statement):
                 yield from walk(region)
 
@@ -62,11 +59,6 @@ def bodies(statement: Stmt) -> Iterator[tuple[Stmt, ...]]:
         case If(then=then, orelse=orelse):
             yield then
             yield orelse
-        case Try(body=body, handlers=handlers, orelse=orelse, final=final):
-            yield body
-            yield from (handler.body for handler in handlers)
-            yield orelse
-            yield final
 
 
 @cache
@@ -95,9 +87,7 @@ def can_be_invalid(e: Expr, masked: frozenset[str] | set[str]) -> bool:
             return name in masked
         case Reduce(op=Reduction.COUNT, operand=operand):
             return can_be_invalid(operand, masked)
-        case Blocked(template="mean") | Pad():
-            return False
-        case FromFragment():
+        case Pad():
             return False
         case Local():
             return can_be_invalid(inlined(e), masked)
@@ -119,7 +109,7 @@ def opens_at_zero(e: Expr, axis: int, opening: Mapping[str, frozenset[int]]) -> 
             return axis in opening.get(name, frozenset())
         case Reduce(axis=reduced, keepdims=True):
             return reduced == axis
-        case Blocked(template="mean") | Pad() | FromFragment():
+        case Pad():
             return True
         case Transpose(operand=inner):
             return opens_at_zero(inner, 1 - axis, opening)

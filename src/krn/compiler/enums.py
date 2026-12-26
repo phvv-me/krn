@@ -2,8 +2,6 @@ from enum import StrEnum, auto
 
 
 class Family(StrEnum):
-    POINTWISE = auto()
-    REDUCTION = auto()
     DOT = auto()
     MATRIX = auto()
 

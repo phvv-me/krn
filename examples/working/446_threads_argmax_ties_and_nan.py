@@ -8,7 +8,7 @@ enters it.
 
 Milestone: 4
 Topics: tile reductions, argmax, argmin, ties, NaN ordering
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

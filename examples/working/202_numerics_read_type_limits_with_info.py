@@ -16,7 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import empty_like, grid, kernel
+from krn import empty_like, items, kernel
 from krn import types as T
 
 log = logging.getLogger("202_numerics_read_type_limits_with_info")
@@ -26,8 +26,7 @@ log = logging.getLogger("202_numerics_read_type_limits_with_info")
 def clamp_to_float16(x: T.vf32) -> T.vf32:
     """Clip each float32 to the finite float16 range; both bounds are weak numbers from `T.info`."""
     out = empty_like(x)
-    i = grid.thread_rank()
-    if i < x.shape[0]:
+    for i in items(x):
         out[i] = min(max(x[i], -T.info(T.f16).max), T.info(T.f16).max)
     return out
 
@@ -36,8 +35,7 @@ def clamp_to_float16(x: T.vf32) -> T.vf32:
 def scale_by_epsilon(x: T.vf32) -> T.vf32:
     """Multiply by the epsilon of the argument's own type: `x.dtype` is the float32 of the call."""
     out = empty_like(x)
-    i = grid.thread_rank()
-    if i < x.shape[0]:
+    for i in items(x):
         out[i] = x[i] * T.info(x.dtype).eps
     return out
 

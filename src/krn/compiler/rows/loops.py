@@ -42,7 +42,7 @@ from .terms import Facts, Place, element, nodes, reads, rewrite, swaps
 from .whole import Whole
 
 if TYPE_CHECKING:
-    from ..capture import Builder
+    from ..builder.loops import Loops
 
 
 class RowLoops:
@@ -73,13 +73,13 @@ class RowLoops:
             if not isinstance(each.lhs, Const) and not isinstance(each.rhs, Const)
         )
 
-    def __init__(self, owner: Builder, body: tuple[Stmt, ...], outside: Collection[str]) -> None:
+    def __init__(self, owner: Loops, body: tuple[Stmt, ...], outside: Collection[str]) -> None:
         self.owner, self.outside, self.nested = owner, outside, False
         self.facts, self.held = Facts(), dict[Expr, Expr]()
         self.readers: defaultdict[Place | TensorRef, set[Expr]] = defaultdict(set)
         self.reads = _reads(body)
-        contract = NumericContract.of(current_settings().numerics)
-        fixed = contract.reproducibility is not Reproducibility.NATIVE or bool(contract.invariance)
+        contract = NumericContract(reproducibility=current_settings().numerics.reproducibility)
+        fixed = contract.reproducibility is not Reproducibility.NATIVE
         self.compared = self._compares_totals(body)
         self.ordered = fixed or self.compared
 

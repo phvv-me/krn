@@ -2,19 +2,58 @@
 
 import ast
 from collections.abc import Sequence
+from functools import reduce
 from typing import TYPE_CHECKING
 
+from .._internals.dataclass import value
+from ..errors import Span
 from ..runtime.settings import current_settings
-from .counting import Counting
 from .dtypes import I64, PY_INT, U1
 from .exceptions import NeedsConstant
-from .ir import Binary, Const, Dim, Expr, For, If, Op, Raise, Select, Stmt, Unary, Var, While
+from .ir import Assign, Binary, Const, Dim, Expr, For, If, Op, Raise, Select, Stmt, Unary, Var, While
 from .space import ITEM_GRID, reads_apart
 from .syntax import name_read
 from .validity import walk
 
 if TYPE_CHECKING:
-    from .capture import Builder
+    from .builder.loops import Loops
+
+
+TESTS = frozenset({Op.EQ, Op.GE, Op.LAND, Op.LT, Op.NE})
+
+
+@value
+class Counting:
+    """Arithmetic over the i64 numbers that the compiler's own loops count with, at one place."""
+
+    span: Span
+
+    def least(self, first: Expr, second: Expr) -> Expr:
+        """The smaller of two numbers."""
+        return Select(I64, self.of(Op.LT, first, second), first, second, span=self.span)
+
+    def number(self, value: Expr | int) -> Expr:
+        return Const(I64, value, span=self.span) if isinstance(value, int) else value
+
+    def of(self, op: Op, lhs: Expr | int, rhs: Expr | int) -> Expr:
+        return Binary(U1 if op in TESTS else I64, op, self.number(lhs), self.number(rhs), span=self.span)
+
+    def parts(self, flat: Expr, counts: Sequence[Expr]) -> list[Expr]:
+        """The index along each count of a row-major flat index: the last count varies fastest."""
+        parts: list[Expr] = []
+        for position, count in enumerate(counts):
+            inner = counts[position + 1 :]
+            quotient = self.of(Op.DIV, flat, self.product(inner)) if inner else flat
+            parts.append(quotient if position == 0 else self.of(Op.MOD, quotient, count))
+        return parts
+
+    def product(self, factors: Sequence[Expr]) -> Expr:
+        """The product of the factors, left to right, wrapping as `*` does."""
+        return reduce(lambda lhs, rhs: self.of(Op.MUL, lhs, rhs), factors)
+
+    def set(self, var: Var, value: Expr) -> Assign:
+        return Assign(var, value, span=self.span)
+
 
 FLAT_INDEX = "items()"
 
@@ -31,7 +70,7 @@ class ItemsLoop:
     names: what each axis is called in a loop of several counts.
     tiled: whether a pass holds a tile."""
 
-    def __init__(self, owner: Builder, node: ast.For, call: ast.Call, names: Sequence[str]) -> None:
+    def __init__(self, owner: Loops, node: ast.For, call: ast.Call, names: Sequence[str]) -> None:
         self.owner, self.node, self.call = owner, node, call
         self.ops, self.counts = Counting(span=owner.module.span(node)), [owner.expr(given) for given in call.args]
         for given, count in zip(call.args, self.counts, strict=True):

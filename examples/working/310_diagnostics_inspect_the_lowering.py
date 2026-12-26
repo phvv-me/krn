@@ -7,7 +7,7 @@ against NumPy: the text that is inspected is the text that runs.
 
 Milestone: 4
 Topics: lowering, IR, inspection, device text
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

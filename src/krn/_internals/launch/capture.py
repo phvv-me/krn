@@ -10,9 +10,10 @@ from typing import get_args, get_origin
 
 import numpy as np
 
-from ...compiler.capture import NeedsConstant, definition_of
+from ...compiler.capture import definition_of
 from ...compiler.composition import Composition, composed
 from ...compiler.dtypes import Arithmetic, Dtype, Sketch, as_dtype
+from ...compiler.exceptions import NeedsConstant
 from ...compiler.ir import Facts, TensorType
 from ...compiler.ir import Kernel as IrKernel
 from ...compiler.program.constants import WRITTEN

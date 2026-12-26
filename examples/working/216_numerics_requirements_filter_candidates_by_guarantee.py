@@ -11,7 +11,7 @@ guarantee.
 
 Milestone: 6
 Topics: candidate filter by guarantee, user library filter, realized algorithm, inner requirement over outer scope
-Needs: 262_numerics_resolve_requests_against_scopes_and_dispatch
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

@@ -4,7 +4,7 @@ from ..errors import PerformanceWarning, Span, TargetError
 from ..facts.targets import Dtype as Token
 from ..facts.targets import Target
 from ..quantization import FloatFormat, Special
-from .dtypes import F32, Dtype, fp
+from .dtypes import Dtype, fp
 from .performance import warn_once
 from .tabled import TABLED
 
@@ -23,22 +23,10 @@ NAMES: Final[dict[FloatFormat, str]] = {fmt: str(dtype) for dtype, fmt in FORMAT
 
 
 INSTRUCTED: Final = (fp(4, 3), fp(5, 2), fp(2, 3), fp(3, 2), fp(2, 1))
-HOLDERS: Final = (fp(4, 3), fp(5, 2), fp(3, 4))
 
 
 def is_narrow(dtype: Dtype) -> bool:
     return dtype.is_float and dtype.bits <= 8
-
-
-def holder(dtype: Dtype) -> Dtype:
-    """The float that a narrow float with no table of its own computes in."""
-    values = {value for value in FORMATS[dtype].table if value == value}
-    return next((wide for wide in HOLDERS if values <= set(FORMATS[wide].table)), F32)
-
-
-def label(dtype: Dtype) -> str:
-    """The name of a float as the frontend spells it: `f8e4m3fn`, `f4e2m1`, `f32`."""
-    return str(dtype)
 
 
 def native(target: Target, dtype: Dtype) -> bool:

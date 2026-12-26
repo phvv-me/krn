@@ -9,7 +9,7 @@ the raises as well, so the example holds those kernels as text (`krn.debug.from_
 
 Milestone: 1
 Topics: raise forms, payload rule, host classes in handlers, refusal messages
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

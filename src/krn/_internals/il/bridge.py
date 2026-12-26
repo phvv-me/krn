@@ -117,16 +117,6 @@ REFUSED_PREFIXES = {
 }
 
 
-REFUSED_KINDS: dict[type[ir.Node], str] = {
-    ir.Raise: "a raise `from` another error has no IL form yet",
-    ir.Try: "exception regions have no portable form yet",
-    ir.Reraise: "exception regions have no portable form yet",
-    ir.Relayout: "a relayout is a planned-stage decision, not a portable tile operation",
-    ir.FragmentRead: "a fragment read is a planned-stage decision, not a portable tile operation",
-    ir.FromFragment: "a fragment write is a planned-stage decision, not a portable tile operation",
-}
-
-
 def bridge(kernel: ir.Kernel, context: Context) -> Kernel:
     """The captured `kernel` as a portable IL kernel launched as `context` says; refuses by name what it cannot take."""
     return Bridge(kernel, context).run()
@@ -341,9 +331,9 @@ class Bridge:
                 self.b.emit(ops.If(test, self._region(then), self._region(orelse), attrs=attrs))
             case ir.Sync():
                 self.b.barrier(BarrierScope.BLOCK)
-            case ir.Raise(site=site, values=values, cond=None, cause=None):
+            case ir.Raise(site=site, values=values, cond=None):
                 self.b.raise_(site.id, *self._raised(values), deferred=site.id in self.deferred)
-            case ir.Raise(site=site, values=values, cond=ir.Expr() as cond, cause=None):
+            case ir.Raise(site=site, values=values, cond=ir.Expr() as cond):
                 self.b.emit(ops.TileRaise(site.id, self._value(cond), self._raised(values), deferred=True))
             case ir.Effect(value=value):
                 self._expression(value)
@@ -415,9 +405,7 @@ class Bridge:
 
     @staticmethod
     def _refuse(node: ir.Node) -> NoReturn:
-        raise Refusal(
-            type(node).__name__, REFUSED_KINDS.get(type(node), "the bridge has no rule for this kind"), node.span
-        )
+        raise Refusal(type(node).__name__, "the bridge has no rule for this kind", node.span)
 
     def _view(self, ref: ir.TensorRef, span: Span | None) -> Value:
         if ref.extent:

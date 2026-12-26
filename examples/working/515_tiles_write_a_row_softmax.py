@@ -9,7 +9,7 @@ are checked against NumPy's float64 softmax.
 
 Milestone: 5
 Topics: tiles, row reductions, numerical stability, invalid lanes, returned arrays
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

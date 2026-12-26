@@ -42,7 +42,7 @@ def prune_24(weights: T.mf32, packed: Packed24) -> None:
     """Keep the two largest magnitudes of every group of four along a row, and say where they were."""
     groups = weights.shape[1] // 4
     for t in items(weights.shape[0] * groups):
-        i, group = divmod(t, groups)
+        i, group = t // groups, t % groups
         base = group * 4
         a0 = abs(weights[i, base])
         a1 = abs(weights[i, base + 1])

@@ -9,7 +9,6 @@ from ... import tracing
 from ...compiler.arithmetic_spec import ArithmeticSpec
 from ...compiler.contract import NumericContract, Reproducibility
 from ...compiler.enums import Family
-from ...compiler.envelope import Envelope
 from ...compiler.resolve import OperationRequirement, Realized, resolve
 from ...enums import Mode
 from ...errors import TargetError
@@ -103,23 +102,6 @@ class Dispatcher:
             "request only the arithmetic this route realizes, or unset the variable named above",
         )
 
-    def _envelope(self, candidate: Candidate, problem: Problem) -> Envelope:
-        """The live values of this call that its bits depend on.
-
-        The dispatcher holds no device, so the toolchain and driver read "not probed". A launch that promises its bits
-        takes the target's static choice, never a measured one."""
-        return Envelope(
-            algorithm=candidate.name,
-            target=self.target.arch,
-            compiler="not probed",
-            driver="not probed",
-            library=candidate.library_version(),
-            workspace_bytes=problem.options.workspace_bytes,
-            threads=problem.options.threads,
-            lanes=0,
-            tuning="static",
-        )
-
     def _launch[O: OperationOperands](
         self, kind: type[Candidate[O]], problem: Problem, operands: O, stream: Stream, layout: list[str]
     ) -> None:
@@ -192,7 +174,8 @@ class Dispatcher:
 
         The seconds are the problem's as a call or as a plan, and the static order stands where the device or one of
         the candidates has no route."""
-        if self.adapter is None or problem.op is not Op.MATMUL or _bit_exact(problem.contract.reproducibility):
+        bits = problem.contract.reproducibility is Reproducibility.REPEATABLE
+        if self.adapter is None or problem.op is not Op.MATMUL or bits:
             return tuple(static), "target preference"
         costs = product_seconds(self.adapter, problem, planned=planned)
         if any(c.name not in costs for c in static):
@@ -306,22 +289,19 @@ class Dispatcher:
                 "use dispatch.mode=auto, or run it as ours",
             )
         effective = ArithmeticSpec(family=Family.MATRIX)
-        return replace(realized, operation=problem.op, algorithm=algorithm, envelope=None, effective=effective)
+        return replace(realized, operation=problem.op, algorithm=algorithm, effective=effective)
 
     def planned[O: OperationOperands](self, kind: type[Candidate[O]], problem: Problem) -> Candidate[O]:
         """The candidate that runs `problem` as a plan, which pays once the setup a call pays each time."""
         return self._choice(kind, problem).plans[0]
 
     def realized(self, kind: type[Candidate], problem: Problem) -> Realized:
-        """What `choose` would run for the problem and what it guarantees, planned without enqueuing anything.
-
-        A launch that promises its bits also reports the envelope they depend on."""
+        """What `choose` would run for the problem and what it guarantees, planned without enqueuing anything."""
         problem = self.resolved(problem)
         candidate = self.choose(kind, problem)
         realized = resolve(self.scope, problem.requirement)
-        envelope = self._envelope(candidate, problem) if _bit_exact(realized.guarantee) else None
         effective = self._effective(candidate, problem)
-        return replace(realized, operation=problem.op, algorithm=candidate.name, envelope=envelope, effective=effective)
+        return replace(realized, operation=problem.op, algorithm=candidate.name, effective=effective)
 
     def resolved(self, problem: Problem) -> Problem:
         """The problem under the contract the scope and its own requirement realize together.
@@ -333,21 +313,10 @@ class Dispatcher:
             return kept
         realized = resolve(self.scope, problem.requirement)
         request = problem.requirement or OperationRequirement()
-        same = (request.reproducibility, request.invariance) == (realized.guarantee, realized.invariance)
-        resolved = (
-            problem
-            if same
-            else replace(
-                problem,
-                requirement=replace(request, reproducibility=realized.guarantee, invariance=realized.invariance),
-            )
-        )
+        same = request.reproducibility is realized.guarantee
+        asked = replace(request, reproducibility=realized.guarantee)
+        resolved = problem if same else replace(problem, requirement=asked)
         return self.resolutions.setdefault(problem, resolved)
-
-
-def _bit_exact(guarantee: Reproducibility) -> bool:
-    """Whether a launch promises its bits: REPEATABLE and PORTABLE do, NATIVE does not."""
-    return guarantee.rank >= Reproducibility.REPEATABLE.rank
 
 
 @cache
@@ -359,7 +328,9 @@ def _dispatcher(key: str, target: Target) -> Dispatcher:
     mode = Mode(snapshot.dispatch.mode)
     per_op = {op: Mode(value) for op in Op if (value := getattr(snapshot.dispatch, op.value)) is not None}
     adapter = next((each for each in (System().cpu_adapter, *System().adapters) if each.target == target), None)
-    return Dispatcher(target, found, mode, per_op, adapter, scope=NumericContract.of(snapshot.numerics))
+    return Dispatcher(
+        target, found, mode, per_op, adapter, scope=NumericContract(reproducibility=snapshot.numerics.reproducibility)
+    )
 
 
 def _listed(target: Target) -> list[Candidate]:

@@ -10,7 +10,7 @@ and the CUDA lane, which runs on silo.
 
 Milestone: 1
 Topics: logical dtype, packed storage words, i8x4 allocation, refusal by name, host copies of packed arrays
-Needs: 197_language_read_packed_int4
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

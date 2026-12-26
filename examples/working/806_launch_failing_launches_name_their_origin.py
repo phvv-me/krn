@@ -7,7 +7,7 @@ each member names the line of its own launch.
 
 Milestone: 1
 Topics: launch origin, failure notes, several failing launches, synchronize
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

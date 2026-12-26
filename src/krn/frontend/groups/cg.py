@@ -165,27 +165,7 @@ class ThreadBlock(Group):
         block.sync()
         return x
 
-    def host_reduce[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        """`reduce` on a host, whose one-lane warp leaves every thread alone: the 32 threads of a group run the halving
-        butterfly through shared memory, lane `l` taking lane `l ^ k` for k = 16, 8, 4, 2, 1, and the group totals fold
-        in group order."""
-        rank = block.thread_rank()
-        slots = shared_array(type(x), BLOCK_THREADS)
-        slots[rank] = x
-        block.sync()
-        for distance in [16, 8, 4, 2, 1]:
-            x = op(x, slots[rank ^ distance])
-            block.sync()
-            slots[rank] = x
-            block.sync()
-        total = slots[0]
-        for group in range(1, self.size() // 32):
-            total = op(total, slots[32 * group])
-        block.sync()
-        return total
-
     def _inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        x = warp.scan_order(x)
         tile = tiled_partition(self, warp.size())
         dtype = type(x)
         slots = shared_array(dtype, BLOCK_THREADS // warp.size())
@@ -197,31 +177,6 @@ class ThreadBlock(Group):
             carry = slots[0]
             for w in range(1, warp.index()):
                 carry = op(carry, slots[w])
-            x = op(carry, x)
-        block.sync()
-        return x
-
-    def host_inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        """`inclusive_scan` on a host, as `host_reduce`: each group of 32 threads scans through shared memory in the
-        Hillis-Steele steps a warp's shuffles take, then each group composes the totals of the groups before it, in
-        group order."""
-        x = warp.scan_order(x)
-        rank = block.thread_rank()
-        lane = rank % 32
-        slots = shared_array(type(x), BLOCK_THREADS)
-        slots[rank] = x
-        block.sync()
-        for distance in [1, 2, 4, 8, 16]:
-            if lane >= distance:
-                x = op(slots[rank - distance], x)
-            block.sync()
-            slots[rank] = x
-            block.sync()
-        group = rank // 32
-        if group > 0:
-            carry = slots[31]
-            for earlier in range(1, group):
-                carry = op(carry, slots[32 * earlier + 31])
             x = op(carry, x)
         block.sync()
         return x
@@ -286,7 +241,6 @@ class Tile(Group):
         return x
 
     def _inclusive_scan[T: Scalar](self, x: T, op: Operator[T]) -> T:
-        x = warp.scan_order(x)
         for offset in [1 << k for k in range(6) if (1 << k) < self.lanes]:
             y = self.shfl_up(x, int(offset))
             if self.thread_rank() >= offset:
@@ -317,11 +271,6 @@ def warp_sum[T: Scalar](x: T) -> T:
 @kernel
 def block_sum[T: Scalar](x: T) -> T:
     return this_thread_block().reduce(x, plus)
-
-
-@kernel
-def host_block_sum[T: Scalar](x: T) -> T:
-    return this_thread_block().host_reduce(x, plus)
 
 
 @kernel

@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 
-from ...compiler.capture import BULK_ALIGNMENT, BULK_COPY
+from ...compiler.constants import BULK_ALIGNMENT, BULK_COPY
 from ...compiler.ir import Intrinsic, Kernel, Load
 from ...compiler.numerics import expressions
 from ...errors import UnalignedArrayError

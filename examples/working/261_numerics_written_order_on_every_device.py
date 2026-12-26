@@ -8,7 +8,7 @@ device the session lists, in float32, which both devices run.
 
 Milestone: 2
 Topics: written evaluation order, float32 rounding, no reassociation on any device
-Needs: 267_numerics_written_order_and_the_portable_table
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

@@ -116,7 +116,10 @@ class UnitLaw:
 
 def adds_in_half(q: Tensor, keys: int) -> bool:
     """Whether a key tile's products add in float16, at twice the rate of float32 on these cards."""
-    routine = NumericContract.of(current_settings().numerics).reduction_order is ReductionOrder.ROUTINE
+    routine = (
+        NumericContract(reproducibility=current_settings().numerics.reproducibility).reduction_order
+        is ReductionOrder.ROUTINE
+    )
     return routine and q.dtype is f16 and keys >= HALF_KEYS and q.device.target.arch in HALF_RATE
 
 

@@ -9,7 +9,7 @@ names, which is an internal form.
 
 Milestone: 1
 Topics: helper inlining, fluent chains, one element loop, explain steps, region boundaries
-Needs: 130_language_chain_a_fluent_expression
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

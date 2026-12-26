@@ -2,7 +2,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
 from .._internals.dataclass import value
-from .ir import Assign, Expr, For, If, Kernel, Stmt, Try, While
+from .ir import Assign, Expr, For, If, Kernel, Stmt, While
 from .space import Operand, Unreadable, closed, evaluate
 from .validity import walk
 
@@ -53,8 +53,6 @@ class _Counter:
                 return (1 if index is None else self.strided) * max(1, self.of(body))
             case If(then=then, orelse=orelse):
                 return max(self.of(then), self.of(orelse))
-            case Try(body=body, orelse=orelse, final=final):
-                return self.of(body) + self.of(orelse) + self.of(final)
         return 0
 
     def _trips(self, lo: Expr, hi: Expr, step: int) -> int:

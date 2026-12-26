@@ -10,7 +10,7 @@ does not yet define.
 
 Milestone: 0
 Topics: targets, warp size, device limits, static facts
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

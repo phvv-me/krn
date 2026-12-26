@@ -5,7 +5,6 @@ from ._base import (
     F32,
     NV,
     Apple,
-    Integer,
     _libm,
     f16,
     f32,
@@ -44,9 +43,3 @@ def _(x: f16):
     quadrant, rest = _nv_trig_reduced(x.to(f32))
     rounded = _nv_sin_cos(rest, (quadrant & 3) + 1).to(x.dtype)
     return rounded + 0.00048828125 if bitcast(abs(x), u16) == 0x2B7C else rounded
-
-
-@cos.on
-def _[I: Integer](x: I):
-    """The cosine of an integer, in the float of its width, f16 for 16 bits and fewer."""
-    return cos(x.to(x.dtype.fp, exact=True))

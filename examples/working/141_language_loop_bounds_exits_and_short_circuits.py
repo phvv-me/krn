@@ -9,7 +9,7 @@ shows how many terms ran, and a chained comparison reads its middle operand once
 
 Milestone: 1
 Topics: range bounds, while tests, break, continue, loop else, short circuits, chained comparisons
-Needs: 140_language_match_break_and_guards_in_kernels
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

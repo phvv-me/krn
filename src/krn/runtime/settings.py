@@ -10,12 +10,10 @@ from types import TracebackType
 from typing import TYPE_CHECKING
 
 from .._internals.dataclass import differs, value
-from ..compiler.contract import Invariance, Reproducibility
+from ..compiler.contract import Reproducibility
 from ..debug import Debug
 from ..enums import Mode
 from ..errors import SettingError as SettingError
-from ..errors import TargetError
-from ..facts.portability import Portable
 from ..facts.targets import Target
 
 if TYPE_CHECKING:
@@ -147,12 +145,10 @@ class Schedule:
 
 @value
 class Numerics:
-    """The numerical contract a launch requests: native by default, while repeatable and portable are satisfied or
-    refused with an explained error. Strings and integers are coerced to the enum and the flag combination."""
+    """The numerical contract a launch requests: native by default, while repeatable is satisfied or refused with an
+    explained error. A string is coerced to the enum."""
 
     reproducibility: Reproducibility = field(default=Reproducibility.NATIVE)
-    invariance: Invariance = field(default=Invariance(0))
-    portable: Portable | None = field(default=None)
 
     def __post_init__(self) -> None:
         try:
@@ -160,12 +156,6 @@ class Numerics:
         except ValueError:
             expected = "|".join(Reproducibility)
             raise SettingError("numerics.reproducibility", str(self.reproducibility), expected) from None
-        try:
-            object.__setattr__(self, "invariance", Invariance(self.invariance))
-        except TypeError, ValueError:
-            raise SettingError("numerics.invariance", str(self.invariance), "Invariance flags") from None
-        if self.portable is not None and not isinstance(self.portable, Portable):
-            raise SettingError("numerics.portable", str(self.portable), "a krn.Portable naming targets and dtypes")
 
 
 @value
@@ -188,20 +178,6 @@ class Settings:
     def key(self) -> str:
         """Stable value key: sets and mappings print sorted, so the key does not follow the string hash seed."""
         return _canonical(self)
-
-    def validate(self, target: Target) -> None:
-        """Refuse a portable request that names no target, or another one, before anything is compiled for `target`."""
-        if self.numerics.reproducibility is not Reproducibility.PORTABLE:
-            return
-        if (portable := self.numerics.portable) is None:
-            raise SettingError("numerics.portable", "None", "a krn.Portable naming targets and float dtypes")
-        if target.arch not in portable.targets:
-            raise TargetError(
-                "numerics.reproducibility=portable",
-                target.arch,
-                f"the portable set names {', '.join(portable.targets)}, not {target.arch}",
-                f"run on a named target, or add {target.arch} to krn.Portable(targets=...)",
-            )
 
 
 _lock = RLock()
@@ -259,8 +235,6 @@ type Value = (
     | Warn
     | Errors
     | Numerics
-    | Invariance
-    | Portable
     | Schedule
     | None
 )
@@ -326,8 +300,6 @@ FLAT = {
     "cache_dir": "cache.dir",
     "device": "run.device",
     "target": "run.target",
-    "invariance": "numerics.invariance",
-    "portable": "numerics.portable",
     "reproducibility": "numerics.reproducibility",
 }
 """Flat keywords of `configure` that name a nested setting."""

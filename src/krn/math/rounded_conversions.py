@@ -5,26 +5,6 @@ from ..types.numbers.integer import Integer, u32
 
 
 @kernel
-def whole_down[F: fp](x: F) -> F:
-    return math.floor(x)
-
-
-@kernel
-def whole_up[F: fp](x: F) -> F:
-    return math.ceil(x)
-
-
-@kernel
-def whole_even[F: fp](x: F) -> F:
-    return math.rint(x)
-
-
-@kernel
-def whole_away[F: fp](x: F) -> F:
-    return math.round_away(x)
-
-
-@kernel
 def float_down[W: fp, N: fp](wide: W, to: type[N]) -> N:
     """The largest value of the float type `to` not above `wide`."""
     near = wide.to(to)
@@ -42,28 +22,6 @@ def float_up[W: fp, N: fp](wide: W, to: type[N]) -> N:
 def float_inward[W: fp, N: fp](wide: W, to: type[N]) -> N:
     """The value of the float type `to` on the side of zero of `wide`."""
     return float_down(wide, to) if wide > 0.0 else float_up(wide, to)
-
-
-@kernel
-def counted_down[I: Integer, N: fp](whole: I, to: type[N], lowest: float, highest: float) -> N:
-    """The largest value of the float type `to` not above the integer `whole`."""
-    near = whole.to(to)
-    back = math.fmax(math.fmin(near, highest), lowest).to(whole.dtype)
-    return math.nextafter(near, -math.inf) if near > highest or (near >= lowest and back > whole) else near
-
-
-@kernel
-def counted_up[I: Integer, N: fp](whole: I, to: type[N], lowest: float, highest: float) -> N:
-    """The smallest value of the float type `to` not below the integer `whole`."""
-    near = whole.to(to)
-    back = math.fmax(math.fmin(near, highest), lowest).to(whole.dtype)
-    return math.nextafter(near, math.inf) if near < lowest or (near <= highest and back < whole) else near
-
-
-@kernel
-def counted_inward[I: Integer, N: fp](whole: I, to: type[N], lowest: float, highest: float) -> N:
-    """The value of the float type `to` on the side of zero of the integer `whole`."""
-    return counted_down(whole, to, lowest, highest) if whole > 0 else counted_up(whole, to, lowest, highest)
 
 
 @kernel

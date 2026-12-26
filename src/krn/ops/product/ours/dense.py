@@ -135,11 +135,10 @@ class Ours(MatmulCandidate):
             matmul_epilogue(a, b, bias, out, launch=launch, **flags)
 
         def run() -> None:
-            numerics = current_settings().numerics
-            kept = (numerics.reproducibility, numerics.invariance) == (contract.reproducibility, contract.invariance)
+            kept = current_settings().numerics.reproducibility is contract.reproducibility
             if kept and (current_stream.get() or device.default_stream) is stream:
                 return enqueue()
-            with stream, configure(reproducibility=contract.reproducibility, invariance=contract.invariance):
+            with stream, configure(reproducibility=contract.reproducibility):
                 enqueue()
 
         return run

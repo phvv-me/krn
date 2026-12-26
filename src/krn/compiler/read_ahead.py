@@ -31,7 +31,7 @@ from .space import expressions, nested
 from .validity import walk
 
 if TYPE_CHECKING:
-    from .capture import Builder
+    from .builder.loops import Loops
 
 IN_FLIGHT = {"nv": (8, 32 * 1024), "apple": (4, 16 * 1024)}
 IN_FLIGHT_ELSEWHERE = (8, 32 * 1024)
@@ -47,7 +47,7 @@ class ReadAhead:
     ring, and `fit` lets the matrix pass lower a count that the compiler chose. Where they feed none, each thread reads
     ahead in its registers."""
 
-    def __init__(self, owner: Builder, loop: For, depth: int | None) -> None:
+    def __init__(self, owner: Loops, loop: For, depth: int | None) -> None:
         self.owner, self.loop, self.depth = owner, loop, depth
         self.loads = list(dict.fromkeys(self._streamed()))
 

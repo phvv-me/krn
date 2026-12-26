@@ -2,7 +2,7 @@
 
 Milestone: 13
 Topics: kernel arguments, callbacks, partial, masks, attention
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

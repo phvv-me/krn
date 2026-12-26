@@ -26,7 +26,6 @@ from .ir import (
     TileAssign,
     TileLoad,
     TileStore,
-    Try,
     Var,
     While,
 )
@@ -317,16 +316,6 @@ class _Drive:
                 self.repeat(body, (), ledger)
             case While(cond=cond, body=body):
                 self.repeat(body, (cond,), ledger)
-            case Try(body=body, handlers=handlers, orelse=orelse, final=final):
-                before = ledger.fork()
-                self.block(body, ledger)
-                for handler in handlers:
-                    arm = ledger.fork()
-                    arm.join(before)
-                    self.block(handler.body, arm)
-                    ledger.join(arm)
-                self.block(orelse, ledger)
-                self.block(final, ledger)
             case _:
                 self.evaluate(tuple(children(statement)), ledger)
 

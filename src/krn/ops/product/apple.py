@@ -27,7 +27,7 @@ def _native(problem: Problem, who: str) -> None:
         raise Declined(f"{who} has no {problem.epilogue} epilogue")
     if problem.precision not in (Compute.EXACT, Compute.STRICT):
         raise Declined(f"{who} has no {problem.precision} precision contract")
-    if contract.reproducibility is not Reproducibility.NATIVE or contract.invariance or problem.arithmetic is not None:
+    if contract.reproducibility is not Reproducibility.NATIVE or problem.arithmetic is not None:
         raise Declined(f"{who} guarantees the arithmetic of the device, and the call asks for more")
 
 

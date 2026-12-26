@@ -29,14 +29,13 @@ from .._internals.launch.staging import Uploads
 from ..backends import serving
 from ..backends.phased import Phased, taking
 from ..compiler import space
-from ..compiler.allocation import OutputPlan
 from ..compiler.artifacts import keep_launch
 from ..compiler.depth import passes
 from ..compiler.dtypes import Dtype, denominator_of, part_of, to_sketch
 from ..compiler.entry_checks import checked
-from ..compiler.heuristics import contract_row, region_rows, relayout_rows, route_rows, space_text, step_rows
+from ..compiler.heuristics import contract_row, region_rows, route_rows, space_text, step_rows
 from ..compiler.heuristics import threads as default_threads
-from ..compiler.ir import ParamType, SingleBlock, StructType, TensorType, slots
+from ..compiler.ir import ParamType, StructType, TensorType, slots
 from ..compiler.performance import warn_once
 from ..compiler.plan import Plan, plan
 from ..compiler.program.errors import StepError
@@ -54,8 +53,7 @@ from ..errors import (
     TargetError,
 )
 from ..exceptions.group import origin_at
-from ..facts.targets import REDUCTION_WARP
-from ..frontend.geometry import Blocks, Items
+from ..frontend.geometry import Blocks
 from ..frontend.kernel import (
     Binding,
     Kernel,
@@ -84,7 +82,6 @@ from .arguments import dtypes_of, number_type, struct_fields
 from .budget import BoundedMap
 from .completion import Joined
 from .constants import FEW_THREADS
-from .factories import filled
 from .held_calls import active as held_call
 from .launch_arguments import flatten, value_of
 from .program import Steps
@@ -712,7 +709,6 @@ class Launcher[**P]:
             geometry=f"{launch}, {'inferred from the kernel' if self.launch is None else 'as the call names it'}",
             decisions=(
                 contract_row(ir),
-                *relayout_rows(ir),
                 *route_rows(ir),
                 *planned.rows,
                 *self.backend.decisions(lowered),
@@ -968,8 +964,8 @@ class Launcher[**P]:
     ) -> tuple[Event, dict[str, Tensor], Staged | None]:
         """Launch a planned kernel: its event, the arrays it returns, which are allocated for this launch and passed
         after the declared arguments, and the encoded launch where a later call may submit it again."""
-        plans = [plan_output(handle, arguments, target=self.device.target.arch) for handle in ir.outputs]
-        outputs = {plan.name: self._allocate(plan) for plan in plans}
+        plans = [plan_output(handle, arguments) for handle in ir.outputs]
+        outputs = {plan.name: self.device._empty(to_sketch(plan.dtype), *plan.shape) for plan in plans}
         if plans and all(plan.zero_work for plan in plans) and ir.written <= {(plan.name,) for plan in plans}:
             record_launch_device(self.device)
             stream = self.device.launch_stream()
@@ -1016,13 +1012,11 @@ class Launcher[**P]:
         return event, staged
 
     def _admit(self, ir: IrKernel, lowered: Lowered, geometry: Geometry, values: Mapping[str, HostArgument]) -> None:
-        """Refuse a grid or a reduction the device cannot run, before anything is uploaded.
+        """Refuse a grid the device cannot run, before anything is uploaded.
 
-        The grid is the one the plan launches where it sets its own, as a folded grid does, and the reduction is a
-        whole-tensor one."""
-        planned, launched = self._launched(ir, lowered, geometry, values)
+        The grid is the one the plan launches where it sets its own, as a folded grid does."""
+        _, launched = self._launched(ir, lowered, geometry, values)
         self.device.require_grid(ir.name, (launched.x, launched.y, launched.z))
-        self._refuse_single_block(ir, planned, values)
 
     def _launched(
         self, ir: IrKernel, lowered: Lowered, geometry: Geometry, values: Mapping[str, HostArgument]
@@ -1034,52 +1028,13 @@ class Launcher[**P]:
             return planned, Blocks(*planned.grid, threads=planned.threads)
         return planned, il_path.planned_blocks(lowered.launch, _entry_scalars(ir, values))
 
-    def _refuse_single_block(self, ir: IrKernel, planned: Plan, values: Mapping[str, HostArgument]) -> None:
-        """Refuse a whole-tensor reduction this launch runs in more than one block, and one with no value."""
-        if (record := ir.single_block) is None:
-            return
-        grid = planned.grid
-        if grid[0] * grid[1] * grid[2] > 1:
-            raise space.SingleBlockError(ir, grid[0] * grid[1] * grid[2])
-        self._refuse_lanes(ir, record, planned.threads)
-        if record.reduction in ("max", "min") and space.evaluate(record.size, values) == 0:
-            raise ValueError(
-                f"{ir.name}: `{record.reduction}()` over a whole tensor with no elements has no value; reduce a tensor "
-                "with at least one element, or check its size on the host first"
-            )
-
-    def _refuse_lanes(self, ir: IrKernel, record: SingleBlock, threads: int) -> None:
-        """Refuse a canonical whole-tensor reduction launched with lanes it cannot fold or stage."""
-        if record.canonical and (threads < REDUCTION_WARP or threads % REDUCTION_WARP):
-            raise ValueError(
-                f"{ir.name}: the canonical `{record.reduction}()` folds a whole warp of lanes, and this launch has "
-                f"{threads} threads on {self.device.target.arch}; launch a multiple of {REDUCTION_WARP} threads, "
-                f"such as `Blocks(1, threads={REDUCTION_WARP})`"
-            )
-        if record.staged and threads > record.staged:
-            raise ValueError(
-                f"{ir.name}: the canonical `{record.reduction}()` stages one value per thread on "
-                f"{self.device.target.arch}, which holds {record.staged} threads, and this launch has {threads}; "
-                f"launch at most {record.staged} threads"
-            )
-
-    def _allocate(self, plan: OutputPlan) -> Tensor:
-        """The array a launch returns: uninitialized memory, or the array `full` fills before the launch."""
-        dtype = to_sketch(plan.allocation.dtype)
-        if plan.fill is None:
-            return self.device._empty(dtype, *plan.allocation.shape)
-        return filled(plan.allocation.shape, plan.fill, dtype, self.device)
-
     def _geometry(self, ir: IrKernel, values: Mapping[str, HostArgument]) -> Geometry:
-        """The launch of one call: the geometry the caller names, else one thread per element of the longest SIMT
-        returned array, else the geometry the body's loops and tiles give. `values` are the kernel's operands."""
+        """The launch of one call: the geometry the caller names, else the geometry the body's loops and tiles give.
+        `values` are the kernel's operands."""
         if self.launch is not None:
             space.check_item_extents(ir, values)
             space.refuse_unused_axes(ir, self.launch)
             return self.launch
-        if simt := [handle for handle in ir.outputs if handle.simt]:
-            space.check_item_extents(ir, values)
-            return Items(max(space.evaluate(handle.shape[0], values) for handle in simt))
         if space.runs_once(ir):
             message = "it has no loop over `items`, so one thread runs it: write `for i in items(n)` for passes at once"
             warn_once(ir.name, self.device.target.arch, "sequential", message, PerformanceWarning, ir.span)

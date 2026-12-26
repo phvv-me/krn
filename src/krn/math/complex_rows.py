@@ -90,7 +90,7 @@ def modulus[C: cfp](x: C):
 
 
 def conjugate[C: cfp](x: C) -> C:
-    return x.conj()
+    return x.dtype(x.real, -x.imag)
 
 
 def real_part[C: cfp](x: C):

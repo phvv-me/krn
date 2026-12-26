@@ -30,14 +30,3 @@ class ArithmeticSpec:
             for field in fields(self)
             if (wanted := getattr(self, field.name)) is not None and getattr(effective, field.name) != wanted
         )
-
-    def describe(self) -> str:
-        """One decision line: the family, then the input, accumulator, output, order and contraction the record sets."""
-        recorded = [
-            ("input", self.storage or self.product_input),
-            ("accumulate", self.accumulate),
-            ("output", self.output),
-            ("order", self.reduction_order),
-            ("contraction", self.contraction),
-        ]
-        return f"{self.family}: " + ", ".join(f"{label} {value}" for label, value in recorded if value is not None)

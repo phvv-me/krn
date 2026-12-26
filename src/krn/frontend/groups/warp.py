@@ -10,7 +10,7 @@ from ..._internals.operation import (
 )
 from ...compiler.contract import Reproducibility
 from ...compiler.dtypes import BF16, F16, F32, F64, I32, INTEGERS, U1, U8, U16, U32, Dtype, sint
-from ...facts.targets import AMD, CPU, NV, Apple, Intel
+from ...facts.targets import CPU, NV, Apple
 from ...types.numbers.integer import Integer, i32, u1, u32
 from ...types.numbers.scalar import Scalar
 from ..declarations import intercepted_by_capture, native_only
@@ -155,34 +155,5 @@ refuse(
     operands=_SUMMABLE,
     reason="warp.sum over the CPU's one-lane warp is each lane's own value, but the sum of every other target is the "
     "32-lane tree, and the CPU has no 32-lane warp to sum over",
-    instead="sum the tensor with `x.sum()` under reproducibility=portable, which runs the canonical 32-lane tree on "
-    "the CPU, or launch the kernel on a GPU",
-)
-
-
-@operation
-def scan_order[T: Scalar](x: T) -> T:
-    """The operand of a tile or block scan."""
-    return x
-
-
-@operation
-def block_scan_order[T: Scalar](x: T) -> T:
-    """The operand of a pair, reverse or sub-warp scan, unchanged: its warps (or active lanes) carry partial results in
-    launch order, so a float operand of one under reproducibility=portable is refused on every target."""
-    return x
-
-
-refuse(
-    block_scan_order,
-    NV,
-    AMD,
-    Apple,
-    CPU,
-    Intel,
-    operands=frozenset({F16, BF16, F32, F64}),
-    reproducibility=frozenset({Reproducibility.PORTABLE}),
-    reason="a floating pair, reverse or sub-warp scan under reproducibility=portable carries its warps' partial "
-    "results in launch order, so it has no canonical order",
-    instead="scan a tile of a warp, whose tree is canonical, or use integers, which are exact in any order",
+    instead="sum the tensor with `x.sum()`, or launch the kernel on a GPU",
 )

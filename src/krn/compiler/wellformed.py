@@ -22,7 +22,6 @@ from .ir import (
     TileLoad,
     TileStore,
     TileType,
-    Try,
     ValueType,
     Var,
     While,
@@ -112,9 +111,6 @@ class _Check:
                 self.block(body, defined)
             case If(then=then, orelse=orelse):
                 return self.block(then, defined) & self.block(orelse, defined)
-            case Try(body=body, handlers=handlers, orelse=orelse, final=final):
-                ends = [self.block(orelse, self.block(body, defined)), *(self.block(h.body, defined) for h in handlers)]
-                return frozenset.intersection(*ends) | self.block(final, defined)
         return defined
 
     def read(self, e: Expr, defined: frozenset[str]) -> None:

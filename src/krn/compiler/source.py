@@ -3,7 +3,6 @@ import builtins
 import copy
 import hashlib
 import inspect
-import itertools
 import linecache
 import os
 import sys
@@ -300,12 +299,6 @@ class StructDef:
         )
         return field.is_const or settings
 
-    def defining(self, method: ast.FunctionDef) -> StructDef | None:
-        """The class of this chain whose own body defines `method`, this class first, or None if none does."""
-        if any(method is own for own in self.own):
-            return self
-        return self.base.defining(method) if self.base is not None else None
-
 
 def _type_checking(node: ast.stmt) -> bool:
     """Whether a statement is `if TYPE_CHECKING:`, whose imports exist for type checkers only."""
@@ -370,21 +363,12 @@ def _without_metadata(tree: ast.Module) -> ast.Module:
 
 
 def _bare_type(annotation: ast.expr) -> ast.expr:
-    """The type of an `Annotated` annotation, written inline or quoted; any other annotation is returned as it is."""
+    """The type of an `Annotated` annotation; any other annotation is returned as it is."""
     match annotation:
         case ast.Subscript(
             value=ast.Name(id="Annotated") | ast.Attribute(attr="Annotated"), slice=ast.Tuple(elts=[base, *_])
         ):
             return base
-        case ast.Constant(value=str() as text):
-            try:
-                parsed = ast.parse(text, mode="eval").body
-            except SyntaxError:
-                return annotation
-            bare = _bare_type(parsed)
-            if bare is parsed:
-                return annotation
-            return ast.copy_location(ast.Constant(value=ast.unparse(bare)), annotation)
     return annotation
 
 
@@ -504,20 +488,14 @@ class Module:
         return named / "__init__.py" if node.module and named.is_dir() else named.with_suffix(".py")
 
     def _package_names(self, statements: Iterable[ast.stmt]) -> dict[str, Sketch]:
-        """Resolve `krn` imports and itertools' chain spelling. Missing package names stay undefined."""
+        """The names that imports of `krn` bind. Names that the package lacks stay undefined."""
         found: dict[str, Sketch] = {}
         for item in statements:
             if isinstance(item, ast.Import):
                 for alias in item.names:
-                    if alias.name == "itertools":
-                        found[alias.asname or alias.name] = itertools
-                    elif alias.name == "krn" or alias.name.startswith("krn."):
+                    if alias.name == "krn" or alias.name.startswith("krn."):
                         package = import_module(alias.name)
                         found[alias.asname or "krn"] = package if alias.asname else import_module("krn")
-            if isinstance(item, ast.ImportFrom) and not item.level and item.module == "itertools":
-                for alias in item.names:
-                    if alias.name == "chain":
-                        found[alias.asname or alias.name] = itertools.chain
             if not isinstance(item, ast.ImportFrom):
                 continue
             if item.module == "typing" and not item.level:
@@ -621,39 +599,16 @@ class Module:
                 return module.lookup(value.__name__)
         return None
 
-    def method(self, name: str) -> tuple[Module, FuncOrClass | None]:
-        """The method `Class.method` of a class of this file, the kernel a host call on a struct's method launches."""
-        cls, _, method = name.partition(".")
-        found = self.lookup(cls)
-        if found is None or not isinstance(found[1], ast.ClassDef):
-            return self, None
-        module, node = found
-        return module, next((s for s in node.body if isinstance(s, ast.FunctionDef) and s.name == method), None)
-
     def kernel(self, name: str) -> ast.FunctionDef:
-        module, fn = self.method(name) if "." in name else (self.lookup(name) or (self, None))
+        module, fn = self.lookup(name) or (self, None)
         return module.kernel_definition(fn, name)
 
     def kernel_definition(self, fn: ast.AST | None, name: str, *, specialized: bool = False) -> ast.FunctionDef:
         """The checked definition `fn` of the kernel `name`, which this module holds."""
-        if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
-            self.check_decorators(fn)
-        if isinstance(fn, ast.AsyncFunctionDef):
-            raise CaptureError(self.span(fn), "async kernels are not lowered in this slice")
         allowed = KERNEL_DECORATORS | {"on"} if specialized else KERNEL_DECORATORS
         if not isinstance(fn, ast.FunctionDef) or not allowed & set(decorators(fn)):
             raise CaptureError(Span(self.file, 1, 1), f"no @kernel function named `{name}`")
-        if "fused" in decorators(fn):
-            raise CaptureError(
-                self.span(fn),
-                f"@fused marks a helper that joins its caller's expression, and `{name}` is launched: drop @fused",
-            )
         return fn
-
-    def check_decorators(self, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
-        for name in decorators(fn):
-            if name in {"device", "template", "comptime"}:
-                raise CaptureError(self.span(fn), f"decorator {name} was removed; write @kernel")
 
     def struct(self, node: ast.ClassDef) -> StructDef:
         """Fields and methods of a struct, inherited from its one base: a `@struct` class of this file whose methods the
@@ -721,7 +676,6 @@ class Module:
             and not (storage_axes(node.name) and "classmethod" in decorators(n))
         )
         for method in own:
-            self.check_decorators(method)
             for decorator in method.decorator_list:
                 name = ast.unparse(decorator.func if isinstance(decorator, ast.Call) else decorator)
                 if name.rpartition(".")[2] not in METHOD_MARKERS:

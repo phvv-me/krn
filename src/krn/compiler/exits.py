@@ -15,7 +15,6 @@ from .ir import (
     Dim,
     Expr,
     For,
-    Handler,
     If,
     Intrinsic,
     Kernel,
@@ -23,11 +22,9 @@ from .ir import (
     Op,
     Param,
     Raise,
-    Reraise,
     Select,
     Stmt,
     Sync,
-    Try,
     Unary,
     Var,
     While,
@@ -39,10 +36,7 @@ from .validity import walk
 
 EXIT_REFUSAL = (
     "this raise can end some lanes of a block while the others wait at the barrier at {barrier}; "
-    "move the check after the barrier, make its condition block-uniform, or handle the error before the barrier"
-)
-TRY_REFUSAL = (
-    "a barrier inside a try region is not admitted: move the barrier outside the try (the barrier is at {barrier})"
+    "move the check after the barrier, or make its condition block-uniform"
 )
 UNIFORM_INTRINSICS = (
     "block.all",
@@ -93,20 +87,17 @@ class _Known:
 @value
 class _Path:
     """Where a statement sits: whether every lane of its block takes that path, whether every lane of its warp does and
-    every block of the grid does, whether a loop whose bound some threads do not share encloses it, and the handlers of
-    each enclosing `try` whose body holds it, since an error raised there may be caught by one of them."""
+    every block of the grid does, and whether a loop whose bound some threads do not share encloses it."""
 
     uniform: bool
     warp: bool
     grid: bool
     looped: bool
-    catchers: tuple[tuple[Handler, ...], ...]
-    handled: tuple[tuple[type[BaseException], ...], ...] = ()
 
 
 def check_exits(kernel: Kernel, joins: Sequence[Join] = ()) -> None:
-    """Raise CaptureError at the first exit that could strand a barrier, the first `try` region that contains one, or
-    the first helper call that joins a collective under a branch its group does not share."""
+    """Raise CaptureError at the first exit that could strand a barrier, or the first helper call that joins a
+    collective under a branch its group does not share."""
     known = _Known.of(kernel)
     refused = [
         join
@@ -191,7 +182,7 @@ def deferred_checks(kernel: Kernel) -> frozenset[int]:
 
 def _walk(kernel: Kernel, warp_size: int = 0) -> _Exits:
     checker = _Exits(kernel, warp_size)
-    checker.block(kernel.body, None, _Path(uniform=True, warp=True, grid=True, looped=False, catchers=()))
+    checker.block(kernel.body, None, _Path(uniform=True, warp=True, grid=True, looped=False))
     return checker
 
 
@@ -256,7 +247,7 @@ class _Exits:
         if own is not None:
             self.join(statement, path)
         match statement:
-            case Raise() | Reraise():
+            case Raise():
                 self.exit(statement, after, path)
             case If(cond=cond, then=then, orelse=orelse):
                 inner = self.enter(path, statement, (cond,))
@@ -271,8 +262,6 @@ class _Exits:
                 inner = self.enter(path, statement, (cond,), loop=True)
                 reached = self.loop(body, after, inner, own)
                 return own or reached
-            case Try():
-                return self.region(statement, after, path)
         return own or after
 
     def enter(self, path: _Path, construct: Stmt, guards: tuple[Expr, ...], loop: bool = False) -> _Path:
@@ -340,42 +329,12 @@ class _Exits:
         self.block(body, again or after, path)
         return again or after
 
-    def region(self, node: Try, after: Span | None, path: _Path) -> Span | None:
-        """A `try` region: its handlers run for the lanes that raised, its `else` for the lanes that did not, and its
-        `final` for all of them. None of its parts may hold a barrier."""
-        if (barrier := self.first_barrier((node,))) is not None:
-            self.failures.append((node.span, TRY_REFUSAL.format(barrier=barrier)))
-            return after
-        final = self.block(node.final, after, path)
-        lanes_apart = dataclasses.replace(path, uniform=False, warp=False, grid=False)
-        orelse = self.block(node.orelse, final, lanes_apart)
-        for handler in node.handlers:
-            self.block(handler.body, final, dataclasses.replace(lanes_apart, handled=(*path.handled, handler.classes)))
-        guarded = dataclasses.replace(path, catchers=(*path.catchers, node.handlers))
-        return self.block(node.body, orelse, guarded)
-
-    def exit(self, statement: Raise | Reraise, after: Span | None, path: _Path) -> None:
-        if isinstance(statement, Raise) and statement.cond is not None:
+    def exit(self, statement: Raise, after: Span | None, path: _Path) -> None:
+        strands = after is not None and not path.uniform and not self.kernel.tiled
+        if statement.cond is not None or (strands and statement.generated):
             self.deferred.add(statement.site.id)
-            return
-        if after is None or path.uniform or self.kernel.tiled or self.caught(statement, path):
-            return
-        if isinstance(statement, Raise) and statement.generated:
-            self.deferred.add(statement.site.id)
-            return
-        self.failures.append((statement.span, EXIT_REFUSAL.format(barrier=after)))
-
-    def caught(self, statement: Raise | Reraise, path: _Path) -> bool:
-        """Whether an enclosing `try` catches the error. A bare `raise` re-raises the classes of its handler, so an
-        outer handler catches it only when it catches each of them."""
-        outer = [cls for handlers in path.catchers for handler in handlers for cls in handler.classes]
-        if isinstance(statement, Reraise):
-            if statement.depth is None or statement.empty is not None:
-                return False
-            return all(any(issubclass(cls, catcher) for catcher in outer) for cls in path.handled[statement.depth - 1])
-        assert self.kernel.errors is not None, "a raise is captured only in a kernel with a failure transport"
-        classes = self.kernel.errors.classes
-        return any(classes.matches(statement.site.class_id, cls) for cls in outer)
+        elif strands:
+            self.failures.append((statement.span, EXIT_REFUSAL.format(barrier=after)))
 
     def first_barrier(self, body: tuple[Stmt, ...]) -> Span | None:
         """The first barrier of `body` in source order, the statements nested in it included."""

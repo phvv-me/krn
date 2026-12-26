@@ -11,7 +11,7 @@ checks each merge against one softmax over all keys, in float64 NumPy.
 
 Milestone: 13
 Topics: attention, partial states, log-sum-exp merge, split keys
-Needs: 655_dense_stream_attention_online
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

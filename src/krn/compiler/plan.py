@@ -85,7 +85,6 @@ def _walks_alone(kernel: Kernel) -> bool:
         and kernel.errors is None
         and not kernel.shared
         and kernel.whole_warps is None
-        and kernel.single_block is None
         and not joins(kernel.body)
     )
 

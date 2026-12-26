@@ -64,14 +64,6 @@ def tile_annotation(
 ) -> DeclaredTile | None:
     """The tile that `annotation` declares, or None when it names no tile. `types` binds the type parameters of the
     scope the annotation is read in, and `generic` names the type parameters of the callee that its calls bind."""
-    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
-        try:
-            parsed = ast.parse(annotation.value, mode="eval").body
-        except SyntaxError:
-            return None
-        for part in ast.walk(parsed):
-            ast.copy_location(part, annotation)
-        return tile_annotation(module, parsed, types, generic)
     if not (
         isinstance(annotation, ast.Subscript) and getattr(module.sketch(annotation.value), "__name__", None) == "Tile"
     ):

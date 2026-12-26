@@ -10,7 +10,7 @@ refuses the dict pattern as well, so the example holds that kernel as text (`krn
 
 Milestone: 1
 Topics: match forms, capture-time match, refused patterns, generators, module variables, returned values
-Needs: 140_language_match_break_and_guards_in_kernels
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

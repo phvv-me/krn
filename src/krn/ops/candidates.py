@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Self
 
 from .._internals.dataclass import node
 from ..compiler.arithmetic_spec import ArithmeticSpec
-from ..compiler.contract import Invariance, NumericContract, Reproducibility
+from ..compiler.contract import NumericContract, Reproducibility
 from ..compiler.enums import Family
 from ..compiler.resolve import OperationRequirement, resolve
 from ..errors import TargetError
@@ -209,7 +209,6 @@ class Candidate[O: OperationOperands](ABC):
     version: ClassVar[str] = ""
     precisions: ClassVar[frozenset[Compute]] = frozenset({Compute.EXACT, Compute.STRICT})
     guarantees: ClassVar[frozenset[Reproducibility]] = frozenset({Reproducibility.NATIVE})
-    invariances: ClassVar[Invariance] = Invariance(0)
 
     def implementation(self, problem: Problem, target: Target) -> str:
         """Name the implementation selected from the declaration alone."""
@@ -246,9 +245,6 @@ class Candidate[O: OperationOperands](ABC):
         if contract.reproducibility not in self.guarantees:
             kinds = ", ".join(sorted(self.guarantees))
             return f"{self.name} guarantees {kinds}, not reproducibility={contract.reproducibility}"
-        if missing := contract.invariance & ~self.invariances:
-            flags = "|".join(name.lower() for name, flag in Invariance.__members__.items() if flag in missing)
-            return f"{self.name} is not invariant under {flags}"
         return None
 
     @abstractmethod

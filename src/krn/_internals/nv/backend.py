@@ -16,7 +16,6 @@ from ...backends.lowered import Lowered
 from ...backends.pinned import Pinned, pointers
 from ...backends.prepared import Prepared
 from ...backends.staged import Staged
-from ...compiler.contract import Contraction, NumericContract
 from ...compiler.ir import ParamType, StructType, slots
 from ...compiler.plan import plan
 from ...constants import SPECIALIZATIONS
@@ -302,7 +301,7 @@ class NVBackend(Compiling[Program]):
     def _options(self, kernel: IrKernel, target: Target) -> tuple[str, ...]:
         stops = bool(breakpoint_sites(kernel))
         return (
-            *numeric_flags(target.arch, kernel.contract),
+            *libnvvm_flags(target.arch, fma=False),
             *((LINEINFO, DEBUG_INFO, NO_OPTIMIZATION) if stops else (LINEINFO,)),
         )
 
@@ -423,12 +422,6 @@ class NVBackend(Compiling[Program]):
             if cubins is not None:
                 cubins.save(digest, build)
         return build
-
-
-def numeric_flags(arch: str, contract: NumericContract) -> tuple[str, ...]:
-    """The libNVVM options of a kernel on `arch`, from its contract: a multiply and an add fuse only where the contract
-    permits it, and the denormals and the precise division and square root every CUDA compile keeps are fixed."""
-    return libnvvm_flags(arch, fma=contract.contraction is not Contraction.NONE)
 
 
 CAPTURED_ERRORS = "its error buffer is read back after the launch, and a graph has no marker to settle that read"

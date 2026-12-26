@@ -3,7 +3,7 @@ from dataclasses import replace
 from typing import Literal
 
 from ...._internals.dataclass import node
-from ....compiler.layout import SHARED_ALIGNMENT
+from ....compiler.constants import SHARED_ALIGNMENT
 from ....facts.targets import AMD, NV, Apple, Target
 from ....frontend.geometry import Blocks
 from ....frontend.kernel import Kernel

@@ -37,9 +37,9 @@ def row_stats(x: T.mf32, stats: T.mf32, votes: T.mu32) -> None:
 
 @kernel
 def pair_products(x: T.vf32, out: T.vf32) -> None:
-    """Two strided ranges step together: x[i] x[i + 1] + x[i + 2] x[i + 3] + ..., four pairs from a runtime start."""
+    """x[i] x[i + 1] + x[i + 2] x[i + 3] + ..., four pairs from a runtime start."""
     for i in items(out):
-        out[i] = sum(x[a] * x[b] for a, b in zip(range(i, i + 8, 2), range(i + 1, i + 9, 2), strict=False))
+        out[i] = sum(x[i + 2 * k] * x[i + 2 * k + 1] for k in range(4))
 
 
 @kernel
@@ -89,7 +89,7 @@ def main() -> None:
     pair_products(v, products)
     want = np.array([(v[i : i + 8 : 2] * v[i + 1 : i + 9 : 2]).sum() for i in range(300)])
     np.testing.assert_allclose(products, want, rtol=1e-5, atol=1e-6)
-    log.info("%s %-14s agrees with numpy", level, "zip of ranges")
+    log.info("%s %-14s agrees with numpy", level, "pairs")
 
     coeff = rng.standard_normal(5).astype(np.float32)
     points = rng.uniform(-1, 1, 300).astype(np.float32)

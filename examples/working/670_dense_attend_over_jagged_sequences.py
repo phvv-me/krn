@@ -14,7 +14,7 @@ version can flatten the query rows without changing what each document reads.
 
 Milestone: 13
 Topics: attention, jagged layouts, runtime offsets, empty documents, per-document reads
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import itertools

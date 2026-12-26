@@ -568,7 +568,7 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
         return f"metal on macOS {platform.mac_ver()[0]} with {tool(ASSEMBLER)}"
 
     def __init__(self, adapter: Adapter, alias: int) -> None:
-        if not isinstance(target := adapter.target, Apple):
+        if not isinstance(adapter.target, Apple):
             raise TypeError(f"{adapter.name} is not an Apple GPU, so no Metal device can open it")
         super().__init__(adapter, alias)
         self._mtl = _device_of(adapter.registry_id)
@@ -576,7 +576,6 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
         self.queue: MTLCommandQueue = self._mtl.newCommandQueue()
         self.commands = CommandBatch(self.queue)
         self.tensor_buffers = TensorBuffers(self.buffer, self.commands, budget)
-        current_settings().validate(target)
         self.waiter = Waiter(f"krn-metal-waiter-{alias}")
         self._default_stream = self._open()
         self._pipelines: dict[str, MTLComputePipelineState] = {}

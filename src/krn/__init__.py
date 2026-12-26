@@ -3,13 +3,12 @@
 The language loads first, down to `__version__`. The libraries after it (`hw`, `la`, `lang`, `math`, `nn`, `ops`,
 `rng`) are written in krn, so they import these names and load second."""
 
-from . import debug, simd
+from . import debug
 from . import types as T
 from ._internals.operation import seal_all as _seal_operations
-from .compiler.contract import Invariance, Reproducibility
+from .compiler.contract import Reproducibility
 from .errors import PerformanceWarning, PrecisionWarning
 from .facts import targets
-from .facts.portability import Portable
 from .facts.targets import Feature, MatrixUnit
 from .frontend.atomic import atomic
 from .frontend.geometry import Blocks, Geometry, Items, Tiles
@@ -31,7 +30,6 @@ from .frontend.memory import (
     Vector,
     arange,
     bounded,
-    chunks,
     empty,
     empty_like,
     eye,
@@ -81,7 +79,6 @@ __all__ = [
     "Errors",
     "Feature",
     "Geometry",
-    "Invariance",
     "Items",
     "Kernel",
     "Layout",
@@ -90,7 +87,6 @@ __all__ = [
     "MatrixUnit",
     "Numerics",
     "PerformanceWarning",
-    "Portable",
     "PrecisionWarning",
     "Reproducibility",
     "Run",
@@ -114,7 +110,6 @@ __all__ = [
     "bounded",
     "cache",
     "cg",
-    "chunks",
     "configure",
     "debug",
     "device",
@@ -141,7 +136,6 @@ __all__ = [
     "requires",
     "rng",
     "shared_array",
-    "simd",
     "static_assert",
     "storage",
     "struct",

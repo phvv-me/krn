@@ -3,12 +3,12 @@ A complex tensor takes the operators and the functions of krn.math, and c128 is 
 
 `T.c64` is a pair of f32 parts, stored as NumPy stores complex64, so a complex array is launched as it is. A value takes
 `+ - * /` with another complex value, with a real of the type of its parts or with a Python number; `.real`, `.imag`,
-`.conj()` and `abs` read it, and `T.c64(real, imag)` builds one. The functions of `krn.math` that are closed over the
-complex numbers take it under their own names, here `exp` and `sqrt`, with the branch cut of the square root chosen
-by the sign of a zero imaginary part. `T.c128` has f64 parts, so a target without f64 refuses it by name. `T.c32`
-has f16 parts: NumPy has no such type, so its array is a record of two float16, four bytes an element. Its
-operators are the half precision arithmetic of the parts. A function with no `c32` form refuses it by name, so the
-kernel converts to `c64` and back, which rounds each part once.
+`math.conj` and `abs` read it, and `T.c64(real, imag)` builds one. The functions of `krn.math` that are closed over the
+complex numbers take it under their own names, here `exp` and `sqrt`, with the branch cut of the square root chosen by
+the sign of a zero imaginary part. `T.c128` has f64 parts, so a target without f64 refuses it by name. `T.c32` has f16
+parts: NumPy has no such type, so its array is a record of two float16, four bytes an element. Its operators are the
+half precision arithmetic of the parts. A function with no `c32` form refuses it by name, so the kernel converts to
+`c64` and back, which rounds each part once.
 
 Milestone: 2
 Topics: complex numbers, branch cuts, target refusals
@@ -41,7 +41,7 @@ def rotate_and_scale(z: T.vc64, scale: T.vf32, out: T.vc64, size: T.vf32) -> Non
 def euler(angle: T.vf32, out: T.vc64) -> None:
     """e to the i times an angle, built from two parts and read back through the conjugate."""
     for i in items(angle):
-        out[i] = math.exp(T.c64(0.0, angle[i])).conj()
+        out[i] = math.conj(math.exp(T.c64(0.0, angle[i])))
 
 
 @kernel

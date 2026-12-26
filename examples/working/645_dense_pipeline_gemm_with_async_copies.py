@@ -1,12 +1,12 @@
-"""Pipelined matrix multiplication: loads run `stages` tiles ahead
+"""Pipelined matrix multiplication: loads run `stages` tiles ahead of the product
 
 `pipelined(K, bk, stages=...)` overlaps the load of tile i + stages - 1 with the multiply of tile i, and the compiler
-chooses the depth where `stages` is left out. The example runs the same GEMM body at two depths, including a depth
-larger than the number of K tiles, which must still drain every tile. The tiny case is A = [[1, 2], [3, 4]] times
-B = [[2, 1], [1, 2]], which is [[4, 5], [10, 11]]; the second case is a ragged float32 product checked against NumPy.
-Where the target lacks asynchronous copies (no ASYNC_COPY, as on Apple), depth two is a ring of two stages that plain
-loads fill through registers (each step loads the next step's tiles while the product reads this step's), and a depth
-above two is refused by name.
+chooses the depth from the target where `stages` is absent. The example runs the same GEMM body at two depths, including
+a depth larger than the number of K tiles, which must still drain every tile. The tiny case is A = [[1, 2], [3, 4]]
+times B = [[2, 1], [1, 2]], which is [[4, 5], [10, 11]]; the second case is a ragged float32 product checked against
+NumPy. Where the target lacks asynchronous copies (no ASYNC_COPY, as on Apple), depth two is a ring of two stages that
+plain loads fill through registers (each step loads the next step's tiles while the product reads this step's), and a
+depth above two is refused by name.
 
 Milestone: 6
 Topics: pipelined loops, stages, refusals before launch

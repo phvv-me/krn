@@ -6,8 +6,8 @@ from types import FunctionType, MethodType
 
 import numpy as np
 
+from ...compiler.builder.values import BoundArgument, BoundScalar, BoundTensor, Callee
 from ...compiler.callback import Callback
-from ...compiler.capture import BoundArgument, BoundScalar, BoundTensor, Callee
 from ...compiler.dtypes import PY_BOOL, PY_FLOAT, PY_INT, from_sketch
 from ...compiler.ir import Kernel as IrKernel
 from ...constants import KERNELS

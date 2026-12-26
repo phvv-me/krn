@@ -1,4 +1,4 @@
-from ....compiler.capture import BULK_ALIGNMENT
+from ....compiler.constants import BULK_ALIGNMENT
 from .dialect import THREADGROUP_SPACE, Dialect
 
 DYNAMIC = "@krn_dynamic_shared"

@@ -10,7 +10,8 @@ from .._internals.dataclass import value
 from ..facts.targets import Target
 from ..runtime.budget import BoundedMap, Stripes
 from ..runtime.settings import Settings, snapshot_scope
-from .capture import Callee, ConstValues, Number, capture
+from .builder.values import Callee, ConstValues, Number
+from .capture import capture
 from .dtypes import Arithmetic, Dtype
 from .ir import Kernel
 from .source import Location, bound_closure, source_closure

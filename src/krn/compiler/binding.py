@@ -1,5 +1,4 @@
 import ast
-import copy
 from collections.abc import Sequence
 from functools import lru_cache
 
@@ -50,41 +49,6 @@ def unsupported_call(node: ast.Call) -> str | None:
     if any(isinstance(value, ast.Constant) and value.value is ... for value in arguments(node)):
         return "`...` is a placeholder, not an argument: pass a value, or leave a defaulted parameter out"
     return None
-
-
-def _forwarded(expr: ast.expr, name: str, slots: Sequence[ast.arg]) -> list[ast.expr]:
-    if isinstance(expr, ast.Starred) and isinstance(expr.value, ast.Name) and expr.value.id == name:
-        return [ast.copy_location(ast.Name(id=slot.arg, ctx=ast.Load()), expr.value) for slot in slots]
-    return [expr]
-
-
-@lru_cache(maxsize=SYNTAX)
-def forward(fn: ast.FunctionDef, positional: int) -> ast.FunctionDef:
-    """Expand positional forwarding in a callback with a known call arity."""
-    param = fn.args.vararg
-    assert param is not None
-    result = copy.deepcopy(fn)
-    args = result.args
-    count = positional - len(args.posonlyargs) - len(args.args)
-    slots = [
-        ast.copy_location(ast.arg(arg=f"<{param.arg}.{i}>", annotation=param.annotation), param) for i in range(count)
-    ]
-    args.vararg = None
-    if slots:
-        args.defaults.clear()
-        args.args.extend(slots)
-    _forward_calls(result, param.arg, slots)
-    return result
-
-
-def _forward_calls(body: ast.FunctionDef, name: str, slots: Sequence[ast.arg]) -> None:
-    for node in ast.walk(body):
-        if isinstance(node, ast.arg) and node.arg == name:
-            raise BindingError(f"`{body.name}` shadows forwarded arguments `*{name}`")
-        if isinstance(node, ast.Call):
-            node.args = [value for arg in node.args for value in _forwarded(arg, name, slots)]
-    if any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(body)):
-        raise BindingError(f"`{body.name}` may only forward `*{name}` to a device call")
 
 
 def assign(

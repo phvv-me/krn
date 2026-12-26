@@ -6,7 +6,7 @@ The kernel `root_of_quadruple` chains a lambda with a math name; `shift_then_roo
 
 Milestone: 1
 Topics: map, chains, lambdas, helper kernels, returned arrays
-Needs: 175_language_return_a_comprehension
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

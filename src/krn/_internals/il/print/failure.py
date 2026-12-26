@@ -2,12 +2,10 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from functools import partial
 
-from ....compiler.ir import Chain, Raise
 from ....compiler.ir import Kernel as IrKernel
-from ....compiler.validity import walk
 from ....exceptions.program import ProgramErrors
 from ....exceptions.sites import RaiseSite
-from ...records import HAS_CLASS, SUPPRESS_CONTEXT, Tag
+from ...records import HAS_CLASS, Tag
 from ..llvm.coordinates import Coordinates
 from ..llvm.dialect import Dialect
 from ..llvm.function import Function
@@ -53,7 +51,6 @@ class Failure:
         the same elements that comes first in the kernel still reads the bits of a raise that follows."""
         self.function = function
         self.record, self.sites = ErrorRecord(errors.slots, function.dialect), errors.sites
-        self.chains = {stmt.site.id: stmt.chain for stmt in walk(origin.body) if isinstance(stmt, Raise)}
         self.frames = {count: f"krn.masked.{number}" for number, count in enumerate(sorted(set(trips)))}
         self.possible = False
         self._scopes = 0
@@ -129,11 +126,10 @@ class Failure:
         """Writes the record of `site` into the lane's record slot."""
         f = self.function
         words = [self._word(tag, operand) for tag, operand in zip(site.kinds, operands, strict=True)]
-        chain = self.chains.get(site.id, Chain.CONTEXT)
         f.emit(f"store {TYPE} zeroinitializer, {f.dialect.stack_pointer(TYPE)} {SLOT}")
         self._field("class", "i16", site.class_id)
         self._field("site", "i16", site.id)
-        self._field("flags", "i8", HAS_CLASS | (SUPPRESS_CONTEXT if chain is Chain.NONE else 0))
+        self._field("flags", "i8", HAS_CLASS)
         self._field("item", "i64", NO_ITEM if item is None else item)
         for position, word in enumerate(words):
             f.emit(f"store i64 {word}, {self.record.argument(f, SLOT, position)}")

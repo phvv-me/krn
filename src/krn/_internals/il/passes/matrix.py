@@ -5,18 +5,19 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from enum import StrEnum, auto
+from math import lcm
 
+from ....compiler.constants import SHARED_ALIGNMENT
 from ....compiler.contract import ReductionOrder
 from ....compiler.dtypes import BF16, F4E2M1, F16, F32, I32, I64, U8, U32, Dtype, Kind, fp, sint, uint
 from ....compiler.ir import Fn
 from ....compiler.ir import Op as Arith
-from ....compiler.layout import SHARED_ALIGNMENT
-from ....compiler.matrix import plane
 from ....compiler.narrow import FORMATS, NAMES
 from ....constants import TILE_SIDE
 from ....errors import TargetError
 from ....facts.targets import Dtype as Token
 from ....facts.targets import Feature, MatrixUnit, ScaledMatrix, Target
+from ...arithmetic import ceildiv
 from ...constants import (
     PACKED_E2M1,
     TCGEN05_COLUMN_STEP,
@@ -377,10 +378,10 @@ def registers_of(product: Product, facts: MatrixFacts) -> Route | None:
 
 
 def stage_layout(rows: int, cols: int, dtype: Dtype) -> tuple[int, int]:
-    """The row stride and the element count of a staged `rows` by `cols` tile of `dtype`: the padded rows of the
-    shared layout `plane` infers."""
-    layout, _ = plane((rows, cols), dtype.storage_bytes)
-    stride = layout.swizzle.row_stride // dtype.storage_bytes
+    """The row stride and the element count of a staged `rows` by `cols` tile of `dtype`, whose rows are padded to the
+    alignment of a shared array."""
+    step = lcm(SHARED_ALIGNMENT, dtype.storage_bytes) // dtype.storage_bytes
+    stride = ceildiv(cols, step) * step
     return stride, rows * stride
 
 

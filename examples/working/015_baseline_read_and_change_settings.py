@@ -9,7 +9,7 @@ and its restore and makes no claim that another card was chosen.
 
 Milestone: 0
 Topics: settings, device pins, restore
-Needs: none
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

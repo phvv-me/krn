@@ -3,6 +3,7 @@ import copy
 from collections.abc import Iterator, Sequence
 
 from .._internals.dataclass import value
+from .syntax import assign_to, located, name_read
 
 
 def exits(body: Sequence[ast.stmt]) -> Iterator[ast.Break | ast.Continue]:
@@ -14,9 +15,6 @@ def exits(body: Sequence[ast.stmt]) -> Iterator[ast.Break | ast.Continue]:
             case ast.If(body=then, orelse=orelse):
                 yield from exits(then)
                 yield from exits(orelse)
-            case ast.Match(cases=cases):
-                for case in cases:
-                    yield from exits(case.body)
             case ast.For(orelse=orelse) | ast.While(orelse=orelse):
                 yield from exits(orelse)
 
@@ -32,7 +30,7 @@ class Leaving:
 
     def body(self, body: Sequence[ast.stmt], origin: ast.AST) -> list[ast.stmt]:
         """One pass of the body: `skip` is cleared, then each exit sets its flags and what follows it is guarded."""
-        return [_moved(_assign(self.skip, ast.Constant(False)), origin), *_rewrite(body, self)]
+        return [located(assign_to(self.skip, ast.Constant(False)), origin), *_rewrite(body, self)]
 
     def test(self, test: ast.expr) -> ast.expr:
         """The loop test once a `break` may have run: `not stop and test`."""
@@ -42,7 +40,7 @@ class Leaving:
         """Statements that a `break` keeps from running: `if not stop: statements`."""
         if not self.breaks:
             return list(statements)
-        return [_moved(ast.If(_not(self.stop), list(statements), []), origin)]
+        return [located(ast.If(_not(self.stop), list(statements), []), origin)]
 
 
 def _rewrite(body: Sequence[ast.stmt], leaving: Leaving) -> list[ast.stmt]:
@@ -51,7 +49,7 @@ def _rewrite(body: Sequence[ast.stmt], leaving: Leaving) -> list[ast.stmt]:
         rewritten.extend(_statement(statement, leaving))
         if next(exits([statement]), None) is not None:
             if rest := body[index + 1 :]:
-                rewritten.append(_moved(ast.If(_not(leaving.skip), _rewrite(rest, leaving), []), rest[0]))
+                rewritten.append(located(ast.If(_not(leaving.skip), _rewrite(rest, leaving), []), rest[0]))
             break
     return rewritten
 
@@ -59,17 +57,14 @@ def _rewrite(body: Sequence[ast.stmt], leaving: Leaving) -> list[ast.stmt]:
 def _statement(statement: ast.stmt, leaving: Leaving) -> list[ast.stmt]:
     match statement:
         case ast.Continue():
-            return [_moved(_assign(leaving.skip, ast.Constant(True)), statement)]
+            return [located(assign_to(leaving.skip, ast.Constant(True)), statement)]
         case ast.Break():
             return [
-                _moved(_assign(leaving.stop, ast.Constant(True)), statement),
-                _moved(_assign(leaving.skip, ast.Constant(True)), statement),
+                located(assign_to(leaving.stop, ast.Constant(True)), statement),
+                located(assign_to(leaving.skip, ast.Constant(True)), statement),
             ]
         case ast.If(test=test, body=then, orelse=orelse):
-            return [_moved(ast.If(test, _rewrite(then, leaving), _rewrite(orelse, leaving)), statement)]
-        case ast.Match(subject=subject, cases=cases):
-            arms = [ast.match_case(case.pattern, case.guard, _rewrite(case.body, leaving)) for case in cases]
-            return [_moved(ast.Match(subject, arms), statement)]
+            return [located(ast.If(test, _rewrite(then, leaving), _rewrite(orelse, leaving)), statement)]
         case ast.For(orelse=orelse) | ast.While(orelse=orelse) if orelse:
             nested = copy.copy(statement)
             nested.orelse = _rewrite(orelse, leaving)
@@ -77,13 +72,5 @@ def _statement(statement: ast.stmt, leaving: Leaving) -> list[ast.stmt]:
     return [statement]
 
 
-def _assign(name: str, value: ast.expr) -> ast.Assign:
-    return ast.Assign([ast.Name(name, ast.Store())], value)
-
-
 def _not(name: str) -> ast.UnaryOp:
-    return ast.UnaryOp(ast.Not(), ast.Name(name, ast.Load()))
-
-
-def _moved(node: ast.stmt, origin: ast.AST) -> ast.stmt:
-    return ast.fix_missing_locations(ast.copy_location(node, origin))
+    return ast.UnaryOp(ast.Not(), name_read(name))

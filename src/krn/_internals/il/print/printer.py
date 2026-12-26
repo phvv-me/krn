@@ -2,9 +2,9 @@ from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import replace
 
+from ....compiler.constants import SHARED_ALIGNMENT
 from ....compiler.dtypes import F32, F64, I32, I64, PY_INT, Dtype, Kind, denominator_of, part_of
 from ....compiler.ir import Fn
-from ....compiler.layout import SHARED_ALIGNMENT
 from ....compiler.narrow import is_narrow
 from ....errors import Span, TargetError
 from ...constants import LOOP_KEPT

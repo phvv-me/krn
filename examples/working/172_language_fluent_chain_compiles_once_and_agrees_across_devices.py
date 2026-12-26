@@ -10,7 +10,7 @@ multiply-then-add rounding inside the chain, which example 247 shows at the scal
 
 Milestone: 7
 Topics: fluent chains, program cache, literals as code, scalar parameters, bit parity across devices
-Needs: 130_language_chain_a_fluent_expression
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

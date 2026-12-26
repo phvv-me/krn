@@ -379,7 +379,6 @@ class CUDADevice(CardDevice[CUDAStream, CUDATensor], ContextDevice):
             raise CUDAError(f"target {target.arch} does not run on {native.name}, which is sm_{found}")
         self.name, self.cooperative = native.name, native.cooperative_launch
         self.multiprocessors = native.multiprocessors
-        current_settings().validate(target)
         self.waiter = Waiter(f"krn-cuda-waiter-{ordinal}")
         self._default_stream = CUDAStream(self, native.create_stream(), allocation_window=SPARE_BYTES)
         if self.shares_host:

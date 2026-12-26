@@ -4,11 +4,11 @@ from dataclasses import replace
 from functools import partial, reduce
 from math import gcd, prod
 
+from ....compiler.constants import SHARED_ALIGNMENT
 from ....compiler.contract import ReductionOrder
 from ....compiler.dtypes import BF16, F16, F32, I32, I64, U1, Dtype, Kind
 from ....compiler.ir import Facts
 from ....compiler.ir import Op as Arith
-from ....compiler.layout import SHARED_ALIGNMENT
 from ...arithmetic import ceildiv
 from ...constants import LINE_BYTES, LOOP_KEPT
 from ...dataclass import node

@@ -9,7 +9,7 @@ names. A Metal build is not persisted on disk, so no artifact file exists to rej
 
 Milestone: 2
 Topics: reproducibility, specialization, fused multiply-add, compilation identity
-Needs: 215_numerics_request_reproducible_sums
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

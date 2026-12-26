@@ -35,7 +35,7 @@ def takes_whole_tiles(target: Target, dtype: type[FloatingPoint], contract: Nume
     it is the scope's."""
     if name_of(dtype) not in {left for left, *_ in target.tensor_ops}:
         return False
-    asked = contract or NumericContract.of(current_settings().numerics)
+    asked = contract or NumericContract(reproducibility=current_settings().numerics.reproducibility)
     return asked.reduction_order is ReductionOrder.ROUTINE
 
 

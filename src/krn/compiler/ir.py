@@ -9,7 +9,6 @@ from ..frontend.atomic import AtomicOp, MemoryScope, check_atomic
 from ..frontend.memory import Space
 from .contract import NumericContract
 from .dtypes import I64, PY_INT, U1, Dtype, part_of
-from .lanes import Layout, LayoutKind
 
 if TYPE_CHECKING:
     from ..exceptions import ProgramErrors, RaiseSite
@@ -95,11 +94,10 @@ class Serves(StrEnum):
 
 @node
 class TileType:
-    """A tile of `dtype` and `shape`, its elements held in a block under `layout`, cyclic by default."""
+    """A tile of `dtype` and `shape`, whose elements the lanes of a block hold in turn."""
 
     dtype: Dtype
     shape: tuple[int, ...]
-    layout: LayoutKind = field(default=LayoutKind.CYCLIC, compare=False)
 
 
 @node
@@ -335,15 +333,6 @@ class Scan(Expr):
 
 
 @node
-class Reverse(Expr):
-    """A rank-2 tile with the order of its elements reversed along `axis`."""
-
-    operand: Expr
-    axis: int
-    refusal: str | None = field(default=None, compare=False)
-
-
-@node
 class Arange(Expr):
     """The integers along one axis of a tile: an element is `start` plus its index on `axis`."""
 
@@ -415,20 +404,6 @@ class Reduce(Expr):
 
 
 @node
-class Blocked(Expr):
-    """A block template (`frontend/blocks.py`) applied to each block of `operand`.
-
-    `block`, `step` and `dilation` hold one integer per axis. The type is one element per block for a reduction, and the
-    operand's shape for a template that keeps it."""
-
-    template: str
-    operand: Expr
-    block: tuple[int, ...]
-    step: tuple[int, ...]
-    dilation: tuple[int, ...]
-
-
-@node
 class Pad(Expr):
     """`pad[before, after](fill)`: every axis grows by `before` and `after` lanes that hold `fill`.
 
@@ -445,47 +420,6 @@ class Reshape(Expr):
     """The operand's elements in row-major order under the new shape, valid only where all of them are."""
 
     operand: Expr
-
-
-@node
-class Conv(Expr):
-    """`conv[k0, k1](w)`: each valid window of the operand summed against `weight` in float32.
-
-    A window of `block` lanes with an invalid lane is invalid; a lane of `weight` outside its tensor adds zero."""
-
-    operand: Expr
-    weight: Expr
-    block: tuple[int, ...]
-
-
-@node
-class FragmentRead(Expr):
-    """The element of `tile` that `layout` places at a lane's own (lane, `register`)."""
-
-    tile: Expr
-    register: int
-    layout: Layout
-
-
-@node
-class FromFragment(Expr):
-    """The tile whose element at each lane's (lane, register) of `layout` is `values[register]`.
-
-    It is the inverse of `FragmentRead`. Each lane writes only its own elements, so it needs no barrier."""
-
-    values: tuple[Expr, ...]
-    layout: Layout
-
-
-@node
-class Relayout(Expr):
-    """`operand`, held under the layout `source`, read under `layout`.
-
-    An element that changes lane is exchanged through shared memory between two barriers that this node carries."""
-
-    operand: Expr
-    source: Layout
-    layout: Layout
 
 
 @node
@@ -588,22 +522,12 @@ class Print(Node):
     parts: tuple[str | Expr, ...]
 
 
-class Chain(StrEnum):
-    """How a raised error links to the one its handler was handling: as context, as cause, or not."""
-
-    CONTEXT = auto()
-    CAUSE = auto()
-    NONE = auto()
-
-
 @node
 class Raise(Node):
     """`raise C(args)` in the kernel body: the site it names, and one value per scalar slot, in order."""
 
     site: RaiseSite
     values: tuple[Expr, ...]
-    chain: Chain = Chain.CONTEXT
-    cause: int | None = None
     generated: bool = False
     cond: Expr | None = None
 
@@ -613,8 +537,6 @@ class Raise(Node):
                 f"a raise at {self.site.file}:{self.site.line} has {len(self.values)} values for "
                 f"{len(self.site.kinds)} scalar slots"
             )
-        if (self.cause is not None) != (self.chain is Chain.CAUSE):
-            raise ValueError(f"a raise at {self.site.file}:{self.site.line} takes a cause depth only with `from e`")
         if self.cond is None:
             return
         if not (isinstance(self.cond.type, TileType) and self.cond.dtype == U1 and self.generated):
@@ -627,49 +549,8 @@ class Raise(Node):
             )
 
 
-@node
-class Handler(Node):
-    """`except classes [as name]: body`, the classes of its match (a tuple when it names several)."""
-
-    classes: tuple[type[BaseException], ...]
-    name: str | None
-    body: tuple[Stmt, ...]
-
-
-@node
-class Try(Node):
-    """`try` with its handlers, `orelse`, which runs when the body raises nothing, and `final`, always."""
-
-    body: tuple[Stmt, ...]
-    handlers: tuple[Handler, ...]
-    orelse: tuple[Stmt, ...]
-    final: tuple[Stmt, ...]
-
-
-@node
-class Reraise(Node):
-    """A bare `raise`, or `raise e` of a handler: the error of the handler `depth` levels out."""
-
-    depth: int | None
-    empty: Raise | None = None
-
-
 type Stmt = (
-    Assign
-    | Store
-    | TileAssign
-    | TileStore
-    | Accumulate
-    | For
-    | While
-    | If
-    | Sync
-    | Effect
-    | Breakpoint
-    | Print
-    | Raise
-    | Try
-    | Reraise
+    Assign | Store | TileAssign | TileStore | Accumulate | For | While | If | Sync | Effect | Breakpoint | Print | Raise
 )
 
 
@@ -707,8 +588,6 @@ class Handle:
     shape: tuple[Expr, ...]
     aliases: tuple[str, ...] = ()
     space: Space = Space.GLOBAL
-    simt: bool = False
-    fill: bool | int | float | None = None
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -782,19 +661,6 @@ class WholeWarps:
 
 
 @node
-class SingleBlock:
-    """A whole-tensor reduction of the body, whose elements one block must cover, all `size` of them.
-
-    A max or min of no elements has no value, so a launch refuses it."""
-
-    reduction: str
-    size: Expr
-    span: Span
-    canonical: bool = False
-    staged: int = 0
-
-
-@node
 class Facts:
     """What the specialization key says of one launch tensor, which the passes may rely on.
 
@@ -843,7 +709,6 @@ class Kernel:
     steps: tuple[Step, ...] = field(default=(), compare=False)
     routes: tuple[Route, ...] = field(default=(), compare=False)
     whole_warps: WholeWarps | None = field(default=None, compare=False)
-    single_block: SingleBlock | None = field(default=None, compare=False)
     arch: str = "sm_89"
     dense: frozenset[str] = frozenset()
     adopted: tuple[tuple[str, Dtype], ...] = ()
@@ -941,25 +806,15 @@ def boundaries(e: Expr, lane_exchange: Callable[[Intrinsic], bool]) -> Iterator[
 
     Each reads or writes elements other than the one it is evaluated at, so it needs a region of its own, and
     `lane_exchange` names the intrinsics that do."""
-    if isinstance(e, Reduce | Transpose | Atomic | FragmentRead | FromFragment | Relayout) or (
-        isinstance(e, Intrinsic) and lane_exchange(e)
-    ):
+    if isinstance(e, Reduce | Transpose | Atomic) or (isinstance(e, Intrinsic) and lane_exchange(e)):
         yield e
     for child in _operands(e):
         yield from boundaries(child, lane_exchange)
 
 
-def first_boundary(e: Expr, lane_exchange: Callable[[Intrinsic], bool]) -> Expr | None:
-    """The first of `boundaries(e, lane_exchange)`, the step a `@fused` helper refuses."""
-    return next(boundaries(e, lane_exchange), None)
-
-
 DESCRIPTIONS: Mapping[type[Node], str] = {
     Accumulate: "the matrix product",
     For: "a loop",
-    FragmentRead: "the fragment read",
-    FromFragment: "the fragment write",
-    Relayout: "the relayout",
     Store: "a store",
     Sync: "a barrier",
     Transpose: "the transpose",

@@ -53,16 +53,16 @@ def _(x: f32):
 def _of_parts[C: cfp](x: C) -> C:
     """tanh(a + bi) from the functions of its 2 parts, each in the version of the call."""
     real, imag = x.real, x.imag
-    if imag.is_(T.zero):
+    if math.is_(imag, T.zero):
         return x.dtype(tanh(real), imag)
     low, high = math.sinh(real), math.cosh(real)
     sine, cosine = math.sin(imag), math.cos(imag)
     bottom = low * low + cosine * cosine
-    if bottom.is_(T.finite):
+    if math.is_(bottom, T.finite):
         return x.dtype(low * high / bottom, sine * cosine / bottom)
     along, across = tanh(real), math.tan(imag)
-    if real.is_(T.inf | -T.inf):
-        return x.dtype(along, math.copysign(0, imag if across.is_(T.nan) else across))
+    if math.is_(real, T.inf | -T.inf):
+        return x.dtype(along, math.copysign(0, imag if math.is_(across, T.nan) else across))
     scale = 1 + (along * across) * (along * across)
     return x.dtype(along * (1 + across * across) / scale, across / scale / (high * high))
 
