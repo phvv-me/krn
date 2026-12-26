@@ -1,4 +1,4 @@
-"""What macOS counts of the GPU beside Metal: its cores in the IORegistry, its energy and its clocks in IOReport.
+"""What macOS counts of the GPU beside Metal: its energy and its clocks, in IOReport.
 
 PyObjC calls the functions of these two C libraries and turns the objects they return into Python's."""
 
@@ -11,7 +11,7 @@ from functools import cache
 import objc
 from Foundation import NSDictionary
 
-from .base import Reading
+from .reading import Reading
 
 _LIBRARIES = "/System/Library/Frameworks/IOKit.framework/IOKit", "/usr/lib/libIOReport.dylib"
 _OWNED = {"retval": {"already_cfretained": True}}
@@ -57,13 +57,6 @@ def _load() -> None:
         ],
     )
     objc.loadBundleFunctions(None, _PAIRS, [("IOReportCreateSubscription", b"@@@o^@Q@", "", _OWNED)])
-
-
-@cache
-def gpu_cores() -> int:
-    _load()
-    service = _NUMBERS["IOServiceGetMatchingService"](0, _OBJECTS["IOServiceMatching"](b"AGXAccelerator"))
-    return _NUMBERS["IORegistryEntryCreateCFProperty"](service, "gpu-core-count", None, 0)
 
 
 class GPUCounters:

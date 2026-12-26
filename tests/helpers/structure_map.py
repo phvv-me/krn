@@ -1,5 +1,5 @@
 """The numbers `roadmap/structure.md` follows: krn's lines, how much of it imports itself in a ring, its caches with no
-bound and what the vendor runtimes repeat. `python -m krn._internals.structure_map`, a part of `krn-fast`, prints them
+bound and what the vendor runtimes repeat. `python -m tests.helpers.structure_map`, a part of `krn-fast`, prints them
 and fails where one is above `MOST`. An import under `TYPE_CHECKING` counts: a module that needs another's types cannot
 be read or replaced without it."""
 
@@ -13,7 +13,7 @@ from pathlib import Path
 LOG = logging.getLogger(__name__)
 MOST = {"lines": 103_439, "largest cycle": 555, "unbounded caches": 46, "vendor repeats": 34}
 """What a number may be at most: lowered with each fall, and raised only when the owner agrees."""
-PACKAGE = Path(__file__).parents[1]
+PACKAGE = Path(__file__).parents[2] / "src" / "krn"
 UNBOUNDED = frozenset({"cache", "lru_cache(None)", "lru_cache(maxsize=None)"})
 VENDORS = ("amd", "apple", "cpu", "intel", "nv")
 SHARED_BY = 3

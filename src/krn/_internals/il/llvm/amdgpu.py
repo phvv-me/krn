@@ -16,7 +16,6 @@ PRIVATE_SPACE = 5
 KERNARG_SPACE = 4
 IDS = {"tid": "workitem", "ctaid": "workgroup"}
 HIDDEN = {"nctaid": (0, 32), "ntid": (12, 16)}
-SLEEP_SHIFT = 6
 
 
 class AMDGPU(Dialect):

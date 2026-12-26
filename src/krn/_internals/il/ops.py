@@ -196,15 +196,12 @@ class Op:
 
     def operands(self) -> tuple[Value, ...]:
         found: list[Value] = []
-        for spec in _schema(type(self)):
-            match spec.kind:
-                case FieldKind.OPERAND:
-                    if (operand := getattr(self, spec.name)) is not None:
-                        found.append(operand)
-                case FieldKind.OPERANDS:
-                    found.extend(o for o in getattr(self, spec.name) if o is not None)
-                case FieldKind.REGION | FieldKind.ATTR:
-                    pass
+        for name, many in _operand_names(type(self)):
+            held = getattr(self, name)
+            if many:
+                found.extend([each for each in held if each is not None])
+            elif held is not None:
+                found.append(held)
         return tuple(found)
 
     def regions(self) -> tuple[Region, ...]:
@@ -242,6 +239,13 @@ class Op:
 @lru_cache(maxsize=256)
 def _region_names(cls: type[Op]) -> tuple[str, ...]:
     return tuple(spec.name for spec in _schema(cls) if spec.kind is FieldKind.REGION)
+
+
+@lru_cache(maxsize=256)
+def _operand_names(cls: type[Op]) -> tuple[tuple[str, bool], ...]:
+    """The fields that hold values, each with whether it holds several."""
+    held = {FieldKind.OPERAND: False, FieldKind.OPERANDS: True}
+    return tuple((spec.name, held[spec.kind]) for spec in _schema(cls) if spec.kind in held)
 
 
 @cache

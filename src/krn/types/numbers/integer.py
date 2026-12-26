@@ -83,10 +83,6 @@ type Idx = Integer | int
 class uint[W: int](Integer):
     """Unsigned integer of W bits. A result outside 0..2**W-1 raises OverflowError; `//` and `%` follow Python."""
 
-    def bit_count(self) -> uint[L[32]]:
-        """Count the bit pattern; the result is 32-bit, unlike Python's int."""
-        intercepted_by_capture("uint.bit_count")
-
     def bit_length(self) -> uint[L[32]]:
         """Count bits through the highest set bit; the result is 32-bit, unlike Python's int."""
         intercepted_by_capture("uint.bit_length")

@@ -4,12 +4,8 @@ from functools import partial
 from ... import Tile, math
 from ... import types as T
 from .constants import AT_HIGHEST, AT_LOWEST, AT_MEAN, AT_ZERO, Center
-from .defaults import origin, unit
-from .kinds import Scale
-from .norm import Norm
-from .range import Range
-from .unit import Unit
-from .vector_norm import norm
+from .defaults import norm, origin, unit
+from .scales import Norm, Range, Scale, Unit
 
 CENTERS: Mapping[Statistic, Center] = {origin: AT_ZERO, math.mean: AT_MEAN, math.amin: AT_LOWEST, math.amax: AT_HIGHEST}
 SCALES: Mapping[Statistic, Callable[..., Scale]] = {

@@ -11,6 +11,18 @@ from .updates import bare
 FAR = 1 << 40
 
 
+class Meanings(dict[str, Expr]):
+    """What the names that are assigned once hold, and the `marked` distances of them all, found as each is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.marks: set[int] = set()
+
+    def __setitem__(self, name: str, meaning: Expr) -> None:
+        super().__setitem__(name, meaning)
+        self.marks.update(marked([meaning]))
+
+
 @value
 class Around:
     """What stands around a place while its kernel is captured, to try it before the kernel is whole.
@@ -24,7 +36,7 @@ class Around:
     above: Collection[str]
     fixed: Collection[str]
     items: tuple[tuple[Var, Expr], ...]
-    meanings: Mapping[str, Expr]
+    meanings: Meanings
     ranges: Mapping[str, tuple[Expr, Expr, int]]
     tests: tuple[Expr, ...]
 
@@ -59,7 +71,7 @@ class Around:
         scale: int = 1,
     ) -> Trial:
         """A trial of the loops around `places` with their names bound."""
-        marks = marked((*places, *self.tests, *self.meanings.values()))
+        marks = sorted({*marked((*places, *self.tests)), *self.meanings.marks})
         trial = Trial({}, [scale * each for each in marks], turned, begins=begins, most=most)
         if self.items:
             for _, count in self.items:

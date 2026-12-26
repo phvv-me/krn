@@ -11,6 +11,7 @@ from cuda.pathfinder import find_bitcode_lib
 
 from ....errors import CompileFailure, TargetError, first_message
 from ....hw.occupancy import Multiprocessor
+from ...announce import COMPILES, announced
 from ...il.llvm.flags import LATEST_IR
 from .. import header_link
 from ..native_compiler import Build, Linked, Starved
@@ -43,6 +44,7 @@ class CoreCompiler:
         except nvjitlink.nvJitLinkError:
             return REFUSED
 
+    @announced(COMPILES, "", "libNVVM")
     def _compiled(self, text: str, flags: Sequence[str]) -> bytes:
         """What libNVVM compiles `text` to under `flags`: PTX, or link-time IR where they ask for it.
 
@@ -104,6 +106,7 @@ class CoreCompiler:
             fullest = trial
         return fullest
 
+    @announced(COMPILES, "", "nvJitLink")
     def _linked(self, text: str, ptx: str, options: LinkerOptions) -> Linked:
         """The cubin of `ptx`, linked with the wrappers of the functions of more than 64 bits `text` calls."""
         wide = header_link.called(text)

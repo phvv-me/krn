@@ -187,7 +187,7 @@ def _prepared(
         return wrapped.commandBuffer()
 
     def run() -> Tensor:
-        queue.encode(encode)
+        queue.encode(encode, "MPSGraph")
         stream.produced((out,))
         stream.keep(*operands, out)
         return out

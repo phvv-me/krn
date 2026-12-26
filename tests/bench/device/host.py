@@ -13,14 +13,16 @@ from kbench.placement import Call, Probe, RanOn
 from kbench.protocol import Conditions
 from kbench.timers import Timer
 
-from ...errors import ProbeError, TargetError
-from ...frontend.tensor import Tensor
-from ...hw.enums import DeviceKind
-from ...hw.host import Limits
-from ...runtime.api import Device
-from ...runtime.api import device as default_device
-from ...runtime.launcher import take_launch_device
+from krn.errors import ProbeError, TargetError
+from krn.frontend.tensor import Tensor
+from krn.hw.enums import DeviceKind
+from krn.hw.host import Limits
+from krn.runtime.api import Device
+from krn.runtime.api import device as default_device
+from krn.runtime.launcher import take_launch_device
+
 from .peaks import Sustained, peak_of
+from .sensors import during
 from .timers import AppleTimer, QueueTimer, timer_of
 
 log = logging.getLogger(__name__)
@@ -51,7 +53,7 @@ class GPUWindows(Guard):
 
     def meter[T](self, work: Callable[[], T]) -> tuple[T, Metered]:
         results: list[T] = []
-        sensors = self.device.adapter.during(lambda: results.append(work()))
+        sensors = during(self.device.adapter, lambda: results.append(work()))
         clock = sensors.clock_mhz
         mode = "residency" if sensors.clock_residency is not None else "endpoint"
         return results[0], Metered(

@@ -31,6 +31,7 @@ from ...runtime.launch_arguments import FORMATS, LaunchTensor, flatten, value_of
 from ...runtime.launcher import current_origin
 from ...runtime.settings import current_settings
 from .. import jit
+from ..announce import LAUNCHES, announced
 from ..dataclass import value
 from ..il.llvm.module import CHUNK, GRID
 from .graph import Recording, active
@@ -235,7 +236,11 @@ class Called(Staged):
         if recording is not None:
             self._record(recording, arguments, packed)
             return False
-        self._execute(stream, packed)
+        if LAUNCHES.handlers:
+            with announced(LAUNCHES, self.program.kernel.name, "kernel"):
+                self._execute(stream, packed)
+        else:
+            self._execute(stream, packed)
         return True
 
     def prepare(self) -> Prepared:

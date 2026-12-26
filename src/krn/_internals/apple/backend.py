@@ -158,13 +158,13 @@ class MetalStream(Stream):
         """Queue `dispatch` after the work so far, or keep it for the graph while one captures."""
 
     @abstractmethod
-    def encode(self, work: Callable[[MTLCommandBuffer], MTLCommandBuffer | None]) -> MTLCommandBuffer:
-        """Commit a command buffer that `work` encodes, after the work queued so far: a vendor kernel opens encoders
-        of its own, so it takes a command buffer no launch is encoding into. `work` returns the buffer to commit when
-        the vendor committed the given one and went on in another (an MPSGraph does), else None."""
+    def encode(self, work: Callable[[MTLCommandBuffer], MTLCommandBuffer | None], name: str) -> MTLCommandBuffer:
+        """Commit a command buffer that `work`, a vendor kernel named `name`, encodes after the work so far. It opens
+        encoders of its own, so it takes a command buffer no launch is encoding into. `work` returns the buffer to
+        commit when the vendor committed the given one and went on in another (an MPSGraph does), else None."""
 
     @abstractmethod
-    def encode_open(self, work: Callable[[MTLCommandBuffer], None]) -> MTLCommandBuffer:
+    def encode_open(self, work: Callable[[MTLCommandBuffer], None], name: str) -> MTLCommandBuffer:
         """Encode `work` into the device's open command buffer, which the launches before and after share, and return
         it; it is committed with them. For a vendor kernel that encodes on the buffer it is given and does not commit it
         (MPS's matrix multiplication); one that goes on in another buffer takes `encode`."""

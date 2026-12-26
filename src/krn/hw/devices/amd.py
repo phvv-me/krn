@@ -1,5 +1,4 @@
 from collections.abc import Iterator, Mapping
-from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
@@ -11,18 +10,7 @@ KFD = Path("/sys/class/kfd/kfd/topology/nodes")
 PCI = Path("/sys/bus/pci/devices")
 
 
-class AMDAdapter(Adapter):
-    """An AMD GPU as HIP counts it."""
-
-    def clock_mhz(self) -> float | None:
-        """The clock of the DPM level the amdgpu driver marks current (`1: 2350Mhz *`)."""
-        with suppress(OSError):
-            levels = (PCI / (self.pci_bus_id or "") / "pp_dpm_sclk").read_text().splitlines()
-            return next((float(line.split()[1].removesuffix("Mhz")) for line in levels if line.endswith("*")), None)
-        return None
-
-
-def gpus() -> Iterator[AMDAdapter]:
+def gpus() -> Iterator[Adapter]:
     """The GPUs HIP lists, each with the ISA and the engine clock of its node in the kernel driver's (KFD) topology."""
     runtime = hip()
     nodes = {_bus(node): node for node in _kfd_nodes()}
@@ -30,7 +18,7 @@ def gpus() -> Iterator[AMDAdapter]:
         bus = runtime.bus(ordinal).lower()
         node = nodes.get(bus, {})
         read = partial(runtime.attribute, ordinal=ordinal)
-        yield AMDAdapter(
+        yield Adapter(
             vendor=Vendor.AMD,
             name=runtime.name(ordinal),
             source="hip",

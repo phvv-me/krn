@@ -1,8 +1,8 @@
 from ..ops.product.call import MatmulPlan, matmul, plan_matmul, spmm
 from ..ops.product.syrk import syrk
 from .lines import Statistic, normalize_rows, origin, unit
+from .lines.defaults import norm
 from .lines.functions import log_softmax, normalize, softmax
-from .lines.vector_norm import norm
 from .sparse import N2M4, NM, Coo, Rows
 from .symmetric import Symmetric
 from .triangular import cholesky, solve_triangular

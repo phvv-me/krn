@@ -9,11 +9,11 @@ import pytest
 from _pytest.terminal import TerminalReporter
 
 from krn import host
-from krn._internals.comments import comments, sources
 from krn._internals.driver import CUDAError
 from krn._internals.nv import backend as nv_backend
 from krn.errors import FormNotImplemented
 from krn.runtime import settings as settings_state
+from tests.helpers.comments import comments, sources
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = Path(__file__).resolve().parent
@@ -74,7 +74,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     if written := _comments():
         raise pytest.UsageError(
             "the only comments are `TODO` and `FIXME` (owner, 2026-12-19): names, types and docstrings say what a line "
-            "means, and no comment silences a checker; `mb run --env krn python -m krn._internals.comments --write src "
+            "means, and no comment silences a checker; `mb run --env krn python -m tests.helpers.comments --write src "
             f"tests examples docs` removes: {written}"
         )
 

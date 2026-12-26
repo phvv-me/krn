@@ -108,6 +108,6 @@ class MetalReplay[**P](Graph[P]):
 
     def _queue(self, *args: P.args, **kwargs: P.kwargs) -> None:
         stream = self.device.launch_stream()
-        stream.encode(self.graph.encode)
+        stream.encode(self.graph.encode, "graph")
         stream.keep_launch("graph", (self.graph,))
         stream.produced((*args, *kwargs.values()))

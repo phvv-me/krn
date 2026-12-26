@@ -32,11 +32,6 @@ class FloatInfo:
     tiny: float
     resolution: float
 
-    @property
-    def emax(self) -> int:
-        """Unbiased binary exponent of the largest finite value."""
-        return math.frexp(self.max)[1] - 1
-
 
 @overload
 def info(dtype: type[FloatingPoint]) -> FloatInfo: ...

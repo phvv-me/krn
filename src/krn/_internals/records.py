@@ -16,7 +16,6 @@ from .dataclass import value
 
 VERSION = 2
 HAS_CLASS = 1
-SUPPRESS_CONTEXT = 8
 UNASSIGNED = -1
 MAX_SITE_ID = 0xFFFF
 NO_ITEM = -1

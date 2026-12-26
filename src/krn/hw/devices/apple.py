@@ -1,21 +1,12 @@
-from collections.abc import Callable, Iterator
-from functools import cache, cached_property
+from collections.abc import Iterator
+from functools import cached_property
 
 import Metal
 
 from ...facts.targets import Target
 from ..enums import Vendor
-from .base import Adapter, DeviceLimits, DeviceMemory, Reading
-from .ioreport import GPUCounters, gpu_cores
-
-
-@cache
-def _counters() -> GPUCounters | None:
-    """The process's subscription to the GPU's counters, or None on a Mac that gives none."""
-    try:
-        return GPUCounters()
-    except KeyError, TypeError, ValueError:
-        return None
+from .base import Adapter, DeviceLimits, DeviceMemory
+from .ioregistry import gpu_cores
 
 
 class AppleAdapter(Adapter):
@@ -29,11 +20,6 @@ class AppleAdapter(Adapter):
             return Target.of(f"apple_m{generation}")
         except KeyError:
             return None
-
-    def during(self, work: Callable[[], None]) -> Reading:
-        """The energy and the time at each clock of exactly the run of `work`."""
-        counters = _counters()
-        return super().during(work) if counters is None else counters.during(work)
 
 
 def gpus() -> Iterator[AppleAdapter]:

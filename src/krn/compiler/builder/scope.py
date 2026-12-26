@@ -19,6 +19,7 @@ from ...exceptions.table import ErrorClassTable
 from ...facts.targets import Target
 from ...frontend.memory import Space
 from ...runtime.settings import current_settings
+from ..around import Meanings
 from ..blocks import is_library
 from ..dtypes import (
     I32,
@@ -236,7 +237,7 @@ class Scope(ABC):
         self.widening: Dtype | Auto | None = None
         self.expected: Dtype | None = None
         self.launch_counts: set[str] = set()
-        self.meanings: dict[str, Expr] = {}
+        self.meanings = Meanings()
         self.passing: dict[str, tuple[Expr, Expr, int]] = {}
         self.consumer: Consumer | None = None
         self.closed: list[list[Stmt]] = []

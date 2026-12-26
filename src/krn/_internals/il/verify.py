@@ -88,6 +88,7 @@ class _Divergence:
         self.shared: set[Value] = set()
         self.settled: set[int] = set()
         self.untrusted: set[Value] = set()
+        self.touches: dict[int, set[Value]] = {}
         self.device: frozenset[Value | Space] = frozenset({Space.GLOBAL, *self.workspaces})
         self.written: frozenset[Value | Space] = frozenset()
 
@@ -119,6 +120,12 @@ class _Divergence:
                         self.tables[op.results[0]] = self.tables[op.ptr]
 
     def touched(self, op: Op) -> set[Value]:
+        """What `_touched` finds, once for each operation, since a nest walks its innermost body many times."""
+        if (found := self.touches.get(id(op))) is None:
+            found = self.touches[id(op)] = self._touched(op)
+        return found
+
+    def _touched(self, op: Op) -> set[Value]:
         """The tables an operation writes or may write: a store, and any operation but a read or a pointer's
         derivation that is handed a pointer into one (an atomic, a fragment or tile store, a call)."""
         if isinstance(op, ops.Load | ops.PtrAdd | ops.MakeView | ops.ViewDim | ops.TileLoad | ops.FragLoad):

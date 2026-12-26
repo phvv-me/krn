@@ -37,30 +37,6 @@ class Structure:
         return sum(buffer.nbytes for buffer in self.buffers)
 
 
-@node
-class Constraint:
-    """One measured or declared value and its inclusive scheduling bounds."""
-
-    name: str
-    actual: int
-    minimum: int | None = None
-    maximum: int | None = None
-
-    @property
-    def passed(self) -> bool:
-        return (self.minimum is None or self.minimum <= self.actual) and (
-            self.maximum is None or self.actual <= self.maximum
-        )
-
-    def parameters(self) -> tuple[tuple[str, int], ...]:
-        """Keep existing schedule IDs and diffs readable without a second serialization format."""
-        return tuple(
-            (f"{key}.{self.name}", value)
-            for key, value in (("check", self.actual), ("minimum", self.minimum), ("maximum", self.maximum))
-            if value is not None
-        )
-
-
 def _members(record: Decision | Structure | Buffer) -> dict:
     """Let JSON walk immutable sequences directly without a recursive asdict copy."""
     return {field.name: getattr(record, field.name) for field in fields(record)}

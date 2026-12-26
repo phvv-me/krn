@@ -2,7 +2,7 @@
 
 A static pass over every module of `src/krn`. Rerun it with each
 [campaign](campaigns.md), `mb run --env krn krn-structure`, and add a row to the trend. It is part of `krn-fast` and
-fails when the lines, the cycle, the caches or the repeats grow past the numbers in `structure_map.py`. It fails since the
+fails when the lines, the cycle, the caches or the repeats grow past the numbers in `tests/helpers/structure_map.py`. It fails since the
 evening of December 25, whose loops, steps and shared elements added 6,800 lines. The owner chooses: raise the number, or
 drop what the next table lists.
 

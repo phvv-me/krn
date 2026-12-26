@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import field
 from functools import cached_property
@@ -50,20 +50,6 @@ class DeviceLimits:
     registers_per_block: int | None = None
     registers_per_multiprocessor: int | None = None
     max_clock_mhz: float | None = None
-
-
-@value
-class Reading:
-    """What a device's sensors say of one run of work; None is a sensor it does not have.
-
-    clock_mhz: the mean clock over the time the device was on, or the clock at the end where it counts no time.
-    clock_residency: (clock in MHz, share of the time) for each clock it ran at; the clock 0 is powered off.
-    energy_j: the energy it used. window_s: the time between the two readings of its counters."""
-
-    clock_mhz: float | None = None
-    clock_residency: tuple[tuple[float, float], ...] | None = None
-    energy_j: float | None = None
-    window_s: float | None = None
 
 
 class Adapter(Record):
@@ -143,12 +129,3 @@ class Adapter(Record):
             warp_size=limits.subgroup_size,
             thread_slots=(limits.compute_units or 0) * (limits.max_threads_per_multiprocessor or self.row.unit_threads),
         )
-
-    def clock_mhz(self) -> float | None:
-        """The clock now, or None where the driver does not say."""
-        return None
-
-    def during(self, work: Callable[[], None]) -> Reading:
-        """Run `work` and read the sensors over it."""
-        work()
-        return Reading(clock_mhz=self.clock_mhz())

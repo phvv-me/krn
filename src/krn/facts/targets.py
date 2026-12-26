@@ -387,13 +387,6 @@ class Target(metaclass=Vendor):
         What was measured on the device itself overrides what it adopted."""
         return rows.get(self.arch, rows.get(self.rules(operation)))
 
-    def adoption(self, operation: str) -> tuple[tuple[str, str], ...]:
-        """The decision parameter that names the relative whose rules `operation` follows here.
-
-        It is empty where the architecture follows its own, so a tuned one keeps its schedule IDs."""
-        rules = self.rules(operation)
-        return () if rules == self.arch else (("adopted_rules", rules),)
-
     @property
     def wide_store_bytes(self) -> int:
         """The most bytes one lane moves to memory in one access (a vector load or store): the width an elementwise

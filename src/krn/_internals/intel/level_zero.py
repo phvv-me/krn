@@ -345,6 +345,12 @@ class GPU:
         word = version.ipVersion
         return word >> 22, (word >> 14) & 0xFF, word & 0x3FFF
 
+    def ticks(self) -> int:
+        """The GPU's global timestamp now, beside its queues."""
+        host, found = c_uint64(), c_uint64()
+        self.loader.call("zeDeviceGetGlobalTimestamps", self.device, byref(host), byref(found))
+        return found.value
+
     @cached_property
     def compute(self) -> ComputeProperties:
         found = ComputeProperties()
@@ -359,12 +365,6 @@ class GPU:
     def memory_bytes(self) -> int:
         """The device memory every memory module of the GPU holds."""
         return sum(module.totalSize for module in self._listed("zeDeviceGetMemoryProperties", MemoryProperties))
-
-    @cached_property
-    def cache_bytes(self) -> int | None:
-        """The size of the GPU's last-level cache, the first the driver lists."""
-        caches = self._listed("zeDeviceGetCacheProperties", CacheProperties)
-        return caches[0].cacheSize if caches else None
 
     @cached_property
     def pci(self) -> PCIProperties:

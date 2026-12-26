@@ -5,7 +5,6 @@ from dataclasses import replace
 from functools import cache
 from importlib import import_module
 from types import ModuleType
-from typing import Literal as L
 from typing import Protocol, TypedDict, runtime_checkable
 
 from ...frontend.memory import Tensor, Vector
@@ -81,11 +80,6 @@ def matrix_address(tensor: Tensor) -> tuple[int, bool]:
     if layout.contiguous and layout.order == (1, 0):
         return tensor.__cuda_array_interface__["data"][0], True
     return address(tensor), False
-
-
-def slab[E: Scalar](tensor: Tensor[E, L[3]], index: int) -> Tensor[E, L[2]]:
-    """The matrix `index` of a rank-3 device tensor along its first axis: a view of the same memory."""
-    return _entries(tensor, index, ())
 
 
 def span[E: Scalar](tensor: Tensor[E], first: int, count: int) -> Tensor[E]:

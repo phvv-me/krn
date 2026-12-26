@@ -2,6 +2,7 @@ import ctypes
 import threading
 from abc import abstractmethod
 from collections.abc import Callable, Sequence
+from functools import partial
 from typing import TYPE_CHECKING
 
 from ..backends.pinned import Pinned, pointers
@@ -9,6 +10,7 @@ from ..backends.prepared import Prepared
 from ..backends.staged import Staged
 from ..runtime.launch_arguments import LaunchTensor
 from ..runtime.launcher import current_origin
+from .announce import LAUNCHES, Clocked
 from .c_arguments import ALIGNMENT, Argument, c_arguments, placed
 
 if TYPE_CHECKING:
@@ -49,6 +51,8 @@ class CardLaunch(Staged):
 
     def enqueue(self, stream: Stream, arguments: Sequence[HostArgument], append: Callable[[], None]) -> None:
         """Queue the kernel with `append`, and hold `arguments` until it has run."""
+        if LAUNCHES.handlers and isinstance(stream, Clocked):
+            append = partial(stream.clocked, self.name, append)
         if (errors := self.kernel.errors) is None:
             append()
         else:

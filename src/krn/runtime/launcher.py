@@ -19,6 +19,7 @@ import numpy as np
 from .. import tracing
 from .._internals import operation
 from .._internals.annotations import signature
+from .._internals.announce import COMPILES, announced
 from .._internals.forms import passed_operation
 from .._internals.launch import callables, il_path
 from .._internals.launch.bulk_views import bulk_tensors, check_bulk_views
@@ -901,7 +902,7 @@ class Launcher[**P]:
         then holds the grid of this call, or where the launch has more than `FEW_THREADS`; else their specialization
         key. The caller holds the lock."""
         base = self._base(arguments)
-        with operation.recording() as consulted:
+        with operation.recording() as consulted, announced(COMPILES, self.kernel.name, "build"):
             ir, lowered, trace, keyed = self._build(arguments, self._keyed_values(base, arguments))
         stamp = operation.stamp_of(consulted)
         self._keyed[base] = tuple(name for name, _ in keyed)

@@ -30,6 +30,7 @@ from ...runtime.host import Event, Graph
 from ...runtime.settings import current_settings
 from ...runtime.shared_pool import SharedBufferPool
 from ...types.numbers.scalar import Scalar
+from ..announce import COMPILES, LAUNCHES, Interval, announced
 from ..layout import ViewDescriptor
 from ..runtime import COPY_OUT, SharedDevice, SharedTensor, span_of
 from .backend import (
@@ -182,10 +183,13 @@ class CommandBatch:
         if self._records:
             self._owners.extend(buffers)
 
-    def submit(self, command: MTLCommandBuffer) -> None:
-        """Keep standalone dispatches and graph replays in queue order with batched work."""
+    def submit(self, command: MTLCommandBuffer) -> MTLCommandBuffer | None:
+        """Keep standalone dispatches and graph replays in queue order with batched work, and return the command buffer
+        before this one."""
         with self._lock:
+            before = self._last
             self._committed(command)
+            return before
 
     def tail(self) -> MTLCommandBuffer:
         """The open command buffer, committed, or an empty one after the work queued so far when none is open."""
@@ -297,6 +301,18 @@ def _write_fd1(text: str) -> None:
         pending = pending[os.write(1, pending) :]
 
 
+def _ran(command: MTLCommandBuffer, before: MTLCommandBuffer | None) -> Interval:
+    """When the GPU ran `command`, by the mach clock that `time.perf_counter_ns` reads too.
+
+    A vendor's kernel may start while that `before` it in the queue still runs. The time they share counts for the first
+    alone, or the kernels of a run take more than its wall time (2026-12-26)."""
+    command.waitUntilCompleted()
+    began, ended = command.GPUStartTime(), command.GPUEndTime()
+    if before is not None and began < (shared := before.GPUEndTime()) < ended:
+        began = shared
+    return round(began * 1e9), round(ended * 1e9)
+
+
 class AppleEvent(Marker):
     """A point in the queue, resolved by the device's waiter once its command buffer completes. It also runs the host
     copies and the prints its stream queued before it."""
@@ -349,14 +365,22 @@ class AppleStream(QueuedStream["AppleGPUDevice", AppleEvent], MetalStream):
         self.copies, self.prints = HostCopies(), HostCopies()
         self._captured: list[Dispatch] | None = None
 
-    def _alone(self, dispatch: Dispatch) -> None:
-        """Encode `dispatch` in a command buffer of its own, committed after the open one."""
-        self._device.commands.commit()
-        command = self._command_buffer(dispatch.sink)
-        opened = command.computeCommandEncoder()
-        encoder()(opened, [dispatch.record])
-        opened.endEncoding()
-        self._device.commands.submit(command)
+    def _alone(self, name: str, record: bytes, sink: PrintSink | None = None) -> None:
+        """Encode the dispatch of `record` in a command buffer of its own, committed after the open one.
+
+        It waits for the one before, as in a shared buffer: without the fence the GPU mixes independent launches, and
+        none has a time of its own (2026-12-26)."""
+        with announced(LAUNCHES, name, "kernel") as step:
+            self._device.commands.commit()
+            command = self._command_buffer(sink)
+            opened = command.computeCommandEncoder()
+            opened.waitForFence_(self._device.turn)
+            encoder()(opened, [record])
+            opened.updateFence_(self._device.turn)
+            opened.endEncoding()
+            before = self._device.commands.submit(command)
+            if step is not None:
+                step.device = partial(_ran, command, before)
 
     def _command_buffer(self, sink: PrintSink | None) -> MTLCommandBuffer:
         """A command buffer of the queue, which carries the log state of `sink` when its launch prints."""
@@ -404,23 +428,27 @@ class AppleStream(QueuedStream["AppleGPUDevice", AppleEvent], MetalStream):
         self._refuse_capture("a print")
         self.prints.queue(flush)
 
-    def encode(self, work: Callable[[MTLCommandBuffer], MTLCommandBuffer | None]) -> MTLCommandBuffer:
+    def encode(self, work: Callable[[MTLCommandBuffer], MTLCommandBuffer | None], name: str) -> MTLCommandBuffer:
         """Encode a vendor kernel into a command buffer of its own, after the open one is committed.
 
         A vendor's encoding autoreleases objects that hold its operands, which a thread with no pool keeps for good:
         MPSGraph's convolution kept 385 MB a call on an M5 Ultra before the pool (2026-12-21)."""
         self._refuse_capture("a vendor kernel")
         self._device.commands.commit()
-        with objc.autorelease_pool():
+        with announced(LAUNCHES, name, "kernel") as step, objc.autorelease_pool():
             command = self._device.queue.commandBuffer()
             last = work(command) or command
-            self._device.commands.submit(last)
+            before = self._device.commands.submit(last)
+            if step is not None:
+                step.device = partial(_ran, last, before)
         return last
 
-    def encode_open(self, work: Callable[[MTLCommandBuffer], None]) -> MTLCommandBuffer:
+    def encode_open(self, work: Callable[[MTLCommandBuffer], None], name: str) -> MTLCommandBuffer:
         """Encode a vendor kernel into the device's open command buffer, which the kernels before and after share with
         it, and return that buffer; it is committed with them. A vendor kernel that commits and continues its buffer
         (MPSGraph's) takes `encode`."""
+        if LAUNCHES.handlers:
+            return self.encode(work, name)
         self._refuse_capture("a vendor kernel")
         with objc.autorelease_pool():
             return self._device.commands.encode(work)
@@ -473,7 +501,10 @@ class AppleStream(QueuedStream["AppleGPUDevice", AppleEvent], MetalStream):
         """Queue a pinned launch from its words, and hold what its command buffer does not."""
         if record is None or self._captured is not None:
             return False
-        self._device.commands.append(record)
+        if LAUNCHES.handlers:
+            self._alone(launch.name, record)
+        else:
+            self._device.commands.append(record)
         if pending is not None:
             self.expect(pending)
         self.produced([arguments[at] for at in launch.written])
@@ -489,10 +520,10 @@ class AppleStream(QueuedStream["AppleGPUDevice", AppleEvent], MetalStream):
         """Take `dispatch` into the device's open command buffer, or a buffer of its own when it prints."""
         if (captured := self._captured) is not None:
             captured.append(dispatch)
-        elif dispatch.sink is None:
+        elif dispatch.sink is None and not LAUNCHES.handlers:
             self._device.commands.append(dispatch.record, dispatch)
         else:
-            self._alone(dispatch)
+            self._alone(dispatch.name, dispatch.record, dispatch.sink)
 
     def sync(self) -> None:
         self._refuse_capture("a sync")
@@ -574,7 +605,7 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
         self._mtl = _device_of(adapter.registry_id)
         budget = max(IDLE_BYTES, (adapter.memory.total or 0) // IDLE_SHARE)
         self.queue: MTLCommandQueue = self._mtl.newCommandQueue()
-        self.commands = CommandBatch(self.queue)
+        self.commands, self.turn = CommandBatch(self.queue), self._mtl.newFence()
         self.tensor_buffers = TensorBuffers(self.buffer, self.commands, budget)
         self.waiter = Waiter(f"krn-metal-waiter-{alias}")
         self._default_stream = self._open()
@@ -664,7 +695,8 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
         """The pipeline of `program` on this card, built on the first call for its key and kept after."""
         with self._pipelines_lock:
             if (pipeline := self._pipelines.get(program.key)) is None:
-                pipeline = self._pipelines[program.key] = self._pipeline(program)
+                with announced(COMPILES, program.name, "Metal pipeline"):
+                    pipeline = self._pipelines[program.key] = self._pipeline(program)
             return pipeline
 
     def print_sink(self, name: str) -> AppleLines:

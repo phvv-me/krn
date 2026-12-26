@@ -5,16 +5,16 @@ from typing import TYPE_CHECKING
 from kbench.protocol import Flush
 from kbench.timers import CPUTimer, CUDATimer, MetalTimer, Timer
 
-from ...hw.enums import DeviceKind, Vendor
-from ...runtime.api import Device
+from krn.hw.enums import DeviceKind, Vendor
+from krn.runtime.api import Device
 
 try:
-    from ..._internals.apple.runtime import AppleGPUDevice as AppleDevice
+    from krn._internals.apple.runtime import AppleGPUDevice as AppleDevice
 except ImportError:
     AppleDevice = None
 
 if TYPE_CHECKING:
-    from ..._internals.apple.runtime import AppleGPUDevice
+    from krn._internals.apple.runtime import AppleGPUDevice
 
 NANOSECONDS = 1e9
 

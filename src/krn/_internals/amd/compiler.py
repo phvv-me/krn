@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...errors import CompileFailure, TargetError
+from ..announce import COMPILES, announced
 from ..jit import _without_debug
 
 if TYPE_CHECKING:
@@ -127,7 +128,12 @@ def machine(arch: str) -> llvm.TargetMachine:
 
 def code_object(text: str, arch: str) -> bytes:
     """The HSA code object of the module `text` for `arch`: llvmlite's code generation, then COMGR's link."""
-    return comgr().link(machine(arch).emit_object(_optimized(text, arch)), arch)
+    with announced(COMPILES, "", "optimize", text=text):
+        module = _optimized(text, arch)
+    with announced(COMPILES, "", "generate machine code", text=text):
+        relocatable = machine(arch).emit_object(module)
+    with announced(COMPILES, "", "link"):
+        return comgr().link(relocatable, arch)
 
 
 def assembly(text: str, arch: str) -> str:

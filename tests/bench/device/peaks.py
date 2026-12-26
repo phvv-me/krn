@@ -11,13 +11,13 @@ from kbench.callee import Synchronized
 from kbench.light import Peak
 from kbench.timers import Timer
 
-from ... import Matrix, T, Vector, block, empty, full, items, kernel, zeros
-from ...errors import CaptureError
-from ...hw.peaks import PeakRates, PeakSource
-from ...runtime.api import Device
-from ...types.numbers.floating import FloatingPoint, name_of
+from krn import Matrix, T, Vector, block, empty, full, items, kernel, zeros
+from krn.errors import CaptureError
+from krn.hw.peaks import PeakRates, PeakSource
+from krn.runtime.api import Device
+from krn.types.numbers.floating import FloatingPoint, name_of
 
-log = logging.getLogger("krn.profile.bench.peaks")
+log = logging.getLogger(__name__)
 
 ELEMENTS: Mapping[str, type[FloatingPoint]] = {"f32": T.f32, "f16": T.f16, "bf16": T.bf16}
 TILES = ((64, 64, 16), (128, 128, 32))

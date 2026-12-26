@@ -1,4 +1,4 @@
-"""The comments krn keeps: `TODO` and `FIXME`. `python -m krn._internals.comments [--write] PATH...` reports every
+"""The comments krn keeps: `TODO` and `FIXME`. `python -m tests.helpers.comments [--write] PATH...` reports every
 other comment, or removes it, and `tests/conftest.py` refuses a session that finds one (owner, 2026-12-19)."""
 
 import logging

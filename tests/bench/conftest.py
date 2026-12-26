@@ -25,13 +25,13 @@ from kbench.sparsity import MODES
 
 import krn
 from krn import quantization as quant
-from krn._internals.package_digest import package_digest
 from krn.errors import TargetError
 from krn.facts.targets import CPU, Dtype, Target
 from krn.ops import NoCandidate
-from krn.profile.bench.host import KrnHost, default_host
 from krn.runtime.host import Device
 from krn.runtime.settings import current_settings
+from tests.bench.device.host import KrnHost, default_host
+from tests.helpers.package_digest import package_digest
 
 collect_ignore = ["harness"]
 pytest_plugins = () if any(entry.name == "kbench" for entry in entry_points(group="pytest11")) else ("kbench.plugin",)

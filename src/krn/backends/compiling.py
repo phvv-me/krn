@@ -3,6 +3,7 @@ from abc import abstractmethod
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from .._internals.announce import COMPILES, announced
 from .._internals.il import block_threads
 from .._internals.launch import il_path
 from ..compiler.admission import target_refusal
@@ -49,7 +50,8 @@ class Compiling[P](Backend):
         """The program of `lowered`, built on the first call for its key and kept after."""
         with self._programs_lock:
             if (program := self._programs.get(lowered.key)) is None:
-                program = self._programs[lowered.key] = self._built(lowered)
+                with announced(COMPILES, lowered.kernel.name, "compile", text=lowered.text):
+                    program = self._programs[lowered.key] = self._built(lowered)
             return program
 
     def _refuse(self, kernel: IrKernel, target: Target) -> None:

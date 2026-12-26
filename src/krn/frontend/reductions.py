@@ -1,5 +1,3 @@
-from types import FunctionType
-
 from .._internals.operation import AlignedBuilder, Services, compose_aligned, operation
 from ..compiler.dtypes import I32, Dtype, folded
 from ..compiler.ir import Arange, Const, Expr, Fn, Op, Reduction, Select, Serves, TileType
@@ -12,11 +10,6 @@ from .tile import Tile
 
 type Shape = tuple[int, ...] | None
 type Args = tuple[Expr | None, ...]
-
-
-def is_reduction(function: FunctionType) -> bool:
-    """Whether an operation is one of the reductions: those declared in this module."""
-    return function.__module__ == __name__
 
 
 def accumulation(element: Dtype, acc: Dtype | None, result: Dtype | None, name: str, span: Span) -> tuple[Dtype, Dtype]:

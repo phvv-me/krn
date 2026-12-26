@@ -1,12 +1,16 @@
 import sys
 import threading
 import weakref
+from collections.abc import Callable
+from functools import cached_property, partial
+from typing import Self
 
 from ...frontend.tile import Rank
 from ...hw.devices.base import Adapter
 from ...runtime.completion import Marker, Waiter
 from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
+from ..announce import Clocked, quickest
 from ..jit import host
 from ..runtime import CardDevice, CardStream, CardTensor, CopyKind
 from .backend import Program, Queue, backend
@@ -40,7 +44,26 @@ class HIPEvent(Marker):
         return self._done or hip().passed(self.handle)
 
 
-class HIPStream(CardStream["HIPDevice", HIPEvent], Queue):
+class Reading:
+    """A HIP event that only times the device, without the bookkeeping of a marker. HIP's events are its one clock."""
+
+    __slots__ = ("event",)
+    _finalizing = staticmethod(sys.is_finalizing)
+
+    def __del__(self) -> None:
+        if not self._finalizing():
+            hip().destroy_event(self.event)
+
+    def __init__(self, stream: int) -> None:
+        self.event = hip().event()
+        hip().record(self.event, stream)
+
+    def reached(self) -> Self:
+        hip().finish(self.event)
+        return self
+
+
+class HIPStream(CardStream["HIPDevice", HIPEvent], Queue, Clocked):
     """A HIP stream. HIP destroys it when it goes, or at exit, before HIP's own teardown would report its signals as
     leaked."""
 
@@ -65,11 +88,21 @@ class HIPStream(CardStream["HIPDevice", HIPEvent], Queue):
     def _follow(self, event: HIPEvent) -> None:
         hip().wait(self._handle, event.handle)
 
+    @cached_property
+    def _origin(self) -> tuple[Reading, int]:
+        """A reading of the device's clock, and the host's time as the device took it."""
+        return quickest(lambda: Reading(self._handle).reached())
+
     def copy(self, kind: CopyKind, target: int, origin: int, nbytes: int) -> None:
-        hip().copy(target, origin, nbytes, COPIES[kind], self._handle)
+        queue = partial(hip().copy, target, origin, nbytes, COPIES[kind], self._handle)
+        self.clocked("", queue, stage=kind.name, nbytes=nbytes)
 
     def function(self, program: Program) -> int:
         return self._device.function(program)
+
+    def mark(self) -> Callable[[], int]:
+        (origin, host_ns), reading = self._origin, Reading(self._handle)
+        return lambda: host_ns + round(hip().elapsed(origin.event, reading.reached().event) * 1e6)
 
 
 class _Storage(TensorStorage):

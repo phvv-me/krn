@@ -27,10 +27,6 @@ dependencies = [
   "archspec>=0.2.7,<0.3; sys_platform == 'linux'",
 ]
 
-# krn is the host of the benchmark harness on its own devices: kbench times every language through this entry point.
-[project.entry-points."kbench.hosts"]
-krn = "krn.profile.bench.host:default_host"
-
 [project.optional-dependencies]
 # Extras are opt-in; platform markers cannot detect hardware.
 nvidia = [

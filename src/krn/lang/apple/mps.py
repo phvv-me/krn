@@ -122,7 +122,8 @@ def prepare(a: Matrix, b: Matrix, out: Matrix | None = None, *, stream: Stream |
 
     def run() -> Matrix:
         queue.encode_open(
-            lambda command: kernel.encodeToCommandBuffer_leftMatrix_rightMatrix_resultMatrix_(command, *matrices)
+            lambda command: kernel.encodeToCommandBuffer_leftMatrix_rightMatrix_resultMatrix_(command, *matrices),
+            "MPSMatrixMultiplication",
         )
         record_launch_device(stream.device)
         stream.produced((result,))

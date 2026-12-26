@@ -48,7 +48,7 @@ CONFTEST = """
 import krn
 import pytest
 from kbench.plugin import DEVICES, Place
-from krn.profile.bench.host import KrnHost
+from tests.bench.device.host import KrnHost
 
 
 @pytest.hookimpl(tryfirst=True)

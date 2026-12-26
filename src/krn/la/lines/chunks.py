@@ -3,9 +3,8 @@ from ... import types as T
 from ..._internals.il.row_walk import RowWalk
 from ...compiler.dtypes import from_sketch
 from .constants import AFFINE, AT_HIGHEST, AT_LOWEST, AT_MEAN, EXP, LOG, Center, Write
-from .kinds import Norm, Range, Scale
 from .partials import PARTS, Plan, allocate, center_parts, chunk_peaks, chunk_sums, totals
-from .softmax import Softmax
+from .scales import Norm, Range, Scale, Softmax
 
 STEP = 8192
 LEAST_DIVISOR = 1.1754943508222875e-38

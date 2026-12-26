@@ -1,5 +1,3 @@
-from dataclasses import fields
-
 from .._internals.dataclass import value
 from .contract import Contraction, ReductionOrder
 from .enums import Family, Format
@@ -22,11 +20,3 @@ class ArithmeticSpec:
     algorithm: str | None = None
     workspace_bytes: int | None = None
     environment: tuple[tuple[str, str], ...] | None = None
-
-    def violated_by(self, effective: ArithmeticSpec) -> tuple[str, ...]:
-        """The fields this request sets that `effective` does not confirm: a different value, or an unknown one."""
-        return tuple(
-            field.name
-            for field in fields(self)
-            if (wanted := getattr(self, field.name)) is not None and getattr(effective, field.name) != wanted
-        )

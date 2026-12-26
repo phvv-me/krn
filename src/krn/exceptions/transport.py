@@ -20,8 +20,3 @@ def buffer_bytes(capacity: int, slots: int) -> int:
     if not 0 <= slots <= 2 * MAX_SLOTS:
         raise ValueError(f"a record holds 0 to {2 * MAX_SLOTS} words, not {slots}: errors.slots bounds each exception")
     return HEADER_BYTES + capacity * record_bytes(slots)
-
-
-def slots_for(kernel_has_handlers: bool, max_words: int) -> int:
-    """The words of one record holding an exception of `max_words`; a handler that chains a cause doubles them."""
-    return 2 * max_words if kernel_has_handlers else max_words

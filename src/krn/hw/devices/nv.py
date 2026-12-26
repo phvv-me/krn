@@ -13,17 +13,7 @@ _KILO = 1000
 _TRANSFERS_PER_CLOCK = {"sm_121a": 1}
 
 
-class NVAdapter(Adapter):
-    """An NVIDIA GPU, or an instance of one, as CUDA lists it."""
-
-    def clock_mhz(self) -> float | None:
-        try:
-            return Device(self.ordinal).to_system_device().get_clock("sm").get_current_mhz()
-        except NvmlError, RuntimeError:
-            return None
-
-
-def gpus() -> Iterator[NVAdapter]:
+def gpus() -> Iterator[Adapter]:
     """The devices CUDA shows this process, by ordinal."""
     if driver.cuInit(0)[0] != driver.CUresult.CUDA_SUCCESS:
         return
@@ -31,12 +21,12 @@ def gpus() -> Iterator[NVAdapter]:
         yield _adapter(ordinal)
 
 
-def _adapter(ordinal: int) -> NVAdapter:
+def _adapter(ordinal: int) -> Adapter:
     device = Device(ordinal)
     facts, capability = device.properties, device.compute_capability
     architecture = f"sm_{capability.major}{capability.minor}{'a' if capability.major >= 9 else ''}"
     tables = facts.pageable_memory_access_uses_host_page_tables
-    return NVAdapter(
+    return Adapter(
         vendor=Vendor.NV,
         name=device.name,
         source="cuda",
