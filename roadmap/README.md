@@ -58,6 +58,7 @@ krn leads in softmax and matrix products, and led 97 to 100% of the older rows o
 | Symmetric and 2:4 products | New on the board. 2:4 in f16 on the RTX 3090 is up to 8× behind cuSPARSELt at 1,000 columns, which do not fill whole tiles, and 1.5× at 1,024. Where a device has no unit for 2:4 the rows are 5 to 17× slower than krn's own dense product, and the symmetric product 1.3 to 2.1× |
 | `la.solve_triangular` with few right-hand sides | 280 us against torch's 63 for one at n=1,000 on the RTX 3090. It is 31 launches and not arithmetic |
 | Searches that end early | A search with `break` is now one parallel minimum, up to 4,800× faster, but it reads the whole row: a hit near the start went from 6 to 82 us over 800,000 values on the RTX 3090 |
+| First calls in 8-bit floats on the RTX 3090 | Cross entropy over e4m3 takes 17 s and instance norm 8 to 19 s. `mb profile` puts 95% in NVIDIA's `libNVVM` and `nvJitLink`, which get 30,686 lines: each conversion is written out in every register of the row |
 | Arc | No bf16 (its driver), no integers under a byte, uploads wait for the queue, 8 us a further phase |
 
 CUDA, Metal and CPU support routing and replay. [HIP and Level Zero](hardware.md) are
