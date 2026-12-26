@@ -56,7 +56,8 @@ jobs:
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/krn-dist"
           uv venv --python '${{ matrix.python }}' "$RUNNER_TEMP/krn-installed"
-          uv pip install --python "$RUNNER_TEMP/krn-installed/bin/python" "$RUNNER_TEMP"/krn-dist/*.whl
+          # The runner has no GPU, so the example runs on the CPU, whose backend is an extra.
+          uv pip install --python "$RUNNER_TEMP/krn-installed/bin/python" "$(ls "$RUNNER_TEMP"/krn-dist/*.whl)[cpu]"
           cp examples/working/000_baseline_hash_integers_on_a_device.py "$RUNNER_TEMP/krn-smoke.py"
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/krn-installed/bin/python" -I - <<'PY'

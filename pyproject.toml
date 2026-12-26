@@ -112,6 +112,12 @@ dev = [
   "nbclient>=0.11,<1",
   "ipykernel>=7.4,<8",
   "nbformat>=5.11,<6",
+  # The float64 references of the math tests and of the leaderboard's special functions.
+  "scipy>=1.18.1,<2",
+  # tests/bench/store.py, which the type checkers read: the leaderboard's Parquet, its TOML and its public dataset.
+  "pyarrow>=26",
+  "tomlkit>=0.15",
+  "huggingface_hub>=2.8,<3",
 ]
 
 [project.urls]
@@ -119,6 +125,15 @@ Homepage = "https://krn.dev"
 Documentation = "https://krn.dev"
 Repository = "https://github.com/phvv-me/krn"
 Issues = "https://github.com/phvv-me/krn/issues"
+
+# uv resolves every extra together. Torch pins its own CUPTI, cuBLAS and cuDNN, which these extras reject.
+[tool.uv]
+conflicts = [
+  [{ extra = "torch" }, { extra = "perf" }],
+  [{ extra = "torch" }, { extra = "nvidia-libs" }],
+  [{ extra = "torch" }, { extra = "nvidia-dx" }],
+  [{ extra = "torch" }, { extra = "refs" }],
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/krn"]
