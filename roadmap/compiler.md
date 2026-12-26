@@ -23,7 +23,7 @@
 5. Version one plan for tests, receipts and site. Keep printers replaceable and mutable IL private.
 6. Derive plans from types. Compare a shared plan via MLIR.
 
-[MX](../docs/syrk.md#reusing-scaled-rows) stripes, fused/reusable FP4/8, loss bands. NVFP4 waves and stores.
+MX stripes, fused/reusable FP4/8, loss bands. NVFP4 waves and stores.
 FP32 vote SM86/89/120a. R9700 LDS. Pipeline scales.
 
 ## Levels

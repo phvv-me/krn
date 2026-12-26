@@ -2,9 +2,8 @@
 
 A static pass over every module of `src/krn`. Rerun it with each
 [campaign](campaigns.md), `mb run --env krn krn-structure`, and add a row to the trend. It is part of `krn-fast` and
-fails when the lines, the cycle, the caches or the repeats grow past the numbers in `tests/helpers/structure_map.py`. It fails since the
-evening of December 25, whose loops, steps and shared elements added 6,800 lines. The owner chooses: raise the number, or
-drop what the next table lists.
+fails when the lines, the cycle, the caches or the repeats grow past the numbers in `tests/helpers/structure_map.py`. The numbers there are
+only lowered. Raising one needs the owner.
 
 The aim (owner, December 22): "the big class is not the problem, the problem is LOC and code
 size, lets make the abstractions clear and follow SOLID or good practices. Try on all machines
@@ -20,40 +19,17 @@ we have access to."
 | Dec 24, evening | 897 | 150,720 | 637 | 76 | 36 |
 | Dec 25, morning | 885 | 147,948 | 618 | 59 | 36 |
 | Dec 25, evening | 941 | 154,733 | 664 | 59 | 36 |
-
-The largest packages: `_internals.il` 27k lines, `compiler` 22k (`capture.py` alone 11.6k), `math`
-17k, `frontend` 7k, `ops.product` 7k, `ops.attention` 6k. The largest units are
-`capture.Builder` (9,981 lines), the matrix and tile lowerings (2,199 and 1,851) and
-`syrk._execute`, one function of 897.
+| Dec 26, after the cut, with Cholesky | 728 | 103,341 | 551 | 42 | 34 |
 
 ## Who uses the lines
 
-Counted December 24, by what ran each function. The rest of the 150,536 lines is outside functions.
+The cut of December 26 (approved by the owner that morning) dropped 51,000 lines of `src/krn` that no leaderboard folder, no
+program of `krn-contact` and no rule needed, and 53,000 of tests and examples. The 74 folders of the board became 57 with the
+same 212 problems. What ran each function was recorded on seven devices before the cut and on eight after it.
 
-| Reached by | Lines |
-|---|---:|
-| A leaderboard folder | 53,693 |
-| Only an example | 11,462 |
-| Only a test | 20,302 |
-| Nothing that we run | 13,703 |
-
-**To keep or to drop** (the owner's choice). No example and no leaderboard folder uses any of these:
-
-| Feature | Lines |
-|---|---:|
-| Functions of `krn.math` that only tests reach (kept by the owner on November 28) | 7,257 |
-| Maintenance tools that ship inside the package: `_internals/compat`, `spec`, `release` | 2,900 |
-| Leaderboard folders that repeat another: L1_016, L1_047, L1_089, H1 and the tuning copies | 1,700 |
-| The second way to publish results | 1,000 |
-| Strings: upper, lower, case folding, zero fill and strip, with their Unicode tables | 715 |
-| The profiler's ladder of one call (370) and of a study's stages (190) | 560 |
-| Pages of maturity and intrinsics that a generator writes | 223 |
-| Complex numbers of 8 and 16 bits | 185 |
-| CUDA's spelling of six bit casts | 159 |
-| 20 kernels of `krn.itertools` | 150 |
-| Integer and affine quantizers | 94 |
-| The bottleneck report of a profile | 290 |
-| Fourteen more of 22 to 135 lines, such as `device_locks`, `webgpu`, the GPU packer of `NM.from_dense` and the row sort above 1,024 keys | 800 |
+Kept on purpose: the functions of `krn.math` that only tests reach, 7,300 lines (owner, November 28). Some 330 lines moved
+rather than went: the bench's host, peaks, timers and sensors are in `tests/bench/device`, and the checks of the code in
+`tests/helpers`.
 
 ## Done in December
 
@@ -73,13 +49,13 @@ Counted December 24, by what ran each function. The rest of the 150,536 lines is
 
 ## Weak spots
 
-1. **There are no layers.** One import cycle holds 664 of the 941 modules, so no part can be read,
+1. **There are no layers.** One import cycle holds 551 modules, so no part can be read,
    tested or replaced alone. Target order: `types` < `compiler` < `backends` contracts <
    `runtime` < `frontend` < `ops` < `la`, `nn`, `math` front ends. Vendor packages sit beside
    `runtime` and import only downward.
 2. **Two representations.** 33 of the 77 node classes of `compiler/ir.py` exist again under the
    same name in the IL, and `il/bridge.py` (936 lines) translates one into the other.
-3. **59 caches have no bound.** Half are filled once a process and half by a finite set of keys.
+3. **42 caches have no bound.** Half are filled once a process and half by a finite set of keys.
 4. **Tests check results, not resources.** Threads, finalizers and locks have no test.
 5. **Two harnesses.** The board runs `tests/bench/harness`. Five tests of the older `packages/kbench` fail, since krn
    imports a module it lacks. Keep one.

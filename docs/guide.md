@@ -716,20 +716,20 @@ checkers never see it.
 ```python
 REFUSED = krn.debug.from_text(
     """
-    from krn import chunks, empty_like, kernel
+    from krn import empty_like, items, kernel
     from krn import types as T
 
 
     @kernel
-    def staged_chunks(x: T.vf32) -> T.vf32:
+    def summed_twice(x: T.vf32) -> T.vf32:
         out = empty_like(x)
-        for cs in chunks(x.shape[0], 4, stages=2):
-            out[cs] = x[cs] + 1.0
+        for i in items(x):
+            out[i] = x[:].sum(over="warp")
         return out
     """,
-    "refused_chunks",
+    "refused_sum",
 )
-REFUSED.staged_chunks(x)
+REFUSED.summed_twice(x)
 ```
 
 The text is a whole module with its own imports and structs. It is written

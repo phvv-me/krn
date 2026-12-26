@@ -86,12 +86,12 @@ class MainboardCapture(Capture):
     def __init__(self, device_index: int) -> None:
         self._device_index = device_index
         try:
-            from mainboard.profile import Profiler, ProfileReport
+            from mainboard.profile import Profiler
         except ImportError as error:
             raise ProfileUnavailable(MISSING_MAINBOARD) from error
         if find_spec("cupti") is None:
             raise ProfileUnavailable(MISSING_CUPTI)
-        self._profiler, self._report = Profiler, ProfileReport
+        self._profiler = Profiler
 
     def window(self, callee: Callee[None], artifact: Path | None) -> Window:
         _, profile = self._profiler.capture(lambda: callee.call(device=False), device_index=self._device_index)
@@ -110,7 +110,7 @@ class MainboardCapture(Capture):
             for kernel in profile.kernels
         )
         return Window(
-            bound=self._report.from_profile(profile, iterations=1, peak_bandwidth_gbps=0.0).bound.value,
+            bound=profile.bound.value,
             gpu_ns=sum(kernel.duration_ns for kernel in kernels),
             kernels=kernels,
             wall_ns=profile.windows[0].wall_ns,

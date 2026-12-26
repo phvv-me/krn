@@ -14,10 +14,8 @@ Refs: math-semantics.md, ../08-numeric-formats/dot-precision.md, ../05-profiling
 traversal with an FP32 result. A right sparse operand must support row iteration.
 COO and 2:4 NM are left-only. Structured execution requires a matching NVIDIA
 target and supported dimensions and types. The result is dense. `krn.structure`
-reads storage metadata. `krn.la.explain_matmul` reports rules and exclusions.
-`krn.trace` distinguishes the planned selection from attempts and replay.
-The optional `krn.lang.nv.cusparselt` and `krn.lang.amd.hipsparselt` host
-bindings expose library properties. Library-specific packing, execution, sparse
+reads storage metadata. `krn.trace` distinguishes the planned selection from attempts and replay.
+Sparse
 outputs, typed overloads for all supported pairs and right structured kernels
 remain open. Preserve named refusals for unsupported combinations.
 

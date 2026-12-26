@@ -94,6 +94,9 @@ nanoseconds. A replay can run without choosing a route again.
 - **Before a run**, `kernel.explain(...)` shows the grids, the threads and every decision of the compiler.
 - **During a run**, [`krn.trace(on_event=function)`](docs/guide.md#execution-tracing) calls a function with each event,
   where a Python `breakpoint()` stops.
+- **For a profiler**, krn hands every step of a compile to the logger `krn.compile`, and each launch and copy of an Apple,
+  AMD or Intel GPU to `krn.launch`, with its device time. `mb profile <command>` listens to both. Without a handler
+  nothing is built.
 - **From Python**, `inspect.getsource` and `inspect.signature` work on kernels and dispatchers.
 
 `breakpoint()` works inside a kernel on the CPU. [Compiler warnings](docs/guide.md#compiler-warnings) name a
