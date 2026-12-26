@@ -113,15 +113,6 @@ class NM[E: Scalar, P: Pattern]:
         """The matrix as it stands, which must already hold at most `n` nonzero entries in every group of `m`: a group
         with more is a named error, and `prune` is the explicit way to drop entries."""
         rows, columns = dense.shape
-        if pattern is N2M4 and rows and columns and rows % 16 == columns % 32 == 0:
-            from ...facts.targets import NV
-            from ...types import bf16, f16
-
-            if isinstance(dense.device.target, NV) and dense.dtype in (f16, bf16):
-                from .pack import pack_pairs
-
-                values, meta = pack_pairs(dense)
-                return NM(values=values, meta=meta, rows=u32(rows), columns=u32(columns), pattern=pattern)
         host = dense.numpy()
         _check_pattern(host, pattern)
         instruction = _instruction(dense.dtype, pattern, dense.device.target.arch)

@@ -44,7 +44,6 @@ from .frontend.scopes import (
 )
 from .layout import Layout
 from .math import bitcast
-from .ops.autodiff import Differentiable, differentiable
 from .runtime import host
 from .runtime.api import device, devices
 from .runtime.factories import asarray, full_like, ones, ones_like, tensor, zeros_like
@@ -74,7 +73,6 @@ __all__ = [
     "Buffer",
     "Cache",
     "Decision",
-    "Differentiable",
     "Dispatch",
     "Errors",
     "Feature",
@@ -114,7 +112,6 @@ __all__ = [
     "debug",
     "device",
     "devices",
-    "differentiable",
     "empty",
     "empty_like",
     "eye",

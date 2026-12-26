@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from ..._internals.apple import metal_stream, metal_tensor, product_stream
 from ...facts.targets import Apple
 from ...frontend.memory import Matrix
-from ...ops.candidates import Declined, LayoutDeclined
+from ...ops.candidates import Declined
 from ...runtime.api import Stream
 from ...runtime.launcher import record_launch_device
 from ...types.numbers.floating import FloatingPoint, f16, f32
@@ -77,7 +77,7 @@ def _held(matrix: Matrix) -> Held:
     across, along = view.byte_strides
     if (held := metal_tensor(matrix)) is not None and view.itemsize in (along, across):
         return held.buffer, view.byte_offset, across if along == view.itemsize else along, along != view.itemsize
-    raise LayoutDeclined(f"MPS reads rows of adjacent elements in a Metal buffer, and a view of {view} is not")
+    raise Declined(f"MPS reads rows of adjacent elements in a Metal buffer, and a view of {view} is not")
 
 
 def refusal(a: Matrix, b: Matrix, out: Matrix) -> str | None:
@@ -114,7 +114,7 @@ def prepare(a: Matrix, b: Matrix, out: Matrix | None = None, *, stream: Stream |
         raise Declined(reason)
     left, right, into = _held(a), _held(b), _held(out)
     if into[3]:
-        raise LayoutDeclined("MPS writes rows of adjacent elements, and `out` is a transposed view")
+        raise Declined("MPS writes rows of adjacent elements, and `out` is a transposed view")
     (m, k), n = a.shape, b.shape[1]
     kernel = _product(into[0].device(), left[3], right[3], (m, n, k), threading.get_ident())
     matrices = _matrix(left, m, k, a.dtype), _matrix(right, k, n, b.dtype), _matrix(into, m, n, out.dtype)

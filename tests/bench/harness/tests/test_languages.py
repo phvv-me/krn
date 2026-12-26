@@ -30,8 +30,8 @@ def test_every_plan_class_resolves_where_its_package_is_installed(name: str):
 
 
 def test_a_call_is_prepared_where_it_or_its_arguments_hold_a_plan():
-    graph = pytest.importorskip("krn.ops.graph")
-    plan = graph.GraphPlan(outputs=(), run=np.zeros(1).sort)
+    call = pytest.importorskip("krn.ops.product.call")
+    plan = call.MatmulPlan(out=np.zeros(1), algorithm="", run=np.zeros(1).sort)
 
     def run():
         return plan()

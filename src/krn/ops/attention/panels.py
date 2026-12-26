@@ -6,14 +6,13 @@ probabilities within registers lets V.T @ P use the same lane assignment.
 
 from ... import Kernel, Tensor, block, kernel, math, static_assert, warp
 from ...la.sparse.rows import PackedRows, checked_span, group_slot
-from ...lang.guards import mark_guard
 from ...lang.nv.instructions import movmatrix
-from ...types import L, f32, fp, i64, u1, u32
+from ...types import L, f32, fp, i64, u32
 from .constants import LOWEST
 from .panel_merge import finish, finite_panel
 from .registers import along, rest, rounded
 from .sparse import key_tiles
-from .stream import adjust, allowed
+from .stream import allowed
 
 
 @kernel
@@ -97,7 +96,7 @@ def update_panel[F: fp](
 
 
 @kernel
-def shared_panels[F: fp, M: fp, O: fp, B: fp](
+def shared_panels[F: fp, M: fp, O: fp](
     q: Tensor[F, L[4]],
     k: Tensor[F, L[4]],
     v: Tensor[F, L[4]],
@@ -106,12 +105,7 @@ def shared_panels[F: fp, M: fp, O: fp, B: fp](
     scale: f32,
     score_mod: Kernel[..., f32],
     mask_mod: Kernel[..., bool],
-    keep: Tensor[u1, L[4]] | f32 | i64 | int,
-    bias: Tensor[B, L[4]] | f32 | i64 | int,
-    filtered: bool,
-    biased: bool,
     triangular: bool,
-    heads_per_kv: int,
     parts: int,
     depth: int,
     panels: int,
@@ -120,21 +114,19 @@ def shared_panels[F: fp, M: fp, O: fp, B: fp](
     height: int,
     interleaved: bool,
     skip_empty: bool,
-    marks=0,
-    observe=False,
 ) -> None:
     static_assert(
         height == 8 and (side == 1 or side == 2 or side == 4 or side == 8 or side == 16), "need eight matching rows"
     )
-    static_assert(parts > 0 and panels > 0 and depth > 0 and heads_per_kv > 0, "empty panel or head group")
+    static_assert(parts > 0 and panels > 0 and depth > 0, "empty panel group")
     b, h, first = block.index().z, block.index().y, i64(block.index().x) * 8
     tid = block.thread_rank()
     g, column, part = tid % 32 // 4, 2 * (tid % 4), tid // 32
-    coord = (b, h // heads_per_kv)
+    coord = (b, h)
     begin, end, shared = checked_span(mask, first, height, side, parts)
     ready = shared
     if shared:
-        query = [pair(q, (b, h), u32(first) + g, column + j * 8) for j in range(depth * 2)]
+        query = [pair(q, coord, u32(first) + g, column + j * 8) for j in range(depth * 2)]
         peaks = [f32(LOWEST), f32(LOWEST)]
         masses = [f32(0), f32(0)]
         states = [f32(0) for _ in range(panels * 4)]
@@ -148,7 +140,6 @@ def shared_panels[F: fp, M: fp, O: fp, B: fp](
                 pos + i // 2 * 8 < end
                 and allowed(
                     mask,
-                    keep,
                     mask_mod,
                     (
                         i64(b),
@@ -157,23 +148,14 @@ def shared_panels[F: fp, M: fp, O: fp, B: fp](
                         i64(keys[i // 2]),
                         group_slot(slots[i // 2], i64(column + i % 2), end - begin, side, interleaved),
                     ),
-                    (filtered, triangular),
+                    triangular,
                 )
                 for i in range(4)
             ]
             if active_panel(live, skip_empty):
                 scores = dot(query, k, (coord, column, depth), keys, product)
                 logits = [
-                    adjust(
-                        scores[i] * scale,
-                        bias,
-                        score_mod,
-                        i64(b),
-                        i64(h),
-                        first + i64(column + i % 2),
-                        i64(keys[i // 2]),
-                        biased,
-                    )
+                    score_mod(scores[i] * scale, i64(b), i64(h), first + i64(column + i % 2), i64(keys[i // 2]))
                     if live[i]
                     else f32(-math.inf)
                     for i in range(4)
@@ -194,10 +176,6 @@ def shared_panels[F: fp, M: fp, O: fp, B: fp](
         ready = finite_panel(states)
         if ready:
             finish(out, (b, h, first), (peaks, masses), states, (parts, panels))
-    if observe:
-        mark_guard(marks, ready)
-        if not ready:
-            mark_guard(marks, shared, 1, 1)
     if not ready:
         for offset in range(i64(part), height, parts):
             key_tiles(
@@ -209,12 +187,7 @@ def shared_panels[F: fp, M: fp, O: fp, B: fp](
                 scale,
                 score_mod,
                 mask_mod,
-                keep,
-                bias,
-                filtered,
-                biased,
                 triangular,
-                heads_per_kv,
                 1,
                 1,
                 (depth + 1) // 2,

@@ -3,7 +3,6 @@
 from ... import Tensor, block, kernel, math, static_assert, warp
 from ...la.collectives import butterfly_steps, reduce_scatter_sum, striped_sum
 from ...la.sparse.rows import PackedRows, checked_span, group_slot
-from ...lang.guards import mark_guard
 from ...types import Integer, L, f32, fp, i64, u32
 from .sparse import fold_rows, key_tiles, unchanged, visible
 
@@ -28,8 +27,8 @@ def dot_tile[F: fp](
     count: int,
 ) -> list[f32]:
     """Accumulate one feature stripe of a query by key tile."""
-    b, head, lane = position
-    keys = [features(k, b, head, warp.shfl(key, offset + i), lane, depth) for i in range(count)]
+    b, h, lane = position
+    keys = [features(k, b, h, warp.shfl(key, offset + i), lane, depth) for i in range(count)]
     dots = [f32(0) for _ in range(height * count)]
     for d in [j for j in range(depth)]:
         dots = [math.fma(query[i % height][d], keys[i // height][d], dots[i]) for i in range(height * count)]
@@ -76,8 +75,8 @@ def weighted_step[F: fp](
     height: int,
     columns: int,
 ) -> list[f32]:
-    b, head, lane = position
-    value = features(v, b, head, warp.shfl(key, offset), lane, columns)
+    b, h, lane = position
+    value = features(v, b, h, warp.shfl(key, offset), lane, columns)
     return [math.fma(prob[i // columns], value[i % columns], state[i]) for i in range(height * columns)]
 
 
@@ -89,22 +88,18 @@ def scatter_rows[F: fp, M: fp, O: fp](
     mask: PackedRows[M],
     out: Tensor[O, L[4]],
     scale: f32,
-    heads_per_kv: int = 1,
     parts: int = 8,
     depth: int = 4,
     columns: int = 4,
     height: int = 8,
     side: int = 1,
     interleaved=False,
-    marks=0,
-    observe=False,
 ) -> None:
     """Reuse one warp of keys across adjacent queries with identical live support."""
     static_assert(parts > 0 and depth > 0 and columns > 0 and side > 0, "empty tile")
     static_assert(height % side == 0 or side % height == 0, "unaligned tile")
     b, h, first = i64(block.index().z), i64(block.index().y), i64(block.index().x) * height
     lane = block.thread_rank() % 32
-    head = h // heads_per_kv
     begin, end, same = checked_span(mask, first, height, side, parts)
     key = u32(0)
     length = end - begin
@@ -117,11 +112,6 @@ def scatter_rows[F: fp, M: fp, O: fp](
             peer = group_slot(slot, i, length, side, interleaved)
             full = full and mask.values[peer] != 0.0
     ready = block.all(full)
-    if observe:
-        mark_guard(marks, ready)
-        if not ready:
-            mark_guard(marks, same, 1, 1)
-            mark_guard(marks, fits, 1, 2)
     if not ready:
         for i in range(height):
             key_tiles(
@@ -133,12 +123,7 @@ def scatter_rows[F: fp, M: fp, O: fp](
                 scale,
                 unchanged,
                 visible,
-                0,
-                0,
                 False,
-                False,
-                False,
-                heads_per_kv,
                 parts,
                 4,
                 depth,
@@ -149,7 +134,7 @@ def scatter_rows[F: fp, M: fp, O: fp](
             block.sync()
     else:
         query = [features(q, b, h, first + i, lane, depth) for i in range(height)]
-        position, count = (b, head, lane), 32 // height
+        position, count = (b, h, lane), 32 // height
         weights, highs, masses = shared_weights(query, k, position, key, scale, depth, height, count)
         state = [f32(0) for _ in range(height * columns)]
         for j, w in enumerate(weights):

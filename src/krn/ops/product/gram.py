@@ -1,13 +1,176 @@
-"""Register tiles over checked compressed row groups."""
+"""Kernels of X Xᵀ: tiles of a dense X, and over packed rows one dot a pair of rows, or tiles of 16 by 16 pairs over
+runs of 16 columns."""
 
-from ... import Kernel, Matrix, T, Vector, block, kernel, math, static_assert, warp
+from ... import (
+    Kernel,
+    Matrix,
+    T,
+    Vector,
+    block,
+    items,
+    kernel,
+    math,
+    pipelined,
+    shared_array,
+    static_assert,
+    warp,
+    zeros,
+)
+from ...frontend.memory import arange
 from ...la.sparse import Bsr, Ell, PackedRows
-from ...lang.guards import mark_guard
-from ...lang.nv.fragments import panel_pair, transposed_tile, word, word64
+from ...lang.nv.fragments import panel_pair, transposed_tile, word
 
 
 @kernel
-def _triangle(index: T.i64, tiles: int) -> tuple[T.i64, T.i64]:
+def _dot_unordered[F: T.fp](x: PackedRows[F], i: T.i64, j: T.i64) -> T.f32:
+    total = T.f32(0)
+    start, end = x.span(j)
+    for k, a in x.row(i):
+        for cursor in range(start, end):
+            column, slot = x.locate(j, cursor)
+            if T.i64(k) == column:
+                total = math.fma(a.to(T.f32), x.values[slot].to(T.f32), total)
+    return total
+
+
+@kernel
+def _span[F: T.fp](x: PackedRows[F], row: T.i64) -> tuple[T.i64, T.i64, bool]:
+    """Trim trailing padding and check strict order before using a merge."""
+    begin, end = x.span(row)
+    previous = T.i64(-1)
+    stop = begin
+    ordered = True
+    valid = True
+    for cursor in range(begin, end):
+        key, slot = x.locate(row, cursor)
+        ordered = ordered and key > previous
+        previous = key
+        if x.values[slot].to(T.f32) != 0.0:
+            stop = T.i64(cursor + 1)
+            valid = ordered
+    return begin, stop, valid
+
+
+@kernel
+def merged_dot[F: T.fp](x: PackedRows[F], i: T.i64, j: T.i64) -> T.f32:
+    """Merge two rows of ascending columns, or match every pair of their entries where one is out of order."""
+    left, end, first = _span(x, i)
+    right, stop, second = _span(x, j)
+    total = T.f32(0)
+    if first and second:
+        for _ in range((end - left) + (stop - right)):
+            if left < end and right < stop:
+                p, a = x.locate(i, left)
+                q, b = x.locate(j, right)
+                if p == q:
+                    total = math.fma(x.values[a].to(T.f32), x.values[b].to(T.f32), total)
+                if p <= q:
+                    left += 1
+                if q <= p:
+                    right += 1
+    else:
+        total = _dot_unordered(x, i, j)
+    return total
+
+
+@kernel
+def aligned_dot[F: T.fp](x: PackedRows[F], i: T.i64, j: T.i64) -> T.f32:
+    """Zip equal-length aligned runs. Validate both rows before accepting the partial sum."""
+    left, end = x.span(i)
+    right, stop = x.span(j)
+    length = end - left
+    valid = length == stop - right and length % 16 == 0
+    total = T.f32(0)
+    if valid:
+        last = T.i64(-1)
+        for base in range(0, length, 16):
+            p, _a = x.locate(i, left + base)
+            q, _b = x.locate(j, right + base)
+            valid = valid and min(p, q) > last and p % 16 == 0 and q % 16 == 0
+            last = max(p, q) + 15
+            for offset in range(16):
+                col, a = x.locate(i, left + base + offset)
+                key, b = x.locate(j, right + base + offset)
+                valid = valid and col == p + offset and key == q + offset
+                if p == q:
+                    total = math.fma(x.values[a].to(T.f32), x.values[b].to(T.f32), total)
+    if not valid:
+        total = merged_dot(x, i, j)
+    return total
+
+
+@kernel
+def gram_pairs[F: T.fp](x: PackedRows[F], out: Matrix[T.f32], dot: Kernel[..., T.f32]) -> None:
+    """One dot a pair of rows of the lower triangle."""
+    for i, j in items(out):
+        if i >= j:
+            _store(out, i, j, dot(x, i, j))
+
+
+@kernel
+def _stage_run[F: T.fp](
+    x: PackedRows[F], values: Vector[T.f32], keys: Vector[T.u32], row: T.i64, begin: T.i64, exact: bool, band: int
+) -> None:
+    """Each half warp certifies consecutive keys and publishes a one-based interval ID."""
+    tid = block.thread_rank()
+    lane, local = tid % 16, tid // 16
+    key = T.u32(0)
+    value = T.f32(0)
+    if exact:
+        col, slot = x.locate(row, begin + band * 16 + T.i64(lane))
+        key = T.u32(col)
+        value = x.values[slot].to(T.f32)
+    source = tid % 32 // 16 * 16
+    start = warp.shfl(key, source)
+    good = exact and start % 16 == 0 and key == start + lane
+    votes = T.u32(warp.ballot(good))
+    if lane == 0:
+        keys[local] = start // 16 + 1 if (votes >> source) & 65535 == 65535 else T.u32(0)
+    values[local * 17 + lane] = value
+
+
+@kernel
+def gram_tiles[F: T.fp](x: PackedRows[F], out: Matrix[T.f32], tiles: int, runs: int, height: int) -> None:
+    """Reuse verified packed rows across all sixteen columns of a triangular tile."""
+    static_assert(runs >= 1 and runs <= 4 and tiles > 0, "one to four intervals per tile row")
+    p, q = triangle(T.i64(block.index().x), tiles)
+    tid = block.thread_rank()
+    a, b = tid // 16, tid % 16
+    i = p * 16 + T.i64(a)
+    j = q * 16 + T.i64(b)
+    last = T.i64(x.rows) - 1
+    left = [shared_array(T.f32, height * 17) for _ in range(runs)]
+    right = left if tiles == 1 else [shared_array(T.f32, height * 17) for _ in range(runs)]
+    first = [shared_array(T.u32, height) for _ in range(runs)]
+    second = first if tiles == 1 else [shared_array(T.u32, height) for _ in range(runs)]
+    lrow, rrow = min(i, last), min(q * 16 + T.i64(a), last)
+    lstart, lend = x.span(lrow)
+    rstart, rend = x.span(rrow)
+    for band in [t for t in range(runs)]:
+        _stage_run(x, left[band], first[band], lrow, lstart, lend - lstart == runs * 16, band)
+        if tiles > 1:
+            _stage_run(x, right[band], second[band], rrow, rstart, rend - rstart == runs * 16, band)
+    block.sync()
+    if j <= i and i <= last:
+        total = T.f32(0)
+        prior = T.u32(0)
+        valid = True
+        for band in [t for t in range(runs)]:
+            u, v = first[band][a], second[band][b]
+            valid = valid and min(u, v) > prior
+            prior = max(u, v)
+            if u == v:
+                for k in [t for t in range(16)]:
+                    total = math.fma(left[band][a * 17 + k], right[band][b * 17 + k], total)
+        if not valid:
+            total = merged_dot(x, i, j)
+        out[i, j] = total
+        if i != j:
+            out[j, i] = total
+
+
+@kernel
+def triangle(index: T.i64, tiles: int) -> tuple[T.i64, T.i64]:
     """Fold a rectangle of width tiles + 1 into the diagonal and lower tiles."""
     p, q = index // (tiles + 1), index % (tiles + 1)
     if q > p:
@@ -15,18 +178,50 @@ def _triangle(index: T.i64, tiles: int) -> tuple[T.i64, T.i64]:
     return p, q
 
 
+@kernel
+def gram_dense[E: T.fp, C: T.fp, D: T.fp](
+    x: Matrix[E],
+    turned: Matrix[E],
+    c: Matrix[C],
+    out: Matrix[D],
+    first: T.i64,
+    tiles: int,
+    alpha: T.f32,
+    beta: T.f32,
+    side=32,
+    step=16,
+    added=False,
+) -> None:
+    """One tile of the lower half of alpha X Xᵀ + beta C a block, and its mirror. `turned` is X read as Xᵀ, and `c` is
+    read where `added`."""
+    p, q = triangle(first + block.index().x, tiles)
+    row, col = p * side, q * side
+    acc = zeros(side, side)
+    for ks in pipelined(x.shape[1], step):
+        acc += x[row : row + side, ks] @ turned[ks, col : col + side]
+    acc = acc * alpha
+    if added:
+        acc += c[row : row + side, col : col + side].to(acc.dtype) * beta
+    if p == q:
+        lower = arange(side, 0, rank=2) >= arange(side, 1, rank=2)
+        out[row : row + side, col : col + side] = math.where(lower, acc, acc.transpose())
+    else:
+        out[row : row + side, col : col + side] = acc
+        out[col : col + side, row : row + side] = acc.transpose()
+
+
 FOLDED_ROWS = 64
 
 
 @kernel
-def _grouped_triangle(index: T.i64, tiles: int) -> tuple[T.i64, T.i64]:
+def grouped_triangle(index: T.i64, tiles: int) -> tuple[T.i64, T.i64]:
     """Traverse full strips by column. Keep the last incomplete strip in order."""
     span = FOLDED_ROWS * (tiles + 1)
     if index < tiles // (2 * FOLDED_ROWS) * span:
         first = index // span * span
         slot = index - first
         index = first + slot % FOLDED_ROWS * (tiles + 1) + slot // FOLDED_ROWS
-    return _triangle(index, tiles)
+    return triangle(index, tiles)
 
 
 @kernel
@@ -59,48 +254,6 @@ def _full_tile[F: T.fp](
 
 
 @kernel
-def check_pairs[F: T.fp](
-    x: PackedRows[F], values: Matrix[T.u64], keys: Matrix[T.u32], width: int, interleaved: bool
-) -> None:
-    """Validate one 16 by 16 panel and transpose pairs of adjacent FP32 values."""
-    group, band = T.i64(block.index().x), T.i64(block.index().y)
-    tid = T.i64(block.thread_rank())
-    local = tid % 16 if interleaved else tid // 8
-    row = group * 16 + local
-    offset = (tid // 16 if interleaved else tid % 8) * 2
-    live = min(row, T.i64(x.rows) - 1)
-    begin, end = x.span(live)
-    first, stop = x.span(group * 16)
-    valid = end - begin == width and stop - first == width
-    origin = T.i64(0)
-    if valid:
-        origin, _ = x.locate(group * 16, first + band * 16)
-        cursor = begin + band * 16 + offset
-        a, lo = x.locate(live, cursor)
-        b, hi = x.locate(live, cursor + 1)
-        valid = origin % 16 == 0 and a == origin + offset and b == a + 1
-        values[group, band * 128 + offset * 8 + local] = word64(x.values[lo], x.values[hi])
-    passed = block.all(valid)
-    if tid == 0:
-        keys[group, band] = T.u32(origin // 16 + 1) if passed else T.u32(0)
-
-
-@kernel
-def _paired_tile(
-    values: Matrix[T.u64], i: T.i64, j: T.i64, lane: T.i64, band: T.i64, other: T.i64, sums: list[T.f32]
-) -> list[T.f32]:
-    """Read two K steps at once, retaining the scalar FMA order."""
-    for step in [s for s in range(8)]:
-        left = [values[i, band * 128 + step * 16 + lane // 8 + r * 4] for r in range(4)]
-        right = [values[j, other * 128 + step * 16 + lane % 8 + c * 8] for c in range(2)]
-        for shift in [s for s in range(2)]:
-            a = [math.bitcast(T.u32(left[r] >> (shift * 32)), T.f32) for r in range(4)]
-            b = [math.bitcast(T.u32(right[c] >> (shift * 32)), T.f32) for c in range(2)]
-            sums = [math.fma(a[t // 2], b[t % 2], sums[t]) for t in range(8)]
-    return sums
-
-
-@kernel
 def _store(out: Matrix[T.f32], i: T.i64, j: T.i64, value: T.f32) -> None:
     if j <= i and i < out.shape[0]:
         out[i, j] = value
@@ -129,25 +282,6 @@ def _diagonal[P: T.fp](
 
 
 @kernel
-def _mark_tile(
-    marks: Matrix[T.u32], valid: bool, native: bool, i: T.i64, j: T.i64, direct: bool, groups: int = 1, live=True
-) -> None:
-    mark_guard(marks, valid, groups)
-    if valid:
-        mark_guard(marks, native and i == j and live, groups, 1)
-        mark_guard(marks, direct, groups, 2)
-        if groups > 1:
-            mark_guard(marks, live, groups, 3)
-
-
-@kernel
-def _mark_bands[U: T.uint](marks: Matrix[T.u32], selected: U, runs: int, first: int, groups: int = 1) -> None:
-    """Record the successful interval tests in stored order."""
-    for band in range(runs):
-        mark_guard(marks, (selected >> band) & 1 != 0, groups, first + band)
-
-
-@kernel
 def _complete[F: T.fp, P: T.fp | T.u64](
     x: PackedRows[F],
     out: Matrix[T.f32],
@@ -156,7 +290,6 @@ def _complete[F: T.fp, P: T.fp | T.u64](
     lane: T.i64,
     sums: list[T.f32],
     valid: bool,
-    intersection: Kernel[..., tuple[T.fp, T.fp]],
     native: bool,
     panel: Ell[F] | Matrix[P] | tuple[Vector[P], int, int, int],
     load: Kernel[..., T.fp],
@@ -181,8 +314,7 @@ def _complete[F: T.fp, P: T.fp | T.u64](
         col = j + lane % 16
         for row in range(i + lane // 16, min(i + 16, out.shape[0]), 2):
             if col <= row:
-                value, _ = intersection(x, row, col, T.f32, T.f32, False, T.f32)
-                _store(out, row, col, value)
+                _store(out, row, col, merged_dot(x, row, col))
 
 
 @kernel
@@ -218,171 +350,63 @@ def _store_fragments(out: Matrix[T.f32], i: T.i64, j: T.i64, lane: T.i64, sums: 
 
 
 @kernel
-def _matching_runs(keys: Matrix[T.u32], p: T.i64, q: T.i64, lane: T.i64, runs: int) -> tuple[bool, T.u64, T.u64]:
-    """Match each pair of half-warp groups. Validate the boundary between groups too."""
-    side = p if lane < 16 else q
-    half = lane % 16
-    count = (runs + 15) // 16
-    valid = True
-    ids = [keys[side, half + 16 * i] if half + 16 * i < runs else T.u32(0) for i in range(count)]
-    for group in [i for i in range(count)]:
-        slot = half + 16 * group
-        key = ids[group]
-        previous = keys[side, max(0, min(slot, runs - 1) - 1)]
-        ordered = key != 0 and (slot == 0 or previous < key)
-        valid = valid and (slot >= runs or ordered)
-    valid = warp.all(valid)
-    left, right = T.u64(0), T.u64(0)
-    for a in [i for i in range(count)]:
-        for b in [j for j in range(count)]:
-            key = ids[a] if lane < 16 else ids[b]
-            peers = T.u32(warp.match_any(key))
-            found = peers >> 16 if lane < 16 else peers & T.u32(65535)
-            live = T.u32(warp.ballot(valid and key != 0 and found != 0))
-            left |= T.u64(live & T.u32(65535)) << (16 * a)
-            right |= T.u64(live >> 16) << (16 * b)
-    return valid, left, right
-
-
-@kernel
-def _wide_runs(keys: Matrix[T.u32], p: T.i64, q: T.i64, lane: T.i64, runs: int) -> tuple[bool, T.u64, T.u64, bool]:
-    """Match equal slots when successive pairs of IDs are strictly separated."""
-    separated = True
-    live = T.u64(0)
-    for group in [i for i in range((runs + 31) // 32)]:
-        index = lane + group * 32
-        slot = min(index, runs - 1)
-        a, b = keys[p, slot], keys[q, slot]
-        prev = max(0, slot - 1)
-        prior = max(keys[p, prev], keys[q, prev]) if slot > 0 else T.u32(0)
-        separated = separated and min(a, b) > prior
-        live |= T.u64(T.u32(warp.ballot(index < runs and a == b))) << (32 * group)
-    aligned = block.all(separated)
-    if aligned:
-        valid, left, right = True, live, live
-    else:
-        valid, left, right = _matching_runs(keys, p, q, lane, runs)
-    return valid, left, right, aligned
-
-
-@kernel
-def _matched_tile(values: Matrix[T.u64], p: T.i64, q: T.i64, lane: T.i64, left: T.u64, right: T.u64) -> list[T.f32]:
-    a, b, c, d = T.f32(0), T.f32(0), T.f32(0), T.f32(0)
-    e, f, g, h = T.f32(0), T.f32(0), T.f32(0), T.f32(0)
-    for _ in range(math.popc(left)):
-        band = T.i64(math.ffs(left)) - 1
-        other = T.i64(math.ffs(right)) - 1
-        totals = _paired_tile(values, p, q, lane, band, other, [a, b, c, d, e, f, g, h])
-        a, b, c, d = totals[0], totals[1], totals[2], totals[3]
-        e, f, g, h = totals[4], totals[5], totals[6], totals[7]
-        left &= left - 1
-        right &= right - 1
-    return [a, b, c, d, e, f, g, h]
-
-
-@kernel
-def gram_panels[F: T.fp, P: T.fp | T.u64](
+def gram_panels[F: T.fp, P: T.fp](
     x: PackedRows[F],
     values: Matrix[P],
     keys: Matrix[T.u32],
     out: Matrix[T.f32],
     tiles: int,
     runs: int,
-    triangle: Kernel[..., tuple[T.i64, T.i64]],
-    intersection: Kernel[..., tuple[T.fp, T.fp]],
+    folded: Kernel[..., tuple[T.i64, T.i64]],
     product: Kernel[..., tuple[T.f32, T.f32, T.f32, T.f32]],
     native=False,
-    paired=False,
-    unroll=False,
     exchange=False,
-    marks=0,
-    observe=False,
 ) -> None:
     """A warp owns one lower tile. Recompute an invalid tile on the original rows."""
-    static_assert(tiles > 0 and runs > 0, "nonempty row and interval groups")
-    p, q = triangle(T.i64(block.index().x), tiles)
+    static_assert(tiles > 0 and runs > 0 and runs <= 32, "nonempty row groups and one warp lane per run")
+    p, q = folded(T.i64(block.index().x), tiles)
     lane = T.i64(block.thread_rank())
     i, j = p * 16, q * 16
-    hits, peers_hit = T.u64(0), T.u64(0)
-    if paired:
-        static_assert(runs <= 64, "one bit per run")
-        if runs > 16:
-            valid, left, right, aligned = _wide_runs(keys, p, q, lane, runs)
-            if observe:
-                hits, peers_hit = left, right
-                if valid:
-                    mark_guard(marks, aligned, 1, 3 + 2 * runs)
-            sums = _matched_tile(values, p, q, lane, left, right)
-        else:
-            half = lane % 16
-            side = p if lane < 16 else q
-            slot = min(half, runs - 1)
-            key = keys[side, slot] if half < runs else T.u32(0)
-            ordered = key != 0 and (slot == 0 or keys[side, max(0, slot - 1)] < key)
-            valid = warp.all(half >= runs or ordered)
-            peers = T.u32(warp.match_any(key))
-            found = peers >> 16 if lane < 16 else peers & T.u32(65535)
-            live = T.u32(warp.ballot(valid and half < runs and found != 0))
-            if observe:
-                hits, peers_hit = T.u64(live & T.u32(65535)), T.u64(live >> 16)
-            if unroll:
-                sums = [T.f32(0) for _ in range(8)]
-                for band in [t for t in range(runs)]:
-                    if (live >> band) & 1 != 0:
-                        mask = warp.shfl(peers, band) >> 16
-                        sums = _paired_tile(values, p, q, lane, band, T.i64(math.ffs(mask)) - 1, sums)
-            else:
-                sums = _matched_tile(values, p, q, lane, live & T.u32(65535), live >> 16)
-    else:
-        valid = keys[p, 0] != 0 and keys[q, 0] != 0
-        static_assert(runs <= 32, "one warp lane per run")
-        sums = [T.f32(0) for _ in range(8)]
+    valid = keys[p, 0] != 0 and keys[q, 0] != 0
+    sums = [T.f32(0) for _ in range(8)]
+    if valid:
+        slot = min(lane, runs - 1)
+        right = keys[q, slot + 1]
+        ordered = slot == 0 or (keys[p, slot] < keys[p, slot + 1] and keys[q, slot] < right)
+        valid = warp.all(ordered)
         if valid:
-            slot = min(lane, runs - 1)
-            right = keys[q, slot + 1]
-            ordered = slot == 0 or (keys[p, slot] < keys[p, slot + 1] and keys[q, slot] < right)
-            valid = warp.all(ordered)
-            if valid:
-                for band in [t for t in range(runs)]:
-                    match = T.u32(warp.ballot(lane < runs and keys[p, band + 1] == right))
-                    if match != 0:
-                        other = (T.i64(math.ffs(match)) - 1) * 16
-                        if observe:
-                            hits |= T.u64(1) << band
-                            peers_hit |= T.u64(match)
-                        if native:
-                            sums = transposed_tile(values, i, j, lane, band * 16, other, sums, product, panel_pair)
-                        else:
-                            sums = _full_tile(values, i, j, lane, band * 16, other, sums, _staged)
+            for band in [t for t in range(runs)]:
+                match = T.u32(warp.ballot(lane < runs and keys[p, band + 1] == right))
+                if match != 0:
+                    other = (T.i64(math.ffs(match)) - 1) * 16
+                    if native:
+                        sums = transposed_tile(values, i, j, lane, band * 16, other, sums, product, panel_pair)
+                    else:
+                        sums = _full_tile(values, i, j, lane, band * 16, other, sums, _staged)
     direct = exchange and valid and i > j and i + 16 <= out.shape[0]
-    if observe:
-        _mark_tile(marks, valid, native, i, j, direct)
-        if valid:
-            _mark_bands(marks, hits, runs, 3)
-            _mark_bands(marks, peers_hit, runs, 3 + runs)
     if direct and native:
         _store_fragments(out, i, j, lane, sums)
     elif direct:
         _store_quadrants(out, i, j, lane, sums)
     else:
-        _complete(x, out, i, j, lane, sums, valid, intersection, native, values, _row_value, runs)
+        _complete(x, out, i, j, lane, sums, valid, native, values, _row_value, runs)
 
 
 @kernel
-def _ell_value[F: T.fp](x: Ell[F], row: T.i64, k: T.i64) -> F:
+def ell_value[F: T.fp](x: Ell[F], row: T.i64, k: T.i64) -> F:
     n = T.i64(x.rows)
     return x.values[min(row, n - 1) + k * n]
 
 
 @kernel
-def _short_value[F: T.fp](x: Ell[F], row: T.i64, k: T.i64) -> F:
+def short_value[F: T.fp](x: Ell[F], row: T.i64, k: T.i64) -> F:
     """The ELL plan bounds the entire stored panel to u32 slots."""
     return x.values[T.u32(min(row, T.i64(x.rows) - 1)) + T.u32(k) * x.rows]
 
 
 @kernel
 def _ell_pair[F: T.fp](x: Ell[F], row: T.i64, k: T.i64) -> T.u32:
-    return word(_short_value(x, row, k), _short_value(x, row, k + 1))
+    return word(short_value(x, row, k), short_value(x, row, k + 1))
 
 
 @kernel
@@ -400,11 +424,9 @@ def _inline_runs[P: T.fp](
     native: bool,
     load: Kernel[..., T.fp],
     pair: Kernel[..., T.u32],
-    observe: bool,
-) -> tuple[list[T.f32], bool, T.u32]:
+) -> tuple[list[T.f32], bool]:
     """Check every key and reject overlap across bands before committing matched products."""
     bad = T.u32(0)
-    hits = T.u32(0)
     last = T.i64(-1)
     sums = [T.f32(0) for _ in range(8)]
     for band in [s for s in range(runs)]:
@@ -420,13 +442,11 @@ def _inline_runs[P: T.fp](
             bad |= T.u32(1)
         last = max(first, second)
         if left == right:
-            if observe:
-                hits |= T.u32(1 << band)
             if native:
                 sums = transposed_tile(panel, i, j, lane, band * 16, band * 16, sums, product, pair)
             else:
                 sums = _full_tile(panel, i, j, lane, band * 16, band * 16, sums, load)
-    return sums, warp.all(bad == 0), hits
+    return sums, warp.all(bad == 0)
 
 
 @kernel
@@ -435,29 +455,20 @@ def gram_ell[F: T.fp](
     out: Matrix[T.f32],
     tiles: int,
     runs: int,
-    intersection: Kernel[..., tuple[T.fp, T.fp]],
     product: Kernel[..., tuple[T.f32, T.f32, T.f32, T.f32]],
     load: Kernel[..., T.fp],
     native: bool,
     compact: bool,
-    marks=0,
-    observe=False,
 ) -> None:
     """Each half warp validates one group before using its 16 contiguous keys."""
     static_assert(runs > 0 and tiles > 0, "positive tile counts")
-    p, q = _triangle(T.i64(block.index().x), tiles)
+    p, q = triangle(T.i64(block.index().x), tiles)
     i, j = p * 16, q * 16
     lane = T.i64(block.thread_rank())
     n = out.shape[0]
     row = min((i if lane < 16 else j) + lane % 16, n - 1)
-    sums, valid, hits = _inline_runs(
-        x, x.indices, row, n, 16, runs, i, j, lane, product, native, load, _ell_pair, observe
-    )
+    sums, valid = _inline_runs(x, x.indices, row, n, 16, runs, i, j, lane, product, native, load, _ell_pair)
     direct = compact and valid and i > j and i + 16 <= n
-    if observe:
-        _mark_tile(marks, valid, native, i, j, direct)
-        if valid:
-            _mark_bands(marks, hits, runs, 3)
     if direct:
         for index, value in enumerate(sums):
             r = i + lane // 8 + index // 2 * 4
@@ -465,7 +476,7 @@ def gram_ell[F: T.fp](
             out[r, c] = value
             out[c, r] = value
     else:
-        _complete(x, out, i, j, lane, sums, valid, intersection, native, x, load, runs)
+        _complete(x, out, i, j, lane, sums, valid, native, x, load, runs)
 
 
 @kernel
@@ -487,16 +498,13 @@ def gram_bsr[F: T.fp](
     out: Matrix[T.f32],
     tiles: int,
     runs: int,
-    intersection: Kernel[..., tuple[T.fp, T.fp]],
     product: Kernel[..., tuple[T.f32, T.f32, T.f32, T.f32]],
     native: bool,
     side: int,
-    marks=0,
-    observe=False,
 ) -> None:
     """Validate live block rows and read their values directly into warp fragments."""
     static_assert(runs > 0 and tiles > 0 and side >= 2 and 16 % side == 0, "expected whole blocks per run")
-    p, q = _triangle(T.i64(block.index().x), tiles)
+    p, q = triangle(T.i64(block.index().x), tiles)
     i, j = p * 16, q * 16
     lane = T.i64(block.thread_rank())
     n = out.shape[0]
@@ -506,10 +514,9 @@ def gram_bsr[F: T.fp](
     aligned = T.i64(x.indptr[group]) == begin and T.i64(x.indptr[group + 1]) == begin + runs * blocks
     sums = [T.f32(0) for _ in range(8)]
     valid = warp.all(aligned)
-    hits = T.u32(0)
     panel = (x.values, n, side, 16 * runs)
     if valid:
-        sums, valid, hits = _inline_runs(
+        sums, valid = _inline_runs(
             panel,
             x.indices,
             begin,
@@ -523,43 +530,8 @@ def gram_bsr[F: T.fp](
             native,
             _blocked_value,
             _blocked_pair,
-            observe,
         )
-    if observe:
-        _mark_tile(marks, valid, native, i, j, False)
-        if valid:
-            _mark_bands(marks, hits, runs, 3)
-    _complete(x, out, i, j, lane, sums, valid, intersection, native, panel, _blocked_value, runs)
-
-
-@kernel
-def symmetric_value(
-    c: Matrix[T.f32] | None, i: T.i64, j: T.i64, result: T.f32, beta: T.f32, shift: T.f32, *, upper: bool, add: bool
-) -> T.f32:
-    if add and c is not None:
-        old = c[j, i] if upper else c[i, j]
-        result = math.fma(beta, old.to(T.f32), result)
-    if i == j:
-        result += shift
-    return result
-
-
-@kernel
-def store_symmetric(
-    c: Matrix[T.f32] | None,
-    out: Matrix[T.f32],
-    i: T.i64,
-    j: T.i64,
-    result: T.f32,
-    beta: T.f32,
-    shift: T.f32,
-    upper: bool,
-    add: bool,
-) -> None:
-    result = symmetric_value(c, i, j, result, beta, shift, upper=upper, add=add)
-    if i != j:
-        out[j, i] = result
-    out[i, j] = result
+    _complete(x, out, i, j, lane, sums, valid, native, panel, _blocked_value, runs)
 
 
 @kernel
@@ -568,17 +540,14 @@ def gram_rows[F: T.fp](
     out: Matrix[T.f32],
     tiles: int,
     runs: int,
-    intersection: Kernel[..., tuple[T.fp, T.fp]],
     product: Kernel[..., tuple[T.f32, T.f32, T.f32, T.f32]],
     native: bool,
     region: int,
-    marks=0,
-    observe=False,
 ) -> None:
     """Share validation of contiguous row spans across a square of warp products."""
     static_assert(region == 2 or region == 4, "expected two or four row groups")
     static_assert(runs > 0 and runs <= 2 and tiles > 0, "positive tiles and runs")
-    p, q = _triangle(T.i64(block.index().x), tiles)
+    p, q = triangle(T.i64(block.index().x), tiles)
     tid = T.i64(block.thread_rank())
     lane, part = tid % 32, tid // 32
     n, width = out.shape[0], runs * 16
@@ -605,7 +574,6 @@ def gram_rows[F: T.fp](
     i = p * region * 16 + part // region * 16
     j = q * region * 16 + part % region * 16
     panel = (x.values, n, 1, width)
-    hits = T.u32(0)
     sums = [T.f32(0) for _ in range(8)]
     last = T.i64(-1)
     for band in [s for s in range(runs)]:
@@ -614,14 +582,8 @@ def gram_rows[F: T.fp](
         valid = valid and min(left, right) > last
         last = max(left, right)
         if left == right:
-            if observe:
-                hits |= T.u32(1 << band)
             if native:
                 sums = transposed_tile(panel, i, j, lane, band * 16, band * 16, sums, product, _blocked_pair)
             else:
                 sums = _full_tile(panel, i, j, lane, band * 16, band * 16, sums, _blocked_value)
-    if observe:
-        _mark_tile(marks, valid, native, i, j, False, region * region, j <= i and i < n)
-        if valid:
-            _mark_bands(marks, hits, runs, 4, region * region)
-    _complete(x, out, i, j, lane, sums, valid, intersection, native, panel, _blocked_value, runs)
+    _complete(x, out, i, j, lane, sums, valid, native, panel, _blocked_value, runs)

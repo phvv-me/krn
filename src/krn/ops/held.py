@@ -21,13 +21,15 @@ from typing import TYPE_CHECKING, TypeGuard, cast
 
 from .. import tracing
 from .._internals.launch.repeat import matches_kept
-from ..frontend.kernel import Keyword, View, holds_device_values, numbers_partial, sharing, view_key
+from ..frontend.geometry import Blocks
+from ..frontend.kernel import Kernel, Keyword, View, holds_device_values, numbers_partial, sharing, view_key
 from ..frontend.memory import Tensor
 from ..runtime import held as retention
 from ..runtime.held_calls import Recorder, active
 from ..runtime.launcher import Context, HeldLaunch, launches, same_view
 from ..runtime.words import as_words, matches_words
-from ..structure import Decision
+from ..structure import Decision, structure
+from ..types.numbers.floating import name_of
 from . import modifiers
 
 if TYPE_CHECKING:
@@ -815,6 +817,38 @@ def selected(start: int, choice: Decision) -> Generator[None]:
         finally:
             if isinstance(recording, Recording):
                 recording.current = previous
+
+
+@contextmanager
+def chosen(
+    start: int,
+    operation: str,
+    algorithm: str,
+    body: Kernel,
+    out: Tensor,
+    operands: tuple[Tensor | DataclassInstance, ...],
+    grid: Blocks | None = None,
+) -> Generator[None]:
+    """Name the kernel and the grid an operation chose to a trace and to a recording of its launches."""
+    if not tracing.active() and active.get() is None:
+        yield
+        return
+    decision = Decision(
+        operands=tuple(map(structure, operands)),
+        target=out.device.target.arch,
+        mode="call",
+        operation=operation,
+        algorithm=algorithm,
+        output_dtype=name_of(out.dtype),
+        order=(algorithm,),
+        refused=(),
+        policy="",
+        implementation=body.name,
+        bodies=(body.name,),
+        parameters=grid.parameters() if grid is not None else (),
+    )
+    with selected(start, decision):
+        yield
 
 
 def held[**P, R: Returned](function: Callable[P, R]) -> Callable[P, R]:

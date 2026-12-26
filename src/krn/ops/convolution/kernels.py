@@ -1,4 +1,4 @@
-from ... import Tensor, Vector, items, kernel, zeros
+from ... import Tensor, kernel, zeros
 from ... import types as T
 from ..tiles import coordinates
 from .constants import ROWS, STEP, TILE
@@ -114,10 +114,3 @@ def pointwise[E: T.fp](x: Tensor[E, T.L[4]], w: Tensor[E, T.L[3]], out: Tensor[E
         weights = w[group, filters : filters + TILE, channel : channel + STEP]
         total += weights @ x[image, group, channel : channel + STEP, pixel : pixel + TILE]
     out[image, group, filters : filters + TILE, pixel : pixel + TILE] = total
-
-
-@kernel
-def converted(x: Vector[T.Scalar], out: Vector[T.Scalar]) -> None:
-    """Each element of the vector `x` in `out`'s type."""
-    for i in items(out):
-        out[i] = x[i].to(out.dtype)

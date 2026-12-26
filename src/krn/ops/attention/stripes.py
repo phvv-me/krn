@@ -9,12 +9,12 @@ from ...la.collectives import lane_sum
 from ...la.sparse import PackedRows
 from ...lang.nv.words import feature_words
 from ...lang.staging import stage_columns
-from ...types import L, i64, u1, u64
+from ...types import L, i64, u64
 from ...types.numbers.floating import f32, fp
 from ...types.numbers.integer import u32
 from .constants import LINE, LN2, LOG2_E, LOWEST, MISSING
 from .row_merge import store_result
-from .stream import AllKeys, adjust, preload_key
+from .stream import AllKeys, preload_key
 
 
 @kernel
@@ -192,19 +192,18 @@ def stripe_rows[F: fp, O: fp](
 
 
 @kernel
-def listed_rows[F: fp, M: fp, O: fp, B: fp](
+def listed_rows[F: fp, M: fp, O: fp](
     q: Tensor[F, L[4]],
     k: Tensor[F, L[4]],
     v: Tensor[F, L[4]],
-    k_words: Vector[u64] | None,
-    v_words: Vector[u64] | None,
     mask: AllKeys | PackedRows[M],
     out: Tensor[O, L[4]],
     scale: f32,
     score_mod: Kernel[..., f32],
     mask_mod: Kernel[..., bool],
-    keep: Tensor[u1, L[4]] | f32 | i64 | int,
-    bias: Tensor[B, L[4]] | f32 | i64 | int,
+    triangular: bool,
+    k_words: Vector[u64] | None,
+    v_words: Vector[u64] | None,
     features: int,
     values: int,
     groups: int,
@@ -212,10 +211,6 @@ def listed_rows[F: fp, M: fp, O: fp, B: fp](
     depth: int,
     unit: int,
     window: int,
-    *,
-    filtered=False,
-    biased=False,
-    triangular=False,
     cooperate=False,
 ) -> None:
     """Attend a query row a block over the keys that a mask lists for it and that the filters admit.
@@ -228,7 +223,6 @@ def listed_rows[F: fp, M: fp, O: fp, B: fp](
     head, batch = stack % heads, stack // heads
     exists = batch < u32(q.shape[0])
     batch = min(batch, max(u32(q.shape[0]), 1) - 1)
-    source = head * u32(k.shape[1]) // heads
     begin, stop = mask.warp_span(i64(row), cooperate)
     end = stop if exists else begin
     query = lane_values(q, None, batch, head, row, lane_columns(features, lanes, unit), features, lanes)
@@ -238,17 +232,17 @@ def listed_rows[F: fp, M: fp, O: fp, B: fp](
     ahead = i64(warp.lane() % u32(window))
     for first in range(begin + i64(warp.index()) * window, end, groups * lanes // target.warp_size * window):
         place = i64(batch), i64(head), i64(row), first + ahead, end
-        packed = preload_key(mask, keep, mask_mod, place, (filtered, triangular))
+        packed = preload_key(mask, mask_mod, place, triangular)
         live = warp.ballot(packed != u32(MISSING))
         for turn in range(0, window, step):
             if (live >> turn) & ((1 << step) - 1) != 0:
                 found = [warp.shfl(packed, u32(turn) + own + u32(j)) for j in range(depth)]
                 places = [math.where(key != u32(MISSING), key, u32(0)) for key in found]
                 dots, held = score_keys(
-                    query, k, v, k_words, v_words, batch, source, places, features, values, lanes, unit
+                    query, k, v, k_words, v_words, batch, head, places, features, values, lanes, unit
                 )
                 scores = [
-                    adjust(dot * scale, bias, score_mod, i64(batch), i64(head), i64(row), i64(key), biased)
+                    score_mod(dot * scale, i64(batch), i64(head), i64(row), i64(key))
                     for dot, key in zip(dots, places, strict=False)
                 ]
                 kept = [key != u32(MISSING) and x != -math.inf for key, x in zip(found, scores, strict=False)]

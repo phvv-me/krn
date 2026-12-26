@@ -419,7 +419,7 @@ def view_key(tensor: Tensor) -> View:
     return type(tensor), view.shape, view.byte_strides, view.dtype, view.byte_offset, view.base_mod_16
 
 
-RECENTS = 4
+RECENTS = 16
 
 
 class Recent:

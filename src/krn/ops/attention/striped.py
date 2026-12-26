@@ -8,17 +8,17 @@ from math import log2, prod
 from operator import itemgetter
 from time import perf_counter_ns
 
-from ... import Blocks, Kernel, Tensor
+from ... import Blocks, Tensor
 from ..._internals.arithmetic import ceildiv
 from ..._internals.dataclass import value
 from ...facts.targets import NV, Apple, Target
 from ...hw.pace import Pace
 from ...runtime.words import as_words
 from ..candidates import Declined
+from ..held import chosen
 from ..price import Load, seconds
 from ..tiles import grid_limits
 from .constants import LINE, MAX_WORKSPACE, RULED, WIDEST_ROW, WORD
-from .plan import PRICED, Plan
 from .sizes import Sizes
 from .split import Ranges, partial_states
 from .stripes import join_ranges, stripe_rows
@@ -173,14 +173,6 @@ def fold(operands: tuple[Tensor, Tensor, Tensor], ranges: Ranges, out: Tensor, *
         join_ranges(*operands, states, stats, out, *static, causal=causal, launch=way.grid(prod(out.shape[:3])))
 
 
-def fold_grid(out: Tensor, parts: int) -> tuple[Kernel, Blocks] | None:
-    """The launch of `fold` for `parts` key ranges, None for one."""
-    lanes = out.device.target.warp_size
-    if parts == 1:
-        return None
-    return join_ranges, Stripes.folding(parts, out.shape[3], lanes).grid(prod(out.shape[:3]))
-
-
 def keeps_rules(target: Target) -> bool:
     """Whether rules measured on a device cut its masked rows and NVIDIA's tiles, and not the price."""
     return target.arch in RULED or not isinstance(target, NV | Apple)
@@ -192,30 +184,18 @@ def priced_way(q: Tensor, k: Tensor, v: Tensor, *, causal: bool) -> tuple[float,
     return fastest_stripes(Sizes.of(q, k, v, causal=causal), device.target, device.adapter.limits.compute_units or 1)
 
 
-def rows(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool, way: Stripes | None = None) -> None:
+def rows(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool) -> None:
     """Launch a block a query row, or a key range of it, whose ranges a second launch folds."""
     start, device = perf_counter_ns(), out.device
     width, columns = q.shape[3], v.shape[3]
     count, seen = prod(q.shape[:3]), min(q.shape[2], k.shape[2]) if causal else k.shape[2]
     if max(width, columns) > WIDEST_ROW:
         raise Declined(f"a lane holds the features of a row up to {WIDEST_ROW}")
-    pinned = way is not None
-    way = way or priced_way(q, k, v, causal=causal)[1]
+    way = priced_way(q, k, v, causal=causal)[1]
     launch = way.grid(count)
     if ceildiv(count * way.parts, LINE) > grid_limits(device.adapter.limits.max_grid)[1]:
         raise Declined("a launch holds a block for each query row")
-    plan = Plan(
-        algorithm="rows",
-        policy=PRICED,
-        kernel=stripe_rows,
-        launch=launch,
-        parts=way.parts,
-        pinned=pinned,
-        causal=causal,
-        facts=(("groups", way.groups), ("group_lanes", way.lanes), ("step_keys", way.depth)),
-        merge=fold_grid(out, way.parts),
-    )
-    with plan.decided(start, (q, k, v), out):
+    with chosen(start, "attention", "rows", stripe_rows, out, (q, k, v), launch):
         ranges = partial_states(out, way.parts)
         cut = way.parts, ceildiv(seen, way.parts)
         words = (as_words(k), as_words(v)) if way.words else (None, None)

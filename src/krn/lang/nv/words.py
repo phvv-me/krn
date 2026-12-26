@@ -52,12 +52,6 @@ def finish_words[F: fp](c: Matrix[F], row: i64, sums: list[f32], parts: int) -> 
 
 
 @kernel
-def spmm_words[F: fp](a: PackedRows[F], b: Vector[u64], c: Matrix[F], parts: int, window: int) -> None:
-    static_assert(parts > 0 and window > 0, "empty row partition or key window")
-    multiply(a, b, c, (parts, window), separate)
-
-
-@kernel
 def spmm_pairs[F: fp](a: PackedRows[F], b: Vector[u64], c: Matrix[F], parts: int, window: int) -> None:
     """Broadcast a 16-bit word offset and a half value together."""
     static_assert(parts > 0 and window > 0, "empty row partition or key window")
@@ -133,18 +127,4 @@ def paired_key[F: fp](
         for j, pair in enumerate(pairs):
             value = math.bitcast(u16(pair), c.dtype).to(f32)
             sums = add_word(sums, value, words[j], c)
-    return sums
-
-
-@kernel
-def separate[F: fp](
-    sums: list[f32], b: Vector[u64], c: Matrix[F], entry: tuple[u32, F, u32, u32], window: int
-) -> list[f32]:
-    key, item, column, stride = entry
-    offset = key * stride
-    weight = item.to(f32)
-    for start in [i * window for i in range(32 // window)]:
-        words = [b[warp.shfl(offset, start + j) + column] for j in range(window)]
-        for j in [k for k in range(window)]:
-            sums = add_word(sums, warp.shfl(weight, start + j), words[j], c)
     return sums

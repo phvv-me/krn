@@ -62,9 +62,7 @@ def test_sparse_store_into_a_pair_aligned_dlpack_view() -> None:
         offset = base._alias(base.view.compose(b.shape, (b.shape[1], 1), 2))
         out = device._import_dlpack(offset, b.dtype, write=True)
         assert out.pointer % 16 == 4
-        with krn.configure(dispatch=krn.Dispatch(mode="ours")):
-            plan = la.plan_matmul(a, b, out=cast(krn.Matrix, out))
-            assert plan() is out
+        assert la.spmm(a, b, out=cast(krn.Matrix, out)) is out
         device.sync()
         expected = (left.astype(np.float32) @ right.astype(np.float32)).astype(np.float16)
         np.testing.assert_array_equal(base.numpy(), np.pad(expected.ravel(), 2))

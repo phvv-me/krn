@@ -2,9 +2,9 @@
 
 from ... import Kernel, Matrix, Vector, block, kernel, shared_array, static_assert
 from ...la.sparse.rows import Bsr
-from ...types import bf16, f16, f32, fp, u32, u64
+from ...types import f32, fp, u32, u64
 from ..staging import stage_columns
-from .fragments import bfloats, halves, word
+from .fragments import word
 from .instructions import cp_async, cp_async_commit_group, cp_async_wait_all, ldmatrix_x4
 
 
@@ -103,10 +103,7 @@ def store_rows[F: fp](b: Matrix[F], words: Vector[u64], sums: list[f32], panels:
 
 
 @kernel
-def spmm_staged_f16(a: Bsr[f16], b: Matrix[f16], words: Vector[u64], panels: int, pad: int) -> None:
-    store_rows(b, words, staged(a, b, halves, panels, pad), panels)
-
-
-@kernel
-def spmm_staged_bf16(a: Bsr[bf16], b: Matrix[bf16], words: Vector[u64], panels: int, pad: int) -> None:
-    store_rows(b, words, staged(a, b, bfloats, panels, pad), panels)
+def spmm_staged[F: fp](
+    a: Bsr[F], b: Matrix[F], words: Vector[u64], product: Kernel[..., tuple[f32, f32, f32, f32]], panels: int, pad: int
+) -> None:
+    store_rows(b, words, staged(a, b, product, panels, pad), panels)

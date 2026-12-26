@@ -21,7 +21,7 @@ NAME = "cublas.gemm_strided_batched"
 FEW = 4
 LARGE = 1 << 22
 
-type Stack = tuple[bool, int]
+type Stack = tuple[bool, int, int]
 type Problem = tuple[type[FloatingPoint], type[FloatingPoint], int, int, int, int, Stack, Stack, int]
 
 
@@ -67,24 +67,25 @@ class PinnedProduct(Addressed):
     __slots__ = ("_queue", "_run", "_session", "_stream")
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
-        a, b, out = (address + offset for address, offset in map(located, arguments))
+        *tensors, alpha, beta = arguments
+        assert isinstance(alpha, float) and isinstance(beta, float)
+        a, b, out = (address + offset for address, offset in map(located, tensors))
         session = self._session
         with session.calling:
             session.set_stream(self._queue)
-            self._run(a, b, out)
+            self._run(a, b, out, alpha, beta)
         self._stream.produced((arguments[2],))
         self._stream.keep_launch(NAME, arguments)
 
-    def __init__(self, session: Session, run: Callable[[int, int, int], None], stream: Stream) -> None:
+    def __init__(self, session: Session, run: Callable[[int, int, int, float, float], None], stream: Stream) -> None:
         self._session, self._run, self._stream, self._queue = session, run, stream, libraries.handle(stream)
 
 
 def _stack(tensor: Tensor) -> Stack:
-    """How a stack holds its matrices.
+    """How a stack holds its matrices: whether by column, the elements between two stored lines, and between matrices.
 
-    Each is dense row-major memory, or the view of such memory with its last two axes exchanged, which the product
-    reads by its flag, and they are equally spaced and apart, as the matrices of dense leading axes are and the same
-    rows of each (a pass of an attention's query rows)."""
+    The elements of a stored line are adjacent, and the matrices equally spaced, as those of dense leading axes are and
+    the same rows of each (a pass of an attention's query rows, a band of a tall matrix)."""
     if not isinstance(tensor, libraries.CUDAArray):
         raise TypeError(f"{type(tensor).__name__} is not CUDA device memory")
     view = tensor.view
@@ -95,18 +96,20 @@ def _stack(tensor: Tensor) -> Stack:
         if extent > 1:
             spaced &= count == 1 or stride == count * step
             count, step = count * extent, stride if count == 1 else step
-    if spaced and step >= rows * columns and (last, inner) in ((columns, 1), (1, rows)):
-        return (last, inner) != (columns, 1), step
+    if spaced and inner == 1 and last >= columns:
+        return False, last, step
+    if spaced and last == 1 and inner >= rows:
+        return True, inner, step
     raise Declined(
-        f"a vendor product of stacks reads equally spaced dense row-major matrices or their transposes, and an "
+        f"a vendor product of stacks reads equally spaced matrices whose rows or columns are adjacent elements, and an "
         f"operand of shape {tensor.shape} is another strided view; make it dense with .copy()"
     )
 
 
 def _product(
     api: ModuleType, handle: int, problem: Problem, read: int, written: int
-) -> Callable[[int, int, int], None]:
-    """The call of `problem` on the addresses of its operands and of its result.
+) -> Callable[[int, int, int, float, float], None]:
+    """The call of `problem` on the addresses of its operands and of its result, and on its two factors.
 
     Their values hold `read` and `written` bytes. cuBLAS reads column-major memory, so it is given the transposed
     product `out[p].T = b[p].T @ a[p].T`, whose operands are the same bytes.
@@ -114,17 +117,17 @@ def _product(
     It is one strided batch call, but one gemm a matrix for `FEW` large matrices at most of a type the matrix unit
     does not multiply, which the batch's kernel runs slowly: two float32 products of 1,000 by 1,000 by 64 took an RTX
     4090 83 us as a batch and 21 one by one, and an RTX 5080 34 and 19, where 32 took 166 and 342 (December 11)."""
-    operand, result_type, batch, m, k, n, (left_held, left_step), (right_held, right_step), step = problem
+    operand, result_type, batch, m, k, n, left_stack, right_stack, step = problem
+    (left_held, columns, left_step), (right_held, rows, right_step) = left_stack, right_stack
     double = operand is f64
-    one, zero = (ctypes.c_double if double else ctypes.c_float)(1), (ctypes.c_double if double else ctypes.c_float)(0)
+    scalar = ctypes.c_double if double else ctypes.c_float
     input_type, output_type = libraries.data_type(operand), libraries.data_type(result_type)
     first = api.Operation.T if right_held else api.Operation.N
     second = api.Operation.T if left_held else api.Operation.N
-    rows, columns = k if right_held else n, m if left_held else k
     compute, algo = api.ComputeType.COMPUTE_64F if double else api.ComputeType.COMPUTE_32F, api.GemmAlgo.DFALT
 
-    def batched(left: int, right: int, result: int) -> None:
-        alpha, beta = ctypes.addressof(one), ctypes.addressof(zero)
+    def batched(left: int, right: int, result: int, alpha: float, beta: float) -> None:
+        scale, keep = scalar(alpha), scalar(beta)
         api.gemm_strided_batched_ex(
             handle,
             first,
@@ -132,7 +135,7 @@ def _product(
             n,
             m,
             k,
-            alpha,
+            ctypes.addressof(scale),
             right,
             input_type,
             rows,
@@ -141,7 +144,7 @@ def _product(
             input_type,
             columns,
             left_step,
-            beta,
+            ctypes.addressof(keep),
             result,
             output_type,
             n,
@@ -151,8 +154,8 @@ def _product(
             algo,
         )
 
-    def each(left: int, right: int, result: int) -> None:
-        alpha, beta = ctypes.addressof(one), ctypes.addressof(zero)
+    def each(left: int, right: int, result: int, alpha: float, beta: float) -> None:
+        scale, keep = scalar(alpha), scalar(beta)
         for at in range(batch):
             api.gemm_ex(
                 handle,
@@ -161,14 +164,14 @@ def _product(
                 n,
                 m,
                 k,
-                alpha,
+                ctypes.addressof(scale),
                 right + at * right_step * read,
                 input_type,
                 rows,
                 left + at * left_step * read,
                 input_type,
                 columns,
-                beta,
+                ctypes.addressof(keep),
                 result + at * step * written,
                 output_type,
                 n,
@@ -179,15 +182,17 @@ def _product(
     return each if batch <= FEW and read >= 4 and m * k * n >= LARGE else batched
 
 
-def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
-    """Queue `out[p] = a[p] @ b[p]` for every matrix `p` of the stacks on `stream`, as one strided batch call, keeping
-    the operands until it completes. A held call replays it (`krn.ops.held`): the call's own Python took about 30 us of
-    each product of a stored-scores attention on an RTX 4090's host (December 11)."""
+def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream, alpha: float = 1.0, beta: float = 0.0) -> None:
+    """Queue `out[p] = alpha a[p] @ b[p] + beta out[p]` for every matrix `p` of the stacks on `stream`.
+
+    It is one strided batch call, which keeps the operands until it completes. A held call replays it
+    (`krn.ops.held`): the call's own Python took about 30 us of each product of a stored-scores attention on an RTX
+    4090's host (December 11)."""
     api = library()
     if api is None or a.shape[-1] == 0:
         raise Declined("cuBLAS strided batch needs its bindings and a nonempty contraction")
-    held, step = _stack(out)
-    if held:
+    held, across, step = _stack(out)
+    if held or across != out.shape[-1] or step < out.shape[-2] * across:
         raise Declined(f"a vendor product of stacks writes dense row-major matrices, and `out` of {out.shape} is not")
     *lead, m, k = a.shape
     problem = (a.dtype, out.dtype, prod(lead), m, k, b.shape[-1], _stack(a), _stack(b), step)
@@ -198,7 +203,7 @@ def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
         pinned = PinnedProduct(session, call, stream)
         launch = HeldLaunch(pinned, stream, a.device, NAME, operation.generation())
     try:
-        launch((a, b, out))
+        launch((a, b, out, float(alpha), float(beta)))
     except api.cuBLASError as error:
         if error.status in (api.Status.NOT_SUPPORTED, api.Status.ARCH_MISMATCH):
             raise Declined(f"cuBLAS cannot run this batched product on {a.device.target.arch}: {error}") from error

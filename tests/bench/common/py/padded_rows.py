@@ -18,6 +18,6 @@ def padded_pack(data, device, values):
         if any(size for _, size in pads):
             values = np.pad(values, pads)
     elapsed = perf_counter_ns() - start
-    result = pack(data, device, values, ordered=True)
+    result = pack(data, device, values)
     data.pack_ns += elapsed
     return result

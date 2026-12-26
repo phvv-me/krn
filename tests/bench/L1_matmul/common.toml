@@ -660,7 +660,6 @@ triangle = "lower"
 "_krn.py" = [
     "../../../src/krn/ops/tiles.py",
     "../../../src/krn/ops/product/*.py",
-    "../../../src/krn/ops/product/ours/*.py",
     "../../../src/krn/layout.py",
     "../../../src/krn/_internals/apple/guards.py",
     "../../../src/krn/lang/apple/mps.py",

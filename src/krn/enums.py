@@ -32,7 +32,6 @@ class Mode(StrEnum):
     AUTO = auto()
     CUBLAS = auto()
     CUBLASLT = auto()
-    CUSPARSE = auto()
     MPS = auto()
     MPSGRAPH = auto()
     OURS = auto()

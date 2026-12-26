@@ -35,15 +35,18 @@ class Around:
                 trial.names[each.name] = self._held(trial, each.name)
 
     def _held(self, trial: Trial, name: str) -> Numbers:
-        """What a name holds, the index of a `range` loop another number in as many rows as it has passes."""
+        """What a name holds, the index of a `range` loop another number in as many rows as it has passes.
+
+        A name whose value reads the name is one that a loop carries, which no single value stands for."""
         if name in self.ranges:
             low, high, step = self.ranges[name]
             self._bind(trial, low)
             self._bind(trial, high)
             return trial.along(low, high, step)
-        if name in self.meanings:
-            self._bind(trial, self.meanings[name])
-            return trial.number(self.meanings[name])
+        meaning = self.meanings.get(name)
+        if meaning is not None and not any(isinstance(each, Var) and each.name == name for each in nested(meaning)):
+            self._bind(trial, meaning)
+            return trial.number(meaning)
         return trial.unknown(name)
 
     def _tried(

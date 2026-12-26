@@ -37,10 +37,9 @@ An annotation still checks as before.
 A literal dimension is a promise the launch checks by name: `Vector[T.f32, Literal[4]]` refuses a length-5 array before any device work, and a dimension shared by two arguments is not yet expressible. `x.T` and `x.transpose(*axes)` are views of the same storage that copy nothing, `x.copy()` makes a dense device copy that owns its storage (for a vector or a matrix), and a kernel defined in a `@struct` binds the struct as `self`, so `Scale(factor=T.f32(2.0)).apply(x, out)` runs it.
 The host methods `x.sum`, `x.max`, `x.min` and `x.mean` take `axis` and `keepdims`, reduce one axis or every axis, and return a device tensor of the operand's type: a sum or mean of a float of 32 bits or fewer folds in f32, and a mean of an integer is refused by name.
 In a notebook a kernel may sit in a later cell than the structs and krn names it uses, which it reads from the notebook's namespace, and a struct redefined in a new cell is read by the next launch ([`199_language_define_kernels_across_cells.ipynb`](../examples/working/199_language_define_kernels_across_cells.ipynb)).
-The host scans `x.softmax(axis)` and `x.cumsum(axis)` take one axis, negative ones included, and return a device tensor of the operand's shape and type: a softmax refuses an integer by name, a softmax or cumsum of a float of 32 bits or fewer folds in f32, an integer cumsum wraps in its own type, and a cumsum of a mask counts in i32. `krn.math` holds the reductions of a tile as plain functions `f(x, axis=-1, keepdims=False)`, NumPy's names: `mean`, `var`, `std`, `rms`, `mean_abs`, `amax`, `amin`, `ptp` and `logsumexp`, with `softmax` and `log_softmax` over an axis, and linear algebra is `krn.la` (NumPy's `linalg`): the vector norm `la.norm` (`ord` 1, 2 or `math.inf`), `la.normalize`, and the tile products `la.matmul`, `la.matvec`, `la.vecmat` and `la.vecdot`.
+The host scans `x.cumsum()` and `x.cumprod()` run along a vector or the rows of a matrix and return a device tensor of the operand's shape and type: a float of 32 bits or fewer folds in f32, an integer wraps in its own type, and a cumsum of a mask counts in i32. `krn.math` holds the reductions of a tile as plain functions `f(x, axis=-1, keepdims=False)`, NumPy's names: `mean`, `var`, `std`, `rms`, `mean_abs`, `amax`, `amin`, `ptp` and `logsumexp`, with `softmax` and `log_softmax` over an axis, and linear algebra is `krn.la` (NumPy's `linalg`): the vector norm `la.norm` (`ord` 1, 2 or `math.inf`) and `la.normalize`.
 Each reduction is a kernel, so it is called in a kernel, passed to one as an argument, or bound by `functools.partial`, and a parameter that receives a kernel needs no annotation. Every operation of `krn.math` is passed the same way, as `math.atan2` or `math.softmax`. `krn.la.normalize(x, axes, center=..., scale=...)` is every normalization over the `axes` trailing axes of a device float tensor in one function, `(x - center) / scale` on each line, the center a reduction of the line and the scale one of the moved line: `center=math.mean, scale=partial(math.rms, eps=1e-5)` is a layer norm, `scale=math.rms` alone an RMS norm, `scale=la.norm` divides by the Euclidean norm, `math.mean_abs` by the mean magnitude, and `center=math.amin, scale=math.ptp` maps onto [0, 1]; `la.softmax(x, axes)` and `la.log_softmax` are the softmaxes.
 A line stays in one block and is read once, and any reduction runs there, a user's kernel too, until the device finishes sooner with [several blocks a line](#rows-of-a-loop); it is then cut into chunks and read twice, and takes the listed reductions, whose chunk forms are built from the chunks' shifted sums and extremes. `x.reshape(*shape)` sees a device tensor's storage with another shape of as many elements, one extent -1 to infer.
-The host elementwise methods `x.gelu()`, `x.tanh()`, `x.exp()`, `x.log()`, `x.sqrt()`, `x.sigmoid()`, `x.silu()`, `x.relu()`, `x.softplus()`, `x.abs()`, `x.erf()` and `x.neg()`, and the operators `+ - * / **` between a device tensor and a Python number (either side) or a same-shape device tensor, return a device tensor of the operand's shape and type: they take a float of 32 bits or fewer and fold in f32, and refuse other types, mixed types, shape mismatches and a number out of the operand's range by name.
 A kernel returns the arrays it allocates at the top level of its body: `out = empty_like(x)`, `out = empty((a.shape[0], b.shape[1]), dtype=a.dtype)` or `total = full(1, 0, dtype=T.u32)`, then `return out` or `return lo, hi`.
 The host plans each shape from the inputs before the launch (`x.shape`, `x.shape[k]` or a constant), and `empty_like` takes the input's element type unless `dtype=` names another. `empty` and `empty_like` leave the array uninitialized, so each element is written once: every axis is covered by an `items(n)` loop over a rank-one array, by `for b, c in items(n, m)` over the row-major pairs of two axes (one item per pair, each name read from the flat index), by one thread per element under `if i < n:` of `i = grid.thread_rank()` (which sizes the launch from the array), by a `block.tile` axis, or by a `pipelined` loop over the axis. A `range` loop inside an `items` loop covers another axis (`for i in items(rows):`, then `for j in range(cols):`), `rows, cols = x.shape` and `len(x)` name extents, and an `if` and its `else` may each write the element. An expression over whole arrays is returned as it is written, as `return 2 * x - y.relu()`, and `x *= 2` updates an array in place. It takes operators, every elementwise function and method, `math.where`, `min` and `max` of several values, conversions such as `(x / 2).to(T.f16)`, a reduction along one axis (`x - x.mean(1, keepdims=True)`, `(a * b).sum(1)`, `x.argmax(0)`), a view (`x.T`, `x[::-1]`, `x[:, 0]`) and a product (`a @ b`). Arrays of two types meet as they do in a loop, and a sum or a running total of an integer below 32 bits is an i32. An array of fewer axes is lined up by its last ones, so `matrix + row` adds the row to every row. Lengths that do not agree are refused at the launch with a `ValueError` that names both, and only an axis written as `:1` or `None` stretches. `full` starts the array at a Python number, so the body may write part of it or accumulate into it with atomics, and a one-element vector stands in for a scalar, read on the host with `.item()`.
 A rank-zero result is refused by name.
@@ -206,7 +205,7 @@ A call inside a body takes the version of the call that expanded the body, so a 
 Each version states its largest error beside the function, `tanh.within(f32, approx={...}, precise={...})`, which `math.tanh.bound(target, T.f32, "approx")` reads and the tests hold it to; an approximate version is within 2**-11 of the value on every device.
 The approximate `sin`, `cos` and `tan` state none, since they hold for small angles alone: up to 100 pi their absolute error is below 2**-14.7, and past 2**14 their value means nothing. The approximate quotient is 0 for a divisor past 2**126.
 A tile has the bits of its elements in either version.
-The method forms take the same argument, `x.tanh(method="precise")` and `x.tanh_(method="precise")` of a tile and `tensor.tanh(method="precise")` on the host, `x.softmax(method="precise")` picks the exponential inside, and its type is `T.Method`, so the 2 type checkers refuse any other name.
+The method forms take the same argument, `x.tanh(method="precise")` and `x.tanh_(method="precise")` of a tile, `x.softmax(method="precise")` picks the exponential inside, and its type is `T.Method`, so the 2 type checkers refuse any other name.
 A body is registered for a version with `@tanh.on(method="approx")`, and names a device, `@tanh.on(NV | Apple, method="approx")`, only for what that device alone has or does.
 The functions with versions are `acos`, `asin`, `atan`, `cbrt`, `cos`, `cosh`, `digamma`, `div`, `erf`, `erfc`, `erfinv`, `exp`, `exp2`, `exp10`, `expm1`, `gamma`, `gammaln`, `gelu`, `i0`, `i0e`, `i1`, `i1e`, `j0`, `j1`, `log`, `log1p`, `log2`, `log10`, `log_softmax`, `ndtr`, `pow`, `recip`, `rsqrt`, `sigmoid`, `silu`, `sin`, `sinh`, `softmax`, `softplus`, `sqrt`, `tan` and `tanh`; any other takes no `method`.
 An Apple GPU reads and writes a subnormal f32 as zero, which `explain()` says on its line `subnormals`.
@@ -238,15 +237,10 @@ accepts up to two nonzeros. It reports the first invalid group. Use
 one of each pair. Call `to_dense()` to unpack.
 
 For a packed 2:4 left operand and a matching FP16 or BF16 right matrix, `a @ b`
-and `krn.la.spmm(a, b)` select `ours:nm24` on supported NVIDIA devices and
-return FP32 by default. For these two formats `NM.from_dense` packs valid
-matrices on NVIDIA devices and reads back a validation flag. Invalid inputs
-take the diagnostic path to locate the first offending group. Supply an
-`out` matrix of the input dtype to `spmm` or `plan_matmul` to round once
-after FP32 accumulation. `krn.la.explain_matmul(a, b, out=out).decision`
-reports the instruction, accumulator, output dtype, tile and grid. `krn.la.plan_matmul(a, b)` computes the first product, then
-reuses the same buffers. Call the plan after updating their contents. A plan
-also accepts CSR, ELL, BSR and COO left operands with a dense right matrix.
+and `krn.la.spmm(a, b)` use the sparse tensor cores of supported NVIDIA devices and
+return FP32 by default. `NM.from_dense` packs a valid matrix and locates the
+first offending group of an invalid one. Supply an `out` matrix of the input
+dtype to `spmm` to round once after FP32 accumulation.
 
 The lower-level `krn.lang.nv.nm_matmul` exposes `mma.sp` from sm_80. It also
 accepts 2:4 s8 and u8 with i32 output, and 2:4 e4m3 and e5m2 from sm_89.
@@ -254,8 +248,8 @@ For 1:2 f32 inputs request `precision="tf32"`. Both operands lose precision.
 Compare compressed encodings with identical nonzeros, arithmetic and output.
 Report packing and reuse separately.
 
-`la.matmul(a, b, precision=...)` runs the candidate its rule names for the problem, a vendor library or krn's own kernel, with nothing timed by the call, and its `precision` is per call: `"exact"` (the default) runs each routine's own arithmetic, `"tf32"` and `"emulated"` reduce input precision by choice.
-On float64 operands `"emulated"` runs cuBLASLt's FP64 emulation on NVIDIA Ampere and newer, with `ProductOptions(mantissa_bits=N)` fixing the bit count (0 lets the library choose); other targets refuse it by name, and `la.explain_matmul` names the cuBLAS build, the mode and the mantissa control.
+`la.matmul(a, b, precision=...)` runs the candidate its rule names for the problem, a vendor library or krn's own kernel, with nothing timed by the call, and its `precision` is per call: `"exact"` (the default) runs each routine's own arithmetic, `"emulated"` asks for emulated float64.
+On float64 operands `"emulated"` runs cuBLASLt's FP64 emulation on NVIDIA Ampere and newer; other targets refuse it by name.
 Operands of fewer than 8 bits (fp4, fp6), and of 8 bits on an Apple GPU, are widened to float16 on the device, with a warning that names the copy, and their product is held in float32.
 Stacks whose matching leading axes can be reshaped into a batch multiply in one call, for example `la.matmul(q, k.transpose(0, 1, 3, 2))`.
 FP16, BF16, FP32 and FP64 inputs use one tiled launch on targets that support their type.
@@ -264,22 +258,15 @@ The result defaults to the input type.
 Supply an FP32 `out` to retain the FP32 accumulator for half-precision operands.
 
 On an Apple GPU the host `@` is one `General` with a body for each way the device has to multiply: krn's own kernel, MPS and MPSGraph (bfloat16).
-Inspect `krn.la.explain_matmul(a, b).decision` for one call and
-`krn.la.plan_matmul(a, b).decision` for a prepared product. Preparing
-executes the first product and binds its buffers. The two rankings can
-differ because a plan pays setup once. On an RTX 3090 with 256 × 256
-FP32 inputs, the call ranked krn first and the plan ranked cuBLASLt
-first. A dense plan records its accepted body in `bodies`. Each replay
-keeps that decision.
-
-Apple also exposes `krn.lang.apple.mps.matmul` and `mpsgraph.matmul`
-directly.
+`krn.la.plan_matmul(a, b)` prepares a product: it executes the first one and binds its buffers. A plan pays setup once, so
+it can take another body than a single call. `plan.algorithm` names it. `krn.lang.apple.mps.matmul` and
+`krn.lang.apple.mpsgraph.matmul` call Apple's libraries directly.
 
 A general host function has one body a class of device (`krn.ops.General`): its own body is krn's kernels, and `@name.on(NV)` or `@name.on(Apple)` adds a body that calls a vendor library, reached as `krn.lang.<vendor>.<library>` (`krn.lang.nv.cublas`, `krn.lang.nv.cudnn`, `krn.lang.apple.mpsgraph`).
 Nothing is tuned or timed at run time: a function's `costs` rule gives a number for each body from the sizes and types of a call's arguments and the device's facts, the call tries the bodies in that order, and one call takes one body in every process, which `name.label(...)` names before the call. `krn.ops.routes.seconds` is the rule krn's own functions use: each body has a measured route (`krn.hw.routes.Route`: the seconds a call costs whatever its size, and the share of the device's peak rate it reaches on a large problem), and a call's work (`krn.ops.routes.Work`: operations, bytes moved, and how many of the device's compute units a small grid leaves idle) at the device's peak rates (`device.adapter.peak.seconds`) gives each body's seconds.
 The routes live in one table (`krn/hw/routes.toml`), fitted once a device by `tests/hardware/heuristics` (`routes.py` times every body apart, `fit.py` fits the table and logs how far its picks are from the fastest body); an architecture nobody measured reads its family's rows (`sm`, `apple`), and with no row at all the vendor's body goes first.
 A library of one's own writes `@partial(General, costs=...)`, a function of the call's own arguments that returns any numbers that order its bodies, and `plan_costs=...` where a plan of the call orders them differently.
-Products, products of stacks, convolutions, reductions over an axis, running sums and attention choose this way.
+Products, products of stacks, convolutions, running sums and attention choose this way.
 
 `for ks in pipelined(n, 8, stages=3)` reads tiles ahead.
 Where the tiles feed a matrix product (`acc += a[rows, ks] @ b[ks, cols]`), the product's operand stages are a ring of 3 slots on an NVIDIA card: each step queues asynchronous copies of the step 2 ahead straight from device memory into shared memory, multiplies from its own slot while they travel, then waits for the next step's copies and synchronizes the block once.
@@ -379,245 +366,17 @@ Synchronize before overwriting shared data another warp might still read.
 
 ## Sampled products and attention
 
-Use a separate packed mask so that a zero dot product still participates in softmax.
-For one head, take finite FP32 matrices `q` (M × D), `kt` (D × N) and `v` (N × P)
-on one device. Pack the M × N support as CSR, row-sorted COO, ELL or BSR.
-Use ones for active positions and zeros for holes and padding. BSR needs both
-dimensions divisible by the block side.
+`PackedRows.slots(i)` yields the column and physical offset of each stored slot, and `row(i)` reads the value there. To
+support a layout of your own, derive from `PackedRows` and implement `slots` with the same start and stride arguments.
 
-```python
-from dataclasses import replace
+Packers keep the longest physical row length for scheduling, and the number of neighboring rows that list the same keys
+(`common_rows`). Both are hints that never bound a traversal: a block that shares keys across rows checks the live
+columns on every launch, and one whose check fails walks its rows alone.
 
-import krn
-from krn.la.sparse import Coo, masked_softmax, sddmm
-
-rows = mask.by_row() if isinstance(mask, Coo) else mask
-scores = krn.empty(mask.values.shape[0], dtype=krn.T.f32, device=q.device)
-weights = replace(mask, values=scores)
-scale = krn.T.f32(q.shape[1] ** -0.5)
-with krn.trace() as run:
-    sddmm(rows, q, kt, scores, masked=True, lanes=32)
-    masked_softmax(rows, scores, scale)
-    output = weights @ v
-```
-
-`PackedRows.slots(i)` yields the column and physical offset. `row(i)` reads the value
-there. Existing `Rows` implementations can keep their own iterators. To support
-sampling, derive from `PackedRows` and implement `slots` with the same start
-and stride arguments.
-
-`Coo.by_row()` checks order and bounds once and shares
-the buffers. Keep the indices fixed. Unordered COO still supports direct multiplication.
-
-Packers keep the longest physical row length for scheduling. CSR uses
-adjacent pointer differences, ordered COO reuses row counts from packing,
-ELL uses its width and BSR counts every column in a stored block.
-The hint never bounds traversal. Without a hint the scheduler uses the
-average number of stored slots per row. Both measures include padding.
-A two-row band of 128 keys in a 128-row matrix has a mean of two and
-a longest row of 128. No device readback is needed to choose between them.
-
-For FP32 CSR, ELL and ordered COO products with at least 32 output
-columns, the krn implementation can partition one row across four
-32-lane warps. The thresholds in stored slots are 8 on Apple, 32 on AMD
-and 64 on NVIDIA. Each warp takes every fourth slot. The first warp
-sums corresponding columns in 512 bytes of shared memory. A short last
-tile still participates in the barrier. The direct call, prepared plan
-and trace share the schedule. Other shapes or devices can take the
-one-thread-per-output route. The summation order can change rounding.
-
-For 1–16 output columns and at least 128 estimated slots per row,
-M4, gfx1201, SM86, SM89 and SM120a can interleave several independent
-row sums in one warp. CSR, ordered COO, ELL and BSR inputs use matching
-FP16, BF16 or FP32 operands and FP32 sums. On SM89 and on SM86 ordered
-COO, adjacent lanes can share a key for even widths. An odd width
-keeps all columns in each lane. The reduction uses no shared memory.
-Inspect `rows_per_warp`, `warps_per_block`, `columns_per_key`,
-`keys_per_step` and `row_tail` on the decision. On SM86 and SM120a,
-`reduce_scatter_sum` assigns one column per result lane. Other vector
-schedules use `striped_sum`, which replicates the result within each
-stripe. Inspect `reduction` and `result_lanes` to tell them apart.
-
-Ordered COO checks both neighbors of an estimated row boundary before
-using it. Inspect `row_search` for the exact search method. With
-`warp ballot`, 32 lanes test different positions and narrow the search
-together. The M4 attention scheduler uses this for ordered COO key tiles
-when the longest row exceeds the mean. Other key tiles use binary search.
-
-On M4, SM86 and SM120a, FP16, BF16 and FP32 products above 64 columns
-with at least 128 estimated slots per row can use a panel. Inputs and
-output share one dtype. Accumulation uses FP32. A lane keeps two
-or four sums per row. Two, four or eight warps share a sparse traversal and
-combine their sums in shared memory. BSR reuses each right-hand value
-across two or four rows within a stored block. Inspect `rows_per_block`,
-`columns_per_lane`, `column_panels`, `parts` and `shared_bytes`.
-
-On Thor, matching FP16 or BF16 products with 65–128 output columns use
-panels from 256 estimated slots. Outside the matrix and word routes below,
-CSR and ordered COO use two warps, ELL four. BSR2, BSR4 and BSR8
-share pairs of rows across four, four and eight warps respectively.
-
-Above 128 columns, Thor can reuse one independent FP16 or BF16 block
-across 256 columns. Four warps process BSR2 and two process BSR4.
-Each step consumes all keys in the block. Inspect `keys_per_step`,
-`extra_stripes` and `expanded_blocks`. Keep 64 columns if widening
-adds any 32-column stripes, the device size is unknown or the grid
-would fall below three blocks per compute unit.
-
-On SM86, SM110a and SM120a, BSR16 can use a warp matrix product for
-matching FP16 or BF16 inputs and output, 65–128 columns, at least 256
-estimated slots per row and dimensions and slot counts that fit in u32.
-Four warps normally split the stored tiles across a 16 × 32 panel
-and merge FP32 partials by column in 8 KiB of shared memory. When
-the longest row matches the mean and the estimate is below 512 slots,
-SM110a uses two warps on 16 × 24 with 3 KiB. SM120a uses four on
-16 × 16 with 4 KiB. Inspect `policy`, `wide_threshold`, `instruction`,
-`rhs_transpose`, `fragments_per_warp` and `merge`.
-
-Under the same size and dtype limits, BSR8 and CSR with
-`common_rows=8` and complete eight-row groups use the transposed
-product `B.T @ A.T`. Each warp gathers 16 keys at a time, fills unused
-keys with zeros and accumulates 8 × 16 output fragments. Only CSR
-needs a block vote on live row lengths and ordered keys. A failed
-vote sends that group to independent warps. The trace reports the rule.
-Counting groups on each branch would require device instrumentation.
-
-SM86 and uneven SM120a rows use four warps over 32 columns.
-Other BSR8 panels use four over 64 columns. Remaining CSR panels span
-128 columns with four warps, or two for uneven rows on Thor. Inspect
-`operand_order`, `key_check`, `key_tail`, `fallback` and `shared_bytes`.
-
-For independent CSR, ordered COO and ELL under the same limits, a contiguous row-major RHS
-with eight-byte alignment and a width divisible by four can use
-64-bit reads. Its flat word count must fit in u32. Inspect `rhs_words`
-for alignment, stride or width restrictions. A scalar panel handles
-ineligible views.
-
-For up to 65,536 RHS words, the kernel packs the word offset and
-FP16 or BF16 weight into a register. Each warp handles one row. For
-each group of 32 keys, one shuffle per key delivers both fields.
-A scalar loop finishes the tail. The row object supplies `span(row)`
-and `locate(row, cursor)`. CSR uses pointers, ordered COO checks
-proposed boundaries and searches when necessary, and ELL advances
-by the number of rows. Inspect `row_lookup` and `slot_stride` for
-these rules. The product reads the original compressed buffers.
-On SM86, `spmm_halves` divides each full CSR group between two
-16-lane groups. Each lane accumulates eight FP32 results. A shuffle
-with XOR distance 16 exchanges four partials before the scalar tail.
-The changed summation order can change rounding. Each warp owns one row.
-Use 16 warps per block when the rows appear uniform and the row count
-exceeds eight times the device's compute unit count but fits within
-sixteen times that count. The larger block then brings the grid down
-to at most one block per compute unit. Otherwise use eight warps.
-This heuristic affects grouping only. The kernel reads the actual
-row bounds even if a length hint is stale. Inspect `compute_units`,
-`row_blocks`, `block_policy`, `groups_per_warp`, `lanes_per_group`,
-`metadata_batches`, `prefetch_keys` and `merge`. Other eligible
-packed panels use `spmm_pairs`.
-
-For larger operands, ordered COO and ELL retain scalar
-panels. CSR uses `spmm_words` to send the fields separately. Thor and SM86 still process two rows per block. SM120a
-splits one row between two warps and merges in 1 KiB.
-
-### Wide sparse products
-
-On Apple M4, `a @ b` can reuse the right operand across rows at
-65–2,097,120 output columns and at least 256 estimated slots per row.
-The upper bound comes from the 65,535-group grid limit at 32 columns.
-CSR, ordered COO, ELL, BSR2 and BSR4 need a hint of eight shared
-rows. The block checks their lengths and ordered columns on each
-launch. If the keys differ, each warp processes independent rows.
-The scalar path uses four warps for eight rows or two warps for
-sixteen. Each block spans 128 columns.
-
-One SIMD group can accumulate a panel in 8 × 8 FP32 fragments.
-BSR8 and BSR16 supply the tiles directly. For CSR, ordered COO,
-ELL, BSR2 and BSR4 the device checks each proposed tile before use.
-The values must be contiguous. The right operand and output
-must have unit column stride.
-At 65–128 columns, FP16 and BF16 use the largest panel in
-64, 48, 40, 32, 24, 16, 8 that divides the whole eight-column tiles.
-At width 100 this gives two 48-column panels and four remaining
-columns. At these widths FP32 selects a panel of 24, 16 or 8 columns
-and distributes stored or verified tiles round-robin
-over four FP32 fragment accumulators. It adds opposite pairs to
-shorten each reduction. Inspect `fragment_chains` and `merge`.
-If rows cannot share keys, independent unblocked rows can use four
-FP32 sums per column. Inspect `sums_per_column` and `sum_slots`.
-
-Above 128 columns the first of 64, 40 and 32 that divides the width
-wins. If none divides the width, outputs up to 1,024 columns keep
-the scalar path. Wider outputs take 64 columns at a time.
-When fewer than eight columns remain in an indexed panel,
-each output uses eight FP32 FMA chains merged in pairs. Larger
-partial panels use staged fragments. See `tail_instruction` and
-`tail_fma_chains` for the selected edge path and `column_tail` in the
-panel parameters for the number of remaining columns. Full tiles
-load directly from device memory.
-
-For layouts without stored 8 × 8 or 16 × 16 blocks, packing
-records `tile_side` when every row has the same
-stored length and the columns form complete aligned 16 × 16 or
-8 × 8 tiles. This is a hint. On every execution, one GPU block
-per group verifies the live row spans and every column. It writes
-one flag per group and one index per tile. The product reads the
-flag and uses independent row traversal for any failed group.
-A prepared plan retains its workspace and refreshes its contents
-on each replay. No readback of the flags is needed.
-
-CSR and ordered COO use a reshape of the existing values.
-ELL, BSR2 and BSR4 reorder their stored values during validation.
-Neither path expands missing entries. Inspect `tile_index_bytes`
-and `reorder_bytes` for the workspace sizes. The validation stage
-is included in both warm and sustained time.
-
-The decision parameters
-include `instruction`, `fragments_per_warp`, `columns_per_warp`
-and `shared_bytes` for the matrix path. Scratch includes the
-staged fallback and alignment padding. The decision reports the
-guard and fallback policy. Individual live flags stay on the GPU.
-
-For `a @ b` on SM86 and SM120a, FP16 and BF16 matrix panels can span
-129 to 1,048,560 columns. The upper bound fits 65,535 blocks even at
-16 columns per block. The row estimate must reach 256 stored slots.
-Independent rows keep their own limits for packed word reads.
-
-CSR, ordered COO, ELL, BSR2 and BSR4 need complete groups of eight
-rows with `common_rows=8`. Each block verifies current lengths and
-ordered keys before reusing the right operand. A failed vote sends
-only that group through independent row products. BSR8 and BSR16
-share keys within each stored block. ELL uses the first row of the
-current group for column indices. Two successive weights in a row
-are separated by the matrix height in memory.
-
-For uniform work on SM86 and SM120a, estimate the number of independent
-blocks with one warp each. If that reaches 32 blocks per compute
-unit, skip the shared reduction. Smaller grids keep their base schedule,
-which can split keys across warps. Inspect `panel_blocks`, `uneven_panel`, `value_stride`,
-`parts`, `merge` and `shared_bytes` on the applicable routes.
-
-When two eight-row groups still provide that many independent
-blocks, one warp can share the right operand across all sixteen rows.
-It checks the live keys and lengths before loading a fragment. If the
-groups differ, it handles each half separately. A mismatch within a
-half sends just that half to independent rows. BSR8 shares keys
-within each half by construction. BSR16 uses its stored tile directly.
-In a pair, each half holds four fragments for BSR or SM86 CSR, six
-for the other row layouts. Inspect `pair_blocks`, `pair_tail`, `fragments_per_group`, `fallback`,
-`fallback_key_check` and `fallback_row` to see which checks apply.
-
-FP32 products can share the right operand across eight rows even
-when BSR stores smaller blocks. The same live checks protect replay.
-On SM86, SM110a and SM120a, wide FP32 BSR16 can reuse one
-128-column panel across all 16 rows. Each of four warps advances
-by two keys per step within a block. The eight-row schedule stays
-available when fewer than three blocks per compute unit would
-remain. Inspect `compute_units`, `expanded_blocks` and `extra_stripes`.
-
-By default `sddmm` samples every stored slot, including explicit zeros. Masked mode
-skips holes and writes zero there. Softmax overwrites scores in place and leaves
-empty rows zero. Keep scores separate from the mask. The three stages reuse
-compressed storage.
+`a @ b` takes the first schedule that fits the layout, the type, the number of output columns and the row length: a
+thread an output for short rows, one to four warps a row for longer ones, a tile of a stored or checked 8 by 8 or 16 by
+16 block on the matrix unit, or packed 64-bit words of a contiguous right operand on NVIDIA. The rules stand in
+`krn/ops/product/packed.py`, one function each. `run.decision("spmm")` names the kernel and the grid.
 
 ## Flexible attention
 
@@ -653,18 +412,9 @@ default alone. Python evaluates the default expression once.
 The callback must be synchronous and use expressions krn can lower.
 A callable object or a bound method needs a plain function wrapper.
 
-| Call | Inputs |
-| --- | --- |
-| `attn(q, k, v)` | Three tensors, K in its original orientation |
-| `attn((q, k, v))` or `attn(q, (k, v))` | A tuple of existing tensors |
-| `attn(qkv)` or `attn(q, kv)` | Contiguous row-major tensors stacked on a leading axis of size 3 or 2 |
-
-Without `segments`, each component has shape `[T,D]`, `[H,T,D]` or `[B,H,T,D]`. Use one rank and one
-dtype (FP16, BF16 or FP32). Rank three means heads. Q and K share a feature
-width. K and V share a sequence length and head count. All batches match.
-A query head `h` reads KV head `h // (Hq // Hkv)`, so Hq must be a multiple
-of Hkv. One KV head gives multi-query attention. Stacks use views and shared
-heads read the original K and V. The result has Q's shape with V's width.
+The tensors have the shapes `[T,D]`, `[H,T,D]` or `[B,H,T,D]`. Use one rank and one dtype (FP16, BF16 or FP32). Rank
+three means heads. Q and K share a feature width. K and V share a sequence length and head count. All batches match. The
+result has Q's shape with V's width.
 
 ```python
 import inspect
@@ -701,19 +451,14 @@ a number to specialize a constant or a tensor to read a live lookup table.
 Changing a bound scalar changes the decision. Tensor bindings record structure
 only, so replacing data with the same layout can reuse the schedule.
 Inspect `choice.bodies` for callback names and `choice.parameters` for
-positional slots and keywords. This works with segmented inputs too.
+positional slots and keywords.
 
 Here the causal rule (`j <= i`, aligned at the upper left) and the window
-intersect the shared packed pattern. A packed `mask` uses the sampled
-product's nonzero rule. Alternatively pass a boolean tensor (true keeps a
-key) or a compiled predicate as `mask`. A predicate can also go in `mask_mod`
-alongside a tensor or packed pattern. Boolean masks and floating-point
-`bias` tensors have two to four axes, broadcast from the right to
-`[B,Hq,Tq,Tk]`. Singleton axes stay in their original storage.
+intersect the shared packed pattern. A slot that holds zero excludes its key.
+A predicate can go in `mask` alone, or in `mask_mod` alongside a packed pattern.
 
-Each visible key contributes `score_mod(scale * dot(q, k) + bias, b, h, i, j)`.
-The defaults are inverse square root of Q's width, zero bias and identity
-modification. Explicit `scale=0` keeps the bias. Both callbacks run inside
+Each visible key contributes `score_mod(dot(q, k) / sqrt(width), b, h, i, j)`.
+A bias or another scale is a `score_mod` that reads it. Both callbacks run inside
 the kernel and must use operations krn can compile. Return a finite score or
 negative infinity to exclude the key. A fully masked row returns zero. Use
 finite inputs.
@@ -722,52 +467,25 @@ finite inputs.
 
 [Example 660](../examples/working/660_dense_customize_attention_scores.py)
 checks document boundaries against a closed form and a NumPy reference.
-Its compressed window limits the keys the kernel visits. Two predicates
-further restrict them. The first transform halves each biased score,
-then the second adds one to the diagonal.
+Its compressed window limits the keys the kernel visits, and a predicate
+further restricts them. To combine callbacks, write a function that calls them:
 
 ```python
-keep = partial(same_document, documents=documents)
-predicate = krn.nn.and_masks(krn.nn.causal, keep)
-modify = krn.nn.chain_scores(soften, favor_self)
+def modify(score, b, h, i, j):
+    return soften(score, b, h, i, j) + (1.0 if i == j else 0.0)
+
+
 with krn.trace() as run:
-    y = krn.nn.attn(q, k, v, mask=pattern, mask_mod=predicate, score_mod=modify)
-fields = dict(run.decision("attention").parameters)
-assert (fields["score_mod.0"], fields["score_mod.1"]) == ("soften", "favor_self")
-print(fields["mask_mod.1.documents"])
+    y = krn.nn.attn(q, k, v, mask=pattern, mask_mod=same_document, score_mod=modify)
+print(run.decision("attention").implementation)
 ```
 
-Use `or_masks` to accept a key when any predicate passes. For example,
-`and_masks(causal, or_masks(first_key, window))` keeps the first key
-and the causal part of a window. A union cannot restore a key absent
-from the packed pattern. Each combinator takes two or more callbacks.
-The arguments combine from left to right. With three score functions,
-the first appears at `score_mod.0.0`, the second at `score_mod.0.1` and
-the third at `score_mod.1`. Inspect a bound constant or tensor layout
-by following its positional slot or keyword below that path.
-
-Before launch, inspect the same callback from Python. A partial exposes its callable through `.func`.
-`bind_partial` names the arguments already supplied. The public signature
-of the chain is `(score, *position)`, so binding the chain alone cannot
-validate the arity of each nested callback.
-
-```python
-import inspect
-
-bound = inspect.signature(modify.func).bind_partial(*modify.args, **modify.keywords)
-assert bound.arguments["first"] is soften
-assert inspect.unwrap(bound.arguments["second"]).__name__ == "favor_self"
-```
-
-These are `functools.partial` objects. A module-level `@krn.kernel` can
-itself accept another compiled callback as a bound argument. The compiler
-inlines the nested calls and passes each captured tensor as a live operand.
-A callback can forward `*position` to another device call. The compiler
-knows the number of arguments at the call site. Indexing the variadic
+A predicate cannot restore a key absent from the packed pattern. The compiler inlines the nested calls and passes each
+captured tensor as a live operand. A callback can forward `*position` to another device call. Indexing the variadic
 tuple and unpacking `**kwargs` remain unsupported.
 
 Packed attention records a private copy of constant callback bindings.
-Rebuilding the same chain can replay the launch. Changing a keyword or
+Rebuilding the same callback can replay the launch. Changing a keyword or
 a boxed scalar, including the sign of zero, changes the match. Nested
 tensor bindings take the ordinary launch path to read the live buffers.
 
@@ -787,80 +505,26 @@ the surrounding Python dispatch was reused.
 
 ### Replaying packed attention
 
-For `krn.nn.attn(q, k, v, mask=pattern)`, pass three tensors and a
-packed pattern directly. With the default options, the replay checks
-these four arguments. Changing the scale, enabling causal attention
-or supplying a modifier takes the full argument path. Both paths
-check ranks and report the selected schedule through `krn.trace()`.
+A repeated `krn.nn.attn(q, k, v, mask=pattern)` replays its launches. The runtime checks two recordings per input before
+it does. It checks fixed descriptors by identity and tensor arguments by view, device and storage sharing, and repeated
+calls can alternate up to four compressed inputs. COO is sorted by row. Keep its index arrays unchanged. Traces
+distinguish a whole call (`route="held"`) from a single pinned kernel.
 
-For repeated COO calls, pass
-`mask.by_row()` once and keep the resulting view. When packing from an array,
-`krn.la.sparse.coo(device, support, ordered=True)` creates that same
-`OrderedCoo` type directly. Its three buffers have the same size as COO.
-Keep both index arrays unchanged. A raw `Coo` checks order and bounds
-on every attention call. The decision names the traversal and validation.
-Repeated calls can alternate up to four fixed compressed inputs. The
-runtime checks two recordings per input before replay. It checks fixed
-descriptors by identity and tensor arguments by view, device and storage
-sharing. A previous `bind` or `explain` with a different output can still
-warm a compatible launch. Traces distinguish a whole call
-(`route="held"`) from a single pinned kernel.
-
-With equal head counts and default settings, full and causal calls use
-the standard dispatcher. Passing three four-axis tensors skips unpacking
-and view normalization. Both paths validate the operands and report the
-same reflected decision. The four-axis `krn.nn.attention` and
-`krn.nn.flex_attention` entry points remain available. Other calls
-accumulate the maximum, exponential sum and weighted values online. They use
-the same row-length hint as matmul. GPUs with shuffle support use one
-thread below eight slots, one warp from eight and four warps from 64.
-On NVIDIA, when query and value widths each equal one warp, the thresholds
-are two slots for one warp, 32 for four and 96 for eight. When the query
-fits a warp exactly, each lane loads its query feature once before visiting
-keys. The trace records `query_preload` and the selected thresholds.
-Warps visit disjoint slots. With multiple warps, `merge=shared_peak`
-means the first warp finds the maximum of all partial scores, rescales
-each FP32 state once and sums the contributions. The CPU
-uses one thread. Compare schedules with `lanes=1` or a multiple of the GPU
-warp width (1, 2, 4 or 8). A custom predicate alone still visits every key.
-A packed mask bounds traversal.
-
-A standard full or causal call has three kinds of body. `rows` gives each
-query row a block. `registers` multiplies tiles on the matrix unit, 64
-query rows a block on NVIDIA and 16 on Apple, and keeps every sum in
-registers. Portable products take the rest. Rows and tiles can split the
-keys of a row into up to 64 ranges, which a second launch, `join_ranges`,
-folds. Inspect `parts`, `workspace_bytes` and `merge.kernel` on the
-decision. `groups`, `group_lanes` and `step_keys` describe a `rows` block.
+A full or causal call without callbacks has three kinds of body. `rows` gives each query row a block. `registers`
+multiplies tiles on the matrix unit, 64 query rows a block on NVIDIA and 16 on Apple, and keeps every sum in registers.
+Portable products take the rest. Rows and tiles can split the keys of a row into up to 64 ranges, which a second launch,
+`join_ranges`, folds.
 
 In FP16 and BF16 a weight is rounded once, to V's type, and the products
 add in FP32. On SM86, SM89 and SM120a an FP16 call of 512 keys or more
 adds the products of one key tile in FP16, which those cards do twice as
-fast, and the tiles in FP32. Inspect `accumulator`. Setting
+fast, and the tiles in FP32. Setting
 `reproducibility=krn.Reproducibility.REPEATABLE` keeps FP32 throughout.
 
-For CSR, COO, ELL and BSR masks, `key_tile=` controls how many scores
-a warp combines before rescaling its online state. With `key_tile=1`
-the kernel streams individual keys. Tiles of 2, 4, 8 or 16 need a
-cooperative GPU warp with up to four features per lane on each side.
-Two-key tiles on SM86 and SM120a accept up to 32 features per lane.
-For example, width 100 takes four stripes of 32 lanes. The last stripe
-uses four lanes. The warp keeps the query in registers and applies each
-score once to all stripes. Unused lanes contribute zero and skip output
-writes. The trace reports `score_passes`, `query_pad_lanes` and
-`value_pad_lanes`. A tile
-request can promote a short row to one warp. Incompatible pins raise
-`ValueError`. The packed cursor uses `span(row)` for the half-open range
-and `locate(row, position)` for the key and physical slot. Tail entries
-and excluded keys contribute zero. Empty rows return zero.
-
-At full warp width, CSR on SM86, SM89 and SM120a uses eight keys when the row estimate
-reaches both 16 slots and eight per partition. Other packed layouts on
-SM86 use four from 64 slots. For widths above one warp through four
-warps, SM86 and SM120a use four keys from 128 slots. At the same
-threshold on SM86 and SM120a, widths 129–1,024 normally use two keys. All stripes share a
-maximum and denominator per partition. Warp zero combines the results
-in shared memory.
+A call with a packed mask or a callback accumulates the maximum, the exponential sum and the weighted values online. The
+kernel depends on the feature widths, the row length and the number of rows that share keys: a thread or up to eight
+warps a row, tiles of two to 64 keys, or one tile of keys and values for eight rows. An empty row returns zero. The rules
+stand in `krn/ops/attention/masked.py`.
 
 ### Schedules from a device's numbers
 
@@ -932,521 +596,6 @@ krn's own choice loses to the best. Run it on a new device (`--arch` names one o
 Five more kernels (`UNSEEN`) serve no rule: no number was chosen on them, so what they lose is what a new kernel can
 expect.
 
-### Bounded score panels
-
-On cooperative 32-lane GPUs, the automatic packed path can share
-scores even when a query is too wide to preload. This option follows
-the specialized register and matrix routes. It needs random access
-to packed rows, more than 64 value features and at least 128 estimated
-slots. Explicit `lanes` or `key_tile` requests keep their original behavior.
-
-Eight warps share a 256-key tile. Each warp computes 32 scores. The
-block stores the current indices and weights, reduces the peak and
-mass, and rescales its FP32 accumulators as new keys arrive. Masking,
-bias and the score function use the original coordinates. The last
-tile may be short. A fully excluded row produces zeros.
-
-Each lane holds at most 40 output columns. Above 10,240 columns the
-block interleaves panels in groups of 256 features. Only the last
-column per lane can cross the boundary. Query and value widths can differ.
-
-If the estimated row fits four key tiles, one block keeps its weights
-and key indices in shared memory across panels. It also saves the scale
-between successive tiles so each panel uses the same running softmax.
-The block checks the live row length. If the estimate was too short,
-it recomputes the scores for each panel of that row. Larger estimates
-use independent blocks from the start.
-
-#### Sharing keys across queries
-
-Sparse packing looks for equal ordered key sets in groups of eight
-rows, then four. The number in `common_rows` is a hint. The kernel
-checks the live columns before sharing them. BSR rows inside a single
-block share indices by construction.
-
-With a causal mask or a predicate, a multi-key group checks visibility
-before reading features. Each lane holds one bit per query for its key.
-A warp ballot combines the lanes. When no query accepts any key in a
-step, the warp skips its dot products. Otherwise the group shares the
-features and applies each query’s own mask, bias and score function.
-A value whose final scores are all negative infinity is skipped across
-all panels. A value visible to just one query still participates in that
-query’s result.
-
-The parameter `key_filter` of these decisions is `peer ballot`. `dot_guard` names the test, `skip_empty_keys`
-gives the number of keys per step and `value_skip` describes the later
-check. These fields report the compiled policy. The votes and the
-number of skipped steps stay on the device.
-
-For smaller groups the planner also tries one key at a time. On RTX 3090
-and R9700 it can share four or two queries with ten columns per lane.
-R9700 increases this to 20 for FP32 above 10,240 on both axes. Thor, M4
-and RTX 5080 share two queries with 20 columns per lane. RTX 5080
-streams 16 features at a time above 10,240 query features.
-
-The block checks that the live keys fit and the rows have equal lengths
-and identical keys in the same order. Rows within a BSR block share
-keys by construction. Each query keeps its own mask, score modifiers,
-peak and mass. A masked value cannot introduce a NaN into a peer's
-output. If the checks fail, the same block processes each row separately
-with `score_panels`. An oversized row recomputes scores for each panel.
-
-Inspect `rows_per_block`, `key_check`, `fallback` and `shared_bytes` in
-the attention decision. On the single-key GFX1201 path, `wide_group`
-records the FP32 feature threshold.
-
-For `grouped_panels`, `mass_reduction` describes how the softmax
-denominator is summed. Each warp publishes one FP32 sum per query.
-Adjacent sums merge in pairs, with an unpaired sum carried forward.
-For twelve warps, `mass_levels` is four (12 → 6 → 3 → 2 → 1).
-`value_reduction` describes the separate sequence of fused
-multiply-adds for each output feature. On fallback, `score_panels`
-processes one row at a time and adds warp sums in order.
-
-#### Independent query panels
-
-When the estimate fits one key tile, the automatic schedule can reduce
-the number of live accumulators per lane. Each row in the table applies
-above the stated value width. Explicit lanes and key tiles bypass it.
-
-| Target | Type | Above | Columns per lane | Keys per step | Query features per step |
-|---|---|---:|---:|---:|---|
-| GFX1201 | FP16, BF16 | 2,560 | 10 | 2 | 8 |
-| SM86 | FP16, BF16 | 5,120 | 20 | 1 | 4 |
-| SM120a | FP16, BF16 | 10,240 | 20 | 2 | 16 for CSR and ordered COO, 8 otherwise |
-| SM120a | FP32 | 10,240 | 20 | 2 | 16 |
-
-Inspect `wide_values` and either `paired_value_tiles` or `resident_tiles`
-for the width and tile checks. `single_panel` gives the chosen capacity.
-`value_unroll` and `value_columns_per_lane` describe the actual work.
-Preloaded queries skip the streaming loop. A row that needs more
-space still takes the checked overflow path.
-
-```python
-with krn.trace() as run:
-    result = krn.nn.attn(q, k, v, mask=pattern)
-choice = run.decision("attention")
-facts = dict(choice.parameters)
-passes = facts["score_passes"]
-```
-
-For this route, `query_registers` tests whether the query fits four
-features per lane. Otherwise `query_stream` is 1 and `query_unroll`
-counts the number of features each lane processes per full loop step.
-The final step handles the tail in the same reduction order.
-`value_panels` counts output panels. `score_passes` gives the planned
-number of score evaluations per key. `score_cache_slots` is the row
-capacity and `score_cache_check` describes the guard. A row that
-overflows takes `overflow_score_passes`. Reflection reports both paths
-without reading back a device counter. `value_pad_lanes` counts unused
-output positions and `shared_bytes` includes alignment.
-`key_index_preload` records whether lanes broadcast validated key indices.
-
-### Short attention vectors
-
-For packed masks with query and value widths up to 16 and a row
-estimate of at least 128 slots, `lane_keys` distributes keys across lanes.
-Each lane keeps its own FP32 vector, running maximum and softmax mass.
-After reducing the maximum, the warp rescales the vectors and masses.
-Every lane needs the total mass. Only one lane needs each output column.
-`reduce_scatter_sum` pairs lanes by XOR, exchanging complementary
-columns at each step. The ten-column case on a 32-lane warp uses
-5 + 3 + 2 + 1 + 1 vector shuffles instead of 50. The maximum and
-mass reductions are separate. For odd widths, only lanes assigned a
-real column write a result. Inspect `reduction` and `result_lanes`
-with `krn.trace()`.
-The estimate uses the larger of the declared longest row and the mean
-physical row length. Empty rows still return zero.
-
-| Device | ELL rows per block, up to | Other packed layouts |
-|---|---:|---|
-| Radeon R9700 | 16 | Up to 16 independent queries |
-| RTX 3090 | 2 | Two warps from 256 slots |
-| RTX 4090 | 8 | Two warps from 256 slots |
-| RTX 5080 | 16 | Two warps from 256 slots |
-
-Independent queries use one warp each. The block height falls to a
-power of two that divides the query count. In a split row, each warp
-visits a disjoint set of keys. The block stores the two partial vectors,
-peaks and masses in one aligned shared array. Each output thread
-combines the partials relative to their joint maximum. This preserves
-the original score and mask callbacks without storing a score matrix.
-
-```python
-with krn.trace() as run:
-    output = krn.nn.attn(q, k, v, mask=pattern)
-decision = run.decision("attention")
-```
-
-Inspect `decision.constraints()` for `vector_features`, `row_work`
-and either `vector_split` or `row_group`. The latter compares the
-largest power of two dividing the query count with the preferred
-block height. Look up `grid_blocks`, `threads_per_block`, `parts`,
-`rows_per_block`, `merge`, `shared_bytes` and `shared_padding_bytes`
-in `dict(decision.parameters)`. A split reports `merge=shared_vectors`.
-Explicit `lanes` or `key_tile` requests bypass this policy.
-
-### Eight shared queries
-
-On SM86, SM89 and SM120a, automatic FP16 and BF16 attention
-first considers eight shared queries.
-Query and value widths must each be even, from 64 to 128 on SM89 and
-SM120a and from 66 to 128 on SM86. The schedule needs at
-least 256 estimated key slots and groups of eight rows with common columns.
-For ELL and BSR, inspect `empty_strips_percent` and `panel_guard`.
-On SM86, SM89 and SM120a the matrix schedule normally uses a warp vote
-at 33–49% empty strips. Inspect `panel_guard_reason` for the exception.
-On SM86, FP16 ELL with seven query and seven value panels (both widths
-98–112) avoids the vote to limit local memory. At 50% or more the
-scheduler prefers key windows.
-These thresholds apply to packed values alone. Adding a causal rule or
-mask predicate enables a vote on visible keys. Every lane tests two
-queries against two keys, including the tail bounds and current mask values.
-If all 128 pairs fail, the warp skips both matrix products for the panel.
-Otherwise the score callback runs only for accepted pairs. The same tests
-run on replay. A score callback can still return negative infinity, so the
-vote cannot predict every empty result.
-
-```python
-with krn.trace() as run:
-    out = krn.nn.attn(q, k, v, mask=pattern, causal=True, mask_mod=predicate)
-choice = run.decision("attention")
-print(choice.implementation, dict(choice.parameters)["panel_guard"])
-```
-A `lanes` or `key_tile` pin also bypasses the matrix route.
-
-```python
-with krn.trace() as run:
-    output = krn.nn.attn(q, k, v, mask=pattern, score_mod=adjust)
-
-reasons = dict(run.decision("attention").refused)
-```
-
-Each warp processes 16 keys at a time and keeps per-query FP32
-softmax statistics. Eight warps merge their output panels in shared
-memory. Inspect `query_panels`, `value_panels`, `weight_terms`,
-`shared_bytes` and `fallback_when`. If a group fails the column check
-or has a nonfinite partial result, its warps recompute the eight
-queries independently. The decision describes that condition.
-The device evaluates it without sending a per-block result to Python.
-
-### Window and row schedules
-
-A `key_filter` of `live ballot` means each lane tests one packed slot
-and the warp combines those votes into a 32-bit mask. The warp reads
-K and V only for the set bits. It takes the lowest remaining lane each
-time and shares its key across the warp. An empty vote skips up to 32
-key vectors and their dot products. The loop limit comes from the number
-of set bits, so no host scan or intermediate key list is needed.
-
-For packed CSR, ordered COO, ELL or BSR with a causal flag, tensor mask
-or mask function, this route applies when both feature widths are
-769–1,024 and the estimated row length reaches 256 slots. On SM86, SM89
-and SM120a it uses four warps for FP16 or BF16. SM89 also uses
-four warps on wide FP32. For ordered COO on SM120a, four warps read
-aligned 64-bit words. Unaligned rows use
-eight warps and scalar loads instead.
-
-An explicit `key_tile` or `lanes` setting bypasses this choice.
-
-The maximum of the mean and longest declared row length selects
-the schedule. The loop reads the actual row bounds on every replay.
-
-```python
-with krn.trace() as run:
-    y = krn.nn.attn(q, k, v, mask=pattern, mask_mod=lambda b, h, i, j: j <= i)
-facts = dict(run.decision("attention").parameters)
-if facts.get("key_filter") == "live ballot":
-    print(facts["ballot_slots"], facts["ballot_order"])
-    print(facts["parts"], facts["merge_columns"], facts["shared_bytes"])
-```
-
-The trace records the selection and vote width. Counting individual
-votes would require instrumentation on the GPU. Explicit `lanes` or
-`key_tile` takes precedence over automatic filtering.
-
-In `key_tiles`, a window with `key_filter="preload"` evaluates the
-predicate once for each candidate key before sharing indices across lanes.
-A warp can skip an entire rejected group. A partly visible group can still
-load a substitute key for inactive lanes. The FP32 index preload in
-`score_panels` filters individual indices without a group vote.
-
-On SM86 and SM120a, FP16 and BF16 attention can reuse K and V when
-both feature widths are 65–128 and the estimate reaches 128 slots.
-Within BSR blocks of side 2, 4, 8 or 16, `row_group` can process
-2, 4, 8 or 8 queries respectively without checking the column indices.
-From 256 estimated slots, SM86 splits each warp into four groups
-and SM120a into two for independent windows. The scalar schedule uses
-two warps per query and two keys per group. SM120a keeps row sharing
-for ELL with common keys and fewer than 33% empty strips.
-
-In these windows a lane can read four consecutive K or V features
-in one aligned 64-bit word. Both tensors need contiguous row-major
-storage, 8-byte alignment, complete words and 32-bit word offsets.
-SM86 allows all seven layouts. SM120a uses eight keys per group and
-two warps for CSR, or four keys and four warps for ELL. When both widths
-are below 96, SM86 ELL and SM120a CSR keep scalar reads.
-
-Inspect `kv_load_bytes`, `kv_access` and `kv_tail` for the width,
-selection reason and handling of the final stripe. For example,
-`K: strided rows` explains a scalar read after a transpose. A masked
-value contributes zero even when the stored value is NaN. A word
-schedule records `kv_offset_bits=32`. At 1,000 features a full warp
-reads seven complete stripes of 128 features. On the last stripe,
-26 lanes read one word each and six use zero.
-
-For CSR, ordered COO, ELL and smaller BSR blocks, the packer looks for
-equal physical row lengths and identical ordered keys in each aligned
-group of eight. Different groups may have different lengths, including
-zero. A single nonmatching group disables the eight-row hint at
-packing time. The trace flag `uneven_rows` compares the longest physical
-row with the average, so padded ELL always reports zero.
-
-When `row_group` uses the `common_rows=8` hint, SM86 uses eight queries
-and four warps. SM120a uses four queries and four warps for CSR and
-ordered COO, eight of each for ELL and BSR. On SM120a, uneven BSR2
-keeps reuse inside each two-row tile. Inspect `key_tile_policy`.
-
-Before sharing loads across independent rows, the block votes on their
-current lengths and keys. For ordered COO it locates the first row,
-projects the neighboring spans and verifies both endpoints directly
-against sorted row indices. This avoids extra binary searches.
-A mismatch sends just that group through `key_tiles`. In `row_group`
-the warps cooperate on each fallback row in turn.
-Each query retains its own mask values, modifiers and FP32 softmax state.
-Warps merge separate rows in parallel.
-
-Inspect `rows_per_block`, `parts`, `key_check`, `fallback` and
-`fallback_key_tile` for the policy. The trace records the conditional
-schedule without reading back each block's vote. `shared_bytes` counts
-both merge buffers. Pin `lanes` or `key_tile` for a single-query control.
-
-For `a @ b` with FP16 or BF16 CSR, ordered COO or ELL on SM86 or SM120a,
-`spmm_group` uses the same packing hint and block vote when the warp
-matrix route above does not apply. It needs 65–128
-output columns and an estimate of at least 128 slots. Eight warps
-split the slots of eight rows and reuse one panel of B. Each warp
-then sums one row across all eight partial results in FP32. If either
-the columns or the lengths disagree, each warp traverses one row
-independently. The decision reports `merge=parallel_rows`,
-`shared_bytes=32768` and `fallback=one warp per row`.
-
-On SM120a, independent FP16 and BF16 products at widths 65–128
-with at least 256 estimated slots try the word reads described above.
-On the scalar path, CSR and ELL use two warps and ordered COO uses
-eight, all with four columns per lane.
-
-### Splitting a warp across keys
-
-For FP32 attention with both widths 65–128 and at least 256 estimated
-slots, a packed mask without additional filtering uses two warps per
-query on SM86 and SM120a. Each warp has four groups of eight lanes
-on SM86 or two groups of sixteen on SM120a. Each group combines two
-keys before rescaling its partial sum. Explicit lanes or key tiles
-bypass this choice. With extra masking, the separate filter policy
-can use a different split.
-
-For FP16 and BF16 attention with both widths 65–128, an estimate of
-at least 256 slots can select two warps per query or four on SM120a ELL. This applies to
-independent CSR, ordered COO and ELL rows, to uneven packed lengths,
-and to ELL or BSR with at least 33% empty strips. An ELL strip is one
-slot. A BSR strip is one horizontal row within a retained block.
-The packer counts zeros after dtype conversion. The whole percentage
-`empty_strips_percent` is a scheduling hint. It can become stale.
-
-Each warp checks 32 upcoming slots in parallel. It votes using the
-actual row boundary and current nonzero values. If the next group of
-keys is entirely absent, the warp skips its K/V loads. Present keys
-still go through the mask and score functions. Each lane group reduces
-a dot product and updates its online softmax over two, four or eight keys at a time.
-The block writes partial results to shared memory, then distributes
-the final merge across output columns.
-
-| Target | `score_lanes` | `groups_per_warp` | `skip_empty_keys` |
-|---|---:|---:|---:|
-| SM86 | 8 | 4 | 8 |
-| SM89, SM120a scalar | 16 | 2 | 4 |
-| SM120a aligned ELL | 16 | 2 | 8 |
-| SM120a aligned CSR | 16 | 2 | 16 |
-
-Inspect `merge=parallel_columns`, `shared_bytes` and `key_index_preload`.
-Here `parts` counts warps. Multiply by `groups_per_warp` for the number
-of partial states. Pin `lanes` or `key_tile` to bypass the automatic
-split. The trace describes the skip condition without counting runtime
-votes.
-
-### Wide score panels
-
-When both FP32 widths are 769–1,024 and the estimate reaches 128 slots,
-SM86 and SM120a can use `score_panels` for independent packed
-rows without extra filters. [Shared queries](#sharing-keys-across-queries)
-take priority when eligible.
-
-For BSR the scheduler checks `empty_strips`. From 40% empty strips on
-SM86, two warps check two keys per update. From 33% on SM120a,
-eight warps check one key each. Both paths use `key_tiles`. They read
-the live support even if the padding estimate has changed.
-
-In `score_panels`, two warps share 64 weights and column indices.
-The row length, maxima, masses and these arrays use 536 bytes plus
-24 bytes of alignment padding. Each lane accumulates its own value
-columns. Later panels rescale the running sum and mass.
-The actual row span controls iteration, even if the estimate is stale.
-The trace reports `key_tile=64` for the whole block, `merge_columns=0`,
-`value_unroll=4` and `value_columns_per_lane`. For CSR, ordered COO and
-ELL on SM86, each lane preloads one validated index. A warp shuffle
-broadcasts each key in turn (`key_index_preload=1`). Pinning `lanes` or
-`key_tile` keeps the warp-local schedule.
-
-### Packed sequences
-
-Pack tokens along the first axis of `[tokens, heads, features]` tensors.
-Build the schedule once on the same device. Offsets are cumulative host
-integers starting at zero. Repeat a boundary for an empty sequence.
-
-```python
-# Three query segments of lengths 2, 1 and 3 against 5, 0 and 7 keys.
-plan = krn.nn.segments([0, 2, 3, 6], [0, 5, 5, 12], device=q.device)
-with krn.trace() as run:
-    y = krn.nn.attn(q, k, v, segments=plan)
-```
-
-The result has six rows in query order. Row 2 is zero. For self-attention
-omit the second offset list. For shared queries pass `[0, len_q]` as the
-first list and set `broadcast_q=True` on `segments`. Store Q once. Each
-KV segment produces `len_q` rows. Rebuild the plan when boundaries change
-and leave its device tables unchanged.
-
-Head grouping, custom scale, `lanes`, `score_mod`, `mask_mod` and causal
-attention compose. The callbacks receive the segment number as `b`
-and local positions as `i` and `j`. Causality means `j <= i` within
-each segment. Express a sliding window with a predicate. Tensor masks,
-packed matrix masks, bias tables and explicit `key_tile` are currently
-rejected for this path. The API covers the forward pass.
-
-Inspect `ordering`, `slots`, `longest`, `metadata_bytes`, `broadcast_q`,
-`query_preload` and `value_tail` in the attention decision. Slots count
-query-key pairs before masking per head. 
-On Thor, contiguous input-order FP16 and BF16 sequences with equal heads
-and 64 query and value features can use `score_tiles`. Each KV segment
-must have keys. The automatic route requires default scale, full support
-and automatic lanes. Explicit lanes, score or mask callbacks and causal
-attention keep the `segmented` row kernel. Multiply the output row count by the query head count.
-The pipeline needs a product of at least 256, or 512 when the longest
-sequence has at most 32 keys. Repeated calls can replay either schedule with new values.
-
-For long key ranges, the pipeline can split a query block across two, four or
-eight independent blocks. Each writes an FP32 peak, mass and weighted values.
-A final reduction rescales these at the largest peak. Inspect `unsplit_blocks`,
-`shortest_keys`, `parts`, `partition_policy`, `merge` and `workspace_bytes`
-to explain the extra launch.
-
-The pipelined kernel can move eight FP16 or BF16 elements per lane into
-shared memory with `cp.async`. This requires 16-byte aligned rows of 64
-contiguous elements and value panels of at least 32 columns. Short
-partitions can keep scalar staging. Inspect `panel_load`, `panel_policy`,
-`vector_eligible` and `value_major`. Both paths sum the 32 weights as
-two 16-element trees and retain the weight residual for the value product.
-
-At the instruction level, `krn.lang.nv.tcgen05.instruction(m, n, dtype,
-transpose_b=True)` selects N-major storage for B. A remains K-major.
-The SMEM descriptor must match the physical layout. For the unswizzled
-8 by 8 cores in `stage_vectors`, each 16-key group uses a leading offset
-of `16 * n` bytes and a stride of 128 bytes. See the
-[NVIDIA PTX instruction and matrix descriptors](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html).
-
-```python
-choice = run.decision("attention")
-details = dict(choice.parameters)
-if choice.implementation == "score_tiles":
-    padding = details["padded_queries"], details["padded_pairs"]
-    resources = details["shared_bytes"], details["tmem_columns"]
-else:
-    reason = dict(choice.refused)["score_tiles"]
-```
-
-`row_heads` and `minimum_row_heads` expose the comparison. A zero
-threshold on another device means the Thor rule is inactive.
-`query_column` selects the local row (1) for shared Q or the global
-destination row (2) for distinct queries. `bounded_tiles` marks
-partial query or key tiles. `padded_queries`
-counts unused query rows before multiplying by heads. `padded_pairs`
-counts extra physical score evaluations across heads and value panels.
-Both are excluded from logical `slots`.
-
-### Local specialization
-
-To try a target-specific schedule, wrap the specialized call in a local
-`General`. Here Apple and NVIDIA try a single warp per query. The portable
-body leaves scheduling to krn. The registration only affects `windowed`.
-
-```python
-from krn.facts.targets import Apple, NV
-from krn.ops import General
-
-
-@General
-def windowed(q: krn.Tensor, k: krn.Tensor, v: krn.Tensor) -> krn.Tensor:
-    return local(q, k, v)
-
-
-@windowed.on(Apple | NV, label="one_warp")
-def one_warp(q: krn.Tensor, k: krn.Tensor, v: krn.Tensor) -> krn.Tensor:
-    return local(q, k, v, lanes=q.device.target.warp_size)
-```
-
-Inspect `windowed.labels_for(q, k, v)` for candidate order. Wrap the call
-in `krn.trace()` to see which body ran and the online schedule it selected.
-
-For full and causal FP16 or BF16 calls on Thor, equal query and key lengths
-from 128 through 256 and query and value widths of 64 select one register
-partition. The trace reports the policy and `parts=1`. This path uses
-`mma.sync` and allocates no split workspace.
-
-On NVIDIA GPUs supporting the register kernel, full and causal attention
-can split keys across warps for FP16 or BF16 with 64 query and value
-features. Automatic partitioning requires at least 256 queries and 512
-reachable keys. It stops at eight partitions or 16 MiB of FP32 scratch space.
-The final pass normalizes the partial states. For causal masks it also
-recomputes NaN results using only visible values, since a zero weight times
-a future NaN can contaminate the diagonal matrix product.
-
-Read `event.decision` on selection and plan events. The register schedule
-records tile dimensions, partition count, workspace, load strategy, shared bytes
-and kernel names. On Thor (sm_110a), split full and causal attention share
-16 × 64 key and value panels across four warps when rows are contiguous
-and aligned to 16 bytes. A separate reduction merges four rows per block
-when the grid fits.
-
-For equal lengths and aligned K/V, an initial eight-part split may
-merge in one block.
-This requires at most 1,024 keys and one to two 16-query tiles per
-compute unit across batches and heads. SM86 uses four warps for full
-and causal attention. SM120a uses eight for full attention and keeps
-the separate reduction for causal attention. Every warp stages its own
-keys and values. The shared-panel path remains available when the
-grid misses these limits. A changed CUDA import alignment invalidates
-the held schedule, even when shape and strides match. A warm
-call can replay the recorded plan without rerunning the host selector.
-
-Repeated `packed @ right` and packed `attn` or `flex_attention` calls can replay
-launches for the same frozen descriptor and compatible tensor views.
-A repeated `attn` call can replay input normalization along with the
-launch. Changing the descriptor, modifiers or lane count requires a new match.
-Each call allocates a fresh result. The online decision records head grouping,
-scale, mask and bias presence, callback names and lane count. Read `selection` or `plan` for the
-decision and `replay` for the launches. Raw COO still checks indices
-on every attention call. Explicit prepared matmul plans reuse one output.
-
-HIP can pin a nonempty launch with aligned inputs. It keeps a private
-argument table for each pinned launch. New tensor addresses replace the
-direct pointer slots. Stream ownership and argument lifetimes still apply.
-HIP device-side exceptions and graph replay remain separate limitations.
-
-For FP32 BSR matrix products at block sides 2, 4, 8 and 16, the krn route
-reuses one right-hand load for two output rows. Inspect `block` and
-`rows_per_thread` on the decision of a direct or prepared product.
-
 ## Inspection and replay
 
 To see what the compiler did to a kernel, print `kernel.explain(...).planned`, the kernel after every pass with the decision of each ([the text](ir-grammar.md)). `krn.configure(**{"debug.keep": frozenset({"ir", "source"}), "debug.dump_dir": "artifacts"})` saves the last form and the LLVM text of each kernel.
@@ -1462,11 +611,11 @@ A `@struct` of device tensors and numbers is an argument like a tensor: a call w
 A `functools.partial` of a kernel that binds device tensors is kept the same way, by its kernel and the tensors and numbers it binds, so a partial written again at each call launches without a new plan.
 On an NVIDIA device a launch passes every tensor pointer on a multiple of 16 bytes: memory krn allocates starts on one, and imported memory that does not is passed from the multiple below it, with the difference in its offset.
 A tile store or a fold along a row therefore moves each run of 16 bytes in one access, 16 fp8 values, 8 halves or 4 f32 at a time, where it moved one element an access before.
-On an Apple GPU the library calls take Apple's own libraries where they read krn's tensors in place: `la.matmul` is the MPS product (operands held transposed included) and a bfloat16 product is an MPSGraph one, and `krn.ops.convolution.Conv`, the host reductions `x.sum`, `x.mean`, `x.max` and `x.min` over an axis, and `x.cumsum` and `x.cumprod` along any axis are MPSGraph operations over float32 and float16 tensors that are dense and start their buffer (the `apple` extra installs the binding); any other tensor, and the positions `x.argmax` and `x.argmin`, run krn's own kernels.
+On an Apple GPU the library calls take Apple's own libraries where they read krn's tensors in place: `la.matmul` is the MPS product (operands held transposed included), a bfloat16 product is an MPSGraph one, and `krn.ops.convolution.Conv`, `x.cumsum` and `x.cumprod` are MPSGraph operations over float32 and float16 tensors that are dense and start their buffer (the `apple` extra installs the binding); any other tensor runs krn's own kernels.
 
 `Conv(stride=(2, 1, 3), groups=2)(x, w)` applies a grouped 3-D convolution. The same call accepts per-axis padding and dilation, and `transposed=True` selects transposed convolution. KRN’s strided kernel reads permuted inputs and filters directly for ranks one through three. A zero-sized output keeps its shape and device. If padding or a transposed filter gives an empty input a nonempty output, every output element is zero.
 
-A device tensor reduces, scans and compares on the host: `x.sum()`, `x.mean(axis)`, `x.max(axis)` and `x.argmax(axis)` are declared reductions the compiler cuts into chunks; `x.cumsum(axis, exclusive=, reverse=, where=)` and `x.cumprod(axis)` scan, with every option of `cumsum` combined along the rows of a matrix or along a vector; and `x < y`, `x <= 0.5`, `x > y` and `x >= y` give a bool tensor.
+A device tensor reduces, scans and compares on the host: `x.sum()`, `x.mean()`, `x.max()` and `x.min()` fold every element in one declared reduction the compiler cuts into chunks; `x.cumsum(exclusive=, reverse=, where=)` and `x.cumprod()` scan a vector or the rows of a matrix; and `x < 0.5`, `x <= 0.5`, `x > 0.5` and `x >= 0.5` give a bool tensor, such as the mask of a `cumsum`.
 On an NVIDIA device the running sum of a float32, float64 or 32 or 64 bit integer vector runs the device scan of CUDA-Python's parallel algorithms where that wheel is installed, and a convolution runs cuDNN's measured algorithm where its wheel is. `grid.sync()` in a kernel ends its launch: what follows it is the next launch.
 
 `krn.la.normalize(x, axes, center=, scale=)` subtracts a center and divides by a scale along any run of axes, or along the two runs around one kept run, which covers layer, instance, group, RMS, batch, L1, L2 and Frobenius normalization.

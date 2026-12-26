@@ -6,24 +6,22 @@ from krn import T, block, la
 from krn.la.sparse import bsr, csr, ell
 
 
-def test_corrected_inputs_and_checked_precision():
-    a = np.array([[1.03125, -1.0], [0.25, 0.0]], np.float32)
-    for device in krn.devices():
-        with device:
-            for x in (krn.tensor(a, device=device), csr(device, a)):
-                with pytest.raises(ArithmeticError):
-                    la.syrk(x, compute=T.f8e4m3fn, target_error=1e-5)
-                result = la.syrk(x, compute=T.f8e4m3fn, correction=T.f8e4m3fn, target_error=1e-5)
-                np.testing.assert_array_equal(result.numpy(), a @ a.T)
-                bad = krn.tensor(np.full_like(a, np.nan), device=device)
-                np.testing.assert_array_equal(la.syrk(x, bad).numpy(), a @ a.T)
-                np.testing.assert_array_equal(la.syrk(bad, alpha=0.0, diagonal_shift=2.0).numpy(), 2 * np.eye(2))
-                with pytest.raises(ArithmeticError):
-                    la.syrk(bad, target_error=0)
-                with pytest.raises(ValueError):
-                    la.syrk(x, beta=1.0)
-                with pytest.raises(ValueError):
-                    la.syrk(x, target_error=float("nan"))
+def test_dense_updates_add_to_the_lower_triangle_of_c_in_its_type(device):
+    rng = np.random.default_rng(12)
+    for n, k in ((1, 3), (5, 2), (300, 40), (1030, 64)):
+        x = rng.integers(-3, 4, (n, k)).astype(np.float32)
+        c = np.tril(rng.integers(-3, 4, (n, n))).astype(np.float32)
+        want = np.tril(c) + np.tril(c, -1).T - x @ x.T
+        np.testing.assert_array_equal(la.syrk(krn.tensor(x, device=device)).numpy(), x @ x.T)
+        for kind in (np.float32, np.float16):
+            rows, addend = (krn.tensor(each.astype(kind), device=device) for each in (x, c))
+            result = la.syrk(rows, addend, alpha=-1.0, beta=1.0)
+            assert result.numpy().dtype == kind
+            np.testing.assert_array_equal(result.numpy(), want)
+    with pytest.raises(ValueError, match="C of shape"):
+        la.syrk(krn.tensor(x, device=device), krn.zeros((2, 2), device=device))
+    with pytest.raises(TypeError, match="packed rows"):
+        la.syrk(csr(device, x), alpha=2.0)
 
 
 @krn.kernel

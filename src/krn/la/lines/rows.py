@@ -15,13 +15,6 @@ def quotient[A: T.fp](moved: Tile[A], mapped: Tile[A], reduced: Tile[A] | A) -> 
 
 
 @kernel
-def minus_log[A: T.fp](moved: Tile[A], mapped: Tile[A], reduced: Tile[A] | A) -> Tile[A]:
-    """The moved value less the log of the reduction: the stable log softmax, which never takes the log of an
-    underflowed exponential."""
-    return moved - math.log(reduced)
-
-
-@kernel
 def power[A: T.fp](moved: Tile[A], p: int | float) -> Tile[A]:
     """The magnitude of the moved value to the power `p`: the part a p-norm reduces."""
     if p == 1:

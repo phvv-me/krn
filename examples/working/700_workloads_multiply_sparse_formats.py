@@ -1,15 +1,12 @@
-"""Sparse matrices in four layouts multiplied by `la.spmv`, `la.spmm`, a warp-per-row kernel and a sampled product
+"""Sparse matrices in five layouts multiplied by a vector and by a matrix with `@`
 
-`la.spmv(matrix, x)` is SpMV whatever the layout: a matrix is a struct of dense vectors, and the class of the argument
-picks the layout at launch. The dispatcher picks a route, and a vendor library is one more candidate next to our
-kernels, which run every format. `configure(dispatch=Dispatch(mode=...))` selects a route. Try each layout on krn
-and on the vendor library, where the vendor takes the layout, and a refusal is logged with its reason. `spmv_vector`
-puts a warp of 32 lanes on each row, and its lanes exchange values in hardware. `sddmm` samples the product of two dense
-matrices at the nonzeros of a pattern. Every result is checked against NumPy on the device with a tolerance of 1e-4 for
-float32 sums of at most 36 terms of unit-normal values. Each example builds its own data.
+A sparse matrix is a struct of dense vectors, and the class of the operand picks the layout at launch: `csr`, `ell`,
+`coo` and `bsr` pack a NumPy array and measure its rows while they do. `matrix @ x` then takes the kernel that was
+fastest for such rows on the card, and `krn.trace()` names it. Every result is checked against NumPy with a tolerance
+of 1e-4 for float32 sums of at most 36 terms of unit-normal values.
 
 Milestone: 10
-Topics: sparse formats, SpMV, SpMM, library routes, warp per row, sampled products
+Topics: sparse formats, SpMV, SpMM, routes, trace
 Needs: 425_threads_exchange_values_between_warp_lanes
 """
 
@@ -18,14 +15,9 @@ import logging
 import numpy as np
 
 import krn
-from krn import Dispatch, Items, configure, la
-from krn.errors import TargetError
-from krn.la.sparse import sddmm, spmv_vector
-from krn.la.sparse.build import bsr, coo, csr, ell, floats
-from krn.la.sparse.build import dense as dense_layout
+from krn.la.sparse import bsr, coo, csr, ell
 
 log = logging.getLogger("700_workloads_multiply_sparse_formats")
-ROUTES = {"krn kernels": Dispatch(mode="ours"), "vendor library": Dispatch(mode="vendor")}
 
 
 def random_dense(rng: np.random.Generator, rows: int, columns: int, density: float) -> np.ndarray:
@@ -37,55 +29,28 @@ def random_dense(rng: np.random.Generator, rows: int, columns: int, density: flo
     return matrix
 
 
-def check(name: str, got: np.ndarray, expected: np.ndarray) -> None:
-    np.testing.assert_allclose(got, expected, rtol=1e-4, atol=1e-4, err_msg=name)
-    log.info("%-30s agrees with numpy", name)
-
-
 def main() -> None:
     device = krn.device()
-    level = f"[device {device.target.arch}]"
     rng = np.random.default_rng(5)
-    rows, columns, width, size = 40, 36, 9, 4
+    rows, columns, width = 40, 36, 9
     dense = random_dense(rng, rows, columns, 0.15)
     x = rng.standard_normal(columns).astype(np.float32)
     b = rng.standard_normal((columns, width)).astype(np.float32)
-    xs, tb = floats(device, x), krn.tensor(b)
     layouts = {
         "csr": csr(device, dense),
         "ell": ell(device, dense),
-        "bsr": bsr(device, dense, size),
-        "dense": dense_layout(device, dense),
+        "coo": coo(device, dense),
+        "bsr2": bsr(device, dense, 2),
+        "bsr4": bsr(device, dense, 4),
     }
-
-    for name, matrix in (*layouts.items(), ("coo", coo(device, dense))):
-        for route, setting in ROUTES.items():
-            with configure(dispatch=setting):
-                try:
-                    y = la.spmv(matrix, xs)
-                except TargetError as refusal:
-                    log.info("%s la.spmv %s on the %s route refused: %s", level, name, route, refusal)
-                    continue
-            check(f"la.spmv {name} {route}", y.numpy(), dense @ x)
-
     for name, matrix in layouts.items():
-        if name != "coo":
-            check(f"la.spmm {name}", la.spmm(matrix, tb).numpy(), dense @ b)
-
-    for name, matrix in layouts.items():
-        y = np.zeros(rows, np.float32)
-        spmv_vector[Items(rows * 32)](matrix, xs, y)
-        check(f"spmv_vector {name}", y, dense @ x)
-
-    left = rng.standard_normal((rows, 5)).astype(np.float32)
-    right = rng.standard_normal((5, columns)).astype(np.float32)
-    pattern = layouts["csr"]
-    out = np.zeros(pattern.values.shape[0], np.float32)
-    sddmm(pattern, left, right, out)
-    check("sddmm csr", out, (left @ right)[np.nonzero(dense)])
-    log.info(
-        "%s every product agrees with numpy across four layouts, both routes, warp rows and a sampled product", level
-    )
+        y = matrix @ krn.tensor(x, device=device)
+        with krn.trace() as run:
+            c = matrix @ krn.tensor(b, device=device)
+        np.testing.assert_allclose(y.numpy(), dense @ x, rtol=1e-4, atol=1e-4, err_msg=name)
+        np.testing.assert_allclose(c.numpy(), dense @ b, rtol=1e-4, atol=1e-4, err_msg=name)
+        chosen = run.decision("spmm").implementation
+        log.info("[device %s] %s agrees with numpy, %d columns by %s", device.target.arch, name, width, chosen)
 
 
 if __name__ == "__main__":

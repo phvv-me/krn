@@ -23,7 +23,7 @@ WHOLE = (TILE_SIDE, TILE_SIDE, 128)
 WIDEST = 128
 
 
-def _fitted(a: Tensor, b: Tensor) -> tuple[int, int, int]:
+def fitted(a: Tensor, b: Tensor) -> tuple[int, int, int]:
     """The rows, columns and depth of the tile of a stack of products of `a` and `b`.
 
     Where each core has a unit that multiplies whole tiles of operands as they lie, it is one such tile over 128 of the
@@ -42,7 +42,7 @@ def _fitted(a: Tensor, b: Tensor) -> tuple[int, int, int]:
     return high, wide, min(DEPTH, 1 << (inner - 1).bit_length())
 
 
-def _stack_costs(a: Tensor, b: Tensor, out: Tensor) -> Mapping[str, float]:
+def _stack_costs(a: Tensor, b: Tensor, out: Tensor, alpha: float = 1.0, beta: float = 0.0) -> Mapping[str, float]:
     """The seconds of each measured body of a stack of products."""
     rows, inner = a.shape[-2:]
     work = Work.stack(prod(a.shape[:-2]), rows, inner, b.shape[-1])
@@ -50,27 +50,31 @@ def _stack_costs(a: Tensor, b: Tensor, out: Tensor) -> Mapping[str, float]:
 
 
 @partial(General, costs=_stack_costs)
-def stacked(a: Tensor, b: Tensor, out: Tensor) -> None:
+def stacked(a: Tensor, b: Tensor, out: Tensor, alpha: float = 1.0, beta: float = 0.0) -> None:
     """Tile all matrices in one launch. The leading axes collapse into a batch view."""
     batches = prod(a.shape[:-2])
     rows, inner = a.shape[-2:]
     cols = b.shape[-1]
     left, right = a.reshape(batches, rows, inner), b.reshape(batches, inner, cols)
     result = out.reshape(batches, rows, cols)
-    high, wide, step = _fitted(left, right)
+    high, wide, step = fitted(left, right)
     count = batches * ceildiv(rows, high) * ceildiv(cols, wide)
     for first, grid in launches(count, a.device.adapter.limits.max_grid):
-        kernels.batched_matmul[grid, high, wide, step](left, right, result, first)
+        kernels.batched_matmul[grid, high, wide, step](
+            left, right, result, first, alpha, beta, scaled=alpha != 1, added=beta != 0
+        )
 
 
 @stacked.on(NV, library=True)
-def cublas_batch(a: Tensor, b: Tensor, out: Tensor) -> None:
+def cublas_batch(a: Tensor, b: Tensor, out: Tensor, alpha: float = 1.0, beta: float = 0.0) -> None:
     """cuBLAS's strided batch."""
-    cublas.multiply(a, b, out, a.device.launch_stream())
+    cublas.multiply(a, b, out, a.device.launch_stream(), alpha, beta)
 
 
-def stacks(a: Tensor, b: Tensor, out: Tensor | None) -> Tensor:
-    """Enqueue one batched product over the leading axes the operands share."""
+def stacks(a: Tensor, b: Tensor, out: Tensor | None, alpha: float = 1.0, beta: float = 0.0) -> Tensor:
+    """Enqueue one batched product over the leading axes the operands share.
+
+    The result is `alpha a @ b`, and `beta` times what `out` held where it is given."""
     device, _ = call_place(a, b, out)
     shape = product_shape(a, b, out)
     dtype = out.dtype if out is not None else a.dtype
@@ -84,5 +88,5 @@ def stacks(a: Tensor, b: Tensor, out: Tensor | None) -> Tensor:
         )
     result = out if out is not None else device._empty(a.dtype, *shape)
     if all(shape):
-        stacked(a, b, result)
+        stacked(a, b, result, alpha, beta)
     return result

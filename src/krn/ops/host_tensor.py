@@ -16,9 +16,9 @@ from ..runtime.storage import TensorStorage
 from ..types.numbers.integer import u1
 from .held import held
 from .tensor_copy import dense_copy
-from .tensor_elementwise import elementwise_methods
+from .tensor_elementwise import comparisons
 from .tensor_reduce import axis_index, reduce
-from .tensor_scan import along_rows, masked_cumsum_middle, own_scan, row_scan, running, scanned, softmax
+from .tensor_scan import row_scan, scanned
 
 _held_scan = held(scanned)
 
@@ -92,8 +92,18 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, 
         """A dense copy in new memory of the device, made by the copy kernel, so the copy owns its bytes."""
         return dense_copy(self)
 
+    def _scanned_axis(self, axis: int) -> None:
+        """Refuse a scan along another axis than the last of a vector or a matrix."""
+        rank = len(self.shape)
+        if rank not in (1, 2) or axis_index(axis, rank) != rank - 1:
+            raise TypeError(
+                f"a device tensor is scanned along the last axis of a vector or a matrix, not axis {axis} of "
+                f"{self.shape}: scan `x.T.copy()`, or write a kernel with `x[:, :].cumsum(axis)`"
+            )
+
     def cumprod(self, axis: int = -1) -> Tensor[E]:
-        return _held_scan(self, axis_index(axis, len(self.shape)), product=True, exclusive=False, reverse=False)
+        self._scanned_axis(axis)
+        return _held_scan(self, True, False, False)
 
     def cumsum[D: T.Scalar](
         self,
@@ -104,34 +114,18 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, 
         where: Tensor[u1] | None = None,
         dtype: type[D] | None = None,
     ) -> Tensor:
-        """Along the rows of a matrix or along a vector, one scan takes every option. Along another axis each option is
-        a scan of its own, so the options are not combined there."""
-        axis = axis_index(axis, len(self.shape))
+        """Along the rows of a matrix or along a vector, one scan that takes every option."""
+        self._scanned_axis(axis)
         own = to_sketch(folded(from_sketch(self.dtype))[1])
-        result = own if dtype is None else dtype
-        if where is None:
-            if result == own:
-                return _held_scan(self, axis, False, exclusive, reverse)
-            return own_scan(self, axis, result, exclusive=exclusive, reverse=reverse)
-        if where.shape != self.shape:
-            raise ValueError(f"cumsum mask shape {where.shape} differs from input shape {self.shape}")
-        if where.dtype is not u1:
-            raise TypeError(f"cumsum needs a boolean mask, got {where.dtype}")
-        if along_rows(self, axis):
-            return row_scan(self, result, exclusive=exclusive, reverse=reverse, keep=where)
-        if exclusive or reverse:
-            raise TypeError(
-                "a masked cumsum takes no exclusive or reverse option along an axis that is not the last of a matrix "
-                "or a vector: mask the source or scan unmasked"
-            )
-        return running(self, axis, masked_cumsum_middle, result, where)
-
-    def softmax(self, axis: int = -1) -> Tensor[E]:
-        return softmax(self, axis)
+        if where is None and dtype in (None, own):
+            return _held_scan(self, False, exclusive, reverse)
+        if where is not None and (where.shape != self.shape or where.dtype is not u1):
+            raise TypeError(f"cumsum takes a boolean mask of {self.shape}, got {where.dtype} of {where.shape}")
+        return row_scan(self, dtype or own, exclusive=exclusive, reverse=reverse, keep=where)
 
     def transpose(self, *axes: int) -> Self:
         return self._alias(self._view.transpose(axes or None))
 
 
-for _name, _method in elementwise_methods().items():
+for _name, _method in comparisons().items():
     setattr(HostTensor, _name, _method)

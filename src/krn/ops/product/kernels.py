@@ -2,7 +2,6 @@ from ... import (
     Matrix,
     T,
     Tensor,
-    Vector,
     block,
     items,
     kernel,
@@ -20,11 +19,17 @@ def batched_matmul[E: T.fp, D: T.fp](
     b: Tensor[E, T.L[3]],
     out: Tensor[D, T.L[3]],
     first: T.i64,
+    alpha: T.f32,
+    beta: T.f32,
     high=PRODUCT_TILE,
     wide=PRODUCT_TILE,
     step=PRODUCT_TILE,
+    scaled=False,
+    added=False,
 ) -> None:
-    """One `high` by `wide` tile of a product a block, `step` of the depth a product."""
+    """One `high` by `wide` tile of a product a block, `step` of the depth a product.
+
+    `scaled` multiplies it by `alpha`, and `added` adds `beta` times what `out` holds."""
     row_tiles = (a.shape[1] + high - 1) // high
     col_tiles = (b.shape[2] + wide - 1) // wide
     tx, ty, batch = coordinates(first, col_tiles, row_tiles)
@@ -32,38 +37,20 @@ def batched_matmul[E: T.fp, D: T.fp](
     acc = zeros(high, wide)
     for ks in pipelined(a.shape[2], step):
         acc += a[batch, row : row + high, ks] @ b[batch, ks, col : col + wide]
+    if scaled:
+        acc = acc * alpha
+    if added:
+        acc += out[batch, row : row + high, col : col + wide] * beta
     out[batch, row : row + high, col : col + wide] = acc
 
 
 @kernel
-def matmul_epilogue[E: T.fp, D: T.fp](
-    a: Matrix[E],
-    b: Matrix[E],
-    bias: Vector[D],
-    out: Matrix[D],
-    biased=False,
-    relu=False,
-    gelu=False,
-    silu=False,
-    bm=16,
-    bn=16,
-    bk=8,
-) -> None:
-    """`out = activation(a @ b + bias)`, the operands multiplied as stored and the result in `out`'s type.
-
-    `bias` is read only when `biased` is set, so any vector will do otherwise."""
+def matmul_tiles[E: T.fp, D: T.fp](a: Matrix[E], b: Matrix[E], out: Matrix[D], bm=16, bn=16, bk=8) -> None:
+    """`out = a @ b`, a tile a block, the operands multiplied as stored and the result in `out`'s type."""
     rows, cols = block.tile(bm, bn)
     acc = zeros(bm, bn)
     for ks in pipelined(a.shape[1], bk):
         acc += a[rows, ks] @ b[ks, cols]
-    if biased:
-        acc += bias[cols]
-    if relu:
-        acc = acc.relu()
-    if gelu:
-        acc = acc.gelu()
-    if silu:
-        acc = acc.silu()
     out[rows, cols] = acc
 
 

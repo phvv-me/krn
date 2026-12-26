@@ -28,7 +28,6 @@ from .striped import keeps_rules, priced_way, rows
 from .tiled import core_mma, fits, priced_parts, register_mma
 
 if TYPE_CHECKING:
-    from ...debug import Explanation
     from ...frontend.kernel import Kernel
     from ...runtime.api import HostArgument
 
@@ -42,18 +41,10 @@ def attention(q: Tensor, k: Tensor, v: Tensor, *, causal: bool = False, out: Ten
     Q and K share their width. The result has Q's type and V's width, and is written to `out` when it is given. With
     `causal`, query row i reads keys 0 to i. The softmax accumulates in float32.
     """
-    out = _output(q, k, v, out=out)
+    out = checked_output(q, k, v, out=out)
     if prod(out.shape[:3]):
         attended(q, k, v, out, causal=causal)
     return out
-
-
-def explain_attention(q: Tensor, k: Tensor, v: Tensor, *, causal: bool = False) -> tuple[Explanation, ...]:
-    """Plan only the portable kernels. Use krn.trace() to observe dispatch."""
-    out = _output(q, k, v)
-    if not prod(out.shape[:3]):
-        return ()
-    return tuple(fn.explain(*args, launch=launch) for fn, args, launch in _fused(q, k, v, out, causal=causal))
 
 
 def _costs(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool) -> Mapping[str, float]:
@@ -220,17 +211,14 @@ class Stored:
         )
 
 
-def _output(q: Tensor, k: Tensor, v: Tensor, *, grouped: bool = False, out: Tensor | None = None) -> Tensor:
+def checked_output(q: Tensor, k: Tensor, v: Tensor, *, out: Tensor | None = None) -> Tensor:
     """The checked operands' output: `out` when given with the result's shape and type, else allocated."""
     device = place((q, k, v) if out is None else (q, k, v, out))
     if len(q.shape) != 4 or len(k.shape) != 4 or len(v.shape) != 4:
         raise ValueError("attention expects batch, head, sequence and width axes on Q, K and V")
     b, h, rows, width = q.shape
     keys, values = k.shape[2], v.shape[3]
-    heads = k.shape[1] if grouped else h
-    if heads != h and (not heads or h % heads):
-        raise ValueError(f"attention needs query heads ({h}) divisible by key/value heads ({heads})")
-    if k.shape != (b, heads, keys, width) or v.shape[:3] != (b, heads, keys) or min(width, values) < 1:
+    if k.shape != (b, h, keys, width) or v.shape[:3] != (b, h, keys) or min(width, values) < 1:
         raise ValueError(f"attention has incompatible Q, K and V shapes {q.shape}, {k.shape}, {v.shape}")
     if q.dtype not in (f16, bf16, f32) or k.dtype != q.dtype or v.dtype != q.dtype:
         raise TypeError("attention requires one of float16, bfloat16 or float32 shared by Q, K and V")

@@ -47,10 +47,9 @@ class Work:
         return cls(flops=2.0 * outputs * taps)
 
     @classmethod
-    def lines(cls, source: Tensor, axis: int) -> Work:
-        """A scan or fold along `axis`: the bytes read and written once, the case `across` off the last axis."""
-        rank, size = len(source.shape), from_sketch(source.dtype).storage_bytes
-        return cls(nbytes=2.0 * prod(source.shape) * size, case="" if axis % rank == rank - 1 else "_across")
+    def lines(cls, source: Tensor) -> Work:
+        """A scan of rows: the bytes read and written once."""
+        return cls(nbytes=2.0 * prod(source.shape) * from_sketch(source.dtype).storage_bytes)
 
     @classmethod
     def product(cls, shape: Sequence[int], itemsize: int, blocks: int, units: int | None) -> Work:

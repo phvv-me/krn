@@ -44,7 +44,7 @@ def schedule(data):
 
 
 @preparation
-def pack(data, device, left, *, ordered=False):
+def pack(data, device, left):
     """Record packing separately from the timed operation."""
     mode = data.sparsity
     device.sync()
@@ -52,8 +52,6 @@ def pack(data, device, left, *, ordered=False):
     dtype = packed_type(left)
     if mode.startswith("bsr"):
         a = bsr(device, left, int(mode[3:]), dtype)
-    elif mode == "coo" and ordered:
-        a = coo(device, left, dtype, ordered=True)
     else:
         a = {"csr": csr, "ell": ell, "coo": coo}[mode](device, left, dtype)
     device.sync()

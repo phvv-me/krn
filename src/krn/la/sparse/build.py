@@ -1,4 +1,4 @@
-from typing import Literal, NamedTuple, overload
+from typing import NamedTuple, overload
 
 import numpy as np
 
@@ -6,7 +6,7 @@ from ...frontend.memory import Vector
 from ...runtime.api import Device
 from ...runtime.arguments import card_types
 from ...types import bf16, f16, f32, f64, fp, u32
-from .rows import SUPPORT_ROWS, UNKNOWN_PERCENT, Bsr, Coo, Csr, Dense, Ell, OrderedCoo
+from .rows import Bsr, Coo, Csr, Ell
 
 
 def _storage_dtype(dtype: type[fp]) -> np.dtype:
@@ -43,12 +43,6 @@ class BsrArrays(NamedTuple):
     empty_strips_percent: u32 = u32(0)
 
 
-class DenseArrays(NamedTuple):
-    values: np.ndarray
-    rows: int
-    columns: int
-
-
 class CooArrays(NamedTuple):
     values: np.ndarray
     rows: int
@@ -56,35 +50,6 @@ class CooArrays(NamedTuple):
     row_indices: np.ndarray
     column_indices: np.ndarray
     lengths: np.ndarray
-
-
-def _in_range(name: str, indices: np.ndarray, bound: int) -> np.ndarray:
-    """`indices` as it is, once every entry is checked to lie in 0 to `bound - 1`: the uint32 cast would wrap an entry
-    outside it, so it is refused by name with its value and position."""
-    bad = np.flatnonzero((indices < 0) | (indices >= bound))
-    if bad.size:
-        at = int(bad[0])
-        raise IndexError(f"{name} {int(indices[at])} at position {at} is outside 0 to {bound - 1}")
-    return indices
-
-
-def _checked_csr(a: CsrArrays) -> CsrArrays:
-    """`a` once its structure is checked: indptr has rows + 1 entries that never decrease and run from 0 to the stored
-    count, and each column index lies in 0 to columns - 1. Refused by name with the bad value and its position."""
-    if a.indptr.size != a.rows + 1:
-        raise IndexError(f"indptr has {a.indptr.size} entries for {a.rows} rows, and it needs {a.rows + 1}")
-    pointers = a.indptr.astype(np.int64)
-    decreasing = np.flatnonzero(np.diff(pointers) < 0)
-    if decreasing.size:
-        row = int(decreasing[0])
-        raise IndexError(f"indptr decreases at row {row}: {pointers[row]} then {pointers[row + 1]}")
-    if pointers[0] != 0 or pointers[-1] != a.indices.size:
-        raise IndexError(
-            f"indptr runs from {pointers[0]} to {pointers[-1]}, but {a.indices.size} entries are stored: it must run "
-            "from 0 to the stored count"
-        )
-    _in_range("column index", a.indices.astype(np.int64), a.columns)
-    return a
 
 
 def _matching_groups(keys: np.ndarray, lengths: np.ndarray, longest: int, peers: int) -> bool:
@@ -141,33 +106,6 @@ def _tile_side(keys: np.ndarray, shared: u32, rows: int, width: int, block: int 
         if np.all(groups == groups[:, :1] + np.arange(run, dtype=np.uint32)):
             return u32(side)
     return u32(0)
-
-
-def _disjoint_percent(keys: np.ndarray, shared: u32, rows: int, columns: int, width: int, block: int = 1) -> u32:
-    """Estimate disjoint 16-row tile pairs per 64 columns from stored keys."""
-    panels = (columns + 63) // 64
-    if (
-        panels not in (2, 3)
-        or rows < SUPPORT_ROWS
-        or rows % 16
-        or int(shared) < 8
-        or 16 % block
-        or not width
-        or keys.size != rows // block * width
-    ):
-        return u32(UNKNOWN_PERCENT)
-    tiles = rows // 16
-    groups = keys.reshape(rows // block, width)[:: max(1, 8 // block)]
-    bins = groups.reshape(tiles, -1).astype(np.uint32, copy=False) // (16 // block)
-    masks = np.bitwise_or.reduce(1 << bins, axis=1)
-    kinds = np.arange(16)
-    disjoint = (kinds[:, None] & kinds) == 0
-    skips = 0
-    for panel in range(panels):
-        counts = np.bincount((masks >> (4 * panel)) & 15, minlength=16).astype(np.int64, copy=False)
-        counts[15] = 0
-        skips += int(counts @ disjoint @ counts + counts[0])
-    return u32(100 * skips // (panels * tiles * (tiles + 1)))
 
 
 def _support(dense: np.ndarray) -> np.ndarray:
@@ -259,12 +197,6 @@ def coo_arrays(dense: np.ndarray, dtype: type[fp] = f32) -> CooArrays:
     return CooArrays(values, rows, columns, row_indices, _columns(keep), lengths)
 
 
-def dense_arrays(dense: np.ndarray, dtype: type[fp] = f32) -> DenseArrays:
-    """Every entry, row-major."""
-    rows, columns = dense.shape
-    return DenseArrays(dense.astype(_storage_dtype(dtype)).reshape(-1), rows, columns)
-
-
 @overload
 def floats(device: Device, array: np.ndarray) -> Vector[f32]: ...
 @overload
@@ -282,19 +214,7 @@ def csr(device: Device, dense: np.ndarray) -> Csr[f32]: ...
 @overload
 def csr[F: fp](device: Device, dense: np.ndarray, dtype: type[F]) -> Csr[F]: ...
 def csr(device: Device, dense: np.ndarray, dtype: type[fp] = f32) -> Csr:
-    return _upload_csr(device, csr_arrays(dense, dtype), dtype)
-
-
-@overload
-def csr_on(device: Device, a: CsrArrays) -> Csr[f32]: ...
-@overload
-def csr_on[F: fp](device: Device, a: CsrArrays, dtype: type[F]) -> Csr[F]: ...
-def csr_on(device: Device, a: CsrArrays, dtype: type[fp] = f32) -> Csr:
-    """The arrays of a matrix that was never dense, checked and then uploaded."""
-    return _upload_csr(device, _checked_csr(a), dtype)
-
-
-def _upload_csr[F: fp](device: Device, a: CsrArrays, dtype: type[F]) -> Csr[F]:
+    a = csr_arrays(dense, dtype)
     lengths = np.diff(a.indptr)
     longest = int(lengths.max(initial=0))
     shared = _common_rows(a.indices, lengths, longest)
@@ -307,7 +227,6 @@ def _upload_csr[F: fp](device: Device, a: CsrArrays, dtype: type[F]) -> Csr[F]:
         longest=u32(longest),
         common_rows=shared,
         tile_side=_tile_side(a.indices, shared, a.rows, longest),
-        disjoint_percent=_disjoint_percent(a.indices, shared, a.rows, a.columns, longest),
     )
 
 
@@ -336,7 +255,6 @@ def ell(device: Device, dense: np.ndarray, dtype: type[fp] = f32) -> Ell:
         width=u32(a.width),
         common_rows=shared,
         tile_side=_tile_side(keys, shared, a.rows, a.width),
-        disjoint_percent=_disjoint_percent(keys, shared, a.rows, a.columns, a.width),
         empty_strips_percent=a.empty_strips_percent,
     )
 
@@ -360,26 +278,19 @@ def bsr(device: Device, dense: np.ndarray, block: int, dtype: type[fp] = f32) ->
         longest=u32(longest * a.block),
         common_rows=shared,
         tile_side=_tile_side(a.indices, shared, lengths.size, longest, a.block),
-        disjoint_percent=_disjoint_percent(a.indices, shared, a.rows, a.columns, longest, a.block),
         empty_strips_percent=a.empty_strips_percent,
     )
 
 
 @overload
-def coo(device: Device, dense: np.ndarray, *, ordered: Literal[False] = False) -> Coo[f32]: ...
+def coo(device: Device, dense: np.ndarray) -> Coo[f32]: ...
 @overload
-def coo[F: fp](device: Device, dense: np.ndarray, dtype: type[F], *, ordered: Literal[False] = False) -> Coo[F]: ...
-@overload
-def coo(device: Device, dense: np.ndarray, *, ordered: Literal[True]) -> OrderedCoo[f32]: ...
-@overload
-def coo[F: fp](device: Device, dense: np.ndarray, dtype: type[F], *, ordered: Literal[True]) -> OrderedCoo[F]: ...
-def coo(device: Device, dense: np.ndarray, dtype: type[fp] = f32, *, ordered: bool = False) -> Coo | OrderedCoo:
-    """Keep the packer's row order in the type with ordered=True. Leave both index buffers unchanged."""
+def coo[F: fp](device: Device, dense: np.ndarray, dtype: type[F]) -> Coo[F]: ...
+def coo(device: Device, dense: np.ndarray, dtype: type[fp] = f32) -> Coo:
     a = coo_arrays(dense, dtype)
     longest = int(a.lengths.max(initial=0))
-    layout = OrderedCoo if ordered else Coo
     shared = _common_rows(a.column_indices, a.lengths, longest)
-    return layout(
+    return Coo(
         values=floats(device, a.values, dtype),
         rows=u32(a.rows),
         columns=u32(a.columns),
@@ -388,14 +299,4 @@ def coo(device: Device, dense: np.ndarray, dtype: type[fp] = f32, *, ordered: bo
         longest=u32(longest),
         common_rows=shared,
         tile_side=_tile_side(a.column_indices, shared, a.rows, longest),
-        disjoint_percent=_disjoint_percent(a.column_indices, shared, a.rows, a.columns, longest),
     )
-
-
-@overload
-def dense(device: Device, matrix: np.ndarray) -> Dense[f32]: ...
-@overload
-def dense[F: fp](device: Device, matrix: np.ndarray, dtype: type[F]) -> Dense[F]: ...
-def dense(device: Device, matrix: np.ndarray, dtype: type[fp] = f32) -> Dense:
-    a = dense_arrays(matrix, dtype)
-    return Dense(values=floats(device, a.values, dtype), rows=u32(a.rows), columns=u32(a.columns))

@@ -11,18 +11,19 @@ from ..._internals.dataclass import value
 from ...compiler.contract import NumericContract, ReductionOrder
 from ...facts.targets import NV, Apple, Target
 from ...hw.pace import Pace
+from ...lang.nv.fragments import MMA
 from ...runtime.settings import current_settings
-from ...types.numbers.floating import f16, f32, fp
+from ...types.numbers.floating import f16, f32
 from ..candidates import Declined
+from ..held import chosen
 from ..price import Load, seconds
 from ..tiles import takes_whole_tiles
-from .constants import LIFT, LINE, MAX_WORKSPACE, MMA, REGISTERS, WIDEST
+from .constants import LIFT, LINE, MAX_WORKSPACE, REGISTERS, WIDEST
 from .cores import CORE_ROWS, core_tiles
-from .plan import PRICED, Plan
 from .registers import BLOCK_ROWS, register_tiles
 from .sizes import Sizes
 from .split import partial_states
-from .striped import MOST_PARTS, fold, fold_grid, folds, keeps_rules
+from .striped import MOST_PARTS, fold, folds, keeps_rules
 
 CORE_KEYS = 64
 HALF_KEYS = 512
@@ -134,29 +135,18 @@ def aligned_panel(x: Tensor) -> bool:
     )
 
 
-def core_mma(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool, parts: int | None = None) -> None:
+def core_mma(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool) -> None:
     """Launch Apple's tiles, a SIMD-group a block, and a fold of their key ranges where a row has several."""
     start = perf_counter_ns()
     if not fits(q, k, v):
         raise Declined("Apple's tiles take rows of up to 128 adjacent float16, bfloat16 or float32 values")
     batch, heads, rows, width = q.shape
-    cuts = parts or priced_parts(q, k, v, causal=causal)[1]
+    cuts = priced_parts(q, k, v, causal=causal)[1]
     count = ceildiv(rows, CORE_ROWS) * cuts * heads * batch
     launch = Blocks(min(count, LINE), ceildiv(count, LINE), threads=q.device.target.warp_size)
     steps = tuple(x.strides[2] // x.strides[3] for x in (q, k, v))
     flags = {"packed": steps == (width, width, v.shape[3]), "causal": causal}
-    plan = Plan(
-        algorithm=REGISTERS,
-        policy=PRICED,
-        kernel=core_tiles,
-        launch=launch,
-        parts=cuts,
-        pinned=parts is not None,
-        causal=causal,
-        facts=(("accumulator", "f32"), ("block_rows", CORE_ROWS), ("key_tile", CORE_KEYS)),
-        merge=fold_grid(out, cuts),
-    )
-    with plan.decided(start, (q, k, v), out):
+    with chosen(start, "attention", REGISTERS, core_tiles, out, (q, k, v), launch):
         ranges, scales = partial_states(out, cuts), (width**-0.5, LIFT if v.dtype is f16 else 0.0)
         core_tiles(q, k, v, *ranges, *scales, cuts, *steps, width, v.shape[3], CORE_KEYS, **flags, launch=launch)
         fold((q, k, v), ranges, out, causal=causal)
@@ -182,47 +172,19 @@ def priced_parts(q: Tensor, k: Tensor, v: Tensor, *, causal: bool) -> tuple[floa
     return fastest_parts(Sizes.of(q, k, v, causal=causal), tiles, target, units)
 
 
-def register_mma(
-    q: Tensor,
-    k: Tensor,
-    v: Tensor,
-    out: Tensor,
-    *,
-    causal: bool,
-    parts: int | None = None,
-    total: type[fp] | None = None,
-) -> None:
-    """Launch NVIDIA's tiles, and a fold of their key ranges where a row has several.
-
-    total: the type a key tile's products add in, the device's rule where None."""
+def register_mma(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool) -> None:
+    """Launch NVIDIA's tiles, and a fold of their key ranges where a row has several."""
     start = perf_counter_ns()
     if not fits(q, k, v):
         raise Declined("register tiles take half types and 16-byte aligned rows of up to 128 values, in 16s")
     batch, heads, rows, width = q.shape
     columns = v.shape[3]
-    pinned, ruled = (parts, total) != (None, None), keeps_rules(q.device.target)
-    measured = UnitLaw().ranges(q, k, v, causal=causal) if ruled else priced_parts(q, k, v, causal=causal)[1]
-    parts = parts or measured
-    half = adds_in_half(q, k.shape[2]) if total is None else total is f16
+    ruled = keeps_rules(q.device.target)
+    parts = UnitLaw().ranges(q, k, v, causal=causal) if ruled else priced_parts(q, k, v, causal=causal)[1]
+    half = adds_in_half(q, k.shape[2])
     span = 64 if width + columns <= WIDEST else 32
     launch = Blocks(ceildiv(rows, BLOCK_ROWS) * parts * heads * batch, threads=2 * BLOCK_ROWS)
-    plan = Plan(
-        algorithm=REGISTERS,
-        policy="the key ranges that take the least time" if ruled else PRICED,
-        kernel=register_tiles,
-        launch=launch,
-        parts=parts,
-        pinned=pinned,
-        causal=causal,
-        facts=(
-            ("accumulator", "f16 in a key tile, f32 across tiles" if half else "f32"),
-            ("block_rows", BLOCK_ROWS),
-            ("key_tile", span),
-            ("shared_bytes", 4 * span * (width + columns)),
-        ),
-        merge=fold_grid(out, parts),
-    )
-    with plan.decided(start, (q, k, v), out):
+    with chosen(start, "attention", REGISTERS, register_tiles, out, (q, k, v), launch):
         ranges = partial_states(out, parts)
         lift = LIFT if v.dtype is f16 and not half else 0.0
         static = (MMA[v.dtype], width, columns, span, half, causal)

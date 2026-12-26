@@ -1,7 +1,7 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from functools import partial
 
-from .. import Blocks, Matrix, Tensor, Tiles, block, cg, kernel, math, pipelined, struct, zeros
+from .. import Blocks, Matrix, Tensor, block, cg, kernel, math, struct
 from .. import types as T
 from .._internals.il.row_walk import RowWalk
 from ..compiler.dtypes import folded, from_sketch, to_sketch
@@ -10,13 +10,10 @@ from ..lang.apple import mpsgraph
 from ..lang.nv import cccl
 from ..runtime.factories import empty
 from ..types.numbers.floating import fp
-from ..types.numbers.integer import u1
 from ..types.numbers.scalar import Ordered
 from .candidates import Declined
 from .general import General, mode_pin
-from .held import held
 from .routes import Work, tensor_seconds
-from .tensor_reduce import axis_index
 from .tiles import grid_limits, spans
 
 SCAN_STEP = 4
@@ -24,39 +21,6 @@ SCAN_WIDEST = 128
 SCAN_CHUNK = 8
 SCAN_FEWEST = 4
 LOWEST = -3.4028234663852886e38
-
-
-@kernel
-def peak_middle[E: T.Scalar, A: fp](x: Tensor[E, T.L[3]], peak: Tensor[A, T.L[3]]) -> None:
-    b, cols = block.index().y, block.tile(64)
-    total = x[b, 0:1, cols].to(peak.dtype)
-    for r in pipelined(x.shape[1], 64):
-        total = math.max(total, x[b, r, cols].to(peak.dtype).max(axis=0, keepdims=True))
-    peak[b, 0:1, cols] = total
-
-
-@kernel
-def sum_exp_middle[E: T.Scalar, A: fp](x: Tensor[E, T.L[3]], peak: Tensor[A, T.L[3]], total: Tensor[A, T.L[3]]) -> None:
-    b, cols = block.index().y, block.tile(64)
-    top = peak[b, 0:1, cols]
-    acc = zeros(total.dtype, 1, 64)
-    for r in pipelined(x.shape[1], 64):
-        acc += (x[b, r, cols].to(total.dtype) - top).exp().sum(axis=0, keepdims=True, D=total.dtype)
-    total[b, 0:1, cols] = acc
-
-
-@kernel
-def softmax_middle[E: T.Scalar, A: fp](
-    x: Tensor[E, T.L[3]],
-    peak: Tensor[A, T.L[3]],
-    total: Tensor[A, T.L[3]],
-    out: Tensor[E, T.L[3]],
-) -> None:
-    b, cols = block.index().y, block.tile(64)
-    top = peak[b, 0:1, cols]
-    norm = total[b, 0:1, cols]
-    for r in pipelined(x.shape[1], 64):
-        out[b, r, cols] = ((x[b, r, cols].to(total.dtype) - top).exp() / norm).to(out.dtype)
 
 
 @kernel
@@ -185,54 +149,6 @@ def softmax_chunks[E: T.Scalar, D: T.Scalar, R: T.Scalar](
         if lower:
             score = math.where(c < seen, score, LOWEST)
         _weighed(y, low, row, c, math.exp(score - top, method="precise") * inverse, split)
-
-
-@kernel
-def cumsum_middle[E: T.Scalar, A: T.Scalar](x: Tensor[E, T.L[3]], out: Tensor[A, T.L[3]]) -> None:
-    b, cols = block.index().y, block.tile(64)
-    carry = zeros(out.dtype, 1, 64)
-    for r in pipelined(x.shape[1], 1):
-        carry += x[b, r, cols].to(out.dtype)
-        out[b, r, cols] = carry
-
-
-@kernel
-def cumprod_middle[E: T.Scalar, A: T.Scalar](x: Tensor[E, T.L[3]], out: Tensor[A, T.L[3]]) -> None:
-    b, cols = block.index().y, block.tile(64)
-    carry = zeros(out.dtype, 1, 64) + 1
-    for r in pipelined(x.shape[1], 1):
-        carry *= x[b, r, cols].to(out.dtype)
-        out[b, r, cols] = carry
-
-
-@kernel
-def exclusive_cumsum_middle[E: T.Scalar, A: T.Scalar](x: Tensor[E, T.L[3]], out: Tensor[A, T.L[3]]) -> None:
-    b, cols = block.index().y, block.tile(64)
-    carry = zeros(out.dtype, 1, 64)
-    for r in pipelined(x.shape[1], 1):
-        out[b, r, cols] = carry
-        carry += x[b, r, cols].to(out.dtype)
-
-
-@kernel
-def reverse_cumsum_middle[E: T.Scalar, A: T.Scalar](x: Tensor[E, T.L[3]], out: Tensor[A, T.L[3]]) -> None:
-    b, cols = block.index().y, block.tile(64)
-    carry = zeros(out.dtype, 1, 64)
-    for k in range(x.shape[1]):
-        j = x.shape[1] - 1 - k
-        carry += x[b, j : j + 1, cols].to(out.dtype)
-        out[b, j : j + 1, cols] = carry
-
-
-@kernel
-def masked_cumsum_middle[E: T.Scalar, A: T.Scalar](
-    x: Tensor[E, T.L[3]], keep: Tensor[u1, T.L[3]], out: Tensor[A, T.L[3]]
-) -> None:
-    b, cols = block.index().y, block.tile(64)
-    carry = zeros(out.dtype, 1, 64)
-    for r in pipelined(x.shape[1], 1):
-        carry += math.where(keep[b, r, cols], x[b, r, cols].to(out.dtype), 0)
-        out[b, r, cols] = carry
 
 
 @struct
@@ -402,32 +318,6 @@ def _written[O: T.Scalar, A: Ordered](
     return after
 
 
-@kernel
-def cast_scan[A: T.Scalar, E: T.Scalar](wide: Tensor[A, T.L[3]], out: Tensor[E, T.L[3]]) -> None:
-    b, cols = block.index().y, block.tile(64)
-    for r in pipelined(out.shape[1], 64):
-        out[b, r, cols] = wide[b, r, cols].to(out.dtype)
-
-
-@held
-def softmax[E: T.Scalar](source: Tensor[E], axis: int) -> Tensor[E]:
-    """The softmax of a device float tensor over `axis`, in a new device tensor of its shape and type."""
-    if not (element := from_sketch(source.dtype)).is_float:
-        raise TypeError(f"softmax takes a float tensor, and this tensor is {element}")
-    if len(source.shape) == 2 and axis in (1, -1):
-        out = empty(source.shape, dtype=source.dtype, device=source.device)
-        softmax_rows(source, out)
-        return out
-    x, order, launch = _scanned(source, axis)
-    work, line = to_sketch(folded(element)[0]), (x.shape[0], 1, x.shape[2])
-    peak, total = (empty(line, dtype=work, device=source.device) for _ in range(2))
-    out = empty(tuple(source.shape[a] for a in order), dtype=source.dtype, device=source.device)
-    peak_middle(x, peak, launch=launch)
-    sum_exp_middle(x, peak, total, launch=launch)
-    softmax_middle(x, peak, total, out._reshape(x.shape), launch=launch)
-    return _unpermute(out, order)
-
-
 def softmax_rows(
     rows: Tensor, out: Tensor, low: Tensor | None = None, scale: float = 1.0, lower: tuple[int, int] | None = None
 ) -> None:
@@ -531,58 +421,33 @@ def row_scan[R: T.Scalar](
     return whole
 
 
-def along_rows(source: Tensor, axis: int) -> bool:
-    """Whether `axis` is the last one of a vector or a matrix, whose scan is the row scan."""
-    rank = len(source.shape)
-    return rank in (1, 2) and axis % rank == rank - 1
-
-
-def own_scan[R: T.Scalar](
-    source: Tensor, axis: int, result: type[R], *, product: bool = False, exclusive: bool = False, reverse: bool = False
-) -> Tensor[R]:
-    """krn's own unmasked scan along `axis` in `result`: the row scan along the last axis of a vector or a matrix, else
-    one kernel an option, so the options are not combined there."""
-    if along_rows(source, axis):
-        return row_scan(source, result, product=product, exclusive=exclusive, reverse=reverse)
-    if product:
-        return running(source, axis, cumprod_middle, result)
-    if exclusive and reverse:
-        raise NotImplementedError(
-            "an exclusive reverse cumsum is not built along an axis that is not the last of a matrix or a vector: "
-            "take exclusive=True or reverse=True"
-        )
-    if reverse:
-        return running(source, axis, reverse_cumsum_middle, result)
-    return running(source, axis, exclusive_cumsum_middle if exclusive else cumsum_middle, result)
-
-
-def _scan_costs(source: Tensor, axis: int, product: bool, exclusive: bool, reverse: bool) -> Mapping[str, float]:
+def _scan_costs(source: Tensor, product: bool, exclusive: bool, reverse: bool) -> Mapping[str, float]:
     """The seconds of each measured body of a scan."""
-    return tensor_seconds(source, "scanned", Work.lines(source, axis))
+    return tensor_seconds(source, "scanned", Work.lines(source))
 
 
 @partial(General, costs=_scan_costs, pin=mode_pin)
-def scanned(source: Tensor, axis: int, product: bool, exclusive: bool, reverse: bool) -> Tensor:
-    """The running sum, or product, of `source` along `axis` in its own type, or in int32 for flags.
+def scanned(source: Tensor, product: bool, exclusive: bool, reverse: bool) -> Tensor:
+    """The running sum, or product, of each row of `source` in its own type, or in int32 for flags.
 
     `dispatch.mode` pins a vendor's body."""
     result = to_sketch(folded(from_sketch(source.dtype))[1])
-    return own_scan(source, axis, result, product=product, exclusive=exclusive, reverse=reverse)
+    return row_scan(source, result, product=product, exclusive=exclusive, reverse=reverse)
 
 
 @scanned.on(Apple, library=True)
-def mpsgraph_scan(source: Tensor, axis: int, product: bool, exclusive: bool, reverse: bool) -> Tensor:
+def mpsgraph_scan(source: Tensor, product: bool, exclusive: bool, reverse: bool) -> Tensor:
     """MPSGraph's cumulative sum or product over the tensor's buffer."""
     if not mpsgraph.takes(source):
         raise Declined("MPSGraph reads dense float32 or float16 tensors at the start of their buffers")
     out = empty(source.shape, dtype=source.dtype, device=source.device)
-    stream, along = source.device.launch_stream(), axis % len(source.shape)
-    mpsgraph.scan(source, out, along, stream, product=product, exclusive=exclusive, reverse=reverse)
+    axis, stream = len(source.shape) - 1, source.device.launch_stream()
+    mpsgraph.scan(source, out, axis, stream, product=product, exclusive=exclusive, reverse=reverse)
     return out
 
 
 @scanned.on(NV, library=True)
-def cccl_scan(source: Tensor, axis: int, product: bool, exclusive: bool, reverse: bool) -> Tensor:
+def cccl_scan(source: Tensor, product: bool, exclusive: bool, reverse: bool) -> Tensor:
     """The device scan of CUDA-Python's parallel algorithms, one pass over a vector."""
     if len(source.shape) != 1 or product or reverse or not cccl.takes(source):
         raise Declined("the device scan sums a dense vector forward, in a type whose sum folds in the type itself")
@@ -607,43 +472,3 @@ def _scan_plan(outer: int, n: int, target: Target) -> tuple[Scan, int]:
         chunks = 1
     chunk = -(-n // (chunks * span)) * span
     return Scan(chunk=chunk, lanes=target.block_lanes(most)), max(1, -(-n // chunk))
-
-
-def running(
-    source: Tensor, axis: int, scan: Callable[..., None], result: type[T.Scalar], keep: Tensor | None = None
-) -> Tensor:
-    """`scan` over the rank-3 view of `source` along `axis`, then one cast to `result`."""
-    x, order, launch = _scanned(source, axis)
-    shape, work = tuple(source.shape[a] for a in order), folded(from_sketch(source.dtype))[0]
-    wide = empty(shape, dtype=to_sketch(work), device=source.device)
-    operands = (x,) if keep is None else (x, keep.transpose(*order)._reshape(x.shape))
-    scan(*operands, wide._reshape(x.shape), launch=launch)
-    if work == from_sketch(result):
-        return _unpermute(wide, order)
-    out = empty(shape, dtype=result, device=source.device)
-    cast_scan(wide._reshape(x.shape), out._reshape(x.shape), launch=launch)
-    return _unpermute(out, order)
-
-
-def _scanned(source: Tensor, axis: int) -> tuple[Tensor, tuple[int, ...], Tiles]:
-    """`source` as a rank-3 (outer, n, inner) view with `axis` in the middle."""
-    rank = len(source.shape)
-    if not 1 <= rank <= 3:
-        raise TypeError(f"scan takes a tensor of rank 1 to 3, and this tensor has rank {rank}")
-    axis = axis_index(axis, rank)
-    kept = [a for a in range(rank) if a != axis]
-    order = (*kept[:1], axis, *kept[1:])
-    view = source if order == tuple(range(rank)) else source.transpose(*order)
-    lifted = {1: (1, *view.shape, 1), 2: (*view.shape, 1), 3: view.shape}[rank]
-    outer, _, inner = lifted
-    return view._reshape(lifted), order, Tiles((outer, inner), (1, 64))
-
-
-def _unpermute(result: Tensor, order: tuple[int, ...]) -> Tensor:
-    """`result` with its axes back in the source's order.
-
-    It is a transpose view, so no bytes move, or `result` itself for axes in order. A held call makes each view again
-    at every call (half a microsecond on loki's Zen 2), so no view that changes nothing is made."""
-    if order == tuple(range(len(order))):
-        return result
-    return result.transpose(*(order.index(a) for a in range(len(order))))

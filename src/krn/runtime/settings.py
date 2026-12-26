@@ -79,12 +79,10 @@ class Cache:
 
 @value
 class Dispatch:
-    """Whose body runs a product: `mode` for every operation, and the others for one each."""
+    """Whose body runs a product: `mode` for every operation, and `matmul` for dense products."""
 
     mode: str = "auto"
     matmul: str | None = None
-    spmv: str | None = None
-    spmm: str | None = None
 
     def __post_init__(self) -> None:
         for each in fields(self):

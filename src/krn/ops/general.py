@@ -159,11 +159,6 @@ class General[**P, R: Returned]:
         the layout of a call's operands, which leaves that call to the next."""
         return self.labels.get(self._bodies(self._placed(args, kwargs), args, kwargs, planned=False)[0], self.own)
 
-    def labels_for(self, *args: P.args, **kwargs: P.kwargs) -> tuple[str, ...]:
-        """The bodies a call would try, in order."""
-        bodies = self._bodies(self._placed(args, kwargs), args, kwargs, planned=False)
-        return tuple(self.labels.get(body, self.own) for body in bodies)
-
     def on(
         self,
         condition: Level | Condition | UnionType | Vendor,
@@ -191,16 +186,12 @@ class General[**P, R: Returned]:
 
         return register
 
-    def plan(self, *args: P.args, **kwargs: P.kwargs) -> Callable[[], R]:
-        """The call of these arguments made once and kept: what it returns runs the same body on these arguments again
-        with nothing else done. A body registered with a `prepare` function of its parameters (`on(..., prepare=...)`,
-        the General's own `prepare` for the portable body) gets it called, which returns what to run: the objects the
-        body builds on every call (a library's kernel, a descriptor, a graph) made once. The plan has run once when it
-        is made. The tensors are the call's, so the plan reads and writes them as they are when it runs."""
-        return self.plan_with_label(*args, **kwargs)[0]
+    def plan(self, *args: P.args, **kwargs: P.kwargs) -> tuple[Callable[[], R], str]:
+        """The call of these arguments made once and kept, and the label of the body that took it.
 
-    def plan_with_label(self, *args: P.args, **kwargs: P.kwargs) -> tuple[Callable[[], R], str]:
-        """Build and run a plan, returning its callable and the label of the body that accepted these operands."""
+        What it returns runs the same body on these arguments again with nothing else done. A body with a `prepare`
+        function (`on(..., prepare=...)`, or the General's own for the portable body) makes once the objects it builds
+        on every call: a library's kernel, a descriptor, a graph. The plan has run once when it is made."""
         device = self._placed(args, kwargs)
         if (current_stream.get() or device.default_stream).capturing:
             run = partial(self.portable, *args, **kwargs)
@@ -214,10 +205,6 @@ class General[**P, R: Returned]:
 
         body, run = self._taken(device, args, kwargs, made, planned=True)
         return run, self.labels.get(body, self.own)
-
-    def route(self, *args: P.args, **kwargs: P.kwargs) -> str:
-        """The body the rules name for this call, by name."""
-        return _named(self._bodies(self._placed(args, kwargs), args, kwargs, planned=False)[0])
 
 
 def _named[**P, R](body: Callable[P, R]) -> str:

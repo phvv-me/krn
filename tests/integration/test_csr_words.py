@@ -14,15 +14,11 @@ from krn.la.sparse import bsr, coo, csr, ell
 from .test_structured_product import advance_last_key, flip_sign
 
 
-def ordered(device, left, dtype):
-    return coo(device, left, dtype, ordered=True)
-
-
 @pytest.mark.parametrize(
     ("host", "dtype", "storage"), [(np.float16, krn.T.f16, Dtype.F16), (ml_dtypes.bfloat16, krn.T.bf16, Dtype.BF16)]
 )
 @pytest.mark.parametrize("width", [68, 100, 101, 128])
-@pytest.mark.parametrize("pack", [csr, ell, ordered])
+@pytest.mark.parametrize("pack", [csr, ell, coo])
 def test_independent_rows_read_live_words_on_odd_rows(host, dtype, storage, width, pack):
     """Check partial key groups, empty rows and the last warp in a block."""
     rng = np.random.default_rng(842)
@@ -31,21 +27,19 @@ def test_independent_rows_read_live_words_on_odd_rows(host, dtype, storage, widt
     left = (keep * rng.choice([-1, 1], keep.shape)).astype(host)
     right = rng.choice([-1, 1], (288, width)).astype(host)
     expected = left.astype(np.float64) @ right.astype(np.float64)
-    with krn.configure(dispatch=krn.Dispatch(mode="ours")):
-        for device in krn.devices():
-            if storage not in device.target.storage:
-                continue
-            rows = pack(device, left, dtype)
-            rhs = krn.tensor(right.copy(), device=device)
-            plan = krn.la.plan_matmul(rows, rhs)
-            direct = rows @ rhs
-            replay = plan()
-            np.testing.assert_array_equal(direct.numpy().astype(np.float64), expected)
-            np.testing.assert_array_equal(replay.numpy().astype(np.float64), expected)
-            flip_sign(rhs)
-            np.testing.assert_array_equal(plan().numpy().astype(np.float64), -expected)
-            if device.target.arch in ("sm_86", "sm_110a", "sm_120a"):
-                check_word_replay(rows, right, device, expected)
+    for device in krn.devices():
+        if storage not in device.target.storage:
+            continue
+        rows = pack(device, left, dtype)
+        rhs = krn.tensor(right.copy(), device=device)
+        direct = rows @ rhs
+        replay = rows @ rhs
+        np.testing.assert_array_equal(direct.numpy().astype(np.float64), expected)
+        np.testing.assert_array_equal(replay.numpy().astype(np.float64), expected)
+        flip_sign(rhs)
+        np.testing.assert_array_equal((rows @ rhs).numpy().astype(np.float64), -expected)
+        if device.target.arch in ("sm_86", "sm_110a", "sm_120a"):
+            check_word_replay(rows, right, device, expected)
 
 
 def check_word_replay(rows, right, device, expected):
@@ -59,9 +53,7 @@ def check_word_replay(rows, right, device, expected):
 
 @pytest.mark.hardware
 @pytest.mark.parametrize("width", [129, 1000, 1024, 1025])
-@pytest.mark.parametrize(
-    "layout", ["shared", "ragged", "stale", "bsr16", "bsr8", "bsr4", "bsr2", "csr", "coo", "ordered", "ell"]
-)
+@pytest.mark.parametrize("layout", ["shared", "ragged", "stale", "bsr16", "bsr8", "bsr4", "bsr2", "csr", "coo", "ell"])
 @pytest.mark.parametrize(("host", "dtype"), [(np.float16, T.f16), (ml_dtypes.bfloat16, T.bf16)])
 def test_wide_panels_match_live_rows_and_record_limits(device, width, layout, host, dtype):
     if device.target.arch not in ("sm_86", "sm_110a", "sm_120a"):
@@ -72,8 +64,7 @@ def test_wide_panels_match_live_rows_and_record_limits(device, width, layout, ho
     matrix = pack_wide(device, left, dtype, layout)
     rhs = krn.tensor(right, device=device)
     expected = left.astype(np.float64) @ right.astype(np.float64)
-    with krn.configure(dispatch=krn.Dispatch(mode="ours")):
-        verify_wide_product(matrix, rhs, expected)
+    verify_wide_product(matrix, rhs, expected)
 
 
 def wide_rows(rng, layout):
@@ -90,8 +81,8 @@ def wide_rows(rng, layout):
 def pack_wide(device, left, dtype, layout):
     if layout.startswith("bsr"):
         return bsr(device, left, int(layout[3:]), dtype)
-    if layout in ("coo", "ordered"):
-        return ordered(device, left, dtype)
+    if layout == "coo":
+        return coo(device, left, dtype)
     if layout == "ell":
         return ell(device, left, dtype)
     rows = csr(device, left, dtype)
@@ -99,13 +90,10 @@ def pack_wide(device, left, dtype, layout):
 
 
 def verify_wide_product(matrix, rhs, expected):
-    plan = krn.la.plan_matmul(matrix, rhs)
-    direct = matrix @ rhs
-    replay = plan()
-    for result in (direct, replay):
-        np.testing.assert_array_equal(result.numpy().astype(np.float64), expected)
+    for _ in range(2):
+        np.testing.assert_array_equal((matrix @ rhs).numpy().astype(np.float64), expected)
     flip_sign(rhs)
-    np.testing.assert_array_equal(plan().numpy().astype(np.float64), -expected)
+    np.testing.assert_array_equal((matrix @ rhs).numpy().astype(np.float64), -expected)
 
 
 @pytest.mark.hardware
@@ -126,23 +114,21 @@ def test_shared_block_fragments_recheck_columns(device, side, compact, host, dty
     right = rng.choice([-1, 1], (320, width)).astype(host)
     rows = bsr(device, left, side, dtype)
     rhs = krn.tensor(right, device=device)
-    with krn.configure(dispatch=krn.Dispatch(mode="ours")):
-        plan = krn.la.plan_matmul(rows, rhs)
-        for _ in range(4):
-            np.testing.assert_array_equal((rows @ rhs).numpy(), left.astype(np.float64) @ right.astype(np.float64))
-        advance_last_key(rows.indices)
-        left[-side:, 260 : 260 + side] = left[-side:, 260 - side : 260]
-        left[-side:, 260 - side : 260] = 0
-        want = left.astype(np.float64) @ right.astype(np.float64)
-        for result in (plan(), rows @ rhs):
-            np.testing.assert_array_equal(result.numpy().astype(np.float64), want)
-        fresh = bsr(device, left, side, dtype)
-        result = fresh @ rhs
+    for _ in range(4):
+        np.testing.assert_array_equal((rows @ rhs).numpy(), left.astype(np.float64) @ right.astype(np.float64))
+    advance_last_key(rows.indices)
+    left[-side:, 260 : 260 + side] = left[-side:, 260 - side : 260]
+    left[-side:, 260 - side : 260] = 0
+    want = left.astype(np.float64) @ right.astype(np.float64)
+    for result in (rows @ rhs, rows @ rhs):
         np.testing.assert_array_equal(result.numpy().astype(np.float64), want)
+    fresh = bsr(device, left, side, dtype)
+    result = fresh @ rhs
+    np.testing.assert_array_equal(result.numpy().astype(np.float64), want)
 
 
 @pytest.mark.hardware
-@pytest.mark.parametrize("layout", ["shared", "ordered", "ell", "bsr2", "bsr4", "bsr8"])
+@pytest.mark.parametrize("layout", ["shared", "coo", "ell", "bsr2", "bsr4", "bsr8"])
 @pytest.mark.parametrize(("host", "dtype"), [(np.float16, T.f16), (ml_dtypes.bfloat16, T.bf16)])
 @pytest.mark.parametrize("tail", [False, True])
 def test_paired_panels_recheck_both_groups(device, layout, host, dtype, tail):
@@ -162,13 +148,11 @@ def test_paired_panels_recheck_both_groups(device, layout, host, dtype, tail):
     right = rng.choice([-1, 1], (288, width)).astype(host)
     matrix = pack_wide(device, left, dtype, layout)
     rhs = krn.tensor(right, device=device)
-    with krn.configure(dispatch=krn.Dispatch(mode="ours")):
-        plan = krn.la.plan_matmul(matrix, rhs)
-        direct = matrix @ rhs
-        expected = left.astype(np.float64) @ right.astype(np.float64)
-        np.testing.assert_array_equal(direct.numpy().astype(np.float64), expected)
-        advance_last_key(matrix.column_indices if layout == "ordered" else matrix.indices)
-        left[-side:, keys : keys + side] = left[-side:, keys - side : keys]
-        left[-side:, keys - side : keys] = 0
-        expected[-side:] = left[-side:].astype(np.float64) @ right.astype(np.float64)
-        np.testing.assert_array_equal(plan().numpy().astype(np.float64), expected)
+    direct = matrix @ rhs
+    expected = left.astype(np.float64) @ right.astype(np.float64)
+    np.testing.assert_array_equal(direct.numpy().astype(np.float64), expected)
+    advance_last_key(matrix.column_indices if layout == "coo" else matrix.indices)
+    left[-side:, keys : keys + side] = left[-side:, keys - side : keys]
+    left[-side:, keys - side : keys] = 0
+    expected[-side:] = left[-side:].astype(np.float64) @ right.astype(np.float64)
+    np.testing.assert_array_equal((matrix @ rhs).numpy().astype(np.float64), expected)

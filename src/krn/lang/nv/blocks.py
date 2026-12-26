@@ -2,9 +2,9 @@
 
 from ... import Kernel, Matrix, Vector, block, kernel, shared_array, static_assert
 from ...la.sparse.rows import Bsr
-from ...types import Integer, bf16, f16, f32, fp, u32
+from ...types import Integer, f32, fp, u32
 from ..staging import stage_columns
-from .fragments import bfloats, halves, word
+from .fragments import word
 from .instructions import movmatrix
 
 
@@ -94,10 +94,7 @@ def accumulate[F: fp](
 
 
 @kernel
-def spmm_mma_f16(a: Bsr[f16], b: Matrix[f16], c: Matrix[f16], parts: int, panels: int) -> None:
-    combine(c, accumulate(a, b, halves, parts, panels), parts, panels)
-
-
-@kernel
-def spmm_mma_bf16(a: Bsr[bf16], b: Matrix[bf16], c: Matrix[bf16], parts: int, panels: int) -> None:
-    combine(c, accumulate(a, b, bfloats, parts, panels), parts, panels)
+def spmm_mma[F: fp](
+    a: Bsr[F], b: Matrix[F], c: Matrix[F], product: Kernel[..., tuple[f32, f32, f32, f32]], parts: int, panels: int
+) -> None:
+    combine(c, accumulate(a, b, product, parts, panels), parts, panels)

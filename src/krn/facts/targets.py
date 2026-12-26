@@ -308,7 +308,6 @@ class Target(metaclass=Vendor):
     """The rows in the cache, each read by many others, that a unit folds well with a block each, 0 for any number."""
     printf: ClassVar[bool] = False
     libraries: ClassVar[frozenset[str]] = frozenset()
-    library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType({})
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.NONE
     _wide_store_bytes: ClassVar[int] = 1
     tensor_alignment: ClassVar[int] = 0
@@ -654,15 +653,8 @@ class NV(Target):
     grid_limits: ClassVar[tuple[int, int, int] | None] = (2**31 - 1, 65535, 65535)
     shared_banks: ClassVar[int] = 32
     static_shared_bytes: ClassVar[int | None] = 48 * 1024
-    libraries: ClassVar[frozenset[str]] = frozenset({"cublaslt", "cusparse"})
+    libraries: ClassVar[frozenset[str]] = frozenset({"cublaslt"})
     printf: ClassVar[bool] = True
-    library_preference: ClassVar[Mapping[str, tuple[str, ...]]] = MappingProxyType(
-        {
-            "matmul": ("cublaslt", "ours"),
-            "spmv": ("cusparse", "ours"),
-            "spmm": ("ours", "cusparse"),
-        }
-    )
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = _GPU_ATOMICS
     thread_slots: int = 84 * 1536
 

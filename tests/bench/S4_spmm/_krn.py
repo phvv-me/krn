@@ -11,7 +11,7 @@ from krn.ops import NoCandidate
 @setup
 def check(data, bench, device):
     left, right = data.inputs
-    a = pack(data, device, left, ordered=True)
+    a = pack(data, device, left)
     b = krn.tensor(right, device=device)
     out = krn.empty((left.shape[0], right.shape[1]), dtype=b.dtype, device=device)
     output_bytes = left.shape[0] * right.shape[1] * right.itemsize

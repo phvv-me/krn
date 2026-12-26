@@ -166,7 +166,7 @@ LANGUAGES: dict[str, Language] = {
     "helion_autotune": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="helion"),
 }
 PLANS = (
-    "krn.ops.product.plan:MatmulPlan",
+    "krn.ops.product.call:MatmulPlan",
     "krn.runtime.api:Graph",
     "nvmath.linalg.advanced:Matmul",
     "torch.cuda:CUDAGraph",

@@ -17,7 +17,7 @@ from .tile import Rank
 
 if TYPE_CHECKING:
     from .._internals.layout import ViewDescriptor
-    from ..la.sparse.rows import Coo, Rows
+    from ..la.sparse.rows import Rows
     from ..la.sparse.structured import NM
     from ..layout import Layout
 
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 
 @cache
-def product_call() -> Callable[[Tensor | Rows | Coo | NM, Tensor | Rows], Tensor]:
+def product_call() -> Callable[[Tensor | Rows | NM, Tensor | Rows], Tensor]:
     """Resolve the host operator once after the tensor and storage classes load."""
     from ..ops.product.call import product
 
@@ -37,15 +37,16 @@ def product_call() -> Callable[[Tensor | Rows | Coo | NM, Tensor | Rows], Tensor
 
 
 @cache
-def row_call() -> Callable[[Rows | Coo, Tensor | Rows], Tensor]:
+def row_call() -> Callable[[Rows, Tensor | Rows], Tensor]:
     """Resolve the row operator once, keeping traced calls on the selection path."""
     from ..ops.held import Absent, Held
-    from ..ops.product.call import packed_product, product
+    from ..ops.product.call import product
+    from ..ops.product.packed import packed
 
-    assert isinstance(packed_product, Held)
-    replay = packed_product.pair
+    assert isinstance(packed, Held)
+    replay = packed.pair
 
-    def apply(a: Rows | Coo, b: Tensor | Rows) -> Tensor:
+    def apply(a: Rows, b: Tensor | Rows) -> Tensor:
         result = replay(a, b)
         return product(a, b) if result is Absent.ABSENT else result
 

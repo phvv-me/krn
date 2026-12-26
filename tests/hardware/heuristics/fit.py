@@ -25,7 +25,6 @@ from krn.ops.constants import OWN
 from krn.ops.convolution.call import convolved
 from krn.ops.product.multiplied import multiplied
 from krn.ops.product.stacks import stacked
-from krn.ops.tensor_reduce import along
 from krn.ops.tensor_scan import scanned
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -35,7 +34,6 @@ type Routes = dict[str, dict[str, dict[str, tuple[float, float]]]]
 type Table = dict[str, Routes]
 
 GENERALS = {
-    "along": along,
     "attended": attended,
     "convolved": convolved,
     "matmul": multiplied,

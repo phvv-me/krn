@@ -7,7 +7,6 @@ from ... import (
     T,
     Tile,
     Vector,
-    atomic,
     block,
     items,
     kernel,
@@ -21,13 +20,9 @@ from ... import (
     zeros,
 )
 from ...frontend.tensor import Tensor, row_call
-from ...lang.guards import mark_guard
 from ...lang.staging import stage_columns
 from ...types import Idx, f32, fp, i64, u32, u64
-from ..collectives import lane_sum, reduce_scatter_sum, striped_sum
-
-UNKNOWN_PERCENT = 101
-SUPPORT_ROWS = 4096
+from ..collectives import reduce_scatter_sum, striped_sum
 
 
 @storage("rows", "columns")
@@ -95,7 +90,6 @@ class Csr[F: fp](PackedRows[F]):
     longest: u32 = u32(0)
     common_rows: u32 = u32(1)
     tile_side: u32 = u32(0)
-    disjoint_percent: u32 = u32(UNKNOWN_PERCENT)
 
     def span(self, i: i64 | int) -> tuple[i64, i64]:
         """Half-open cursor range for random access within a packed row."""
@@ -109,10 +103,6 @@ class Csr[F: fp](PackedRows[F]):
         for k in range(self.indptr[i] + first, self.indptr[i + 1], step):
             yield self.indices[k], k
 
-    def validate(self) -> None:
-        """Validate row boundaries and column indices before trusting raw arrays."""
-        check_csr(self)
-
 
 @struct
 class Ell[F: fp](PackedRows[F]):
@@ -123,7 +113,6 @@ class Ell[F: fp](PackedRows[F]):
     common_rows: u32 = u32(1)
     empty_strips_percent: u32 = u32(0)
     tile_side: u32 = u32(0)
-    disjoint_percent: u32 = u32(UNKNOWN_PERCENT)
 
     def storage_parameters(self) -> dict[str, int]:
         return {"width": int(self.width)}
@@ -152,7 +141,6 @@ class Bsr[F: fp](PackedRows[F]):
     common_rows: u32 = u32(1)
     empty_strips_percent: u32 = u32(0)
     tile_side: u32 = u32(0)
-    disjoint_percent: u32 = u32(UNKNOWN_PERCENT)
 
     def storage_parameters(self) -> dict[str, int]:
         return {"block": int(self.block)}
@@ -183,70 +171,14 @@ class Bsr[F: fp](PackedRows[F]):
 
 
 @struct
-class Dense[F: fp](PackedRows[F]):
-    """A dense matrix with one contiguous span per row."""
-
-    def span(self, i: i64 | int) -> tuple[i64, i64]:
-        return i64(0), i64(self.columns)
-
-    def locate(self, i: i64 | int, cursor: i64 | int) -> tuple[i64, i64]:
-        return i64(cursor), i * i64(self.columns) + cursor
-
-    def slots(self, i: i64, first: u32 | int = 0, step: u32 | int = 1) -> Iterator[tuple[Idx, Idx]]:
-        for k in range(first, self.columns, step):
-            yield k, u32(i) * self.columns + k
-
-
-@storage("rows", "columns")
-@struct
-class Coo[F: fp]:
-    """Coordinate: one (row, column, value) triple per entry, in any order. No row owns entries, so not `Rows`."""
-
-    values: Vector[F]
-    row_indices: Vector[u32]
-    column_indices: Vector[u32]
-    rows: u32
-    columns: u32
-    longest: u32 = u32(0)
-    common_rows: u32 = u32(1)
-    tile_side: u32 = u32(0)
-    disjoint_percent: u32 = u32(UNKNOWN_PERCENT)
-
-    def __matmul__(self, other: Tensor | Rows) -> Tensor:
-        return row_call()(self, other)
-
-    def validate(self) -> None:
-        """Validate both coordinate vectors before trusting raw arrays."""
-        check_coo(self)
-
-    def by_row(self) -> OrderedCoo[F]:
-        """Check row order once and share all three buffers."""
-        count = self.values.shape[0]
-        _validate("sorted row index", self.row_indices, count, int(self.rows), ordered=True)
-        _validate("column index", self.column_indices, count, int(self.columns))
-        return OrderedCoo(
-            values=self.values,
-            rows=self.rows,
-            columns=self.columns,
-            row_indices=self.row_indices,
-            column_indices=self.column_indices,
-            longest=self.longest,
-            common_rows=self.common_rows,
-            tile_side=self.tile_side,
-            disjoint_percent=self.disjoint_percent,
-        )
-
-
-@struct
-class OrderedCoo[F: fp](PackedRows[F]):
-    """Sorted coordinates with a verified length hint and exact lower bounds."""
+class Coo[F: fp](PackedRows[F]):
+    """Coordinates sorted by row: one (row, column, value) triple per entry, and exact lower bounds of each row."""
 
     row_indices: Vector[u32]
     column_indices: Vector[u32]
     longest: u32 = u32(0)
     common_rows: u32 = u32(1)
     tile_side: u32 = u32(0)
-    disjoint_percent: u32 = u32(UNKNOWN_PERCENT)
 
     def boundary(self, row: i64 | int, pos: i64):
         """An exact lower bound in the sorted row vector, including empty rows."""
@@ -318,18 +250,16 @@ class OrderedCoo[F: fp](PackedRows[F]):
             yield self.column_indices[k], k
 
 
-def common_rows(matrix: Rows | Coo | None) -> int:
+def common_rows(matrix: Rows | None) -> int:
     """Read the packing hint without trusting the current contents of device buffers."""
-    return int(matrix.common_rows) if isinstance(matrix, Csr | OrderedCoo | Coo | Ell | Bsr) else 1
+    return int(matrix.common_rows) if isinstance(matrix, Csr | Coo | Ell | Bsr) else 1
 
 
-def longest_row(matrix: Rows | Coo) -> int:
+def longest_row(matrix: Rows) -> int:
     """Physical slots in the longest packed row. Zero means empty or unknown, never a traversal limit."""
     if isinstance(matrix, Ell):
         return int(matrix.width)
-    if isinstance(matrix, Dense):
-        return int(matrix.columns)
-    if isinstance(matrix, Csr | Bsr | Coo | OrderedCoo):
+    if isinstance(matrix, Csr | Bsr | Coo):
         return int(matrix.longest)
     return 0
 
@@ -346,90 +276,6 @@ def window_cursor(offset: i64, lane: u32, parts: int, chunk: int) -> i64:
     """Assign one upcoming slot per lane across interleaved warp partitions."""
     static_assert(target.warp_size == 32 and 32 % chunk == 0, "a key window must divide a 32-lane warp")
     return offset + i64(lane // chunk) * parts * chunk + i64(lane % chunk)
-
-
-@kernel
-def spmv[A: fp, X: fp, Y: fp](a: Tensor[A, L[2], Rows[A]], x: Vector[X], y: Vector[Y]) -> None:
-    """y = A x, a thread to a row. Each product is fused into the running sum, kept in `T.acc` of the output type."""
-    for i in items(a.shape[0]):
-        total = T.acc(y.dtype)(0.0)
-        for c, v in a.representation.row(i):
-            total = math.fma(v.to(T.acc(y.dtype)), x[c].to(T.acc(y.dtype)), total)
-        y[i] = total
-
-
-@kernel
-def spmv_vector[A: fp, X: fp, Y: fp](a: Rows[A], x: Vector[X], y: Vector[Y]) -> None:
-    """y = A x, a warp to a row: the lanes stride over its entries, then add up. Long rows cost no serial chain."""
-    for t in items(a.rows * warp.size()):
-        i = t // i64(warp.size())
-        partial = T.acc(y.dtype)(0.0)
-        for c, v in a.row(i, warp.lane(), warp.size()):
-            partial = math.fma(v.to(T.acc(y.dtype)), x[c].to(T.acc(y.dtype)), partial)
-        total = lane_sum(partial)
-        if warp.lane() == 0:
-            y[i] = total
-
-
-@kernel
-def clear[F: fp](y: Vector[F]) -> None:
-    for i in items(y):
-        y[i] = 0.0
-
-
-@kernel
-def spmv_coo[A: fp, X: fp, Y: fp](a: Coo[A], x: Vector[X], y: Vector[Y]) -> None:
-    """y += A x, a thread to an entry and an atomic add into the row. `y` starts at zero (see `clear`)."""
-    for k in items(a.values.shape[0]):
-        atomic.add(
-            y,
-            a.row_indices[k],
-            a.values[k].to(y.dtype) * x[a.column_indices[k]].to(y.dtype),
-        )
-
-
-@kernel
-def _first_bad(indices: Vector[u32], limit: u32, first: Vector[u32], pointers=False, ordered=False) -> None:
-    for i in items(indices):
-        value = indices[i]
-        if pointers:
-            if value > limit or (i == 0 and value != 0) or (i + 1 == indices.shape[0] and value != limit):
-                atomic.min(first, 0, u32(i))
-        elif value >= limit:
-            atomic.min(first, 0, u32(i))
-        if (pointers or ordered) and indices[i - min(i, 1)] > value:
-            atomic.min(first, 0, u32(i))
-
-
-def _validate(
-    name: str, indices: Vector[u32], length: int, limit: int, *, pointers: bool = False, ordered: bool = False
-) -> None:
-    """Read back one position on success. A failing kernel need not throw on the device."""
-    if indices.shape[0] != length or length > 0xFFFFFFFF:
-        raise IndexError(f"{name} needs {length} entries fitting u32, got {indices.shape[0]}")
-    if not length:
-        return
-    from ...frontend.memory import full
-
-    first = full(1, length, dtype=u32, device=indices.device)
-    _first_bad(indices, u32(limit), first, pointers, ordered)
-    at = int(first.numpy()[0])
-    if at != length:
-        raise IndexError(f"invalid {name} {int(indices.numpy()[at])} at position {at} for extent {limit}")
-
-
-def check_csr(a: Csr) -> None:
-    """Check CSR boundaries before reading any indexed values."""
-    count = a.values.shape[0]
-    _validate("indptr", a.indptr, int(a.rows) + 1, count, pointers=True)
-    _validate("column index", a.indices, count, int(a.columns))
-
-
-def check_coo(a: Coo) -> None:
-    """Check coordinate lengths and bounds."""
-    count = a.values.shape[0]
-    _validate("row index", a.row_indices, count, int(a.rows))
-    _validate("column index", a.column_indices, count, int(a.columns))
 
 
 @kernel
@@ -662,8 +508,6 @@ def spmm_group[A: fp, X: fp, Y: fp](
     side: int = 1,
     cooperate=False,
     clamp=False,
-    marks=0,
-    observe=False,
 ) -> None:
     """Share an RHS load only when the rows still have identical ordered columns."""
     static_assert(parts > 0 and stripes > 0 and height > 0, "a panel must be nonempty")
@@ -672,8 +516,6 @@ def spmm_group[A: fp, X: fp, Y: fp](
     first = i64(block.index().y) * (stripes * target.warp_size) + i64(tid % target.warp_size)
     static_assert(side > 0 and height % side == 0, "stored blocks must divide the shared group")
     begin, end, shared = checked_span(a, row, height, side, parts, cooperate)
-    if observe:
-        mark_guard(marks, shared)
     if shared:
         state = [f32(0) for _ in range(height * stripes)]
         columns = [first + i * target.warp_size for i in range(stripes)]
@@ -703,11 +545,11 @@ def spmm_block_panel[A: fp, X: fp, Y: fp](
     stripes: int,
     height: int,
     window: int = 1,
-    parallel=False,
-    shuffle=False,
-    clamp=False,
+    spread=False,
 ) -> None:
-    """Reuse a panel of B across rows of one stored block and split tiles across warps."""
+    """Reuse a panel of B across rows of one stored block and split tiles across warps.
+
+    `spread` loads each weight in one lane and broadcasts it to its warp."""
     static_assert(parts > 0 and stripes > 0 and height > 0, "a panel must be nonempty")
     static_assert(side > 0 and side % height == 0, "the row group must divide a block")
     row = i64(block.index().x) * height
@@ -717,9 +559,9 @@ def spmm_block_panel[A: fp, X: fp, Y: fp](
     tid = block.thread_rank()
     lane = i64(tid % target.warp_size)
     first = i64(block.index().y) * (stripes * target.warp_size) + lane
-    if shuffle:
+    if spread:
         static_assert(height * window == target.warp_size, "one weight per lane")
-    participants = warp.active_mask() if shuffle else u64(0)
+    participants = warp.active_mask() if spread else u64(0)
     columns = [
         first + i * target.warp_size if first + i * target.warp_size < c.shape[1] else i64(0) for i in range(stripes)
     ]
@@ -729,11 +571,11 @@ def spmm_block_panel[A: fp, X: fp, Y: fp](
         key = i64(a.indices[tile]) * side
         for base in range(side // window):
             weight = (
-                a.values[start + lane // window * side + base * window + lane % window].to(f32) if shuffle else f32(0)
+                a.values[start + lane // window * side + base * window + lane % window].to(f32) if spread else f32(0)
             )
             for j in [i for i in range(window)]:
                 d = base * window + j
-                if clamp:
+                if spread:
                     rhs = [b[key + d, columns[i]].to(f32) for i in range(stripes)]
                 else:
                     rhs = [
@@ -742,29 +584,28 @@ def spmm_block_panel[A: fp, X: fp, Y: fp](
                         else f32(0)
                         for i in range(stripes)
                     ]
-                if shuffle:
+                if spread:
                     weights = [warp.shfl(weight, i * window + j, mask=participants) for i in range(height)]
                 else:
                     weights = [a.values[start + i * side + d].to(f32) for i in range(height)]
                 state = [math.fma(weights[i // stripes], rhs[i % stripes], state[i]) for i in range(height * stripes)]
-    finish_panel(c, row, first, state, parts, stripes, height, height >= 8 or parallel)
+    finish_panel(c, row, first, state, parts, stripes, height, height >= 8 or spread)
 
 
 @kernel
-def spmm_split[A: fp, X: fp, Y: fp](a: PackedRows[A], b: Matrix[X], c: Matrix[Y], parts: int, stripes: int = 1) -> None:
+def spmm_split[A: fp, X: fp, Y: fp](a: PackedRows[A], b: Matrix[X], c: Matrix[Y], parts: int) -> None:
     """A block covers one row and a warp of columns. Each warp takes a share of the stored slots."""
     static_assert(parts > 0, "a row needs at least one warp")
     row = i64(block.index().x)
     tid = block.thread_rank()
-    static_assert(stripes > 0 and stripes <= target.warp_size and stripes & (stripes - 1) == 0, "invalid warp split")
-    columns = target.warp_size // stripes
-    column = i64(block.index().y * columns + tid % columns)
+    lane = tid % target.warp_size
+    column = i64(block.index().y * target.warp_size + lane)
     total = f32(0.0)
     if column < c.shape[1]:
-        for key, value in a.row(row, tid // columns, u32(parts * stripes)):
+        for key, value in a.row(row, tid // target.warp_size, u32(parts)):
             total = math.fma(value.to(f32), b[key, column].to(f32), total)
-    total = fold_columns(striped_sum(total, columns), parts)
-    if tid < columns and column < c.shape[1]:
+    total = fold_columns(total, parts)
+    if tid < target.warp_size and column < c.shape[1]:
         c[row, column] = total
 
 
@@ -856,16 +697,12 @@ def spmm_checked_tiles[A: fp, V: fp, X: fp, Y: fp](
     width: int,
     chains: int = 1,
     lanes: int = 8,
-    marks=0,
-    observe=False,
 ) -> None:
     """Accumulate verified tiles or traverse the original sparse rows independently."""
     group = i64(block.index().x)
     first = group * side
     col = i64(block.index().y) * width
     use = block.sum(keys[group, 0] if block.thread_rank() == 0 else u32(0))
-    if observe:
-        mark_guard(marks, use == 1)
     if use == 1:
         _tile_product(values, keys, b, out, first, col, u32(0), u32(length // side), side, width, chains, lanes, True)
     else:
@@ -974,61 +811,3 @@ def spmm_blocks(a: Bsr[f32], b: Matrix[f32], c: Matrix[f32], side: int) -> None:
                 second = math.fma(a.values[start + side + d], x, second)
         c[row, j] = first
         c[row + 1, j] = second
-
-
-@kernel
-def spmm_coo[A: fp, X: fp, Y: fp](a: Coo[A], b: Matrix[X], y: Vector[Y]) -> None:
-    """Accumulate each coordinate into a cleared, flat output."""
-    n = b.shape[1]
-    for k, j in items(a.values.shape[0], b.shape[1]):
-        atomic.add(
-            y, i64(a.row_indices[k]) * i64(n) + j, a.values[k].to(y.dtype) * b[a.column_indices[k], j].to(y.dtype)
-        )
-
-
-@kernel
-def sddmm[P: fp, A: fp, B: fp, Y: fp](
-    pattern: PackedRows[P], a: Matrix[A], b: Matrix[B], out: Vector[Y], masked=False, lanes: int = 1
-) -> None:
-    """Sample A @ B in storage order. With masked=True, zero mask entries skip the dot and write zero."""
-    static_assert(lanes > 0, "lanes per row must be positive")
-    for t in items(i64(pattern.rows) * lanes):
-        i = t // lanes
-        for col, slot in pattern.slots(i, u32(t % lanes), u32(lanes)):
-            total = T.acc(out.dtype)(0.0)
-            if not masked or pattern.values[slot] != 0.0:
-                for d in range(a.shape[1]):
-                    total = math.fma(a[i, d].to(T.acc(out.dtype)), b[d, col].to(T.acc(out.dtype)), total)
-            out[slot] = total
-
-
-@kernel
-def masked_softmax[P: fp](mask: PackedRows[P], scores: Vector[f32], scale: f32) -> None:
-    """Normalize finite packed scores in place over nonzero mask entries. Empty rows stay zero."""
-    for i in items(mask.rows):
-        peak = f32(-math.inf)
-        for _col, slot in mask.slots(i):
-            if mask.values[slot] != 0.0:
-                peak = math.max(peak, scores[slot] * scale)
-        mass = f32(0.0)
-        for _col, slot in mask.slots(i):
-            if mask.values[slot] != 0.0:
-                weight = math.exp(scores[slot] * scale - peak)
-                scores[slot] = weight
-                mass += weight
-            else:
-                scores[slot] = 0.0
-        if mass > 0.0:
-            for _col, slot in mask.slots(i):
-                scores[slot] = scores[slot] / mass
-
-
-@kernel
-def spgemm[A: fp, B: fp, C: fp](a: Rows[A], b: Rows[B], c: Matrix[C]) -> None:
-    """C = A B for two row layouts, a thread to a row of dense C."""
-    for i in items(a.rows):
-        for column in range(c.shape[1]):
-            c[i, column] = 0.0
-        for k, v in a.row(i):
-            for j, w in b.row(i64(k)):
-                c[i, j] = math.fma(v.to(c.dtype), w.to(c.dtype), c[i, j])

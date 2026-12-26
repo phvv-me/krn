@@ -2,11 +2,10 @@
 
 from ... import Kernel, Matrix, Vector, block, kernel, shared_array, static_assert
 from ...la.sparse.rows import Bsr, PackedRows, checked_span, group_slot, panel_row
-from ...lang.guards import mark_guard
-from ...types import bf16, f16, f32, fp, i64, u32, u64
+from ...types import f32, fp, i64, u32, u64
 from ..staging import stage_columns
 from .blocks import merge
-from .fragments import bfloats, halves, word
+from .fragments import word
 from .instructions import movmatrix
 from .words import add_word, store_words
 
@@ -166,14 +165,9 @@ def eight_rows[F: fp](
     cooperate=False,
     packed=False,
     chunk: int = 1,
-    marks=0,
-    observe=False,
-    slot=0,
 ) -> None:
     side, parts, panels, _ = shape
     begin, end, shared = checked_span(a, row, 8, side, parts, cooperate, chunk)
-    if observe:
-        mark_guard(marks, shared, 1, slot)
     if shared:
         sums = contract(a, b, product, (row, begin, end), shape, c.shape[1], 1, packed)
         finish(c, row, sums, parts, panels)
@@ -193,129 +187,43 @@ def panel_shape(side: int, parts: int, panels: int, interleaved=False) -> tuple[
 
 
 @kernel
-def spmm_eight_f16(
-    a: PackedRows[f16],
-    b: Matrix[f16] | Vector[u64],
-    c: Matrix[f16],
+def spmm_eight[F: fp](
+    a: PackedRows[F],
+    b: Matrix[F] | Vector[u64],
+    c: Matrix[F],
+    product: Kernel[..., tuple[f32, f32, f32, f32]],
     parts: int,
     panels: int,
     side: int = 1,
     cooperate=False,
     interleaved=False,
     packed=False,
-    marks=0,
-    observe=False,
 ) -> None:
-    eight_rows(
-        a,
-        b,
-        c,
-        halves,
-        i64(block.index().x) * 8,
-        panel_shape(side, parts, panels, interleaved),
-        cooperate,
-        packed,
-        1,
-        marks,
-        observe,
-    )
+    """Eight rows a block. `product` multiplies one pair of fragments in the operands' type."""
+    shape = panel_shape(side, parts, panels, interleaved)
+    eight_rows(a, b, c, product, i64(block.index().x) * 8, shape, cooperate, packed)
 
 
 @kernel
-def spmm_eight_bf16(
-    a: PackedRows[bf16],
-    b: Matrix[bf16] | Vector[u64],
-    c: Matrix[bf16],
-    parts: int,
-    panels: int,
-    side: int = 1,
-    cooperate=False,
-    interleaved=False,
-    packed=False,
-    marks=0,
-    observe=False,
-) -> None:
-    eight_rows(
-        a,
-        b,
-        c,
-        bfloats,
-        i64(block.index().x) * 8,
-        panel_shape(side, parts, panels, interleaved),
-        cooperate,
-        packed,
-        1,
-        marks,
-        observe,
-    )
-
-
-@kernel
-def spmm_bsr8_f16(a: Bsr[f16], b: Matrix[f16], c: Matrix[f16], parts: int, panels: int) -> None:
-    eight_rows(a, b, c, halves, i64(block.index().x) * 8, panel_shape(8, parts, panels))
-
-
-@kernel
-def spmm_bsr8_bf16(a: Bsr[bf16], b: Matrix[bf16], c: Matrix[bf16], parts: int, panels: int) -> None:
-    eight_rows(a, b, c, bfloats, i64(block.index().x) * 8, panel_shape(8, parts, panels))
-
-
-@kernel
-def paired_rows[F: fp](
+def spmm_paired[F: fp](
     a: PackedRows[F],
     b: Matrix[F],
     c: Matrix[F],
     product: Kernel[..., tuple[f32, f32, f32, f32]],
     panels: int,
-    side: int,
-    cooperate: bool,
-    interleaved: bool,
-    chunk: int,
-    marks=0,
-    observe=False,
+    side: int = 1,
+    cooperate=False,
+    interleaved=False,
+    chunk: int = 1,
 ) -> None:
     """Reuse RHS fragments across two adjacent groups when their keys agree."""
     row = i64(block.index().x) * 16
     shape = panel_shape(side, 1, panels, interleaved)
     begin, end, shared = checked_span(a, row, 16, side, 1, cooperate, chunk)
-    if observe:
-        mark_guard(marks, shared)
     if shared:
         sums = contract(a, b, product, (row, begin, end), shape, c.shape[1], 2)
         for g in [0, 1]:
             finish(c, row + 8 * g, [sums[g * panels * 4 + j] for j in range(panels * 4)], 1, panels)
     else:
         for g in range(2):
-            eight_rows(a, b, c, product, row + i64(g) * 8, shape, cooperate, False, chunk, marks, observe, i64(g) + 1)
-
-
-@kernel
-def spmm_paired_f16(
-    a: PackedRows[f16],
-    b: Matrix[f16],
-    c: Matrix[f16],
-    panels: int,
-    side: int = 1,
-    cooperate=False,
-    interleaved=False,
-    chunk: int = 1,
-    marks=0,
-    observe=False,
-) -> None:
-    paired_rows(a, b, c, halves, panels, side, cooperate, interleaved, chunk, marks, observe)
-
-
-@kernel
-def spmm_paired_bf16(
-    a: PackedRows[bf16],
-    b: Matrix[bf16],
-    c: Matrix[bf16],
-    panels: int,
-    side: int = 1,
-    cooperate=False,
-    interleaved=False,
-    chunk: int = 1,
-    marks=0,
-    observe=False,
-) -> None:
-    paired_rows(a, b, c, bfloats, panels, side, cooperate, interleaved, chunk, marks, observe)
+            eight_rows(a, b, c, product, row + i64(g) * 8, shape, cooperate, False, chunk)

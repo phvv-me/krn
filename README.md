@@ -116,31 +116,26 @@ from krn.la.sparse import csr
 device = krn.device()
 a = csr(device, np.eye(4, dtype=np.float32))
 b = krn.tensor(np.arange(8, dtype=np.float32).reshape(4, 2), device=device)
-plan = krn.la.explain_matmul(a, b)
 with krn.trace() as run:
     c = a @ b
-choice = run.decision("spmm")
-assert plan.decision == choice
+print(run.decision("spmm").implementation)
 np.testing.assert_array_equal(c.numpy(), b.numpy())
 ```
 
 `krn.structure(a)` reports buffers, sizes, strides and layout parameters without copying data to the host.
-A decision holds the operands, the target, the bodies that could run, why each other one did not, and the
-parameters of the one that did.
+A decision holds the operands, the target, the kernel that ran and the parameters of its grid.
 
-CSR, ELL, BSR and COO multiply dense matrices and vectors. A right-hand CSR, ELL or BSR accepts a contiguous
-row-major matrix or another row layout. Outputs are dense. NVIDIA 2:4 takes a packed `NM` left operand of FP16 or
-BF16. `NM.from_dense` checks and packs on the GPU, and `NM.prune` changes values to fit. A product accumulates in
-FP32 and returns it. Pass `out=` with the input dtype to round once at the end.
+CSR, ELL, BSR and COO multiply dense matrices and vectors. Outputs are dense. NVIDIA 2:4 takes a packed `NM`
+left operand of FP16 or BF16. `NM.from_dense` checks and packs, and `NM.prune` changes values to fit. A product
+accumulates in FP32 and returns it. Pass `out=` with the input dtype to round once at the end.
 
 Rows that share columns take matrix instructions together, and the device checks on every launch that they still do.
 
 ### Symmetric rank-k updates
 
-`krn.la.syrk(x)` is the Gram matrix of dense or packed rows, with both triangles written. Pass `c`, `alpha`, `beta`
-and `diagonal_shift` for an update. `target_error=1e-5` checks the largest absolute error on the GPU and repeats
-what misses it with a more accurate product. `krn.la.ScaledRows.pack(rows, storage=MXFP8)` packs block-scaled rows
-once for several products, on devices with the instructions.
+`krn.la.syrk(x)` is the Gram matrix of dense or packed rows, with both triangles written. Pass `c`, `alpha` and `beta`
+to update a dense one. `krn.la.Symmetric` keeps [only the lower half](docs/syrk.md#keeping-the-lower-half) across many
+updates.
 
 ### Kernel arguments
 
@@ -196,14 +191,12 @@ assert result is product.out
 print(product.decision.implementation, dict(product.decision.parameters))
 ```
 
-A sparse plan binds its operands to their stream. Use one calling thread, and build the plan again when a buffer,
-a shape or a layout changes.
+`krn.la.plan_matmul(x, y)` prepares a dense product and binds its operands to their stream. Use one calling thread, and
+build the plan again when a buffer, a shape or a layout changes.
 
 ## Flexible attention
 
-Use `krn.nn.attn(q, k, v)`, `attn(q, kv)` or `attn(qkv)`. Group inputs as tuples or stack them on a leading axis.
-Query heads can share K and V. For variable lengths pass `segments=krn.nn.segments(q_offsets, kv_offsets,
-device=q.device)` with [token-major inputs](docs/guide.md#packed-sequences).
+Use `krn.nn.attn(q, k, v)` with tensors of two to four axes, `[batch, head, token, feature]`.
 
 A score or mask callback is a plain Python function or lambda, and krn compiles its body into the attention kernel.
 A closure reads the current value. A default like `window=width` captures it at definition.
@@ -216,10 +209,10 @@ with krn.trace() as run:
 print(run.decision("attention").implementation)
 ```
 
-[Compose callbacks](docs/guide.md#composing-attention-callbacks) with `krn.nn.and_masks`, `krn.nn.or_masks` and
-`krn.nn.chain_scores`. [Example 660](examples/working/660_dense_customize_attention_scores.py) combines a sparse
-window, a causal document mask and two score transforms. For a mask built from an array,
-`krn.la.sparse.coo(device, dense, ordered=True)` packs the coordinates once for both `mask @ v` and attention.
+[Compose callbacks](docs/guide.md#composing-attention-callbacks) by calling one from another.
+[Example 660](examples/working/660_dense_customize_attention_scores.py) combines a sparse window, a causal document
+mask and a score transform. For a mask built from an array,
+`krn.la.sparse.coo(device, dense)` packs the coordinates once for both `mask @ v` and attention.
 
 krn picks the schedule from [the device's own numbers](docs/guide.md#schedules-from-a-devices-numbers), and the
 decision names what it chose and why. See [the API and its limits](docs/guide.md#flexible-attention).

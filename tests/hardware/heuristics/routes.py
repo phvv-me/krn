@@ -20,21 +20,17 @@ from cell import Cell
 
 import krn
 from krn import Dispatch, Tensor, configure, la
-from krn import types as T
-from krn.compiler.dtypes import from_sketch
 from krn.errors import TargetError
-from krn.facts.targets import Apple, Dtype
+from krn.facts.targets import Apple
 from krn.ops.attention.call import attended
-from krn.ops.candidates import Declined
+from krn.ops.candidates import Declined, Operands, Problem
 from krn.ops.convolution import Conv
 from krn.ops.convolution.call import Call, convolved
 from krn.ops.general import General
 from krn.ops.held import Returned, held
-from krn.ops.product.arguments import matmul_problem, read_types
+from krn.ops.product.multiplied import product_work
 from krn.ops.product.stacks import stacked
-from krn.ops.product.work import product_work
 from krn.ops.routes import Work
-from krn.ops.tensor_reduce import along
 from krn.ops.tensor_scan import scanned
 from krn.runtime.host import Device
 
@@ -46,15 +42,14 @@ type Argument = Tensor | Call | str | int | bool
 
 TYPES = {"f32": np.float32, "f16": np.float16, "bf16": ml_dtypes.bfloat16}
 HALVES = ("f32", "f16")
-GRAPH_TYPES = {"f32": T.f32, "f16": T.f16}
 REFUSALS = (Declined, TargetError, NotImplementedError, MemoryError)
 BATCH = 0.020
 ROUNDS = 7
 WARM = 0.08
 MOST = 4096
 QUEUED = 1 << 30
-FUNCTIONS = ("matmul", "stacked", "scanned", "along", "convolved", "attended")
-HELD = ("along", "attended", "convolved", "stacked")
+FUNCTIONS = ("matmul", "stacked", "scanned", "convolved", "attended")
+HELD = ("attended", "convolved", "stacked")
 PRODUCTS = (
     *((side, side, side) for side in (16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192)),
     (1024, 1, 1024),
@@ -80,37 +75,16 @@ STACKS = (
     (64, 16, 16, 1024),
 )
 SCANS = (
-    ((1 << 10,), 0),
-    ((1 << 16,), 0),
-    ((1 << 20,), 0),
-    ((1 << 24,), 0),
-    ((100, 100), 1),
-    ((1024, 1024), 1),
-    ((10000, 100), 1),
-    ((100, 10000), 1),
-    ((16, 1 << 16), 1),
-    ((4096, 4096), 1),
-    ((100, 100), 0),
-    ((1024, 1024), 0),
-    ((4096, 256), 0),
-    ((256, 4096), 0),
-)
-FOLDS = (
-    ((1 << 22,), 0),
-    ((100, 100), 1),
-    ((1024, 1024), 1),
-    ((16, 1 << 16), 1),
-    ((1 << 16, 16), 1),
-    ((4096, 4096), 1),
-    ((100, 100), 0),
-    ((1024, 1024), 0),
-    ((4096, 256), 0),
-    ((256, 4096), 0),
-    ((64, 64, 64), 1),
-    ((100, 100, 100), 1),
-    ((8, 1024, 256), 1),
-    ((8, 64, 1 << 16), 1),
-    ((1000, 100, 1000), 1),
+    (1 << 10,),
+    (1 << 16,),
+    (1 << 20,),
+    (1 << 24,),
+    (100, 100),
+    (1024, 1024),
+    (10000, 100),
+    (100, 10000),
+    (16, 1 << 16),
+    (4096, 4096),
 )
 CONVOLUTIONS = (
     ((1, 3, 32, 32), (16, 3, 3, 3), {"padding": 1}),
@@ -121,15 +95,6 @@ CONVOLUTIONS = (
     ((1, 256, 14, 14), (256, 256, 3, 3), {"padding": 1}),
     ((8, 32, 28, 28), (32, 1, 3, 3), {"padding": 1, "groups": 32}),
     ((16, 3, 224, 224), (64, 3, 7, 7), {"stride": 2, "padding": 3}),
-)
-LAYERS = (
-    (1, 64, 64),
-    (32, 128, 128),
-    (64, 768, 768),
-    (256, 1024, 1024),
-    (512, 768, 3072),
-    (2048, 2048, 2048),
-    (8, 4096, 4096),
 )
 ATTENTIONS = (
     (1, 2, 10, 10, 64),
@@ -210,7 +175,7 @@ class Sweep:
         self.random = np.random.default_rng(0)
 
     def _bodies[**P, R: Returned](
-        self, general: General[P, R], cell: Cell, args: Sequence[Argument], **named: Dtype | bool
+        self, general: General[P, R], cell: Cell, args: Sequence[Argument], **named: bool
     ) -> Iterator[Row]:
         """A row for the portable body and for each body whose condition holds on the device."""
         target = self.device.target
@@ -264,13 +229,6 @@ class Sweep:
     def _tensor(self, shape: Sequence[int], kind: str) -> Tensor:
         return krn.tensor(self.random.standard_normal(shape).astype(TYPES[kind]), device=self.device)
 
-    def along(self) -> Iterator[Row]:
-        for kind, (shape, axis) in product(HALVES, FOLDS):
-            source = self._tensor(shape, kind)
-            work = Work.lines(source, axis)
-            cell = Cell("along", kind, (*shape, axis), work, int(work.nbytes) // 2)
-            yield from self._bodies(along, cell, (source, "sum", axis), keepdims=False, out=from_sketch(source.dtype))
-
     def attended(self) -> Iterator[Row]:
         for kind, (batch, heads, rows, count, width) in product(TYPES, ATTENTIONS):
             queries = self._tensor((batch, heads, rows, width), kind)
@@ -296,18 +254,17 @@ class Sweep:
         for kind, (m, n, k) in product(TYPES, PRODUCTS):
             a, b = self._tensor((m, k), kind), self._tensor((k, n), kind)
             out = krn.empty((m, n), dtype=a.dtype, device=self.device)
-            types = read_types(a, b, target)
-            problem = matmul_problem(a, b, types, target)
-            cell = Cell("matmul", kind, (m, n, k), product_work(target, self.device.adapter, problem))
+            problem = Problem((a.dtype, b.dtype, out.dtype), (m, n, k))
+            cell = Cell("matmul", kind, (m, n, k), product_work(Operands(a, b, out), problem))
             for name in names:
                 yield from self._pinned(name, cell, a, b, out)
 
     def scanned(self) -> Iterator[Row]:
-        for kind, (shape, axis) in product(HALVES, SCANS):
+        for kind, shape in product(HALVES, SCANS):
             source = self._tensor(shape, kind)
-            work = Work.lines(source, axis)
-            cell = Cell("scanned", kind, (*shape, axis), work, int(work.nbytes) // 2)
-            yield from self._bodies(scanned, cell, (source, axis, False, False, False))
+            work = Work.lines(source)
+            cell = Cell("scanned", kind, shape, work, int(work.nbytes) // 2)
+            yield from self._bodies(scanned, cell, (source, False, False, False))
 
     def stacked(self) -> Iterator[Row]:
         for kind, (batch, rows, inner, cols) in product(HALVES, STACKS):

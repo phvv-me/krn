@@ -3,18 +3,17 @@
 from ... import Kernel, Tensor, Vector, block, kernel, math, shared_array, static_assert, target, warp
 from ...la.collectives import butterfly_steps, pairwise_sum
 from ...la.sparse.rows import PackedRows, checked_span, group_slot
-from ...lang.guards import mark_guard
 from ...lang.staging import stage_columns
-from ...types import L, f32, fp, i64, u1, u32
+from ...types import L, f32, fp, i64, u32
 from .constants import LOWEST
-from .stream import adjust, allowed, score_panels
+from .stream import allowed, score_panels
 
 
 @kernel
 def accumulate_feature[F: fp](
     q: Tensor[F, L[4]],
     k: Tensor[F, L[4]],
-    position: tuple[i64, i64, i64, i64],
+    position: tuple[i64, i64, i64],
     keys: list[i64],
     partial: list[f32],
     d: i64,
@@ -22,9 +21,9 @@ def accumulate_feature[F: fp](
     count: int,
 ) -> list[f32]:
     """Reuse each query and key feature across a rectangular tile of dot products."""
-    b, h, head, first = position
+    b, h, first = position
     queries = [q[b, h, first + i, d].to(f32) for i in range(height)]
-    features = [k[b, head, keys[j], d].to(f32) for j in range(count)]
+    features = [k[b, h, keys[j], d].to(f32) for j in range(count)]
     return [math.fma(queries[i % height], features[i // height], partial[i]) for i in range(height * count)]
 
 
@@ -32,7 +31,7 @@ def accumulate_feature[F: fp](
 def streamed_dots[F: fp](
     q: Tensor[F, L[4]],
     k: Tensor[F, L[4]],
-    position: tuple[i64, i64, i64, i64],
+    position: tuple[i64, i64, i64],
     keys: list[i64],
     height: int,
     count: int,
@@ -68,10 +67,9 @@ def publish_rows(scratch: Vector[f32], values: list[f32], parts: int, height: in
 def visible_rows[M: fp](
     mask: PackedRows[M],
     mask_mod: Kernel[..., bool],
-    keep: Tensor[u1, L[4]] | f32 | i64 | int,
-    position: tuple[i64, i64, i64, i64],
+    position: tuple[i64, i64, i64],
     span: tuple[i64, i64],
-    filters: tuple[bool, bool, bool],
+    triangular: bool,
     key: i64,
     slot: i64,
     height: int,
@@ -79,53 +77,46 @@ def visible_rows[M: fp](
     interleaved: bool,
 ) -> u32:
     """One bit per query that admits this key."""
-    filtered, _biased, triangular = filters
-    b, h, _head, first = position
+    b, h, first = position
     begin, end = span
     bits = u32(0)
     for i in [row for row in range(height)]:
         peer = group_slot(slot, i, end - begin, side, interleaved)
-        if allowed(mask, keep, mask_mod, (b, h, first + i, key, peer), (filtered, triangular)):
+        if allowed(mask, mask_mod, (b, h, first + i, key, peer), triangular):
             bits |= u32(1 << i)
     return bits
 
 
 @kernel
-def modify_scores[B: fp](
+def modify_scores(
     scale: f32,
     score_mod: Kernel[..., f32],
-    bias: Tensor[B, L[4]] | f32 | i64 | int,
-    position: tuple[i64, i64, i64, i64],
-    biased: bool,
+    position: tuple[i64, i64, i64],
     dots: list[f32],
     key: i64,
     live: u32,
     height: int,
 ) -> list[f32]:
     """Apply the modifier only to visible query and key pairs."""
-    b, h, _head, first = position
+    b, h, first = position
     return [
-        adjust(dots[i] * scale, bias, score_mod, b, h, first + i, key, biased)
-        if live & u32(1 << i) != 0
-        else f32(-math.inf)
+        score_mod(dots[i] * scale, b, h, first + i, key) if live & u32(1 << i) != 0 else f32(-math.inf)
         for i in range(height)
     ]
 
 
 @kernel
-def panel_scores[F: fp, M: fp, B: fp](
+def panel_scores[F: fp, M: fp](
     q: Tensor[F, L[4]],
     k: Tensor[F, L[4]],
     mask: PackedRows[M],
     scale: f32,
     score_mod: Kernel[..., f32],
     mask_mod: Kernel[..., bool],
-    keep: Tensor[u1, L[4]] | f32 | i64 | int,
-    bias: Tensor[B, L[4]] | f32 | i64 | int,
-    position: tuple[i64, i64, i64, i64],
+    position: tuple[i64, i64, i64],
     span: tuple[i64, i64],
     shared: tuple[Vector[f32], Vector[f32], Vector[f32], Vector[u32]],
-    filters: tuple[bool, bool, bool],
+    triangular: bool,
     parts: int,
     height: int,
     step: int,
@@ -135,7 +126,7 @@ def panel_scores[F: fp, M: fp, B: fp](
     skip_empty: int = 0,
 ) -> tuple[list[f32], bool]:
     """Keep one score per lane and row, then publish weights and row masses."""
-    _b, _h, _head, first = position
+    _b, _h, first = position
     begin, end = span
     peaks, masses, weights, indices = shared
     tid = block.thread_rank()
@@ -151,7 +142,7 @@ def panel_scores[F: fp, M: fp, B: fp](
             key, slot = mask.locate(first, own)
             index = u32(key)
             if skip_empty != 0:
-                live = visible_rows(mask, mask_mod, keep, position, span, filters, key, slot, height, side, interleaved)
+                live = visible_rows(mask, mask_mod, position, span, triangular, key, slot, height, side, interleaved)
         votes = u32(0)
         if skip_empty != 0:
             votes = u32(warp.ballot(live != 0))
@@ -169,9 +160,9 @@ def panel_scores[F: fp, M: fp, B: fp](
         if own < end:
             if skip_empty == 0:
                 live = visible_rows(
-                    mask, mask_mod, keep, position, span, filters, i64(index), slot, height, side, interleaved
+                    mask, mask_mod, position, span, triangular, i64(index), slot, height, side, interleaved
                 )
-            saved = modify_scores(scale, score_mod, bias, position, filters[1], saved, i64(index), live, height)
+            saved = modify_scores(scale, score_mod, position, saved, i64(index), live, height)
         else:
             saved = [f32(-math.inf) for _ in range(height)]
         high = [max(high[i], saved[i]) for i in range(height)]
@@ -183,8 +174,8 @@ def panel_scores[F: fp, M: fp, B: fp](
             if pos < end:
                 key, slot = mask.locate(first, pos)
                 dots = streamed_dots(q, k, position, [key], height, 1, step)
-                live = visible_rows(mask, mask_mod, keep, position, span, filters, key, slot, height, side, interleaved)
-                scores = modify_scores(scale, score_mod, bias, position, filters[1], dots, key, live, height)
+                live = visible_rows(mask, mask_mod, position, span, triangular, key, slot, height, side, interleaved)
+                scores = modify_scores(scale, score_mod, position, dots, key, live, height)
                 if lane == j:
                     saved = scores
                     index = u32(key)
@@ -223,7 +214,7 @@ def weight_values[F: fp](
     skip_empty: int = 0,
 ) -> list[f32]:
     """Only a fully visible tile can omit both the tail and masked-NaN guards."""
-    b, head, offset = position
+    b, h, offset = position
     indices, weights = shared
     parts, columns, panels, height, unroll = shape
     for base in range(0, parts * target.warp_size, unroll):
@@ -232,7 +223,7 @@ def weight_values[F: fp](
             if skip_empty == 0 or col != u32(0xFFFFFFFF):
                 probs = [weights[i * parts * target.warp_size + base + j] for i in range(height)]
                 values = [
-                    v[b, head, col, offset + d * panels * i64(block.num_threads())].to(f32)
+                    v[b, h, col, offset + d * panels * i64(block.num_threads())].to(f32)
                     if (d + 1 < columns or offset + d * panels * i64(block.num_threads()) < v.shape[3])
                     and (complete or i64(base + j) < length)
                     else f32(0)
@@ -250,7 +241,7 @@ def weight_values[F: fp](
 
 
 @kernel
-def grouped_panels[F: fp, M: fp, O: fp, B: fp](
+def grouped_panels[F: fp, M: fp, O: fp](
     q: Tensor[F, L[4]],
     k: Tensor[F, L[4]],
     v: Tensor[F, L[4]],
@@ -259,12 +250,7 @@ def grouped_panels[F: fp, M: fp, O: fp, B: fp](
     scale: f32,
     score_mod: Kernel[..., f32],
     mask_mod: Kernel[..., bool],
-    keep: Tensor[u1, L[4]] | f32 | i64 | int,
-    bias: Tensor[B, L[4]] | f32 | i64 | int,
-    filtered=False,
-    biased=False,
     triangular=False,
-    heads_per_kv: int = 1,
     parts: int = 8,
     columns: int = 1,
     panels: int = 1,
@@ -276,8 +262,6 @@ def grouped_panels[F: fp, M: fp, O: fp, B: fp](
     keys_per_step: int = 1,
     skip_empty: int = 0,
     cooperate=False,
-    marks=0,
-    observe=False,
 ) -> None:
     """Reuse keys and values across verified peers with a single score tile."""
     static_assert(height > 0 and height <= target.warp_size and side > 0, "invalid query group")
@@ -286,15 +270,9 @@ def grouped_panels[F: fp, M: fp, O: fp, B: fp](
     static_assert(unroll > 0 and target.warp_size % unroll == 0, "invalid value loop step")
     b, h = i64(block.index().z), i64(block.index().y)
     first = i64(block.index().x) * height
-    head = h // heads_per_kv
     tid = block.thread_rank()
     begin, end, same = checked_span(mask, first, height, side, parts, cooperate)
     fits = block.all(end - begin <= parts * target.warp_size)
-    if observe:
-        mark_guard(marks, same and fits)
-        if not (same and fits):
-            mark_guard(marks, same, 1, 2)
-            mark_guard(marks, fits, 1, 3)
     if same and fits:
         peaks = shared_array(f32, parts * height)
         masses = shared_array(f32, parts * height)
@@ -307,12 +285,10 @@ def grouped_panels[F: fp, M: fp, O: fp, B: fp](
             scale,
             score_mod,
             mask_mod,
-            keep,
-            bias,
-            (b, h, head, first),
+            (b, h, first),
             (begin, end),
             (peaks, masses, weights, indices),
-            (filtered, biased, triangular),
+            triangular,
             parts,
             height,
             step,
@@ -322,15 +298,13 @@ def grouped_panels[F: fp, M: fp, O: fp, B: fp](
             skip_empty,
         )
         shape = (parts, columns, panels, height, unroll)
-        if observe:
-            mark_guard(marks, keys_per_step > 1 and full, 1, 1)
         for stripe in range(panels):
             offset = i64(stripe) * i64(block.num_threads()) + i64(tid)
             weighted = [f32(0) for _ in range(height * columns)]
             if keys_per_step > 1 and full:
                 weighted = weight_values(
                     v,
-                    (b, head, offset),
+                    (b, h, offset),
                     (indices, weights),
                     end - begin,
                     shape,
@@ -340,7 +314,7 @@ def grouped_panels[F: fp, M: fp, O: fp, B: fp](
             else:
                 weighted = weight_values(
                     v,
-                    (b, head, offset),
+                    (b, h, offset),
                     (indices, weights),
                     end - begin,
                     shape,
@@ -364,12 +338,7 @@ def grouped_panels[F: fp, M: fp, O: fp, B: fp](
                 scale,
                 score_mod,
                 mask_mod,
-                keep,
-                bias,
-                filtered,
-                biased,
                 triangular,
-                heads_per_kv,
                 parts,
                 0,
                 columns,
