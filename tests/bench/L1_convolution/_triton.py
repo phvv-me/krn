@@ -5,7 +5,8 @@ The output channels and the output positions are the GEMM's two axes and the inp
 K; each tile is gathered from the input at its tap's dilated offset and masked at the edges, never written out as an
 im2col buffer. The 1-D kernel is the template cut to one spatial axis and transposed (y^T = W X), about 5 times faster
 than the untransposed one on the RTX 5080, with the fastest of 9 tiles tried. The dots are IEEE float32
-(input_precision="ieee"), never TF32. A transposed convolution has no Triton version: Inductor's transposed template
+(input_precision="ieee"), never TF32. A 2-D or 3-D step takes 8 taps, 3 to 20% faster than 16 on Thor, and 16 under
+TLX, whose dots take no fewer. A transposed convolution has no Triton version: Inductor's transposed template
 serves 2-D only and never runs on CUDA."""
 
 import pytest
@@ -17,6 +18,7 @@ from kbench.tensors import best_device, hold, to_numpy
 from triton_conv2d_kernel import conv2d_kernel
 
 BLOCK_M, BLOCK_N, BLOCK_K = 128, 128, 16
+TAPS = 16 if triton.__version__.endswith("+fb") else 8
 
 type Taps = tuple[int, ...]
 
@@ -119,7 +121,7 @@ def conv2d(x: torch.Tensor, w: torch.Tensor, stride: Taps, padding: Taps, dilati
         DILATION=dilation,
         BLOCK_M=block_m,
         BLOCK_N=block_n,
-        BLOCK_K=8,
+        BLOCK_K=TAPS,
         num_warps=4,
         num_stages=3,
     )
@@ -211,7 +213,7 @@ def conv3d(x: torch.Tensor, w: torch.Tensor, stride: Taps, padding: Taps, dilati
         DILATION=dilation,
         BLOCK_M=block_m,
         BLOCK_N=block_n,
-        BLOCK_K=8,
+        BLOCK_K=TAPS,
         num_warps=4,
         num_stages=3,
     )

@@ -1,11 +1,11 @@
 from collections.abc import Callable, Iterator
-from dataclasses import field, replace
-from enum import StrEnum, auto
+from dataclasses import field
 from typing import TYPE_CHECKING
 
 from ...trees import Tree
+from ..constants import GRID_FOLDED, ROWS_ON_GRID
 from ..dataclass import node
-from .types import Stage, Type
+from .types import Stage
 from .values import Value
 
 if TYPE_CHECKING:
@@ -33,23 +33,6 @@ class Launch:
 
     grid: tuple[Value, ...]
     block: tuple[Value, ...]
-
-
-class Inline(StrEnum):
-    AUTO = auto()
-    ALWAYS = auto()
-    NEVER = auto()
-
-
-@node
-class Function:
-    """An operation body or helper, captured once and called: `call name(args)`."""
-
-    name: str
-    params: tuple[Value, ...]
-    results: tuple[Type, ...]
-    body: Region
-    inline: Inline = Inline.AUTO
 
 
 @node
@@ -84,19 +67,17 @@ class Kernel:
     params: tuple[Value, ...]
     launch: Launch
     body: Region
-    functions: tuple[Function, ...] = ()
     target: str | None = None
     contract: NumericContract | None = None
     decisions: tuple[Decision, ...] = ()
     workspaces: tuple[Workspace, ...] = ()
     origin: CapturedKernel | None = field(default=None, compare=False, repr=False)
-    dynamic_shared: int = 0
 
-    def function(self, name: str) -> Function:
-        for function in self.functions:
-            if function.name == name:
-                return function
-        raise KeyError(f"{self.name} has no IL function {name!r}; it has {[f.name for f in self.functions]}")
+    @property
+    def owns_grid(self) -> bool:
+        """Whether a call launches the blocks `launch` counts here, not those the launcher planned."""
+        decided = {(each.pass_name, each.what) for each in self.decisions}
+        return not decided.isdisjoint((("chunks", ROWS_ON_GRID), ("grid", GRID_FOLDED)))
 
     def written(self, span: Span | None) -> str:
         """The key a receipt gives the tree of a reduction written at `span`.
@@ -119,36 +100,39 @@ def walk(region: Region) -> Iterator[Op]:
             yield from walk(inner)
 
 
-def kernel_ops(kernel: Kernel) -> Iterator[Op]:
-    """Every operation of the kernel and of its functions."""
-    yield from walk(kernel.body)
-    for function in kernel.functions:
-        yield from walk(function.body)
+def without_unread(region: Region, read: set[int], *, may_go: Callable[[Op], bool]) -> Region:
+    """`region` without the operations that `may_go` and whose results nothing reads.
+
+    The walk goes backwards. `read` holds the ids of the values read elsewhere, and takes those that the operations kept
+    here read."""
+    kept = []
+    for op in reversed(region.ops):
+        if op.results and read.isdisjoint(result.id for result in op.results) and may_go(op):
+            continue
+        read.update(value.id for value in op.operands())
+        kept.append(op.map_regions(lambda inner: without_unread(inner, read, may_go=may_go)))
+    return Region(region.args, tuple(reversed(kept)))
 
 
 def values_of(kernel: Kernel) -> Iterator[Value]:
     """Every value a kernel defines: parameters, workspaces, region arguments and results."""
     yield from kernel.params
     yield from (w.ptr for w in kernel.workspaces)
-    yield from _region_values(kernel.body)
-    for function in kernel.functions:
-        yield from function.params
-        yield from _region_values(function.body)
+    yield from region_values(kernel.body)
 
 
-def _region_values(region: Region) -> Iterator[Value]:
+def region_values(region: Region) -> Iterator[Value]:
     yield from region.args
     for op in region.ops:
         yield from op.results
         for inner in op.regions():
-            yield from _region_values(inner)
+            yield from region_values(inner)
 
 
 def defs(kernel: Kernel) -> dict[Value, Op | None]:
-    """The operation that defines each result (None for parameters and region arguments), over the kernel and its
-    functions."""
+    """The operation that defines each result, and None for parameters and region arguments."""
     table: dict[Value, Op | None] = dict.fromkeys(values_of(kernel))
-    for op in kernel_ops(kernel):
+    for op in walk(kernel.body):
         for result in op.results:
             table[result] = op
     return table
@@ -157,7 +141,7 @@ def defs(kernel: Kernel) -> dict[Value, Op | None]:
 def uses(kernel: Kernel) -> dict[Value, list[Op]]:
     """The operations that read each value as an operand."""
     table: dict[Value, list[Op]] = {}
-    for op in kernel_ops(kernel):
+    for op in walk(kernel.body):
         for operand in op.operands():
             table.setdefault(operand, []).append(op)
     return table
@@ -173,31 +157,6 @@ def remap_region(region: Region, mapper: Callable[[Value], Value]) -> Region:
     args = tuple(map(mapper, region.args))
     ops = tuple(op.remap(mapper) for op in region.ops)
     return Region(args, ops)
-
-
-def canonicalize(kernel: Kernel) -> Kernel:
-    """The same kernel with value ids renumbered 0, 1, 2 ... in definition order, so equal programs compare equal."""
-    table: dict[Value, Value] = {}
-
-    def renumber(value: Value) -> Value:
-        if value not in table:
-            table[value] = Value(len(table), value.type, value.name)
-        return table[value]
-
-    params = tuple(map(renumber, kernel.params))
-    pointers = tuple(renumber(w.ptr) for w in kernel.workspaces)
-    body = remap_region(kernel.body, renumber)
-    launch = Launch(tuple(map(renumber, kernel.launch.grid)), tuple(map(renumber, kernel.launch.block)))
-    workspaces = tuple(Workspace(ptr, renumber(w.count)) for ptr, w in zip(pointers, kernel.workspaces, strict=True))
-    functions = tuple(
-        replace(
-            f,
-            params=tuple(map(renumber, f.params)),
-            body=remap_region(f.body, renumber),
-        )
-        for f in kernel.functions
-    )
-    return replace(kernel, params=params, launch=launch, body=body, workspaces=workspaces, functions=functions)
 
 
 @node

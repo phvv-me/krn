@@ -5,12 +5,12 @@ import numpy as np
 from kbench import setup
 
 import krn
-from krn import T, lib
+from krn import T, la
 from tests.bench.common.py.block_products import check_product
 
 
 def _fp8_matmul(a, b, out):
-    return lib.matmul(a, b.T.copy().T, out=out)
+    return la.matmul(a, b.T.copy().T, out=out)
 
 
 @setup
@@ -23,7 +23,7 @@ def check(data, bench, device):
         out = krn.empty((a.shape[0], b.shape[1]), dtype=T.f32, device=device)
         product = bench(_fp8_matmul)(a, b, out)
     elif data.inputs[0].dtype in (np.float32, np.float16, ml_dtypes.bfloat16):
-        product = bench(lib.plan_matmul(a, b))()
+        product = bench(la.plan_matmul(a, b))()
     else:
-        product = bench(lib.matmul)(a, b)
+        product = bench(la.matmul)(a, b)
     data.check(product.numpy())

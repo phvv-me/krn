@@ -33,7 +33,7 @@ log = logging.getLogger("840_launch_split_a_call_into_wait_and_device_time")
 
 
 @kernel
-def scale(x, out) -> None:
+def scale(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = 2 * x[i]
 
@@ -60,7 +60,7 @@ def _report(level: str, profile: Profile, kernels: Sequence[KernelTrace]) -> Non
     assert len(kernels) == CALLS
     for record in kernels:
         assert record.duration_ns > 0
-        assert record.threads > 0  # a launch may start fewer threads than elements: each then walks several
+        assert record.threads > 0
         assert record.wait_ns is None or record.wait_ns >= 0
     (row,) = [row for row in profile.efficiency().rows if row.name == kernels[0].name]
     assert row.calls == CALLS
@@ -95,7 +95,7 @@ def main() -> None:
     def call() -> None:
         launch(x, out)
 
-    call()  # the first call compiles, outside every timing
+    call()
     device.sync()
     timed = _hot_and_cold(call, device.sync)
     np.testing.assert_array_equal(out.numpy(), 2 * source)

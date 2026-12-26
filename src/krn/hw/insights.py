@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 _BINDINGS = {
     Vendor.NV: ("nvml",),
-    Vendor.AMD: ("amd_smi",),
+    Vendor.AMD: ("hip",),
     Vendor.APPLE: ("iokit",),
     Vendor.INTEL: ("level_zero",),
 }

@@ -17,8 +17,8 @@ build b "$6"
 { hostname; nvidia-smi -L 2>/dev/null || sysctl -n machdep.cpu.brand_string; nvpmodel -q 2>/dev/null;
     for f in /sys/class/devfreq/*; do echo "$f $(cat "$f"/governor "$f"/max_freq 2>/dev/null | tr '\n' ' ')"; done;
 } > "$out/node.log" 2>&1 || true
-# Round 0 goes unrecorded: the first process after a build compiles and runs the library's contests, whose winners
-# the later processes read from disk (anatomy.md#anatomy-ab).
+# Keep round zero as first-use evidence. Later rounds compare warmed caches.
+failed=0
 round=0
 while [ "$round" -le "$rounds" ]; do
     order="a b"
@@ -28,8 +28,9 @@ while [ "$round" -le "$rounds" ]; do
     for side in $order; do
         (cd "$work/$side" && PYTHONPATH=src:. timeout -k 10 1200 python tests/hardware/ab/panel.py \
             "$rows" "$device" "$side" "$round" "$kind") >> "$out/panel.log" 2>&1 \
-            || echo "$device $side $round exit $?" >> "$out/panel.log"
+            || { echo "$device $side $round exit $?" >> "$out/panel.log"; failed=1; }
     done
     round=$((round + 1))
 done
 rm -rf "$work"
+exit "$failed"

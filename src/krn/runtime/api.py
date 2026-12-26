@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from fractions import Fraction
 from functools import cached_property, partial
 from importlib import import_module
+from operator import index
 from types import TracebackType
 from typing import TYPE_CHECKING, ClassVar, NoReturn, Self, overload
 from typing import Literal as L
@@ -23,7 +24,7 @@ from .._devices.placement import Placement, Selection, select, startup_default
 from .._devices.session import DeviceSession
 from ..backends import Backend
 from ..compiler.dtypes import Dtype as ElementDtype
-from ..compiler.dtypes import from_sketch
+from ..constants import KERNELS
 from ..debug import Described
 from ..errors import BackendUnavailable, DeviceError, ProbeError, Span, StaleDeviceError, TargetError
 from ..facts.targets import Dtype, Feature, Target
@@ -37,6 +38,7 @@ from ..hw.system import System
 from ..types.numbers.floating import FloatingPoint, Selector
 from ..types.numbers.scalar import Scalar
 from . import held_calls
+from .budget import BoundedMap
 from .settings import Settings, current_settings, retained
 
 COUNT_MAX = 2**31 - 1
@@ -46,12 +48,25 @@ if TYPE_CHECKING:
 
     from ..exceptions import PendingLaunch
     from ..frontend.kernel import Kernel
-    from ..frontend.pipeline import Lane
     from .launcher import Launcher
 
 type Launch = Items | Blocks | Tiles
-type HostArgument = Tensor | np.ndarray | np.generic | Scalar | int | float | complex | Fraction | DataclassInstance
-type Returned = Tensor | tuple[Tensor, ...] | None
+type HostArgument = (
+    Tensor
+    | np.ndarray
+    | np.generic
+    | Scalar
+    | int
+    | float
+    | complex
+    | Fraction
+    | DataclassInstance
+    | Kernel
+    | partial
+    | str
+    | None
+)
+type Returned = np.ndarray | Tensor | tuple[np.ndarray | Tensor, ...] | None
 
 log = logging.getLogger(__name__)
 
@@ -106,6 +121,8 @@ class Event(ABC):
 class Stream(Described, ABC):
     """An in-order queue of device work: a CUDA or HIP stream, a Metal command queue, a serial lane of the CPU pool."""
 
+    device_timing: ClassVar[bool] = False
+
     @property
     @abstractmethod
     def device(self) -> Device:
@@ -120,6 +137,11 @@ class Stream(Described, ABC):
     def keep_launch(self, name: str, arguments: tuple[HostArgument, ...], nbytes: int = 0) -> None:
         """Hold a launch's arguments until a marker after it has completed; the device reads them until then. `nbytes`
         is what a launch that allocates at each call holds, which brings the next marker forward."""
+
+    def keep_writer(self, name: str, arguments: tuple[HostArgument, ...], index: int) -> None:
+        """Mark one written operand and hold the whole launch through completion."""
+        self.produced((arguments[index],))
+        self.keep_launch(name, arguments)
 
     @abstractmethod
     def release(self) -> None:
@@ -154,6 +176,13 @@ class Stream(Described, ABC):
     @abstractmethod
     def wait(self, event: Event) -> None:
         """Make later work on this stream wait for an event of another stream, without blocking the host."""
+
+    def sync(self) -> None:
+        """Block until the work queued so far on this stream has run, then raise the failures of its launches."""
+        try:
+            self.record().wait()
+        finally:
+            self.release()
 
     def keep(self, *held: Tensor | np.ndarray) -> None:
         """Hold these objects until the work enqueued before this call completes. A library calls it right after it
@@ -216,7 +245,7 @@ class Device(ABC):
 
     def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
         self.adapter, self.alias, self.generation = adapter, alias, generation
-        self._launchers: dict[Hashable, Launcher[...]] = {}
+        self._launchers: BoundedMap[Hashable, Launcher[...]] = BoundedMap(KERNELS)
         self._launchers_lock = threading.Lock()
 
     def __repr__(self) -> str:
@@ -252,9 +281,9 @@ class Device(ABC):
         return target
 
     @property
+    @abstractmethod
     def refusal(self) -> str | None:
-        """Why no backend launches on this device, naming what is missing and the remedy; None when one does."""
-        return None
+        """Why no backend launches on this device, with the remedy. None when one does."""
 
     @cached_property
     def capabilities(self) -> Capabilities:
@@ -504,10 +533,6 @@ class Device(ABC):
         """Enqueue the copy of a device tensor back into the host array `_upload` copied it from, on the launch stream
         after the work queued before it, and return the event that says it is done."""
 
-    def lane(self) -> Lane:
-        """A stream whose tasks are Python callables, for the host stages of a pipeline."""
-        raise NotImplementedError(f"{type(self).__name__} has no host lanes yet")
-
     def _backend(self) -> Backend:
         """The backend a launch or a graph on this device runs on: the configured one, else the device's default."""
         return (self._settings_override or current_settings()).backend or self.default_backend
@@ -524,9 +549,9 @@ class Device(ABC):
         types = tuple(sorted((type_arguments or {}).items(), key=lambda item: item[0]))
         key = (backend, kernel, launch, types, self.settings.key)
         with self._launchers_lock:
-            if key not in self._launchers:
-                self._launchers[key] = backend.launcher(self, kernel, launch, type_arguments)
-            return self._launchers[key]
+            if (launcher := self._launchers.get(key)) is None:
+                launcher = self._launchers.setdefault(key, backend.launcher(self, kernel, launch, type_arguments))
+            return launcher
 
     @overload
     def _empty[T: Scalar](self, dtype: type[T], length: int, /) -> Tensor[T, L[1]]: ...
@@ -536,31 +561,18 @@ class Device(ABC):
     def _empty[T: Scalar](self, dtype: type[T], *shape: int) -> Tensor[T]: ...
     @overload
     def _empty(self, dtype: Selector, *shape: int) -> Tensor[FloatingPoint]: ...
-    @abstractmethod
     def _empty[T: Scalar](self, dtype: type[T] | Selector, *shape: int) -> Tensor[T] | Tensor[FloatingPoint]:
-        """Uninitialized memory of `shape`, dense. One length gives a vector, two a matrix; a selector such as
+        """Uninitialized dense memory of `shape`. One length gives a vector and two a matrix. A selector such as
         `T.fp.mmax(16)` resolves for the target."""
-
-    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> Callable[[], Tensor]:
-        """`_empty` of `dtype` and `shape`, as a held call allocates it at each replay; a device may resolve the work
-        that does not change between replays once, here."""
-        return partial(self._empty, dtype, *shape)
-
-    @overload
-    def _full[T: Scalar](self, dtype: type[T], shape: int, value: bool | int | float) -> Tensor[T, L[1]]: ...
-    @overload
-    def _full[T: Scalar](
-        self, dtype: type[T] | Selector, shape: int | tuple[int, ...], value: bool | int | float
-    ) -> Tensor[T]: ...
-    def _full(self, dtype: type[Scalar] | Selector, shape: int | tuple[int, ...], value: bool | int | float) -> Tensor:
-        """A tensor of `shape` filled with `value`, built on the host and copied once."""
-        resolved = dtype.resolve(self.target) if isinstance(dtype, Selector) else dtype
-        element = from_sketch(resolved).literal(value, "krn.full: the value")
-        return self._upload(np.full(shape, element, dtype=self._numpy_dtype(resolved)), route=Route.FACTORY)
+        self.require_current()
+        tensor = self._maker(dtype, *(dims := tuple(map(index, shape))))()
+        held_calls.allocated(tensor, dtype, dims)
+        return tensor
 
     @abstractmethod
-    def _numpy_dtype[T: Scalar](self, dtype: type[T]) -> np.dtype:
-        """The numpy dtype this device's arrays hold a krn element type as: the one `empty` allocates in."""
+    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> Callable[[], Tensor]:
+        """What makes the tensor of one `_empty` call, with the work that does not change between calls done now, so a
+        held call allocates with it at each replay."""
 
     def graph[**P](self, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
         """Record every launch `fn(*args, **kwargs)` makes, once, on the backend that runs this device's launches.
@@ -576,13 +588,33 @@ class Device(ABC):
         """Block until everything queued so far on every stream of the device has run, then raise its failures."""
         self.record().wait()
 
+    def resident_bytes(self) -> int:
+        """The memory of this device the process holds now, as its driver counts it.
+
+        A backend whose driver counts none refuses by name."""
+        raise TargetError(
+            "resident_bytes",
+            self.target.arch,
+            f"the {type(self).__name__} driver reports no memory a process holds",
+            "read the host's memory in use",
+        )
+
+    @abstractmethod
+    def release_idle(self) -> None:
+        """Free the idle buffers this device's pools keep for later tensors."""
+
 
 current_device: ContextVar[Device | None] = ContextVar("krn_current_device", default=None)
 _device_tokens: ContextVar[tuple[Token[Device | None], ...]] = ContextVar("krn_device_tokens", default=())
 
 
-VENDOR_MODULES = {Vendor.NV: "krn.runtime.cuda_backend", Vendor.APPLE: "krn.runtime.metal_backend"}
-HOST_MODULE = "krn.runtime.cpu_backend"
+VENDOR_MODULES = {
+    Vendor.NV: "krn._internals.nv.runtime",
+    Vendor.APPLE: "krn._internals.apple.runtime",
+    Vendor.AMD: "krn._internals.amd.runtime",
+    Vendor.INTEL: "krn._internals.intel.runtime",
+}
+HOST_MODULE = "krn._internals.cpu.runtime"
 _SESSION_LOCK = threading.Lock()
 _SESSION: DeviceSession | None = None
 _GENERATION = 0
@@ -625,10 +657,10 @@ class UnlaunchedDevice(Device):
     def record(self) -> Event:
         self._refuse()
 
-    def _empty(self, dtype: type[Scalar] | Selector, *shape: int) -> NoReturn:
-        self._refuse()
+    def release_idle(self) -> None:
+        """A device krn cannot open holds nothing of krn's."""
 
-    def _numpy_dtype[T: Scalar](self, dtype: type[T]) -> np.dtype:
+    def _maker(self, dtype: type[Scalar] | Selector, *shape: int) -> NoReturn:
         self._refuse()
 
     def copy_bytes(
@@ -684,9 +716,8 @@ def _build_device(adapter: Adapter, alias: int, generation: int) -> Device:
             adapter,
             alias,
             generation,
-            reason=f"{named}, which krn does not launch yet: its Python-native backend is not built (hip-python or "
-            "FlyDSL for AMD, llvmlite SPIR-V for Intel). Its hardware facts stay readable through "
-            "krn.hw. Instead, launch on a device of `krn.devices()`.",
+            reason=f"{named}, which no krn backend launches on: krn has none for {adapter.vendor.name} GPUs. Its "
+            "hardware facts stay readable through krn.hw. Instead, launch on a device of `krn.devices()`.",
         )
     try:
         device_class: type[Device] = import_module(module).DEVICE
@@ -698,7 +729,19 @@ def _build_device(adapter: Adapter, alias: int, generation: int) -> Device:
             reason=f"{named} in {module}, which cannot load: {error}. If the extra is missing, install "
             f"krn[{adapter.vendor.name.lower()}]. Instead, launch on a device of `krn.devices()`.",
         )
-    return device_class(adapter, alias, generation)
+    try:
+        return device_class(adapter, alias, generation)
+    except (BackendUnavailable, TypeError) as error:
+        log.warning(
+            "%s (%s) cannot be opened, so `krn.devices()` leaves it out: %s", adapter.name, adapter.token, error
+        )
+        return UnlaunchedDevice(
+            adapter,
+            alias,
+            generation,
+            reason=f"{named} in {module}, which cannot open it: {error}. Instead, launch on a device of "
+            "`krn.devices()`.",
+        )
 
 
 def _launchable(device: Device) -> Device:

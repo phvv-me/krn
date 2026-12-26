@@ -1,52 +1,40 @@
+from ..._internals.forms import Periodic
 from ...compiler.dtypes import BF16
 from ._base import (
+    CPU,
+    F32,
     NV,
     Apple,
     Integer,
-    Versioned,
     _libm,
-    bf16,
     f16,
     f32,
     fp,
     intercepted_by_capture,
-    kernel,
     native,
     operation,
     u16,
 )
-from ._cos_dd import _cos_dd
-from ._native_row import _native_row
-from ._nv_sin_cos import _nv_sin_cos
 from ._nv_trig_reduced import _nv_trig_reduced
-from ._reduce import _reduce
-from ._sin_dd import _sin_dd
 from .abs import abs
 from .bitcast import bitcast
+from .functions import _nv_sin_cos
 
 
-@kernel
-def _cos_composed[F: fp](x: F) -> F:
-    """cos(x) for |x| > 2**13 (the guard's composed body)."""
-    ax = -x if x < 0.0 else x
-    n, rh, rl = _reduce(ax)
-    sh, _ = _sin_dd(rh, rl)
-    ch, _ = _cos_dd(rh, rl)
-    return ch if n == 0 else -sh if n == 1 else -ch if n == 2 else sh
-
-
-@Versioned
+@Periodic
 @_libm
+@native(NV, Apple, method="approx", nvvm={F32: "nv.fast_cos"}, air={F32: "apple.fast_cos"})
 @native(NV, nvvm={BF16: "libm.cos"})
 @operation
 def cos[F: fp](x: F) -> F:
-    """Cosine; an infinite argument and a NaN argument give NaN."""
+    """Cosine; an infinite argument and a NaN argument give NaN.
+
+    Its `approx` version is for small angles: its absolute error is below 2**-14.7 up to 100 pi.
+    """
     intercepted_by_capture("math.cos")
 
 
-@cos.on(Apple, tile=False)
-def _cos_apple(x: f32):
-    return _cos_composed(x) if (abs(x) > 8192.0) & (abs(x) <= 3.4028234663852886e38) else _native_row(x)
+cos.within(f32, precise={NV: 1.52, Apple: 3.5, CPU: 0.85})
 
 
 @cos.on(NV)
@@ -56,12 +44,6 @@ def _(x: f16):
     quadrant, rest = _nv_trig_reduced(x.to(f32))
     rounded = _nv_sin_cos(rest, (quadrant & 3) + 1).to(x.dtype)
     return rounded + 0.00048828125 if bitcast(abs(x), u16) == 0x2B7C else rounded
-
-
-@cos.on
-def _(x: f16 | bf16):
-    """The cosine of a half through f32, rounded once, where its device has no half function of its own."""
-    return cos(x.to(f32)).to(x.dtype)
 
 
 @cos.on

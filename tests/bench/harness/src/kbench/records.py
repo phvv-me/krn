@@ -119,6 +119,9 @@ class Row:
     kbench's timing code. Two rows are compared only when their `harness_sha` is the same. `session` places the row's
     process in a campaign, None for a run outside one.
 
+    `package_sha256`, `lock_sha256`, `driver` and `system` are the revision of what the version ran on
+    (`kbench.build.Build`), so that rows of two campaigns compare by version.
+
     `light` is the row's share of its device's speed of light (`kbench.light`): the larger of the bytes the folder's
     `[work]` says it moved over the cold median against the device's bandwidth, and the operations it says it did over
     the faster of the cold and steady medians against the rate of the row's number type, at the clock the row ran at.
@@ -156,9 +159,8 @@ class Row:
     this version, which on a GPU that clocks down when idle is several times for a short kernel.
 
     `warm_energy_j` is the energy of one warm call, the device's energy counter over the warmup by its calls.
-    `warm_clock_mhz` and `clock_mhz` are the mean clock of the device while it was on, over the warmup and over the
-    timed series: a device that sets its clock by its load runs a light row several times slower than its top clock,
-    so a time is read with its clock. Each is None where the device gives no counter.
+    Clock readings cover warmup, batches including calibration, post-batch singles and isolated calls respectively.
+    The sampling method distinguishes an active-time mean from an endpoint reading.
 
     `peak_device_bytes` is the most device memory this process held during the case, its setup and every input set's
     placement and first call, up to the timed series, less what it held when the case began, so a CUDA context or a
@@ -181,19 +183,34 @@ class Row:
     machine: str
     ran_on: RanOn
     size_class: str
+    sparsity: str = "dense"
+    sparse_input: str | None = None
+    input_nnz: int | None = None
+    input_elements: int | None = None
+    storage_bytes: int | None = None
+    metadata_bytes: int | None = None
+    pack_ns: int | None = None
+    product_route: str | None = None
+    input_hashes: tuple[str, ...] | None = None
+    packed_inputs: tuple[dict[str, int | str | None], ...] | None = None
+    check_schedules: tuple[dict | None, ...] | None = None
     input_revision: int = 1
-    dtype: str = ""  # the number type the row ran at
-    requested_kind: str | None = None  # explicit target even when setup failed before kernel execution
-    folder: str | None = None  # family and standalone problems can share a name
-    host_gpus: tuple[str, ...] = ()  # identify the platform of a CPU placement
+    dtype: str = ""
+    requested_kind: str | None = None
+    folder: str | None = None
+    host_gpus: tuple[str, ...] = ()
     source_sha256: str
+    package_sha256: str | None = None
+    lock_sha256: str | None = None
+    driver: str | None = None
+    system: str | None = None
     workload_sha256: str | None = None
-    resume_sha256: str | None = None  # environment, placement, workload, protocol and replicate
+    resume_sha256: str | None = None
     source_changed: bool = False
     empty_shape: tuple[int, ...] | None = None
-    oracle_status: str | None = None  # a completed, correctly placed check of every set, after the timed series
-    input_sets: int | None = None  # the input sets whose bodies or runs started (`kbench.data.input_sets`)
-    prepared: bool | None = None  # the timed call runs a plan built before it (`kbench.languages.prepared`)
+    oracle_status: str | None = None
+    input_sets: int | None = None
+    prepared: bool | None = None
     status: str
     tokens_lexical: int
     vendor: str
@@ -221,7 +238,7 @@ class Row:
     peak_device_bytes: int | None = None
     profile_achieved_gb_s: float | None = None
     profile_achieved_tflop_s: float | None = None
-    profile_artifact: str | None = None  # path relative to this receipt
+    profile_artifact: str | None = None
     profile_bound: str | None = None
     profile_gap: float | None = None
     profile_gpu_ms: float | None = None
@@ -238,12 +255,24 @@ class Row:
     native_precision: bool | None = None
     rcv: float | None = None
     rejected: bool | None = None
-    samples_effective: float | None = None  # the series' effective sample count (`kbench.protocol._effective`)
+    samples_effective: float | None = None
     samples_ns: tuple[int, ...] | None = None
-    seed: int | None = None  # of the input sets and the sampled rows: `--bench-seed`, the campaign's, or one drawn
-    session: Session | None = None  # the timed series in run order
+    seed: int | None = None
+    session: Session | None = None
     stable: bool | None = None
+    warmup_calls: int | None = None
+    calibration_batches: int | None = None
+    clock_mode: str | None = None
+    steady_clock_mhz: float | None = None
+    post_batch_clock_mhz: float | None = None
+    post_batch_ns: float | None = None
+    post_batch_samples_ns: tuple[int, ...] | None = None
     steady_batch_calls: int | None = None
+    steady_batch_ns: tuple[int, ...] | None = None
+    steady_calls_per_second: float | None = None
+    steady_stable: bool | None = None
+    cyclomatic_kernel: int | None = None
+    cyclomatic_implementation: int | None = None
     steady_drift: float | None = None
     steady_effective: float | None = None
     steady_median_ns: float | None = None
@@ -255,6 +284,7 @@ class Row:
     warm_clock_mhz: float | None = None
     warm_energy_j: float | None = None
     warm_ns: float | None = None
+    warm_samples_ns: tuple[int, ...] | None = None
 
 
 @value

@@ -14,13 +14,15 @@ check = { batch = "tokens", full_inputs = true, samples = 8, max_whole_ops = 500
 tolerance = { atol = 0.0005, rtol = 0.002 }
 work = { unit = "FLOP", ops = "8 * tokens * hidden ** 2 + 4 * tokens ** 2 * hidden", bytes = "4 * (4 * hidden ** 2 + 10 * tokens * hidden)" }
 types.names = ["float16", "bfloat16"]
-types.languages = ["krn", "mlx", "torch"]
+types.languages = ["krn", "mlx", "torch", "tlx"]
 types.encoded = ["mxfp8"]
 types.by_language.krn = ["mxfp8"]
-implementations.krn = "KRN projections and attention, with cooperative FP16 projection on eligible M4 shapes"
+implementations.krn = "KRN projections and attention"
 implementations.mlx = "MLX GPU projections and fused attention"
+implementations.tlx = "TLX projections and warp-specialized attention"
 implementations.torch = "PyTorch projections and scaled dot-product attention"
 comparisons.mlx = { targets = ["apple"] }
+comparisons.tlx = { targets = ["nv"], dtypes = ["float16", "bfloat16"] }
 comparisons.torch = { targets = ["cpu", "apple", "nv"] }
 
 [problems.projected_prefill]
@@ -34,9 +36,9 @@ work.ops = "8 * tokens * hidden ** 2 + 2 * tokens * (tokens + 1) * hidden"
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/lib/attention.py", "../../../src/krn/lib/tiles.py",
-    "../../../src/krn/lib/lib.py", "../../../src/krn/lib/lib_ours.py", "../../../src/krn/lib/lib_kernels.py",
-    "../../../src/krn/layout.py", "../../../src/krn/lib/tensor_copy.py",
+    "../../../src/krn/ops/attention/*.py", "../../../src/krn/ops/tiles.py",
+    "../../../src/krn/ops/product/*.py", "../../../src/krn/ops/product/ours/*.py",
+    "../../../src/krn/layout.py", "../../../src/krn/ops/tensor_copy.py",
     "../../../src/krn/lang/nv/cublas.py", "../../../src/krn/lang/nv/cublaslt.py",
     "../../../src/krn/lang/apple/npu.py", "../../../src/krn/lang/apple/mps.py", "../../../src/krn/_internals/apple/ane.py",
 ]

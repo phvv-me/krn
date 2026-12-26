@@ -2,19 +2,21 @@ from collections.abc import Sequence
 from itertools import groupby
 from math import prod
 
-from ... import Tensor, items, kernel, math
+from ... import Kernel, Tensor, items, kernel, math
 from ... import types as T
-from ...lib.held import held
-from ...lib.tensor_reduce import axis_index
+from ...ops.held import held
+from ...ops.tensor_reduce import axis_index
 from ...runtime.factories import empty
 from . import chunks
 from .defaults import origin, unit
 from .forms import Statistic, chunk_forms
-from .tile import per_line, tile_lines, tile_softmax, tile_weights
+from .tile import per_line, tile_lines, tile_weights
 
 
 @kernel
-def middle_lines[E: T.fp](x: Tensor[E, T.L[3]], y: Tensor[E, T.L[3]], center, scale) -> None:
+def middle_lines[E: T.fp](
+    x: Tensor[E, T.L[3]], y: Tensor[E, T.L[3]], center: Kernel[..., T.f32], scale: Kernel[..., T.f32]
+) -> None:
     """Each line along the middle axis of `x`, moved by its `center` twice and divided by its `scale`.
 
     The second center is `tile_lines`'s: it takes back the offset a float32 mean rounds away."""
@@ -72,7 +74,7 @@ def normalize[E: T.Scalar](
                 f"`normalize` takes lines along one run of axes, or along the two runs around one kept run, not along "
                 f"axes {sorted(chosen)} of {rank}: make the tensor with the axes of a line adjacent"
             )
-    return result  # the views of the source and the result only launches take, which a held call's replay does not make
+    return result
 
 
 @held
@@ -81,7 +83,7 @@ def softmax[E: T.Scalar](source: Tensor[E], axes: int = 1) -> Tensor[E]:
     return per_line(
         source,
         axes,
-        lambda lines, out, shape, launch: tile_softmax(lines, out, shape, launch=launch),
+        lambda lines, out, shape, launch: tile_weights(lines, out, math.softmax, shape, launch=launch),
         lambda lines, out: chunks.softmax(lines, out),
     )
 

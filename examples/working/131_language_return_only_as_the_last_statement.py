@@ -13,12 +13,11 @@ Needs: 142_language_return_forms_in_kernels
 """
 
 import logging
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import Vector, empty_like, items, kernel
+from krn import Vector, empty_like, items, kernel, testing
 from krn import types as T
 from krn.errors import CaptureError
 
@@ -26,7 +25,7 @@ log = logging.getLogger("131_language_return_only_as_the_last_statement")
 
 
 @kernel
-def mid_body_return(x, out) -> None:
+def mid_body_return(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         if x[i] < 0.0:
             return
@@ -35,12 +34,12 @@ def mid_body_return(x, out) -> None:
 
 def clamp_two_returns(v: T.f32) -> T.f32:
     if v < 0.0:
-        return 0.0
+        return T.f32(0.0)
     return v
 
 
 @kernel
-def uses_clamp_two_returns(x, out) -> None:
+def uses_clamp_two_returns(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = clamp_two_returns(x[i])
 
@@ -48,56 +47,33 @@ def uses_clamp_two_returns(x, out) -> None:
 def clamp_return_in_loop(v: T.f32) -> T.f32:
     for _ in (1, 2):
         if v < 0.0:
-            return 0.0
+            return T.f32(0.0)
     return v
 
 
 @kernel
-def uses_clamp_return_in_loop(x, out) -> None:
+def uses_clamp_return_in_loop(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = clamp_return_in_loop(x[i])
 
 
 @kernel
-def doubled(x) -> Vector[T.f32]:
+def doubled(x: T.vf32) -> Vector[T.f32]:
     y = empty_like(x)
     for i in items(x):
         y[i] = x[i] * 2.0
     return y
 
 
-def refused(level: str, name: str, fragment: str, launch: Callable[[], None]) -> None:
-    """The launch must raise a CaptureError whose message holds `fragment`, before any device write."""
-    try:
-        launch()
-    except CaptureError as error:
-        assert fragment in str(error), str(error)
-        log.info("%s %s refused at capture: the last statement rule is named", level, name)
-    else:
-        raise AssertionError(f"expected CaptureError for {name}")
-
-
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         x = krn.tensor(np.array([1.0, -2.0], np.float32))
-        refused(
-            level,
-            "a return inside a loop of an entry kernel",
-            "`return` must be the last statement",
-            lambda: mid_body_return(x, krn.zeros(2, dtype=T.f32, device=device)),
-        )
-        refused(
-            level,
-            "a helper with a return in a loop",
-            "`return` must be the last statement",
-            lambda: uses_clamp_return_in_loop(x, krn.zeros(2, dtype=T.f32, device=device)),
-        )
+        with testing.refuses(CaptureError, "`return` must be the last statement"):
+            mid_body_return(x, krn.zeros(2, dtype=T.f32, device=device))
+        with testing.refuses(CaptureError, "`return` must be the last statement"):
+            uses_clamp_return_in_loop(x, krn.zeros(2, dtype=T.f32, device=device))
         clamped = krn.zeros(2, dtype=T.f32)
         uses_clamp_two_returns(x, clamped)
         np.testing.assert_array_equal(clamped.numpy(), np.array([1.0, 0.0], np.float32))
@@ -108,5 +84,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

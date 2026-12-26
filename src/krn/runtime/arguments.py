@@ -1,9 +1,8 @@
-import operator
 import sys
-from collections.abc import Buffer, Callable, Mapping, Sequence
+from collections.abc import Buffer, Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import fields, is_dataclass, replace
-from functools import cache
+from dataclasses import fields, is_dataclass
+from functools import cache, lru_cache
 from math import prod
 from typing import TYPE_CHECKING
 
@@ -12,7 +11,6 @@ from numpy.lib.array_utils import byte_bounds
 
 from .._internals.annotations import evaluated
 from .._internals.layout import Lowering, PackedDescriptor, ViewDescriptor
-from ..compiler.capture import ConstValue
 from ..compiler.dtypes import (
     BF16,
     BF16X2,
@@ -52,12 +50,12 @@ from ..compiler.heuristics import Extent
 from ..compiler.ir import Kernel as IrKernel
 from ..compiler.ir import StructType, TensorType
 from ..compiler.narrow import FORMATS
+from ..constants import KERNELS
 from ..errors import TargetError, require_aligned
 from ..frontend.memory import Tensor
 from ..frontend.records import folded, holds_settings
 from ..types.numbers.floating import name_of
 from ..types.numbers.scalar import Scalar
-from .api import HostArgument
 
 try:
     import ml_dtypes
@@ -66,6 +64,9 @@ except ImportError:
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
+
+    from ..compiler.capture import ConstValue
+    from .api import HostArgument
 
 type Argument = HostArgument
 type Value = int | float | np.ndarray | Mapping[str, Value]
@@ -76,15 +77,30 @@ RATIONAL_NUMPY = {
 }
 QUAD = np.dtype([("low", np.uint64), ("high", np.uint64)])
 NUMPY = {
-    U1: np.dtype(np.bool_), U8: np.dtype("uint8"), uint(16): np.dtype("uint16"), U32: np.dtype("uint32"),
+    U1: np.dtype(np.bool_),
+    U8: np.dtype("uint8"),
+    uint(16): np.dtype("uint16"),
+    U32: np.dtype("uint32"),
     U64: np.dtype("uint64"),
-    sint(8): np.dtype("int8"), sint(16): np.dtype("int16"), sint(32): np.dtype("int32"), sint(64): np.dtype("int64"),
-    F16: np.dtype("float16"), F32: np.dtype("float32"), F64: np.dtype("float64"), F128: QUAD,
-    C32: HALF_COMPLEX, C64: np.dtype("complex64"), C128: np.dtype("complex128"),
-    I8X4: np.dtype("uint32"), U8X4: np.dtype("uint32"), I16X2: np.dtype("uint32"), U16X2: np.dtype("uint32"),
-    F16X2: np.dtype("uint32"), BF16X2: np.dtype("uint32"),
+    sint(8): np.dtype("int8"),
+    sint(16): np.dtype("int16"),
+    sint(32): np.dtype("int32"),
+    sint(64): np.dtype("int64"),
+    F16: np.dtype("float16"),
+    F32: np.dtype("float32"),
+    F64: np.dtype("float64"),
+    F128: QUAD,
+    C32: HALF_COMPLEX,
+    C64: np.dtype("complex64"),
+    C128: np.dtype("complex128"),
+    I8X4: np.dtype("uint32"),
+    U8X4: np.dtype("uint32"),
+    I16X2: np.dtype("uint32"),
+    U16X2: np.dtype("uint32"),
+    F16X2: np.dtype("uint32"),
+    BF16X2: np.dtype("uint32"),
     **RATIONAL_NUMPY,
-}  # fmt: skip
+}
 DTYPES = {dtype: proto for proto, dtype in NUMPY.items() if proto.kind is not Kind.PACKED}
 NARROW_NUMPY = (
     {
@@ -123,7 +139,6 @@ CARD_NUMPY = NUMPY | (
 )
 CARD_DTYPES = {dtype: proto for proto, dtype in CARD_NUMPY.items() if proto.kind is not Kind.PACKED}
 INT64 = range(-(1 << 63), 1 << 63)
-# the weak kind of a Python number, a bool before the int it subclasses
 WEAK_NUMBERS: dict[type, Dtype] = {bool: PY_BOOL, np.bool_: PY_BOOL, int: PY_INT, float: PY_FLOAT}
 
 
@@ -177,19 +192,6 @@ def _numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype]) -> 
         raise TypeError(f"{name} has no host representation on a CPU: {fix}") from None
 
 
-def require_dims(shape: tuple[int, ...]) -> tuple[int, ...]:
-    """The dims of an `empty` call as ints. The call takes them as positional arguments, so a tuple is refused by name,
-    with the two calls that take one."""
-    try:
-        return tuple(operator.index(dim) for dim in shape)
-    except TypeError:
-        given = ", ".join(repr(dim) for dim in shape)
-        raise TypeError(
-            f"krn.empty takes its dims as ints, got {given}. Instead: pass the shape as one tuple of ints, "
-            "krn.empty((2, 3), dtype=T.f32, device=device)"
-        ) from None
-
-
 def host_view(array: np.ndarray, lowering: Lowering = Lowering.CPU) -> ViewDescriptor:
     """The view of a host array over the storage that owns its bytes. Its span must lie inside that storage, and a
     negative stride is refused until the `lowering` admits it (#layout-negative)."""
@@ -222,10 +224,11 @@ def _buffer_bytes(base: Buffer) -> int | None:
     return None
 
 
-@cache
+@lru_cache(maxsize=KERNELS)
 def struct_fields(struct: type[DataclassInstance]) -> tuple[tuple[str, bool], ...]:
-    """The fields of a `@struct` class with a flag for the folded ones: every field of a struct of settings, and a
-    mode of any struct."""
+    """The fields of a `@struct` class with a flag for the folded ones.
+
+    The flag is set for every field of a struct of settings, and for a mode of any struct."""
     module, settings = sys.modules[struct.__module__], holds_settings(struct)
     return tuple((field.name, settings or folded(evaluated(field.type, module))) for field in fields(struct))
 
@@ -365,12 +368,13 @@ def ranks_of(names: Sequence[str], args: Sequence[Argument]) -> dict[str, int]:
     }
 
 
-def structs_of(names: Sequence[str], args: Sequence[Argument]) -> dict[str, str]:
-    """The class of each struct argument by parameter name.
-
-    It is the format a kernel written for a base class runs on."""
-    pairs = zip(names, args, strict=True)
-    return {name: type(arg).__name__ for name, arg in pairs if is_dataclass(arg) and not isinstance(arg, type)}
+def structs_of(names: Sequence[str], args: Sequence[Argument]) -> Iterator[tuple[str, DataclassInstance]]:
+    """Each struct argument by parameter name, then the structs among its fields by path, such as `rewrite.tables`."""
+    for name, argument in zip(names, args, strict=True):
+        if is_dataclass(argument) and not isinstance(argument, type):
+            yield name, argument
+            inner = [field for field, const in struct_fields(type(argument)) if not const]
+            yield from structs_of([f"{name}.{field}" for field in inner], [getattr(argument, f) for f in inner])
 
 
 def module_classes[R](fn: Callable[..., R]) -> dict[str, type[BaseException]]:
@@ -389,30 +393,27 @@ def host_bounds(argument: Argument) -> tuple[int, int]:
 def tensor_extents(
     kernel: IrKernel, args: Sequence[Argument], bounds: Callable[[Argument], tuple[int, int]] = host_bounds
 ) -> list[tuple[str, Extent]]:
-    """Named extents, including nested structs, each written where the kernel writes its tensor; `bounds` places an
-    argument in the address space the alias check compares."""
-    found: list[tuple[str, Extent]] = []
+    """Named extents, including nested structs, each written where the kernel writes its tensor.
 
-    def visit(path: tuple[str, ...], kind: TensorType | StructType, argument: Argument) -> None:
-        if isinstance(kind, StructType):
-            for name, child in kind.fields:
-                if isinstance(child, TensorType | StructType):
-                    visit((*path, name), child, getattr(argument, name))
-        else:
-            found.append((".".join(path), Extent(*bounds(argument), write=path in kernel.written)))
-
-    for (name, kind), argument in zip(kernel.abi, args, strict=True):
-        if isinstance(kind, TensorType | StructType):
-            visit((name,), kind, argument)
-    return found
+    `bounds` places an argument in the address space the alias check compares. The walk of a struct is a module
+    function: a local one that calls itself is a reference cycle, and it held `bounds`, a launch's uploads, so every
+    tensor of a launch of a writing kernel lived until a collection. The board pauses the collector for a series, and
+    a block of 10,000 causal tokens ran an RTX 3090 out of memory in nine calls (December 12)."""
+    return [
+        (".".join(path), Extent(*bounds(tensor), write=path in kernel.written))
+        for (name, kind), argument in zip(kernel.abi, args, strict=True)
+        if isinstance(kind, TensorType | StructType)
+        for path, tensor in _tensor_paths((name,), kind, argument)
+    ]
 
 
-def host_copy(argument: Argument) -> Argument:
-    """A copy of an argument that shares no memory with it, struct fields included, so a capture keeps the bytes the
-    launch read and not the ones the kernel wrote after it."""
-    match argument:
-        case np.ndarray():
-            return np.copy(argument)
-        case _ if is_dataclass(argument) and not isinstance(argument, type):
-            return replace(argument, **{f.name: host_copy(getattr(argument, f.name)) for f in fields(argument)})
-    return argument
+def _tensor_paths(
+    path: tuple[str, ...], kind: TensorType | StructType, argument: Argument
+) -> Iterator[tuple[tuple[str, ...], Argument]]:
+    """Each tensor of an argument of `kind` with its path, a struct's fields in order."""
+    if not isinstance(kind, StructType):
+        yield path, argument
+        return
+    for name, child in kind.fields:
+        if isinstance(child, TensorType | StructType):
+            yield from _tensor_paths((*path, name), child, getattr(argument, name))

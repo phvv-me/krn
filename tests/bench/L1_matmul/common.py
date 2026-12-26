@@ -5,7 +5,7 @@ from math import prod
 
 import numpy as np
 
-PANEL_BYTES = 2**30  # the float64 panel of b the reference widens at a time
+PANEL_BYTES = 2**30
 
 
 def product_call(fn, params):
@@ -69,7 +69,6 @@ def prepare(dtype, inputs, *, triangle="", diagonal=False, scalar=0.0, symmetric
     left, right = a.reshape(left_shape), b.reshape(right_shape)
     (left, right), packed, traffic = panels(dtype, (left, right))
     if symmetric:
-        # Both halves read the same quantized coefficient, even when their panel scales differ.
         for matrix in (left, right):
             for row in range(matrix.shape[0]):
                 matrix[row, row + 1 :] = matrix[row + 1 :, row]

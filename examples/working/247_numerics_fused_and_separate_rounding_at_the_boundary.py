@@ -18,7 +18,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import items, kernel
+from krn import T, items, kernel, testing
 from krn import math as kmath
 
 log = logging.getLogger("247_numerics_fused_and_separate_rounding_at_the_boundary")
@@ -28,30 +28,26 @@ C = np.array([-1.0], np.float32)
 
 
 @kernel
-def strict_expression(a, b, c, out) -> None:
+def strict_expression(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
     for i in items(a):
         out[i] = a[i] * b[i] + c[i]
 
 
 @kernel
-def stored_product(a, b, c, out) -> None:
+def stored_product(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
     for i in items(a):
         product = a[i] * b[i]
         out[i] = product + c[i]
 
 
 @kernel
-def fused(a, b, c, out) -> None:
+def fused(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
     for i in items(a):
         out[i] = kmath.fma(a[i], b[i], c[i])
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         strict = np.zeros(1, np.float32)
@@ -69,5 +65,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

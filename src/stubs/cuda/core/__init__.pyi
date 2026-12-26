@@ -3,7 +3,7 @@
 import ctypes
 from typing import NamedTuple
 
-from cuda.bindings.driver import CUevent, CUkernel, CUstream
+from cuda.bindings.driver import CUevent, CUkernel, CUmemoryPool, CUstream
 
 class ComputeCapability(NamedTuple):
     major: int
@@ -166,7 +166,8 @@ class DeviceMemoryResourceAttributes:
 class DeviceMemoryResource(MemoryResource):
     @property
     def attributes(self) -> DeviceMemoryResourceAttributes: ...
-    def trim(self, min_bytes_to_keep: int = 0) -> None: ...
+    @property
+    def handle(self) -> CUmemoryPool: ...
 
 class GraphMemoryResource:
     def __init__(self, device_id: int | Device) -> None: ...

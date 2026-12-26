@@ -9,7 +9,8 @@ if TYPE_CHECKING:
 
 
 class frac[I: sint, U: uint](Ordered):
-    """A fraction of a signed numerator over an unsigned denominator of the same width (owner, 2026-11-20)."""
+    """A fraction of a signed numerator over an unsigned denominator of the same width (owner, 2026-11-20). It orders
+    with a fraction of its type or an integer; the kernel compiler refuses a float beside a fraction by name."""
 
     fp: ClassVar[type[float_type]]
     num: I
@@ -56,20 +57,6 @@ class frac[I: sint, U: uint](Ordered):
         return host_arithmetic(self)
 
     def __abs__(self) -> Self:
-        return host_arithmetic(self)
-
-    def __lt__(self, other: Self | I | float) -> bool:
-        """An order with a fraction of the same type or an integer. The reals compare with a Python float, so the
-        signature admits one, and the kernel compiler refuses a float beside a fraction by name."""
-        return host_arithmetic(self)
-
-    def __le__(self, other: Self | I | float) -> bool:
-        return host_arithmetic(self)
-
-    def __gt__(self, other: Self | I | float) -> bool:
-        return host_arithmetic(self)
-
-    def __ge__(self, other: Self | I | float) -> bool:
         return host_arithmetic(self)
 
 

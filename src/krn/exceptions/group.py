@@ -3,8 +3,9 @@ from itertools import islice
 from types import CodeType
 
 from .._internals.dataclass import value
-from .._internals.records.attributes import LAUNCH
-from ..errors import LAUNCHED, DiagnosticsLostError, KernelErrorGroup, LaunchOrigin
+from ..errors import DiagnosticsLostError, KernelErrorGroup, LaunchOrigin
+
+_SATURATED = "the device counter wrapped past 2^32 - 1 failures, so the count is a lower bound"
 
 
 def origin_at(code: CodeType, offset: int, kernel: str, target: str, geometry: str) -> LaunchOrigin:
@@ -21,18 +22,9 @@ def origin_at(code: CodeType, offset: int, kernel: str, target: str, geometry: s
 def located(failure: Exception, origin: LaunchOrigin) -> Exception:
     """The failure of a launch with the note naming where it was launched, and the origin of a group."""
     failure.add_note(origin.note())
-    members: Sequence[BaseException] = (failure,)
     if isinstance(failure, KernelErrorGroup):
         failure.origin = origin
-        members = failure.exceptions
-    for member in members:
-        setattr(member, LAUNCH, origin)
     return failure
-
-
-def reaches_caller(error: BaseException) -> bool:
-    """Whether error is a launch's failure as delivered, which always carries the note naming its launch site."""
-    return any(note.startswith(LAUNCHED) for note in getattr(error, "__notes__", ()))
 
 
 @value
@@ -55,8 +47,6 @@ def assemble(
     observed: int | None,
     lost: int | None,
     capacity: int,
-    origin: LaunchOrigin | None = None,
-    reason: str = "the device did not report the count of its failures",
 ) -> Exception | None:
     """The exception a launch raises, given its distinct failures and the counts the device reported."""
     total = sum(member.multiplicity for member in members)
@@ -75,6 +65,6 @@ def assemble(
     exceptions = [member.error for member in members]
     multiplicities = [member.multiplicity for member in members]
     if lost != 0:
-        exceptions.append(DiagnosticsLostError(lost, capacity=capacity, reason=reason))
+        exceptions.append(DiagnosticsLostError(lost, capacity=capacity, reason=_SATURATED))
         multiplicities.append(1)
-    return KernelErrorGroup(kernel, exceptions, multiplicities, origin=origin)
+    return KernelErrorGroup(kernel, exceptions, multiplicities)

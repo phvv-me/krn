@@ -156,13 +156,6 @@ class ErrorClassTable:
         """Why cls cannot be raised on a device, registering it first; None when it can."""
         return self._verdicts[self.register(cls)]
 
-    def handler_ids(self, handler: type[BaseException]) -> tuple[int, ...]:
-        """Sorted ids of the handler and every registered subclass, the set an `except handler` tests."""
-        identifier = self.register(handler)
-        for other in range(len(self._classes)):
-            self._check(other)
-        return tuple(sorted(self._handled[identifier]))
-
     def matches(self, raised_id: int, handler: type[BaseException]) -> bool:
         """Whether an error of class raised_id is caught by `except handler`, as issubclass decides."""
         self._check(raised_id)

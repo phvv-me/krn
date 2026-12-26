@@ -14,7 +14,7 @@ DEVICE = "cuda:0" if wp.is_cuda_available() else "cpu"
 TILE = 1024
 THREADS = 256
 MAX_PARTS = 256
-PER_PART = 16384  # the fewest values a block streams before a sample is split further
+PER_PART = 16384
 
 
 @wp.func

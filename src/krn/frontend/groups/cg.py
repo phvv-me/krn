@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import overload
 
-from ...types import Integer, Scalar, u1, u32, u64
+from ...types import Integer, Ordered, Scalar, cfp, u1, u32, u64
 from ..kernel import kernel, static_assert
 from ..memory import Vector
 from ..records import struct
@@ -27,7 +27,7 @@ def plus(a: float, b: float) -> float: ...
 
 
 @kernel
-def plus(a, b):
+def plus[T: (Ordered, cfp, int, float)](a: T, b: T) -> T:
     return a + b
 
 
@@ -44,7 +44,7 @@ def times(a: float, b: float) -> float: ...
 
 
 @kernel
-def times(a, b):
+def times[T: (Ordered, cfp, int, float)](a: T, b: T) -> T:
     return a * b
 
 
@@ -61,7 +61,7 @@ def less(a: float, b: float) -> float: ...
 
 
 @kernel
-def less(a, b):
+def less[T: (Ordered, int, float)](a: T, b: T) -> T:
     return min(a, b)
 
 
@@ -78,7 +78,7 @@ def greater(a: float, b: float) -> float: ...
 
 
 @kernel
-def greater(a, b):
+def greater[T: (Ordered, int, float)](a: T, b: T) -> T:
     return max(a, b)
 
 
@@ -91,7 +91,7 @@ def bit_and(a: int, b: int) -> int: ...
 
 
 @kernel
-def bit_and(a, b):
+def bit_and[T: (Integer, int)](a: T, b: T) -> T:
     return a & b
 
 
@@ -104,7 +104,7 @@ def bit_or(a: int, b: int) -> int: ...
 
 
 @kernel
-def bit_or(a, b):
+def bit_or[T: (Integer, int)](a: T, b: T) -> T:
     return a | b
 
 
@@ -117,7 +117,7 @@ def bit_xor(a: int, b: int) -> int: ...
 
 
 @kernel
-def bit_xor(a, b):
+def bit_xor[T: (Integer, int)](a: T, b: T) -> T:
     return a ^ b
 
 
@@ -130,7 +130,7 @@ def ranks_above(a: int, b: int) -> bool: ...
 
 
 @kernel
-def ranks_above(a, b):
+def ranks_above[T: (Ordered, int, float)](a: T, b: T) -> bool:
     """Whether `a` beats `b` for argmax: a larger number, or a NaN over any number (NaN ranks above every number)."""
     return a > b or (a != a and b == b)
 
@@ -144,7 +144,7 @@ def ranks_equal(a: int, b: int) -> bool: ...
 
 
 @kernel
-def ranks_equal(a, b):
+def ranks_equal[T: (Ordered, int, float)](a: T, b: T) -> bool:
     """Whether `a` and `b` tie for argmax: equal numbers, or two NaNs."""
     return a == b or (a != a and b != b)
 
@@ -158,7 +158,7 @@ def ranks_below(a: int, b: int) -> bool: ...
 
 
 @kernel
-def ranks_below(a, b):
+def ranks_below[T: (Ordered, int, float)](a: T, b: T) -> bool:
     """Whether `a` beats `b` for argmin: a smaller number, or a NaN over any number, as numpy's argmin returns a NaN."""
     return a < b or (a != a and b == b)
 
@@ -429,10 +429,10 @@ class Tile(Subgroup):
     def shfl_xor[T: Scalar](self, x: T, lane_mask: int) -> T:
         return warp.shfl_xor(x, lane_mask, self.lanes, self.mask())
 
-    def any(self, predicate: u1 | bool) -> u1:
+    def any(self, predicate: u1 | bool) -> bool:
         return warp.any(predicate, self.mask())
 
-    def all(self, predicate: u1 | bool) -> u1:
+    def all(self, predicate: u1 | bool) -> bool:
         return warp.all(predicate, self.mask())
 
     def ballot(self, predicate: u1 | bool) -> u64:
@@ -544,10 +544,10 @@ class Coalesced(Subgroup):
             source = rank + delta
         return self.shfl(x, int(source))
 
-    def any(self, predicate: u1 | bool) -> u1:
+    def any(self, predicate: u1 | bool) -> bool:
         return warp.any(predicate, self.members)
 
-    def all(self, predicate: u1 | bool) -> u1:
+    def all(self, predicate: u1 | bool) -> bool:
         return warp.all(predicate, self.members)
 
     def _relative(self, absolute: u64) -> u64:
@@ -715,94 +715,6 @@ def block_sum[T: Scalar](x: T) -> T:
 @kernel
 def host_block_sum[T: Scalar](x: T) -> T:
     return this_thread_block().host_reduce(x, plus)
-
-
-@kernel
-def warp_row_scan_1[T: Scalar](x: T) -> T:
-    """The inclusive sum over each run of 1 lane: the value itself. A row one element wide inside a warp register."""
-    return tiled_partition(this_thread_block(), 1).inclusive_scan(x, plus)
-
-
-@kernel
-def warp_row_scan_2[T: Scalar](x: T) -> T:
-    """The inclusive sum over each run of 2 consecutive lanes: one row of a tile that lies inside a warp register."""
-    return tiled_partition(this_thread_block(), 2).inclusive_scan(x, plus)
-
-
-@kernel
-def warp_row_scan_4[T: Scalar](x: T) -> T:
-    """The inclusive sum over each run of 4 consecutive lanes: one row of a tile that lies inside a warp register."""
-    return tiled_partition(this_thread_block(), 4).inclusive_scan(x, plus)
-
-
-@kernel
-def warp_row_scan_8[T: Scalar](x: T) -> T:
-    """The inclusive sum over each run of 8 consecutive lanes: one row of a tile that lies inside a warp register."""
-    return tiled_partition(this_thread_block(), 8).inclusive_scan(x, plus)
-
-
-@kernel
-def warp_row_scan_16[T: Scalar](x: T) -> T:
-    """The inclusive sum over each run of 16 consecutive lanes: one row of a tile that lies inside a warp register."""
-    return tiled_partition(this_thread_block(), 16).inclusive_scan(x, plus)
-
-
-@kernel
-def warp_row_scan_32[T: Scalar](x: T) -> T:
-    """The inclusive sum over the whole warp: one register of a row that spans registers, scanned across its lanes."""
-    return tiled_partition(this_thread_block(), 32).inclusive_scan(x, plus)
-
-
-@kernel
-def warp_row_exclusive_1[T: Scalar](x: T) -> T:
-    """The exclusive sum over each run of 1 lane: zero, the sum of nothing before it."""
-    return tiled_partition(this_thread_block(), 1).exclusive_scan(x, plus, type(x)(0))
-
-
-@kernel
-def warp_row_exclusive_2[T: Scalar](x: T) -> T:
-    """The exclusive sum over each run of 2 consecutive lanes: each lane sums the lanes before it in its run."""
-    return tiled_partition(this_thread_block(), 2).exclusive_scan(x, plus, type(x)(0))
-
-
-@kernel
-def warp_row_exclusive_4[T: Scalar](x: T) -> T:
-    """The exclusive sum over each run of 4 consecutive lanes: each lane sums the lanes before it in its run."""
-    return tiled_partition(this_thread_block(), 4).exclusive_scan(x, plus, type(x)(0))
-
-
-@kernel
-def warp_row_exclusive_8[T: Scalar](x: T) -> T:
-    """The exclusive sum over each run of 8 consecutive lanes: each lane sums the lanes before it in its run."""
-    return tiled_partition(this_thread_block(), 8).exclusive_scan(x, plus, type(x)(0))
-
-
-@kernel
-def warp_row_exclusive_16[T: Scalar](x: T) -> T:
-    """The exclusive sum over each run of 16 consecutive lanes: each lane sums the lanes before it in its run."""
-    return tiled_partition(this_thread_block(), 16).exclusive_scan(x, plus, type(x)(0))
-
-
-@kernel
-def warp_row_exclusive_32[T: Scalar](x: T) -> T:
-    """The exclusive sum over the whole warp: each lane sums the lanes before it."""
-    return tiled_partition(this_thread_block(), 32).exclusive_scan(x, plus, type(x)(0))
-
-
-@kernel
-def warp_total[T: Scalar](x: T) -> T:
-    """The value of the warp's last lane, given to every lane."""
-    return tiled_partition(this_thread_block(), 32).shfl(x, 31)
-
-
-@kernel
-def warp_shift_in[T: Scalar](x: T, boundary: T) -> T:
-    """Each lane takes the value of the lane before it, and lane zero takes `boundary`: the operand of an exclusive scan
-    over a row that spans registers."""
-    shifted = tiled_partition(this_thread_block(), 32).shfl_up(x, 1)
-    if warp.lane() == 0:
-        shifted = boundary
-    return shifted
 
 
 @kernel

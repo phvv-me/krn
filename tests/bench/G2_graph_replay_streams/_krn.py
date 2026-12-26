@@ -51,9 +51,7 @@ def check(data, bench, device):
     direct = z.numpy().copy()
     graph = device.graph(chain, source, y, z)
     for replay in range(REPLAYS):
-        assign(
-            krn.zeros(n, dtype=T.f32, device=device), z
-        )  # cleared first, so a replay that recomputes nothing cannot pass
+        assign(krn.zeros(n, dtype=T.f32, device=device), z)
         if replay == 0:
             measure(bench, unpack, graph, source, y, z)
         else:

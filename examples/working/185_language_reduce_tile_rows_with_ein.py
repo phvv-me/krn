@@ -22,31 +22,31 @@ log = logging.getLogger("185_language_reduce_tile_rows_with_ein")
 
 
 @kernel
-def row_sum(x, out) -> None:
+def row_sum(x: T.mf32, out: T.vf32) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="sum")
 
 
 @kernel
-def row_mean(x, out) -> None:
+def row_mean(x: T.mf32, out: T.vf32) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="mean")
 
 
 @kernel
-def row_max(x, out) -> None:
+def row_max(x: T.mf32, out: T.vf32) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="max")
 
 
 @kernel
-def row_min(x, out) -> None:
+def row_min(x: T.mf32, out: T.vf32) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="min")
 
 
 @kernel
-def row_prod(x, out) -> None:
+def row_prod(x: T.mf32, out: T.vf32) -> None:
     rows, cols = block.tile(4, 64)
     out[rows] = x[rows, cols].ein("a [b] -> a", op="prod")
 

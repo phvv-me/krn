@@ -1,12 +1,15 @@
 from abc import ABC, abstractmethod
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ...errors import Span
 from ...trees import Pins
 from ..dataclass import node
+from .ops import block_threads
 from .regions import Dispatches, Kernel
 
 if TYPE_CHECKING:
+    from ...compiler.ir import Facts
     from ...facts.targets import Target
     from ...frontend.geometry import Geometry
 
@@ -24,25 +27,23 @@ class Refusal(Exception):
 
 
 @node
-class Facts:
-    """What the layout class of one launch tensor, which the specialization is keyed by, lets the passes rely on: the
-    axis it steps one element along (`unit`), if any, and whether a 32-bit offset reaches every element (`narrow`)."""
-
-    name: str
-    unit: int | None
-    narrow: bool
-
-
-@node
 class Context:
     """The target, the launch geometry and the threads of a block, which every pass reads, the trees a replay pins
-    reductions to, and the facts of each launch tensor."""
+    reductions to, the facts of each launch tensor, the most threads a launch of the plan has (0 for no such bound), and
+    whether the call `named` its launch rather than leave it to krn."""
 
     target: Target
     geometry: Geometry
     threads: int
     trees: Pins = ()
     facts: tuple[Facts, ...] = ()
+    most_threads: int = 0
+    named: bool = False
+
+    def launching(self, kernel: Kernel) -> Context:
+        """This context with the threads `kernel` launches a block with, which a pass may have changed."""
+        threads = block_threads(kernel)
+        return self if threads is None or threads == self.threads else replace(self, threads=threads)
 
 
 class Pass(ABC):

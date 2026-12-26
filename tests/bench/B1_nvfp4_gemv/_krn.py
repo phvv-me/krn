@@ -13,25 +13,28 @@ from kbench import setup
 from kbench.plugin import NamedRefusal
 
 import krn
-from krn import Blocks, T, block, kernel, shared_array, thread
+from krn import Blocks, Matrix, T, Tensor, block, kernel, shared_array, thread
 from krn.errors import TargetError
 from krn.lang import nv
-from tests.bench.B1_nvfp4_gemv.common import e4m3
 
-SUMMED = 2  # the instructions of k each partial sum chains (the unit rounds each add into it toward zero)
-ROWS = 16  # the rows of A one instruction multiplies
-WARPS = 8  # the warps of a block, which share its tile's k: few rows in flight on an SM, in long runs
+from .common import e4m3
+
+SUMMED = 2
+ROWS = 16
+WARPS = 8
 
 
 @kernel
-def gemv(a, b, sa, sb, out) -> None:
+def gemv(
+    a: Tensor[T.u32, T.L[3]], b: Matrix[T.u32], sa: Tensor[T.u32, T.L[3]], sb: Matrix[T.u32], out: Matrix[T.f16]
+) -> None:
     """`out[n, i] = sum over k of a[n, i, k] sa[n, i, k / 16] b[n, k] sb[n, k / 16]`. `a` (l, m, k / 8) and `b`
     (l, k / 8) are u32 words of eight e2m1 codes, `sa` (l, m, k / 64) and `sb` (l, k / 64) u32 words of the four e4m3
     scales of one instruction's 64 of k."""
-    lows, highs = shared_array(T.f32, 32 * WARPS), shared_array(T.f32, 32 * WARPS)  # a lane's rows g and g + 8
-    t = T.u32(thread.index().x)
-    w, g, q = t // 32, t % 32 // 4, t % 4
-    n, row = T.u32(block.index().y), T.u32(block.index().x) * ROWS
+    lows, highs = shared_array(T.f32, 32 * WARPS), shared_array(T.f32, 32 * WARPS)
+    index = thread.index().x
+    w, g, q = index // 32, index % 32 // 4, index % 4
+    n, row = block.index().y, block.index().x * ROWS
     top, scaled = row + g, row + g + 8 * (q % 2)
     steps = a.shape[2] // 8
     whole = steps - steps % SUMMED
@@ -51,26 +54,26 @@ def gemv(a, b, sa, sb, out) -> None:
                 )
             low += c0
             high += c2
-        block.sync()  # the warps' next turn asks DRAM for each row's next 512 bytes at once
-    for last in range(whole + w, steps, WARPS):  # the steps past the last whole group, one a warp
-        at = 8 * last + q
+        block.sync()
+    for last in range(whole + w, steps, WARPS):
+        word = 8 * last + q
         c0, c1, c2, c3 = nv.mma_sync_m16n8k64_mxf4nvf4(
-            (a[n, top, at], a[n, top + 8, at], a[n, top, at + 4], a[n, top + 8, at + 4]),
-            (b[n, at], b[n, at + 4]),
+            (a[n, top, word], a[n, top + 8, word], a[n, top, word + 4], a[n, top + 8, word + 4]),
+            (b[n, word], b[n, word + 4]),
             (T.f32(0), T.f32(0), T.f32(0), T.f32(0)),
             sa[n, scaled, last],
             sb[n, last],
         )
         low += c0
         high += c2
-    lows[t] = low
-    highs[t] = high
+    lows[index] = low
+    highs[index] = high
     block.sync()
-    if t < ROWS:
+    if index < ROWS:
         total = T.f32(0)
         for i in range(WARPS):
-            total += lows[32 * i + 4 * (t % 8)] if t < 8 else highs[32 * i + 4 * (t % 8)]
-        out[n, row + t] = total.to(T.f16)
+            total += lows[32 * i + 4 * (index % 8)] if index < 8 else highs[32 * i + 4 * (index % 8)]
+        out[n, row + index] = total
 
 
 @setup

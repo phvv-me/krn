@@ -17,7 +17,7 @@ import logging
 import numpy as np
 
 import krn
-from krn.lib.cross_entropy import cross_entropy
+from krn.ops.cross_entropy import cross_entropy
 
 log = logging.getLogger("448_threads_cross_entropy_with_ignored_targets")
 
@@ -35,10 +35,10 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
 
-    rng = np.random.default_rng(5)  # seed 5
+    rng = np.random.default_rng(5)
     logits = rng.standard_normal((8, 5)).astype(np.float32) * 4
-    logits[3] = 1.5  # equal logits: the loss is log(5)
-    targets = np.array([2, 0, -100, 4, 1, -100, 3, 2], np.int32)  # two ignored rows, one at the last class
+    logits[3] = 1.5
+    targets = np.array([2, 0, -100, 4, 1, -100, 3, 2], np.int32)
     expected = reference(logits, targets, -100)
     x, t = krn.tensor(logits), krn.tensor(targets)
 

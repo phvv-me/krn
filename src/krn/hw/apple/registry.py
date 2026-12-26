@@ -41,7 +41,7 @@ def _frameworks() -> tuple[LibraryHandle, LibraryHandle]:
 
 
 @contextmanager
-def _owned(release: Callable[[int], object], ref: int | None) -> Generator[int | None]:
+def _owned[R](release: Callable[[int], R], ref: int | None) -> Generator[int | None]:
     """`ref` for the block, released at its end unless it is null."""
     try:
         yield ref

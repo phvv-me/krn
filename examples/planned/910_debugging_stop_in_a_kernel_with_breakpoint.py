@@ -55,14 +55,6 @@ def full_debug_build() -> None:
     log.info("[device %s] the kernel with breakpoint() is built with full debug information and one trap", target.arch)
 
 
-# Cases
-# C1 Input: x = [1.0, 2.5, 0.5, 4.0] with a = 2, so the breakpoint is reached by threads 1 and 3; and x = [0.5, 1.0,
-#    2.0, 0.25], where no x exceeds 2.0.
-# C2 Types and levels: f32 values; level device.
-# C3 Oracle: y = np.float32(2) * x + 1 by hand, exact in float32.
-# C4 Metric: == on y.
-# C5 Conditioning: none, the values are exact in binary.
-# C6 Boundary: with no x above 2.0 the breakpoint is never reached and y is still 2 * x + 1.
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"

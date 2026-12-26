@@ -1,5 +1,5 @@
 from ._base import Binary, fp, math, operation
-from ._zeta_shifted import _zeta_shifted
+from .functions import _zeta_shifted
 
 
 @Binary

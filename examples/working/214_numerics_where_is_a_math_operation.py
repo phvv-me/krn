@@ -23,13 +23,13 @@ log = logging.getLogger("214_numerics_where_is_a_math_operation")
 
 
 @kernel
-def relu_select(x, out) -> None:
+def relu_select(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = where(x[i] > 0.0, x[i], 0.0)
 
 
 @kernel
-def leaky_tile(x, out) -> None:
+def leaky_tile(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 8)
     tile = x[rows, cols]
     out[rows, cols] = where(tile > 0.0, tile * 0.5, tile * 0.01)

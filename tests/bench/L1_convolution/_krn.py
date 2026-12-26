@@ -1,6 +1,6 @@
 from kbench import setup
 
-from krn.lib.convolution import Conv
+from krn.ops.convolution import Conv
 from tests.bench.common.py.block_operands import measure, place_inputs
 from tests.bench.L1_convolution.common import geometry
 

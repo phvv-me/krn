@@ -10,7 +10,7 @@ code of E2M3, then of E3M2: (64, 4), float64, exact.
 
 import numpy as np
 
-E2M3 = (2, 3, 1)  # (exponent bits, mantissa bits, bias)
+E2M3 = (2, 3, 1)
 E3M2 = (3, 2, 3)
 
 

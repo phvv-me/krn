@@ -1,5 +1,5 @@
 from ._base import fp, i32, operation
-from ._legendre import _legendre
+from .functions import _legendre
 
 
 @operation

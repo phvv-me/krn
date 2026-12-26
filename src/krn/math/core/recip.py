@@ -1,7 +1,7 @@
 from ..._internals.forms import Rounded
 from ..._internals.operation import FLOAT32_64
 from ...compiler.ir import Fn, Math
-from ._base import NV, Apple, Expr, Services, Span, bf16, compose, f32, fp, operation, u16
+from ._base import AMD, CPU, F32, NV, Apple, Expr, Services, Span, bf16, compose, f32, fp, native, operation, u16
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
 from .bitcast import bitcast
@@ -13,11 +13,23 @@ def _recip(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) ->
 
 @Rounded
 @_elementwise
+@native(
+    NV,
+    Apple,
+    AMD,
+    method="approx",
+    nvvm={F32: "nv.fast_recip"},
+    air={F32: "apple.fast_recip"},
+    amdgpu={F32: "amd.fast_recip"},
+)
 @compose(_recip, NV, Apple, operands=FLOAT32_64)
 @operation
 def recip[F: fp](x: F) -> F:
     """IEEE 1 / x, correctly rounded; 1 / 0 returns infinity, never an exception."""
     return 1.0 / x
+
+
+recip.within(f32, approx={NV: 1, Apple: 0.72}, precise={NV: 0.5, Apple: 0.5, CPU: 0.5})
 
 
 @recip.on(Apple)

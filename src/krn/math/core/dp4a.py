@@ -1,5 +1,5 @@
 from ..._internals.operation import declaration, missing
-from ...facts.targets import AMD
+from ...facts.targets import AMD, Intel
 from ...frontend.declarations import native_only
 from ._base import CPU, NV, Apple, Integer, compose
 from ._dot_native import _dot_native
@@ -8,7 +8,7 @@ from ._operand_sets import DOT_OPERANDS
 
 
 @compose(_dot_native("dp4a"), NV, operands=DOT_OPERANDS)
-@compose(_dot_software("dp4a", 8, 4, 0), AMD, Apple, CPU, operands=DOT_OPERANDS)
+@compose(_dot_software("dp4a", 8, 4, 0), AMD, Apple, CPU, Intel, operands=DOT_OPERANDS)
 @missing(instead="dp4a takes i32 or u32 operands: convert them with .to(i32) or .to(u32)")
 @declaration
 def dp4a[T: Integer](a: T, b: T, c: T) -> T:

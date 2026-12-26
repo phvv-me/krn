@@ -33,7 +33,7 @@ def attention(q_in: torch.Tensor, k_in: torch.Tensor, v_in: torch.Tensor) -> tor
     k_view = k_in.reshape([-1, n_dim, head_dim])
     v_view = v_in.reshape([-1, n_dim, head_dim])
     out = torch.empty_like(q_view)
-    qk_scale = 1.44269504 / math.sqrt(head_dim)  # 1/log(2), so exp2 gives the softmax's exp
+    qk_scale = 1.44269504 / math.sqrt(head_dim)
     for tile_b, tile_m in hl.tile([q_view.size(0), m_dim]):
         m_i = hl.full([tile_b, tile_m], float("-inf"), dtype=torch.float32)
         l_i = torch.full_like(m_i, 1.0)

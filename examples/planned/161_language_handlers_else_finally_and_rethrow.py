@@ -6,7 +6,9 @@ lanes kept. `else` runs only when the body completed, and an error raised in `el
 `finally` runs once on every path: the normal one, a caught one, a rethrown one, one raised in a handler and one raised
 in `else`. A raise in a handler or in `finally` chains its context or cause, `from e` names the cause, `from None`
 hides the context, and a bare `raise` in `finally` re-raises a pending error or fails with `No active exception to
-reraise` when none is pending. Each uncaught case launches one failing lane, so the error arrives as one exception.
+reraise` when none is pending. Each uncaught case launches one failing lane, so the error arrives as one exception. The
+two kernels that raise in a handler without `from` are held as text (`krn.debug.from_text`), since a linter asks for
+`from` there.
 
 Milestone: 1
 Topics: try and except, tuple handlers, subclass match, unmatched errors, else, finally, rethrow, chained causes
@@ -20,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Items, grid, host, kernel
+from krn import Items, debug, grid, host, kernel
 from krn import types as T
 
 log = logging.getLogger("161_language_handlers_else_finally_and_rethrow")
@@ -121,16 +123,39 @@ def bare_rethrow(x: T.vf32, y: T.vf32) -> None:
             raise
 
 
-@kernel
-def wrap_context(x: T.vf32, y: T.vf32) -> None:
-    i = grid.thread_rank()
-    if i < x.shape[0]:
-        try:
-            if x[i] == 0.0:
-                raise ValueError("zero")
-            y[i] = 1.0
-        except ValueError:
-            raise RuntimeError("wrapped")  # noqa: B904 - the implicit context is the behavior under test
+IMPLICIT = debug.from_text(
+    """
+    from krn import grid, kernel
+    from krn import types as T
+
+
+    @kernel
+    def wrap_context(x: T.vf32, y: T.vf32) -> None:
+        i = grid.thread_rank()
+        if i < x.shape[0]:
+            try:
+                if x[i] == 0.0:
+                    raise ValueError("zero")
+                y[i] = 1.0
+            except ValueError:
+                raise RuntimeError("wrapped")
+
+
+    @kernel
+    def finally_after_handler_raise(x: T.vf32, y: T.vf32, count: T.vi32) -> None:
+        i = grid.thread_rank()
+        if i < x.shape[0]:
+            try:
+                if x[i] == 0.0:
+                    raise ValueError("zero")
+                y[i] = 1.0
+            except ValueError:
+                raise RuntimeError("in handler")
+            finally:
+                count[i] = count[i] + 1
+    """,
+    "implicit_context",
+)
 
 
 @kernel
@@ -155,20 +180,6 @@ def wrap_none(x: T.vf32, y: T.vf32) -> None:
             y[i] = 1.0
         except ValueError:
             raise RuntimeError("wrapped") from None
-
-
-@kernel
-def finally_after_handler_raise(x: T.vf32, y: T.vf32, count: T.vi32) -> None:
-    i = grid.thread_rank()
-    if i < x.shape[0]:
-        try:
-            if x[i] == 0.0:
-                raise ValueError("zero")
-            y[i] = 1.0
-        except ValueError:
-            raise RuntimeError("in handler")  # noqa: B904 - the implicit context is the behavior under test
-        finally:
-            count[i] = count[i] + 1
 
 
 @kernel
@@ -225,7 +236,7 @@ def main() -> None:
     for device in krn.devices():
         with device:
             level = f"[device {device.target.arch}]"
-            x = krn.tensor(np.array([2, 0, 4, 8], np.float32), device=device)  # lane 1 fails; the others do not
+            x = krn.tensor(np.array([2, 0, 4, 8], np.float32), device=device)
 
             y, count = krn.zeros(LANES, dtype=T.f32, device=device), krn.zeros(LANES, dtype=T.i32, device=device)
             all_parts(x, y, count, launch=Items(LANES))
@@ -269,7 +280,7 @@ def main() -> None:
             log.info("%s bare rethrow kept the original raise at line %d", level, line)
 
             y = krn.zeros(LANES, dtype=T.f32, device=device)
-            error = expect(device, RuntimeError, partial(wrap_context, x, y, launch=Items(LANES)))
+            error = expect(device, RuntimeError, partial(IMPLICIT.wrap_context, x, y, launch=Items(LANES)))
             assert str(error) == "wrapped" and isinstance(error.__context__, ValueError), error.__context__
             y = krn.zeros(LANES, dtype=T.f32, device=device)
             error = expect(device, RuntimeError, partial(wrap_from, x, y, launch=Items(LANES)))
@@ -280,7 +291,7 @@ def main() -> None:
             log.info("%s raise in a handler: context, from e and from None all as Python sets them", level)
 
             for name, kernel_fn, error_class, text in [
-                ("raise in handler", finally_after_handler_raise, RuntimeError, "in handler"),
+                ("raise in handler", IMPLICIT.finally_after_handler_raise, RuntimeError, "in handler"),
                 ("raise in finally", finally_raises, KeyError, "finally"),
                 ("bare raise in finally", finally_reraises, ValueError, "body"),
                 (

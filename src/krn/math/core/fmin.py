@@ -1,9 +1,0 @@
-from ._base import Binary, fp, operation
-
-
-@Binary
-@operation
-def fmin[F: fp](x: F, y: F) -> F:
-    """The smaller of x and y, where a NaN operand gives way to the other one (IEEE minNum, as NVIDIA's fminf): NaN only
-    when both are NaN. Signed zeros compare as NumPy's fmin does, so fmin(-0.0, 0.0) is -0.0."""
-    return y if x != x else x if y != y else x if x <= y else y

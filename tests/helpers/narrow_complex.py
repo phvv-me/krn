@@ -45,11 +45,6 @@ def drawn_pairs(seed: int, count: int) -> tuple[np.ndarray, np.ndarray]:
     return codes[0].copy().view(PAIRED).ravel(), codes[1].copy().view(PAIRED).ravel()
 
 
-def every_byte() -> np.ndarray:
-    """Every `c8` value: the dtype `NIBBLES`, shape (256,)."""
-    return np.arange(256, dtype=np.uint8).view(NIBBLES)
-
-
 def exact_byte(grid: Grid, operation: str, first: int, second: int, found: int) -> int:
     """The byte of `first operation second` for 2 bytes of `c8`."""
     ar, ai, br, bi = (Fraction(float(grid.values[code])) for code in (first & 15, first >> 4, second & 15, second >> 4))
@@ -87,23 +82,3 @@ def parted(grid: Grid, operation: str, first: tuple[int, int], second: tuple[int
         step("div", step("add", step("mul", ar, ratio), ai), scale),
         step("div", step("sub", step("mul", ai, ratio), ar), scale),
     )
-
-
-def root_codes(grid: Grid, reals: list[int], imags: list[int]) -> list[tuple[int, int]]:
-    """The codes of the 2 parts of the square root of each complex value given by the codes of its parts."""
-    wants = []
-    for real, imag in zip(reals, imags, strict=True):
-        parts = float(grid.values[real]), float(grid.values[imag])
-        with np.errstate(all="ignore"):
-            host = np.sqrt(np.complex128(complex(*parts)))
-        root = (
-            mpmath.sqrt(mpmath.mpc(*parts)) if np.isfinite(parts).all() else mpmath.mpc(abs(host.real), abs(host.imag))
-        )
-        real_code, imag_code = (
-            grid.nan
-            if np.isnan(found)
-            else grid.placed(mpmath.mpf(min(abs(exact), float(grid.sizes[-1]))), negative=bool(np.signbit(found)))
-            for exact, found in ((root.real, host.real), (root.imag, host.imag))
-        )
-        wants.append((real_code, imag_code))
-    return wants

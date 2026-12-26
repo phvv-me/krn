@@ -5,9 +5,6 @@ import jax.numpy as jnp
 import numpy as np
 from kbench import setup
 
-# XLA's CUDA work runs in the primary context, so the harness's context synchronize waits for it and the call returns as
-# soon as it is queued, as every other GPU language's does. On the CPU backend (the Mac) no synchronize the harness
-# makes covers JAX's asynchronous dispatch, so the call blocks there.
 BLOCKS = jax.default_backend() == "cpu"
 
 

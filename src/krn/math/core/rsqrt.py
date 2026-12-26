@@ -1,7 +1,25 @@
 from ..._internals.operation import FLOAT32_64
 from ...compiler.dtypes import BF16
 from ...compiler.ir import Fn, Math
-from ._base import F16, NV, Apple, Expr, Services, Span, Versioned, bf16, compose, f32, fp, native, operation, u16
+from ._base import (
+    AMD,
+    CPU,
+    F16,
+    F32,
+    NV,
+    Apple,
+    Expr,
+    Services,
+    Span,
+    Versioned,
+    bf16,
+    compose,
+    f32,
+    fp,
+    native,
+    operation,
+    u16,
+)
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
 from .bitcast import bitcast
@@ -17,7 +35,17 @@ def _rsqrt(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) ->
 @Versioned
 @_elementwise
 @native(NV, nvvm={F16: "libm.rsqrt", BF16: "libm.rsqrt"})
-@compose(_rsqrt, NV, Apple, operands=FLOAT32_64)
+@native(Apple, air={F32: "libm.rsqrt"})
+@native(
+    NV,
+    Apple,
+    AMD,
+    method="approx",
+    nvvm={F32: "nv.fast_rsqrt"},
+    air={F32: "apple.fast_rsqrt"},
+    amdgpu={F32: "amd.fast_rsqrt"},
+)
+@compose(_rsqrt, NV, operands=FLOAT32_64)
 @operation
 def rsqrt[F: fp](x: F) -> F:
     """1 / sqrt(x) in the operand's own type."""
@@ -27,6 +55,9 @@ def rsqrt[F: fp](x: F) -> F:
     residual = fma(-high, estimate, 1.0) - low * estimate
     refined = fma(0.5 * estimate, residual, estimate)
     return refined if (estimate - estimate == 0.0) and (estimate != 0.0) else estimate
+
+
+rsqrt.within(f32, approx={NV: 2.2, Apple: 0.82}, precise={NV: 1.5, Apple: 0.5, CPU: 0.51})
 
 
 @rsqrt.on(Apple)

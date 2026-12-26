@@ -1,5 +1,6 @@
 from krn.frontend import memory as _memory
 
+from ..quantization import MXFP4, MXFP6, MXFP8, NVFP4, BlockFormat
 from .classes import Class, finite, inf, nan, negative, normal, positive, quiet, signaling, subnormal, zero
 from .info import FloatInfo, IntInfo, info
 from .method import Method
@@ -192,7 +193,12 @@ type mint = _memory.Matrix[Integer]
 
 
 __all__ = [
+    "MXFP4",
+    "MXFP6",
+    "MXFP8",
+    "NVFP4",
     "B",
+    "BlockFormat",
     "C",
     "Class",
     "Float",

@@ -1,0 +1,77 @@
+operation = "Matrix multiplication"
+title = "Compressed matrix multiplication"
+sparse_input = "a"
+topics = ["sparse matrix multiplication"]
+seed = 20261213
+decade_axes = ["n"]
+extent_multiple.m = 16
+extent_multiple.k = 64
+
+[sizes.small]
+m = 64
+k = 128
+n = 32
+
+[sizes.mid]
+m = 256
+k = 512
+n = 128
+
+[sizes.kb]
+m = 1024
+k = 1024
+n = 256
+
+[check]
+batch = "m"
+max_whole_ops = 100000000
+
+[inputs.a]
+dtype = "float32"
+shape = ["m", "k"]
+distribution = "uniform"
+low = 0.25
+high = 1.0
+
+[inputs.b]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = 0.25
+high = 1.0
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn", "triton", "nvmath", "nvmath_repeatable", "mlx", "quack"]
+
+[tolerance]
+rtol = 0.0001
+atol = 0.00001
+
+[work]
+unit = "FLOP"
+ops = "m * k * n / 2"
+bytes = "4 * m * k + 4 * k * n + 4 * m * n"
+
+[provenance.krn]
+source = "Compressed A times dense B, with 16 by 16 blocks at one quarter density."
+
+[implementations]
+quack = "Autotuned QuACK batched GEMM with timed gathers from compressed rows"
+mlx = "MLX batched matmul with timed gathers from compressed rows"
+krn = "Python @ with declared sparse storage"
+triton = "Whole stored tiles by 64 columns from a side of 4, fused row reduction below, over the same compressed buffers"
+nvmath = "cuSPARSE SpMM on CSR, COO and BSR with FP32 accumulation"
+
+[problems.S4_spmm]
+sparse_pattern = "blocked"
+
+[problems.S4_spmm_ragged]
+title = "Compressed matrix multiplication with variable row lengths"
+sparse_pattern = "ragged"
+provenance.krn.source = "Alternating groups of eight rows retain one eighth and three eighths of the keys."
+
+[problems.S4_spmm_irregular]
+title = "Compressed matrix multiplication with independent rows"
+sparse_pattern = "irregular"
+provenance.krn.source = "Each row independently keeps one random 16-column tile per 64 columns."

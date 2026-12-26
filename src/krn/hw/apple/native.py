@@ -2,6 +2,7 @@ import ctypes
 import struct
 import subprocess
 from contextlib import suppress
+from functools import cache
 
 from ..libraries import Libraries, LibraryHandle, LibraryNotFound
 from .registry import registry_int
@@ -11,6 +12,12 @@ _UNANSWERED = (OSError, LibraryNotFound, AttributeError, ValueError)
 
 def gpu_core_count() -> int | None:
     return registry_int("AGXAccelerator", "gpu-core-count")
+
+
+@cache
+def neural_engine_count() -> int:
+    """The Neural Engines of the chip: two on an Ultra, and one where the driver lists no number."""
+    return registry_int("H1xANELoadBalancer", "DeviceProperties", "ANEDevicePropertyNumANEs") or 1
 
 
 def _number(name: str) -> int | None:

@@ -1,6 +1,7 @@
 """The inputs, oracle and tolerance of one example at one size class: what a version file reads as `data`."""
 
 import copy
+import hashlib
 import importlib.util
 import math
 from collections.abc import Callable, Iterator
@@ -12,8 +13,9 @@ import ml_dtypes
 import numpy as np
 
 from ._values import value
-from .capacity import host_memory_budget
+from .capacity import host_memory_budget, host_memory_room
 from .common import MEMORY_SHARE, Check, Common, Input, Tolerance
+from .sparsity import block_pattern
 
 
 @value
@@ -24,21 +26,35 @@ class Cost:
     flop: float
 
 
-# the 8- and 4-bit floats, checked against the reference rounded into their type, within NARROW_UNITS of its steps
 NARROW = frozenset({"float8_e4m3fn", "float8_e5m2", "float4_e2m1fn"})
-NARROW_UNITS = 1.0  # a float32 result rounded correctly meets it, a double rounding included
-CHECK_ELEMENTS = 1 << 24  # elements compared at a time
-CHUNK_ROWS = 1024  # the rows of a loss's reference at a time, past the whole-output budget
-MAX_WHOLE_BYTES = 8 * 2**30  # a whole reference may use an eighth of the available host RAM, up to 8 GiB
-FINGERPRINT_ELEMENTS = 4096  # the evenly spaced elements of an input that `Data.reused` compares
-SETS = 4  # the input sets a run's calls rotate over (`input_sets`), as GPU MODE's eval_better_bench.py draws 50
-LARGE_SETS = 2  # past LARGE_BYTES a set's draw, float64 reference and placement take about a second each
+NARROW_UNITS = 1.0
+CHECK_ELEMENTS = 1 << 24
+CHUNK_ROWS = 1024
+MAX_WHOLE_BYTES = 8 * 2**30
+FINGERPRINT_ELEMENTS = 4096
+SETS = 4
+LARGE_SETS = 2
 LARGE_BYTES = 2**28
-# the spacing of each number type at 1 and its smallest step: what a result rounded to the type may be off by
 STEPS = {
-    "float32": (2.0**-23, 2.0**-149), "float16": (2.0**-10, 2.0**-24), "bfloat16": (2.0**-7, 2.0**-133),
-    "float8_e4m3fn": (2.0**-3, 2.0**-9), "float8_e5m2": (2.0**-2, 2.0**-16), "float4_e2m1fn": (2.0**-1, 2.0**-1),
-}  # fmt: skip
+    "float32": (2.0**-23, 2.0**-149),
+    "float16": (2.0**-10, 2.0**-24),
+    "bfloat16": (2.0**-7, 2.0**-133),
+    "float8_e4m3fn": (2.0**-3, 2.0**-9),
+    "float8_e5m2": (2.0**-2, 2.0**-16),
+    "float4_e2m1fn": (2.0**-1, 2.0**-1),
+}
+
+
+PACKING_FIELDS = ("index", "input_nnz", "input_elements", "storage_bytes", "metadata_bytes", "pack_ns", "product_route")
+
+
+def input_digest(inputs: tuple[np.ndarray, ...]) -> str:
+    """Bind a logical draw to every operand in argument order, before packing."""
+    digest = hashlib.sha256()
+    for x in inputs:
+        digest.update(f"{x.dtype.name}:{x.dtype.str}:{x.shape}:".encode())
+        digest.update(np.ascontiguousarray(x).view(np.uint8))
+    return digest.hexdigest()
 
 
 class Data:
@@ -62,19 +78,37 @@ class Data:
         self.params = common.params
         self.sizes = common.at(size_class)
         rng = np.random.default_rng((common.seed, index))
-        drawn = (_draw(rng, spec, self.sizes) for spec in common.inputs.values())
-        # at a number type of its own, each float input is rounded to the type before the reference reads it
+
+        def draw(name: str, spec: Input) -> np.ndarray:
+            array = _draw(rng, spec, self.sizes)
+            if name == common.sparse_input:
+                block_pattern(array, common.seed, index, common.sparse_pattern)
+            return array
+
+        drawn = (draw(name, spec) for name, spec in common.inputs.items())
         self.encoded = ()
         if dtype in common.encoded:
             self.inputs, self.encoded, moved = _loaded(common.folder).prepare(dtype, tuple(drawn), **common.params)
         else:
             self.inputs = tuple(a.astype(np.dtype(dtype)) if dtype and a.dtype.kind == "f" else a for a in drawn)
             moved = common.work.moved(self.sizes, dtype)
+        self.sparsity = common.sparsity
+        self.storage_bytes: int | None = None
+        self.metadata_bytes: int | None = None
+        self.pack_ns: int | None = None
+        self.product_route: str | None = None
+        self.check_schedule: dict | None = None
+        self.input_nnz = self.input_elements = 0
+        self.input_hash = input_digest(self.inputs) if common.sparse_input else None
+        if common.sparse_input:
+            operand = self.inputs[tuple(common.inputs).index(common.sparse_input)]
+            self.input_nnz = int(np.count_nonzero(operand))
+            self.input_elements = int(operand.size)
         self.checked = False
         self.empty_shape: tuple[int, ...] | None = None
         self.expected: np.ndarray | None = None
         self.rows: slice | np.ndarray = slice(None)
-        self.extent: int | None = None  # the sampled axis's length, which the output's leading axis must have
+        self.extent: int | None = None
         if _whole(common, self.sizes):
             self.expected = _reference(common)(*self.inputs)
         elif common.check is not None and common.check.mean:
@@ -94,15 +128,25 @@ class Data:
                 self.expected = reference(*sampled)
         integer_result = self.expected is not None and self.expected.dtype.kind in "iub"
         self.tolerance: Tolerance = (
-            common.tolerance
+            common.tolerance.of(None, self.sizes)
             if dtype is None or dtype in common.encoded or integer_result
-            else _rounded(common.tolerance.of(dtype), dtype)
+            else _rounded(common.tolerance.of(dtype, self.sizes), dtype)
         )
         self.equal_nan = common.check is not None and common.check.equal_nan
         self.work = Cost(flop=common.work.ops(self.sizes), bytes=moved)
         self.last_error: float | None = None
         self.last_ulp: float | None = None
         self._drawn = _fingerprint(self.inputs)
+
+    def checked_input_hash(self) -> str:
+        """Reject a version that changed a sparse workload's source arrays."""
+        if self.input_hash is None or input_digest(self.inputs) != self.input_hash:
+            raise ValueError("Logical input changed after generation")
+        return self.input_hash
+
+    def packing(self) -> dict[str, int | str | None]:
+        """The physical operand and setup cost for this rotation slot."""
+        return {name: vars(self)[name] for name in PACKING_FIELDS}
 
     def reused(self) -> Data | None:
         """This data for the next row of the same cell, or None when the last version wrote into its inputs.
@@ -116,6 +160,8 @@ class Data:
         if _fingerprint(self.inputs) != self._drawn:
             return None
         other = copy.copy(self)
+        other.product_route = other.check_schedule = None
+        other.storage_bytes = other.metadata_bytes = other.pack_ns = None
         other.checked, other.empty_shape, other.last_error, other.last_ulp = False, None, None, None
         return other
 
@@ -128,8 +174,6 @@ class Data:
         rounded = self._reference_in(actual, expected)
         sampled = actual.astype(np.float64)
         finite = np.isfinite(rounded)
-        # The NaN a format with no infinity holds for an infinite reference is that reference, whatever `equal_nan`
-        # says of the problem's own NaNs (erfinv(±1) in e4m3fn on the GH200, 2026-12-04)
         both_nan = np.isnan(sampled) & np.isnan(rounded) & (self.equal_nan | np.isinf(expected))
         if not np.array_equal(np.isfinite(sampled), finite) or not ((sampled == rounded) | both_nan)[~finite].all():
             raise AssertionError(f"{actual.dtype.name} output differs from the reference at a nonfinite value")
@@ -183,8 +227,9 @@ class Data:
         ValueError for an output of another shape, either naming the input set.
 
         The largest error is kept. NaN matches NaN only when the `[check]` table sets `equal_nan`. An exact tolerance
-        (rtol and atol zero) also requires the sign of every zero, which `allclose` ignores. With no oracle at this size
-        class it marks nothing.
+        (rtol and atol zero) also requires the sign of every zero, which `allclose` ignores. A half whose exact value
+        lies within the tolerance of the type's overflow may be infinite or finite. With no oracle at this size class it
+        marks nothing.
 
         actual: the version's output, with the reference's shape and the cell's dtype."""
         try:
@@ -206,8 +251,10 @@ class Data:
         if actual.dtype.name in ("float16", "bfloat16") and expected.dtype.kind == "f":
             limits = ml_dtypes.finfo(actual.dtype)
             overflow = float(limits.max) + 2.0 ** (limits.maxexp - limits.nmant - 2)
-            if np.fmax.reduce(expected, axis=None) >= overflow or np.fmin.reduce(expected, axis=None) <= -overflow:
-                out_of_range = np.abs(expected.astype(np.float64, copy=False)) >= overflow
+            slack = self.tolerance.rtol * overflow + self.tolerance.atol
+            if max(np.fmax.reduce(expected, axis=None), -np.fmin.reduce(expected, axis=None)) >= overflow - slack:
+                edge = np.where(np.isinf(sampled), overflow - slack, overflow + slack)
+                out_of_range = np.abs(expected.astype(np.float64, copy=False)) >= edge
                 expected = np.where(out_of_range, np.copysign(np.inf, expected), expected)
         self.checked = True
         wide = any(t.kind in "iu" and t.itemsize >= 8 for t in (sampled.dtype, expected.dtype))
@@ -380,10 +427,11 @@ def _draw(rng: np.random.Generator, spec: Input, sizes: dict[str, int]) -> np.nd
 def input_sets(common: Common, sizes: dict[str, int], memory_bytes: int) -> int:
     """The input sets a run draws and takes its timed calls over in turn: `SETS`, `LARGE_SETS` for a size class that
     moves more than `LARGE_BYTES`, fewer where that many sets would pass the share of memory a timed size may move
-    (`MEMORY_SHARE` of the device's, the host's where less), or their float64 references, whole or sampled, the host's
-    budget of one set's, and at least one. So every set keeps the check one set would have, in the memory it had."""
+    (`MEMORY_SHARE` of the device's, or of the host memory free when the cell starts where less), or their float64
+    references, whole or sampled, the host's budget of one set's, and at least one. So every set keeps the check one
+    set would have, in the memory it had."""
     moved = common.required_bytes(sizes)
-    host = host_memory_budget()
+    host = host_memory_room()
     budget = MEMORY_SHARE * min(memory_bytes or host, host)
     held = _held(common, sizes)
     limits = (

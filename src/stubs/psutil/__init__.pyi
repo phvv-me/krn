@@ -1,5 +1,6 @@
 class Partition:
     mountpoint: str
+    opts: str
 
 def disk_partitions() -> list[Partition]: ...
 
@@ -9,7 +10,6 @@ class ProcessMemory:
     rss: int
 
 class Process:
-    def cpu_affinity(self) -> list[int]: ...
     def memory_info(self) -> ProcessMemory: ...
 
 class Frequency:

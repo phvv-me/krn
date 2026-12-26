@@ -37,5 +37,6 @@ def interleave_bits(
     odd: u8 | u16 | u32 | Tile[u8] | Tile[u16] | Tile[u32],
 ) -> u16 | u32 | u64 | Tile[u16] | Tile[u32] | Tile[u64]:
     """Bit 2i of the result is bit i of `even`, and bit 2i+1 is bit i of `odd`: the Morton (Z-order) key of two
-    coordinates. Each u8 pair gives a u16, each u16 pair a u32 and each u32 pair a u64, on scalars and tiles alike."""
+    coordinates, which keeps points close in 2-D close in memory. Each u8 pair gives a u16, each u16 pair a u32 and each
+    u32 pair a u64, on scalars and tiles alike."""
     intercepted_by_capture("math.interleave_bits")

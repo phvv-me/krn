@@ -1,49 +1,53 @@
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
-from math import prod
+from functools import partial, reduce
+from math import gcd, prod
 
-from krn.compiler.contract import ReductionOrder
-from krn.compiler.dtypes import BF16, F16, F32, I32, I64, U1, Dtype, Kind
-from krn.compiler.ir import Fn
-from krn.compiler.ir import Op as Arith
-from krn.compiler.layout import SHARED_ALIGNMENT
-
+from ....compiler.contract import ReductionOrder
+from ....compiler.dtypes import BF16, F16, F32, I32, I64, U1, Dtype, Kind
+from ....compiler.ir import Facts
+from ....compiler.ir import Op as Arith
+from ....compiler.layout import SHARED_ALIGNMENT
 from ....trees import Blocks, Chain, Halving, Pins, Strides, Tree
-from ...dataclass import node, value
+from ...arithmetic import ceildiv
+from ...constants import LINE_BYTES, LOOP_KEPT
+from ...dataclass import node
 from .. import ops
 from ..builder import Rewriter
-from ..context import Context, Facts, Pass, Refusal
+from ..context import Context, Pass, Refusal
 from ..ops import Axis, BarrierScope, CollectiveScope, CombineOp, IndexKind, Op
-from ..regions import Decision, Kernel, Region, defs, kernel_ops, uses, walk
+from ..regions import Decision, Kernel, Region, defs, uses, walk, without_unread
 from ..size import MAX_REGISTERS, SizeClass
-from ..types import INDEX, Level, PtrType, Space, TileLayout, TileType, Type, element
+from ..types import INDEX, Level, PtrType, Space, TileLayout, TileType, Type, element, is_shared
 from ..values import ConstValue, Provenance, Value
 from ..verify import divergent_values
-from .collectives import PINNED, Machine, accumulator, combine, identity, moments_join, scan_rows, softmax_join
-from .pairs import moments_block, softmax_block
+from .collectives import PINNED, Machine, accumulator, combine, identity, scan_rows
+from .constants import ELEMENTWISE
+from .owned import OwnedRows
+from .row_reads import loaded_bytes
 
 TREE_DTYPES = (F16, BF16, F32)
 TABLE_ELEMENTS = 256
 SERIAL_TABLE_ELEMENTS = 1 << 16
-REPLICATED_ELEMENTS = 32
+SPLIT_MARGIN = 1.25
+STRIDE_MARGIN = 4
+REPLICATED_ELEMENTS = 8
 ELEMENT_SCOPE = (("scope", "element"),)
 TREE_ROUNDS = 64
 UNROLLED = 8
+VECTOR_VALUES = 16
+WALKED_BYTES = 128
+WALKED_TOTALS = 16
+WALKED_VALUES = 4
 VECTOR_OPS = 4096
 STAGE_RUN = 8
-# The consecutive elements a lane holds of a one-row tile that the block's lanes divide evenly: 16 bytes of float32.
 REGISTER_RUN = 4
-# The runs a lane moves in one trip of a tile that lies whole inside its tensors: two 16-byte vectors in flight, as
-# Triton's and torch's vectorized maps keep.
 TRIP_RUNS = 2
 STAGED_BYTES = 1 << 14
-BANK_BYTES = 4  # the word of a block-shared memory bank, by which a stage that readers cross pads each row
+BANK_BYTES = 4
 RECOMPUTE_OPS = 64
-ELEMENTWISE = (ops.Unary, ops.Binary, ops.Math, ops.Select, ops.Cast, ops.Intrinsic, ops.Call)
-# The tiles whose homes every thread reads at any coordinates (a table each thread holds, or a stage), so a broadcast of
-# one is read from that home where it is read and never held again.
-ADDRESSABLE = (ops.TileReduce, ops.TileOnline, ops.TileScan)
+ADDRESSABLE = (ops.TileReduce, ops.TileScan)
 PRODUCERS = (
     *ELEMENTWISE,
     ops.TileLoad,
@@ -55,19 +59,10 @@ PRODUCERS = (
     ops.Broadcast,
     ops.Pad,
     ops.Reshape,
-    ops.Unfold,
     ops.Windows,
     ops.TileReduce,
     ops.TileScan,
-    ops.TileOnline,
-    ops.TileFold,
 )
-SCALAR_KINDS = frozenset(ops.FoldKind) - {
-    ops.FoldKind.SOFTMAX,
-    ops.FoldKind.MOMENTS,
-    ops.FoldKind.ARGMAX,
-    ops.FoldKind.ARGMIN,
-}
 FOLD = {
     Arith.ADD: lambda a, b: a + b,
     Arith.SUB: lambda a, b: a - b,
@@ -78,9 +73,10 @@ FOLD = {
 REFUSED = (ops.Dot, ops.LocalGet, ops.LocalSet)
 
 
-def fold_name(kind: CombineOp, along: str, shape: tuple[int, ...]) -> str:
+def _fold_name(op: ops.TileReduce) -> str:
     """The name `explain()` and a receipt give a reduction: what it combines, along what, of which tile."""
-    return f"{kind} along {along} of {list(shape)}"
+    along = f"axis {op.axes[0]}" if len(op.axes) == 1 else f"axes {list(op.axes)}"
+    return f"{op.op} along {along} of {list(_tile(op.x).shape)}"
 
 
 def halving[T](leaves: list[T], join: Callable[[T, T], T]) -> T:
@@ -105,39 +101,11 @@ class Access:
     IN_PLACE, FOLD, GATHER, MANY = "in place", "fold", "gather", "many"
 
 
-@value
-class _Fold:
-    """What `Lowering.fold` folds: `x` combined by `kind` over `axes`, kept at extent 1 when `keepdims`, from `acc` when
-    there is one, into a `result` element. `op` keys the plan's choices: the lanes, the tree and a thread's own tile."""
-
-    op: ops.TileReduce | ops.TileFold
-    x: Value
-    kind: CombineOp
-    axes: tuple[int, ...]
-    keepdims: bool = False
-    acc: Value | None = None
-    result: Dtype
-
-    @classmethod
-    def of(cls, op: ops.TileReduce) -> _Fold:
-        return cls(
-            op=op,
-            x=op.x,
-            kind=op.op,
-            axes=(op.axis,),
-            keepdims=op.keepdims,
-            acc=op.acc,
-            result=element(op.results[0].type),
-        )
-
-    @property
-    def along(self) -> str:
-        return f"axis {self.axes[0]}" if len(self.axes) == 1 else f"axes {list(self.axes)}"
-
-    def slots(self, out: Sequence[Value], rank: int) -> list[Value | None]:
-        """The coordinates of an element of `x` at the output element `out`."""
-        kept = iter(out)
-        return [None if axis in self.axes else (out[axis] if self.keepdims else next(kept)) for axis in range(rank)]
+def _slots(op: ops.TileReduce, out: Sequence[Value]) -> list[Value | None]:
+    """The coordinates of an element that `op` folds into its element `out`, None along a folded axis."""
+    kept = iter(out)
+    axes = range(len(_tile(op.x).shape))
+    return [None if axis in op.axes else (out[axis] if op.keepdims else next(kept)) for axis in axes]
 
 
 @node
@@ -162,6 +130,13 @@ class Distribution:
     @property
     def registers(self) -> int:
         return -(-self.elements // self.lanes)
+
+    @property
+    def full(self) -> int:
+        """The first registers, in each of which every lane holds an element."""
+        if self.layout is TileLayout.BLOCKED and self.padded:
+            return 0
+        return self.elements // (self.lanes * self.run) * self.run
 
     @property
     def padded(self) -> bool:
@@ -233,8 +208,10 @@ class Site:
 
 @node
 class Reader:
+    """An operation that reads `value`."""
+
     site: Site
-    access: str
+    value: Value
 
 
 @node
@@ -246,6 +223,20 @@ class Carry:
     arg: Value
     yielded: Value
     result: Value
+
+    @classmethod
+    def of(cls, loop: ops.For) -> list[Carry]:
+        """The tiles `loop` carries from one step to the next."""
+        tiles = [(position, init) for position, init in enumerate(loop.inits) if _is_tile(init)]
+        if not tiles:
+            return []
+        end = loop.body.ops[-1] if loop.body.ops else None
+        if not isinstance(end, ops.Yield):
+            raise Refusal("for", "a loop that carries a tile ends in a yield", loop.span)
+        return [
+            cls(init, loop.body.args[1 + position], end.values[position], loop.results[position])
+            for position, init in tiles
+        ]
 
 
 @node
@@ -301,7 +292,7 @@ class Plan:
         known = [(param.id, named[param.name]) for param in kernel.params if param.name in named]
         self.units = {param: each.unit for param, each in known if each.unit is not None}
         self.narrow = {param for param, each in known if each.narrow}
-        self.launch = kernel.launch
+        self.launch, self.owns_grid = kernel.launch, kernel.owns_grid
         self.staged_bytes = 0
         self.threads = machine.threads
         self.table_elements = TABLE_ELEMENTS if machine.threads > 1 else SERIAL_TABLE_ELEMENTS
@@ -313,6 +304,7 @@ class Plan:
         self.carries: dict[int, Carry] = {}
         self.defined_in: dict[int, int] = {}
         self.nonneg: set[int] = set()
+        self.below: dict[int, Value] = {}
         self.verdicts: dict[int, Verdict] = {}
         self.folds: dict[int, int] = {}
         self.invalid: dict[int, bool] = {}
@@ -320,6 +312,7 @@ class Plan:
         self.divergent = divergent_values(kernel.body, (), block=True, workspaces=[w.ptr for w in kernel.workspaces])
         self.local: set[int] = set()
         self.local_ops: set[int] = set()
+        self.rowwise: frozenset[int] = frozenset()
         self._canon: dict[int, tuple] = {}
         self._decide(kernel)
         self.raises = any(isinstance(site.op, ops.TileRaise) for site in self.sites)
@@ -329,12 +322,13 @@ class Plan:
         from the last back, so a value's readers are decided before it."""
         for op in walk(kernel.body):
             self.scalar.update({r.id: op for r in op.results if not _is_tile(r)})
-        self._scan(kernel.body, False)
+        self._scan(kernel.body, thread_local=False)
+        self.rowwise = OwnedRows(kernel, self.threads, self.local).values()
         for site in reversed(self.sites):
             for result in _results(site.op):
                 self.verdicts[result.id] = self._verdict(site, result)
 
-    def _differs(self, op: Op, thread_local: bool) -> bool:
+    def _differs(self, op: Op, *, thread_local: bool) -> bool:
         """Whether the regions of `op` run for some threads only, or with bounds that differ between them."""
         match op:
             case ops.If():
@@ -346,47 +340,55 @@ class Plan:
                 return thread_local or (isinstance(end, ops.Condition) and end.pred in self.divergent)
         return thread_local
 
-    def _scan(self, region: Region, thread_local: bool) -> None:
+    def _scan(self, region: Region, *, thread_local: bool) -> None:
+        """Records every operation of `region` and of the regions inside it, in program order."""
         direct: list[Site] = []
         for op in region.ops:
             site = Site(op, id(region), len(self.sites))
             self.sites.append(site)
             direct.append(site)
-            operands = op.operands()
-            where = (
-                (*op.starts, *(stop for stop in op.bounds if stop is not None))
-                if isinstance(op, ops.TileLoad | ops.TileStore)
-                else ()
-            )
-            if any(_is_tile(v) for v in (*op.results, *operands)) and (
-                thread_local
-                or any(v in self.divergent for v in where)
-                or any(v.id in self.local for v in operands if _is_tile(v))
-            ):
+            if self._is_local(op, thread_local=thread_local):
                 self.local_ops.add(id(op))
                 self.local.update(r.id for r in op.results if _is_tile(r))
-            if isinstance(op, REFUSED) and any(_is_tile(v) for v in (*op.results, *op.operands())):
-                raise Refusal(op.head, "the tiles pass has no lowering for it yet", op.span)
-            for result in op.results:
-                if _is_tile(result):
-                    self.producer[result.id] = site
-                    self.invalid[result.id] = self._invalid(op)
-                else:
-                    self.scalar[result.id] = op
-            for operand in op.operands():
-                if _is_tile(operand):
-                    self.readers.setdefault(operand.id, []).append(Reader(site, self._access(op, operand)))
-                    if _tile(operand).layout is TileLayout.FRAGMENT:
-                        raise Refusal(op.head, "a tile in a fragment layout is the matrix pass's", op.span)
+            self._define(site)
+            self._read(site)
             self._effects(op, site.order)
-            if isinstance(op, ops.AllocShared):
-                self.shared_bytes += op.count * max(op.dtype.storage_bytes, 1)
-            inner_local = self._differs(op, thread_local)
+            inner_local = self._differs(op, thread_local=thread_local)
             if isinstance(op, ops.For):
-                self._carry(op, inner_local)
+                self._carry(op, inner_local=inner_local)
             for inner in op.regions():
-                self._scan(inner, inner_local)
+                self._counts(op, inner)
+                self._scan(inner, thread_local=inner_local)
         self._fold_raises(direct)
+
+    def _is_local(self, op: Op, *, thread_local: bool) -> bool:
+        """Whether one thread alone holds the tiles of `op`.
+
+        It runs for some threads only, lies where they differ, or takes a tile one thread holds."""
+        operands = [v for v in op.operands() if _is_tile(v)]
+        if not (operands or any(map(_is_tile, op.results))):
+            return False
+        placed = (*op.starts, *op.bounds) if isinstance(op, ops.TileLoad | ops.TileStore) else ()
+        return thread_local or any(v in self.divergent for v in placed) or any(v.id in self.local for v in operands)
+
+    def _define(self, site: Site) -> None:
+        """Records `site` as the source of its results, and which of its tiles can hold invalid lanes."""
+        made = site.op
+        if isinstance(made, REFUSED) and any(_is_tile(v) for v in (*made.results, *made.operands())):
+            raise Refusal(made.head, "the tiles pass has no lowering for it yet", made.span)
+        for result in made.results:
+            if _is_tile(result):
+                self.producer[result.id] = site
+                self.invalid[result.id] = self._invalid(made)
+            else:
+                self.scalar[result.id] = made
+
+    def _read(self, site: Site) -> None:
+        """Records `site` as a reader of its tile operands."""
+        for operand in filter(_is_tile, site.op.operands()):
+            self.readers.setdefault(operand.id, []).append(Reader(site, operand))
+            if _tile(operand).layout is TileLayout.FRAGMENT:
+                raise Refusal(site.op.head, "a tile in a fragment layout is the matrix pass's", site.op.span)
 
     def _fold_raises(self, direct: list[Site]) -> None:
         """A raise over a tile folds into the next store of a tile of that shape in its region, when nothing but tile
@@ -403,22 +405,19 @@ class Plan:
                 if not (isinstance(later.op, TRANSPARENT) or _result(later.op) is not None):
                     break
 
-    def _carry(self, op: ops.For, inner_local: bool) -> None:
+    def _carry(self, op: ops.For, *, inner_local: bool) -> None:
+        """Records the tiles the loop `op` carries, and its index where that starts at 0 or above."""
         start = self.scalar.get(op.start.id)
         if isinstance(start, ops.Const) and isinstance(start.value, int) and start.value >= 0:
             self.nonneg.add(op.body.args[0].id)
-        end = op.body.ops[-1] if op.body.ops else None
         ragged = any(isinstance(inner, ops.TileLoad) and self._invalid(inner) for inner in walk(op.body))
-        for position, init in enumerate(op.inits):
-            if _is_tile(init):
-                if not isinstance(end, ops.Yield):
-                    raise Refusal("for", "a loop that carries a tile ends in a yield", op.span)
-                carry = Carry(init, op.body.args[1 + position], end.values[position], op.results[position])
-                self.carries[carry.arg.id] = self.carries[carry.result.id] = carry
-                self.defined_in[carry.arg.id] = id(op.body)
-                if inner_local or id(op) in self.local_ops or init.id in self.local:
-                    self.local.update((carry.arg.id, carry.result.id))
-                self.invalid[carry.arg.id] = self.invalid[carry.result.id] = self.invalid.get(init.id, False) or ragged
+        for carry in Carry.of(op):
+            ids = (carry.arg.id, carry.result.id)
+            self.carries.update(dict.fromkeys(ids, carry))
+            self.defined_in[carry.arg.id] = id(op.body)
+            if inner_local or id(op) in self.local_ops or carry.init.id in self.local:
+                self.local.update(ids)
+            self.invalid.update(dict.fromkeys(ids, self.invalid.get(carry.init.id, False) or ragged))
 
     def _effects(self, op: Op, order: int) -> None:
         match op:
@@ -426,8 +425,8 @@ class Plan:
                 self.writes.append((order, self.base(op.view)))
             case ops.Store() | ops.Atomic():
                 self.writes.append((order, op.ptr.id))
-            case ops.Call():
-                self.writes.append((order, None))
+            case ops.AllocShared():
+                self.shared_bytes += op.count * max(op.dtype.storage_bytes, 1)
 
     def canon(self, value: Value) -> tuple:
         """What `value` computes, so that two values that compute the same thing (a block origin the source writes
@@ -466,6 +465,109 @@ class Plan:
             raise Refusal("view", f"{view} is not built by a view operation in this kernel")
         return made
 
+    def is_inside(self, made: ops.MakeView, axis: int, start: Value, extent: int) -> bool:
+        """Whether the `extent` cells from `start` always lie inside `axis` of the tensor of `made`.
+
+        They do where known numbers say so, as of the even pieces of a row, and where the one cell is the block's own
+        coordinate along a grid of as many blocks, or an index that a loop counts up to as many: a row of
+        `items(len(x))` is a row of `x`.
+        A branch around each read of 5,000 such rows took an R9700 703 us where 94 do (2026-12-25)."""
+        whole = made.extents[axis]
+        first, total = self._number(start), self._number(whole)
+        if first is not None and total is not None:
+            return 0 <= first <= total - extent
+        if total is not None and self.owns_grid and (top := self.bound(start)) is not None:
+            unwrapped = top < 1 << element(start.type).bits - 1
+            return unwrapped and top + extent <= total and self.nonnegative(start)
+        return extent == 1 and self._is_row(made, self._source(start), whole)
+
+    def _is_row(self, made: ops.MakeView, cell: Value, whole: Value) -> bool:
+        """Whether the index `cell` counts up to the extent `whole` of the tensor of `made`."""
+        if (stop := self.below.get(cell.id)) is not None:
+            counted = element(cell.type).kind is Kind.UINT or cell.id in self.nonneg
+            return counted and self._is_extent(stop, whole, narrow=made.ptr.id in self.narrow)
+        place = self.scalar.get(cell.id)
+        if not (self.owns_grid and isinstance(place, ops.Index) and place.kind is IndexKind.BLOCK_ID):
+            return False
+        blocks = dict(zip(Axis, self.launch.grid, strict=False)).get(place.axis)
+        return blocks is not None and self._is_same(blocks, whole)
+
+    def bound(self, value: Value) -> int | None:
+        """The largest value an index expression takes, when each of its terms has one: a constant, a block index under
+        a grid of known extent, a thread index under a block of known threads, and their casts, sums and products."""
+        match self.scalar.get(value.id):
+            case ops.Const(value=int() as number):
+                return number
+            case ops.Index(kind=IndexKind.BLOCK_ID | IndexKind.THREAD_ID as kind, axis=axis):
+                extents = self.launch.grid if kind is IndexKind.BLOCK_ID else self.launch.block
+                position = list(Axis).index(axis)
+                if position >= len(extents):
+                    return 0
+                extent = self.bound(extents[position])
+                return None if extent is None else extent - 1
+            case ops.Cast(x=x):
+                return self.bound(x)
+            case ops.Binary(op=Arith.ADD | Arith.MUL as how, lhs=lhs, rhs=rhs):
+                left, right = self.bound(lhs), self.bound(rhs)
+                if left is None or right is None:
+                    return None
+                return left + right if how is Arith.ADD else left * right
+        return None
+
+    def nonnegative(self, value: Value) -> bool:
+        """Whether a slice start is never negative: a non-negative constant, a block or thread index, a loop index
+        that starts at one, or such terms added or multiplied."""
+        if value.id in self.nonneg:
+            return True
+        made = self.scalar.get(value.id)
+        match made:
+            case ops.Const(value=number):
+                return isinstance(number, int) and number >= 0
+            case ops.Index():
+                return True
+            case ops.Cast(x=x):
+                return element(x.type).kind is Kind.UINT or self.nonnegative(x)
+            case ops.Binary(op=Arith.ADD | Arith.MUL, lhs=lhs, rhs=rhs):
+                return self.nonnegative(lhs) and self.nonnegative(rhs)
+        return False
+
+    def _is_extent(self, stop: Value, whole: Value, *, narrow: bool) -> bool:
+        """Whether a loop's `stop` is the extent `whole`, which 32 bits hold where the tensor is `narrow`."""
+        cast = self.scalar.get(stop.id)
+        kept = isinstance(cast, ops.Cast) and cast.x == whole and element(stop.type).bits >= 32
+        return self._is_same(stop, whole) or (narrow and kept)
+
+    def _counts(self, op: Op, region: Region) -> None:
+        """Records what the loop `op` counts its index up to, before its body `region` is read."""
+        match op:
+            case ops.For(stop=stop, step=step) if region is op.body and (self._number(step) or 0) > 0:
+                self.below[region.args[0].id] = stop
+            case ops.While(cond=cond) if region is op.body and isinstance(end := cond.ops[-1], ops.Condition):
+                test = self.scalar.get(end.pred.id)
+                if isinstance(test, ops.Binary) and test.op is Arith.LT and test.lhs in end.values:
+                    index = region.args[end.values.index(test.lhs)].id
+                    self.below[index] = test.rhs
+                    self.nonneg.update([index] if "items" in dict(op.attrs) else ())
+
+    def _is_same(self, one: Value, other: Value) -> bool:
+        """Whether two counts are one number: the same constant, or the same value but for its width."""
+        numbers = self._number(one), self._number(other)
+        return numbers[0] == numbers[1] if None not in numbers else self._source(one) == self._source(other)
+
+    def _number(self, value: Value) -> int | None:
+        """The integer a value is known to be."""
+        match self.scalar.get(value.id):
+            case ops.Const(value=int(number)) if not isinstance(number, bool):
+                return number
+        return None
+
+    def _source(self, value: Value) -> Value:
+        """What a count holds before the casts that keep each number of its type."""
+        match self.scalar.get(value.id):
+            case ops.Cast(x=x) if element(x.type).is_int and element(x.type).bits <= element(value.type).bits:
+                return self._source(x)
+        return value
+
     def _access(self, op: Op, operand: Value) -> str:
         """How `op` reads `operand`."""
         match op:
@@ -475,11 +577,11 @@ class Plan:
                 if operand == op.x and self.reads_in_place(op):
                     return Access.IN_PLACE
                 return Access.FOLD
-            case ops.TileOnline() | ops.TileFold():
-                return Access.FOLD
             case ops.Transpose() | ops.Flip() | ops.Reshape():
                 return Access.GATHER
-            case ops.Repeat() | ops.Broadcast() | ops.Unfold() | ops.Windows():
+            case ops.Broadcast() if {op.x.id, op.results[0].id} <= self.rowwise:
+                return Access.IN_PLACE
+            case ops.Repeat() | ops.Broadcast() | ops.Windows():
                 return Access.MANY
             case ops.Pad(before=before, after=after) if any(before) or any(after):
                 return Access.GATHER
@@ -498,6 +600,8 @@ class Plan:
         tile = _tile(value)
         if value.id in self.local or (root is not None and id(root) in self.local_ops):
             return Distribution(tile.shape, 1, tile.layout, True)
+        if value.id in self.rowwise:
+            return Distribution(tile.shape, self.threads, TileLayout.BLOCKED)
         lanes = min(self.machine.lanes(self.machine.size_class(prod(tile.shape))), self.threads)
         is_run = (
             tile.layout is TileLayout.CYCLIC
@@ -507,21 +611,59 @@ class Plan:
         )
         return Distribution(tile.shape, lanes, tile.layout, run=REGISTER_RUN if is_run else 1)
 
-    def fold_lanes(self, op: ops.TileReduce | ops.TileOnline | ops.TileFold) -> int:
-        """The lanes a fold along the axes of `op` takes: one where a replay pins its tree, which one thread folds."""
-        if id(op) in self.local_ops or self.pin(op) is not None:
+    def fold_lanes(self, op: ops.TileReduce) -> int:
+        """The lanes a fold along the axes of `op` takes.
+
+        One where a replay pins its tree, which one thread folds, and where a lane holds the rows it folds. A group
+        where the fold makes several values, which the groups share out (`spread`): the block would fold them one after
+        another, each with barriers of its own. Sums of 16 columns of 300 values in 100 rows took an M4 Pro 81 us by
+        the block and 4.4 by groups, and an RTX 5080 6.9 and 2.5 (2026-12-25). A block of one group has no groups to
+        share them, so its lanes do where they are more than a thread holds."""
+        if id(op) in self.local_ops or self.pin(op) is not None or self.owned(op) or self._folds_whole(op):
             return 1
-        if isinstance(op, ops.TileFold):
-            extent = prod(_tile(op.xs[0]).shape[axis] for axis in op.axes)
-        else:
-            extent = _tile(op.x).shape[op.axis]
-        return min(self.machine.lanes(self.machine.size_class(extent)), self.threads)
+        extent, made = prod(_tile(op.x).shape[axis] for axis in op.axes), op.results[0].type
+        lanes = min(self.machine.lanes(self.machine.size_class(extent)), self.threads)
+        outputs = prod(made.shape) if isinstance(made, TileType) else 1
+        if self.machine.groups == 1:
+            return 1 if outputs > self.table_elements else lanes
+        return min(lanes, self.machine.group_width) if outputs > 1 else lanes
+
+    def _folds_whole(self, op: ops.TileReduce) -> bool:
+        """Whether each thread folds whole outputs, where the lanes of a group could split each output.
+
+        Along a leading axis a fold strides through memory. The lanes that split it read a line each for one value,
+        where threads with an output each read the same line: the means of 512 tokens of 768 halves in 300 rows took an
+        M4 Pro 10.1 ms by groups and 1.0 by threads. Along the last axis a thread walks a line of its own and waits for
+        no collective, which pays for lines of up to `Target.lone_bytes` where every thread has an output and reads no
+        more than in a group: 1,000 queries over 2,000 keys of 64 took an R9700 0.93 ms by groups of 128 threads and
+        0.25 by threads (2026-12-25)."""
+        tile, made, machine = _tile(op.x), op.results[0].type, self.machine
+        nbytes = loaded_bytes(op.x, self._loader)
+        if not isinstance(made, TileType) or not nbytes:
+            return False
+        extent, outputs = prod(tile.shape[axis] for axis in op.axes), prod(made.shape)
+        alone = extent * ceildiv(outputs, self.threads)
+        split = ceildiv(extent, machine.group_width) * ceildiv(outputs, max(1, machine.groups))
+        if len(tile.shape) - 1 not in op.axes:
+            line = min(tile.shape[-1], LINE_BYTES // nbytes)
+            return STRIDE_MARGIN * alone < split * line
+        lone = extent <= machine.target.lone_values(nbytes) and outputs >= self.threads
+        return lone and alone <= SPLIT_MARGIN * split
+
+    def _loader(self, value: Value) -> Op | None:
+        """The operation that makes `value`, None for a load of memory that is no tensor's."""
+        maker = self.producer[value.id].op if value.id in self.producer else None
+        return None if isinstance(maker, ops.TileLoad) and self.space(maker.view) is not Space.GLOBAL else maker
+
+    def owned(self, op: Op) -> bool:
+        """Whether each lane folds the rows it holds, and keeps what it folds of them."""
+        return isinstance(op, ops.TileReduce) and {op.x.id, op.results[0].id} <= self.rowwise
 
     def pin(self, op: Op) -> Tree | None:
         """The tree a replay pins the reduction `op` to, None where it pins none."""
         if not self.pins or not isinstance(op, ops.TileReduce):
             return None
-        return self.pins.get((fold_name(op.op, f"axis {op.axis}", _tile(op.x).shape), self.written(op.span)))
+        return self.pins.get((_fold_name(op), self.written(op.span)))
 
     def space(self, view: Value) -> Space:
         """The memory space of the tensor a view looks at."""
@@ -538,7 +680,7 @@ class Plan:
         assert isinstance(pointer, PtrType)
         made = self.scalar.get(ptr.id)
         passed = made is None and pointer.space is Space.GLOBAL
-        start = SHARED_ALIGNMENT if isinstance(made, ops.AllocShared) else self.machine.tensor_alignment * passed
+        start = SHARED_ALIGNMENT if isinstance(made, ops.AllocShared) else self.machine.target.tensor_alignment * passed
         return min(width * pointer.dtype.storage_bytes, start)
 
     def unit_axis(self, op: ops.TileLoad | ops.TileStore) -> int | None:
@@ -641,7 +783,7 @@ class Plan:
     def spread(self, op: ops.TileReduce) -> bool:
         """Whether the outputs of a reduction are shared out over workers (a thread, or a group, takes a row at a time)
         instead of every thread folding all of them: the fold takes less than the block, the workers divide the block,
-        and there are more outputs than a thread cares to keep."""
+        and there are several outputs."""
         lanes = self.fold_lanes(op)
         result = op.results[0].type
         return (
@@ -649,28 +791,30 @@ class Plan:
             and lanes < self.threads
             and self.threads % lanes == 0
             and isinstance(result, TileType)
-            and prod(result.shape) > REPLICATED_ELEMENTS
+            and prod(result.shape) > 1
         )
 
-    def tree(self, op: ops.TileReduce | ops.TileOnline | ops.TileFold) -> bool:
+    def _is_shared_out(self, op: Op) -> bool:
+        """Whether each thread makes only a part of what `op` makes, which the block then shares."""
+        return isinstance(op, ops.TileReduce) and self.spread(op)
+
+    def tree(self, op: ops.TileReduce) -> bool:
         """Whether the fold of `op` splits each row over the lanes and combines their partials."""
-        dtype = _tile(op.xs[0] if isinstance(op, ops.TileFold) else op.x).dtype
-        counts = (isinstance(op, ops.TileReduce) and op.op is CombineOp.COUNT) or (
-            isinstance(op, ops.TileFold) and op.kinds[0] is ops.FoldKind.COUNT
-        )
-        return self.fold_lanes(op) > 1 and (counts or dtype in TREE_DTYPES or (dtype.is_int and dtype.bits <= 32))
+        dtype = _tile(op.x).dtype
+        joins = op.op is CombineOp.COUNT or dtype in TREE_DTYPES or (dtype.is_int and dtype.bits <= 32)
+        return self.fold_lanes(op) > 1 and joins
 
     def reads_in_place(self, op: ops.TileReduce) -> bool:
-        """Whether the thread that folds its share of a row holds that share in its own registers: the reduced axis is
-        last, the layout cyclic and a row is whole lanes (or the operand is one row)."""
-        tile = _tile(op.x)
-        *lead, cols = tile.shape
-        return (
+        """Whether the thread that folds its share of a row holds that share in its own registers: the rows are its own,
+        or the folded axes are the last, the layout cyclic and a row is whole lanes (or the operand is one row)."""
+        tile, lanes = _tile(op.x), self.fold_lanes(op)
+        rank, extent = len(tile.shape), prod(tile.shape[axis] for axis in op.axes)
+        return self.owned(op) or (
             self.tree(op)
             and tile.layout is TileLayout.CYCLIC
-            and self.dist(op.x).lanes == self.fold_lanes(op)
-            and op.axis == len(tile.shape) - 1
-            and (prod(lead) == 1 or cols % self.fold_lanes(op) == 0)
+            and self.dist(op.x).lanes == lanes
+            and op.axes == tuple(range(rank - len(op.axes), rank))
+            and (extent == prod(tile.shape) or extent % lanes == 0)
         )
 
     def lends(self, init: Value, op: ops.For) -> bool:
@@ -692,7 +836,7 @@ class Plan:
         for reader in self.readers.get(value.id, ()):
             consumer = _result(reader.site.op)
             decided = self.verdicts.get(consumer.id) if consumer is not None else None
-            hop = reader.access
+            hop = self._access(reader.site.op, reader.value)
             if decided is not None and decided.home == "table" and not isinstance(reader.site.op, ops.TileReduce):
                 hop = Access.FOLD
             in_place &= hop is Access.IN_PLACE
@@ -717,16 +861,15 @@ class Plan:
         if isinstance(op, ops.Fill | ops.Arange):
             return Verdict(roots_, True, in_place, many, gather)
         if isinstance(op, ops.TileScan):
-            if id(op) in self.local_ops:
-                raise Refusal("tile.scan", "a scan of a tile that one thread holds is not lowered yet", op.span)
+            if id(op) in self.local_ops and prod(_tile(value).shape) > self.table_elements:
+                raise Refusal(
+                    "tile.scan", f"a thread scans at most {self.table_elements} elements that it alone holds", op.span
+                )
             bound = self.bounded_by(value) if invalid else None
             return Verdict(roots_, False, in_place, many, gather, "scan", invalid=invalid, bound=bound)
-        if isinstance(op, ops.TileOnline):
-            if prod(_tile(value).shape) > self.table_elements:
-                raise Refusal(
-                    "tile.online", f"it has more than {self.table_elements} outputs, which a thread holds", op.span
-                )
-            return Verdict(roots_, False, in_place, many, gather, "table")
+        if self.owned(op):
+            home = "registers" if in_place else "shared"
+            return Verdict(roots_, fused=False, in_place=in_place, many=many, gather=gather, home=home, invalid=invalid)
         if isinstance(op, ops.TileReduce):
             if self.spread(op):
                 return Verdict(roots_, False, in_place, many, gather, "rows", invalid=invalid)
@@ -741,19 +884,19 @@ class Plan:
             return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
         fence, order = False, ()
         if isinstance(op, ops.TileLoad):
-            safe, fence = self._load_safe(site, roots, in_place)
-            # a load marked `ahead`, or one that several loops read, that fits a thread's registers is issued where it
-            # is written, not at each reader: a line's two folds then read it once (a layer norm's took two reads)
+            fence = not self._can_wait(site, roots, in_place=in_place)
             ahead = (dict(op.attrs).get("ahead", False) or len(roots) > 1) and (
                 in_place and self.dist(value).registers <= MAX_REGISTERS
             )
             order = self.transposed(op, roots, in_place=in_place) if not gather else ()
-            if safe and not gather and not ahead and not order:
+            if not (fence or gather or ahead or order):
                 return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
-        elif (
-            not (many or gather)
-            and all(self.sites[root].region == site.region for root in roots)
-            and (len(roots) == 1 or self.recomputes(site, value, in_place))
+        elif not (many or gather) and (
+            self.of_load(site, value, roots, in_place=in_place)
+            or (
+                all(self.sites[root].region == site.region for root in roots)
+                and (len(roots) == 1 or self.recomputes(site, value, in_place=in_place))
+            )
         ):
             return Verdict(roots_, True, in_place, many, gather, invalid=invalid)
         thread_own = value.id in self.local
@@ -761,7 +904,7 @@ class Plan:
             home = "shared"
         elif in_place and (thread_own or self.dist(value).registers <= MAX_REGISTERS):
             home = "registers"
-        elif thread_own or prod(_tile(value).shape) <= REPLICATED_ELEMENTS:
+        elif thread_own or (prod(_tile(value).shape) <= REPLICATED_ELEMENTS and not self._is_shared_out(site.op)):
             home = "table"
         else:
             home = "shared"
@@ -778,7 +921,22 @@ class Plan:
             bound=self.bounded_by(value) if invalid and home != "registers" else None,
         )
 
-    def recomputes(self, site: Site, value: Value, in_place: bool) -> bool:
+    def of_load(self, site: Site, value: Value, roots: Collection[int], *, in_place: bool) -> bool:
+        """Whether `value` is one operation on one load that its readers may read where they are.
+
+        It is the load in another type or scale, so a reader in a later loop computes it there as it reads the load
+        itself: kept, a float16 query row a dot read at each key made the dot read its keys one checked element at a
+        time, where the float32 row, a bare load, let it read vectors (an RTX 5080's 512 by 512 keys 305 us against
+        104, and 57 once read in place). A value that fits the registers of the thread that reads it stays there."""
+        if not isinstance(site.op, ELEMENTWISE) or (in_place and self.dist(value).registers <= MAX_REGISTERS):
+            return False
+        tiles = [operand for operand in site.op.operands() if _is_tile(operand)]
+        under = self.producer.get(tiles[0].id) if len(tiles) == 1 else None
+        return (
+            under is not None and isinstance(under.op, ops.TileLoad) and self._can_wait(under, roots, in_place=in_place)
+        )
+
+    def recomputes(self, site: Site, value: Value, *, in_place: bool) -> bool:
         """Whether `value`, which several loops read, is computed again in each, not kept."""
         if in_place and self.dist(value).registers <= MAX_REGISTERS:
             return False
@@ -837,39 +995,50 @@ class Plan:
         an operation is invalid where an operand is."""
         match op:
             case ops.TileLoad():
-                pointer = self.made(op.view).ptr.type
-                return not (isinstance(pointer, PtrType) and pointer.space is Space.SHARED)
-            case ops.TileReduce() | ops.TileOnline():
+                made = self.made(op.view)
+                return not is_shared(made.ptr.type) and (
+                    any(bound is not None for bound in op.bounds)
+                    or not all(
+                        self.is_inside(made, axis, *cell)
+                        for axis, cell in enumerate(zip(op.starts, op.extents, strict=True))
+                    )
+                )
+            case ops.TileReduce():
                 return self.invalid.get(op.x.id, False)
             case ops.Fill() | ops.Arange() | ops.Pad():
                 return False
         return any(self.invalid.get(v.id, False) for v in op.operands() if _is_tile(v))
 
-    def _load_safe(self, site: Site, roots: set[int], in_place: bool) -> tuple[bool, bool]:
-        """Whether the load at `site` can be read where its readers are, and whether a barrier must follow it if not."""
+    def _can_wait(self, site: Site, roots: Collection[int], *, in_place: bool) -> bool:
+        """Whether the load at `site` can wait until its readers: nothing writes its elements in between."""
         load = site.op
         assert isinstance(load, ops.TileLoad)
         base = self.base(load.view)
-        for order in roots:
-            root = self.sites[order]
-            here = root.region == site.region
-            for written_at, target in self.writes:
-                if (site.order < written_at < order if here else site.order < written_at) and (
-                    target is None or base is None or target == base
-                ):
-                    return False, True
-            store = root.op
-            if isinstance(store, ops.TileStore) and (base is None or self.base(store.view) == base):
-                same = (load.view, load.starts, load.extents, load.squeezed, load.bounds) == (
-                    store.view,
-                    store.starts,
-                    store.extents,
-                    store.squeezed,
-                    store.bounds,
-                )
-                if not (same and in_place):
-                    return False, True
-        return True, False
+        return not any(
+            self._is_written(site, root, base) or self._overwrites(root.op, load, in_place=in_place)
+            for root in (self.sites[order] for order in roots)
+        )
+
+    def _is_written(self, site: Site, root: Site, base: int | None) -> bool:
+        """Whether a write between `site` and its reader `root` may reach the tensor at `base`.
+
+        A reader in another region may be in a loop, so there any write after `site` counts."""
+        here = root.region == site.region
+        return any(
+            site.order < order and (order < root.order or not here) and (None in (target, base) or target == base)
+            for order, target in self.writes
+        )
+
+    def _overwrites(self, root: Op, load: ops.TileLoad, *, in_place: bool) -> bool:
+        """Whether `root` may store over elements of `load` that another thread still reads.
+
+        A store of each element where its own thread read it, `in_place` and at the same place, does not."""
+        if not isinstance(root, ops.TileStore):
+            return False
+        base = self.base(load.view)
+        if base is not None and self.base(root.view) != base:
+            return False
+        return not (in_place and ops.tile_place(root) == ops.tile_place(load))
 
 
 class Lowering(Rewriter):
@@ -879,7 +1048,8 @@ class Lowering(Rewriter):
     def __init__(self, plan: Plan, context: Context) -> None:
         self.plan = plan
         self.threads = context.threads
-        self.wide_store_bytes = context.target.wide_store_bytes
+        self.wide_store_bytes, self.paced_bytes = context.target.wide_store_bytes, context.target.paced_bytes
+        self.fills_threads, self.walks_rows = context.target.fills_threads, context.target.walks_rows
         self.shared_budget = context.target.shared_bytes
         self.shared_used = plan.shared_bytes
         self.hoisted: list[Op] = []
@@ -892,6 +1062,7 @@ class Lowering(Rewriter):
         self.formed: dict[int, tuple[Arith, Value, Value]] = {}
         self.counting: set[int] = set()
         self.loads: list[dict[tuple, Element]] = [{}]
+        self.near: Sequence[tuple[Value, ...]] = ()
         self.frame: Frame | None = None
         self.carriers: list[tuple[Carry, ...] | None] = []
         self.notes: list[Decision] = []
@@ -908,9 +1079,7 @@ class Lowering(Rewriter):
             self.known[op.results[0].id] = op.value
         if not isinstance(op, TRANSPARENT) and _result(op) is None:
             self.flush()
-        if isinstance(op, ops.TileOnline):
-            self.online(op)
-        elif (tile := _result(op)) is not None:
+        if (tile := _result(op)) is not None:
             self.define(op, tile)
         else:
             super().visit(op)
@@ -953,18 +1122,9 @@ class Lowering(Rewriter):
         self.bind(op.results[0], self.plan.made(op.view).extents[op.axis])
 
     def visit_TileReduce(self, op: ops.TileReduce) -> None:
-        total = self.reduced(op)
-        self.bind(op.results[0], total)
-
-    def visit_TileFold(self, op: ops.TileFold) -> None:
-        """Statistics of one value each over a set of axes, to scalars."""
-        if any(_is_tile(result) for result in op.results) or not set(op.kinds) <= SCALAR_KINDS:
-            reason = "a fold over several axes that keeps a tile, or of a pair of statistics, is not lowered yet"
-            raise Refusal("tile.fold", reason, op.span)
+        """A reduction to a scalar: the total, the same in every thread."""
         with self.builder.at(op.span):
-            for kind, x, result in zip(op.kinds, op.xs, op.results, strict=True):
-                fold = _Fold(op=op, x=x, kind=CombineOp(kind.value), axes=op.axes, result=element(result.type))
-                self.bind(result, self.fold(fold, (), self.const(0, INDEX)))
+            self.bind(op.results[0], self.fold(op, (), self.const(0, INDEX)))
 
     def visit_TileStore(self, op: ops.TileStore) -> None:
         tile = _tile(op.value)
@@ -995,7 +1155,6 @@ class Lowering(Rewriter):
                 else:
                     self.vector_store(op, dist, width, loads)
             elif dist.run > 1 and not checks:
-                # a carried tile has no verdict: it is read from its home, as a kept tile is
                 verdict = self.plan.verdicts.get(op.value.id)
                 loads = self.plan.run_loads(op.value) if verdict and verdict.fused else ()
                 self.vector_store(op, dist, dist.run, loads)
@@ -1012,22 +1171,32 @@ class Lowering(Rewriter):
             return self.builder.select(held.valid, held.value, zero), None
         return held.value, held.valid
 
+    def access_run(self, row: int, share: int, widest: int) -> int:
+        """The consecutive elements of a `row` that one vector access moves, of at most `widest` bytes each.
+
+        It is the target's widest vector that divides the row and, where the target `fills_threads`, one that fits the
+        `share` of the elements that each thread has. SPIR-V has no vector of more than `VECTOR_VALUES`."""
+        most = share if self.fills_threads else row
+        width = min(self.wide_store_bytes // widest, VECTOR_VALUES)
+        while width > 1 and (row % width or width > most):
+            width //= 2
+        return max(width, 1)
+
     def vector_width(self, op: ops.TileStore, dist: Distribution, loads: tuple[ops.TileLoad, ...]) -> int:
-        """The elements of a row one vector access of the store moves, 1 for one at a time: the most that fit the
-        target's widest access of the widest element and divide the row, in a tile every lane of the block shares, over
-        whole-byte numbers."""
+        """The elements of a row one vector access of the store moves, 1 for one at a time.
+
+        It is `access_run` in a tile every lane of the block shares, over whole-byte numbers, and a run of `STAGE_RUN`
+        into shared memory."""
         tile = _tile(op.value)
-        if dist.lanes < self.threads or tile.layout is not TileLayout.CYCLIC:
+        if dist.lanes < self.threads or dist.layout is not TileLayout.CYCLIC:
             return 1
         dtypes = [element(self.plan.made(view).ptr.type) for view in (op.view, *(load.view for load in loads))]
         if any(d.sub_byte or d.part is not None or (d.is_int and d.bits < 8) for d in dtypes):
             return 1
         widest = max(d.storage_bytes for d in dtypes)
-        stage = self.plan.space(op.view) is Space.SHARED and widest <= 4 and self.wide_store_bytes > 1
-        width = STAGE_RUN if stage else self.wide_store_bytes // widest
-        while width > 1 and tile.shape[-1] % width:
-            width //= 2
-        return width
+        if self.plan.space(op.view) is Space.SHARED and widest <= 4 and self.wide_store_bytes > 1:
+            return gcd(STAGE_RUN, tile.shape[-1])
+        return self.access_run(tile.shape[-1], dist.elements // dist.lanes, widest)
 
     def vector_store(self, op: ops.TileStore, dist: Distribution, width: int, loads: tuple[ops.TileLoad, ...]) -> None:
         """The store as runs of `width` consecutive elements of a row, one vector access each.
@@ -1041,22 +1210,19 @@ class Lowering(Rewriter):
         runs = Distribution((*tile.shape[:-1], tile.shape[-1] // width), dist.lanes, tile.layout)
 
         def run(frame: Frame, *, checked: bool) -> None:
-            *lead, last = frame.coords
-            starts = self.arith(Arith.MUL, last, self.const(width, INDEX))
-            each: list[tuple[Value, ...]] = [
-                (*lead, self.arith(Arith.ADD, starts, self.const(k, INDEX))) for k in range(width)
-            ]
+            each = self.run_places(frame, width)
             whole = self.conjoin(*(self.whole_run(view, each) for view in (op, *loads))) if checked else None
             for load in dict.fromkeys(loads):
                 self.preload(load, each, whole)
             held: list[Element] = []
-            for k, coords in enumerate(each):
-                saved = self.frame
-                if dist.run == width:
-                    first = self.arith(Arith.MUL, frame.register, self.const(width, INDEX))
-                    self.frame = Frame(dist, self.arith(Arith.ADD, first, self.const(k, INDEX)), coords)
-                held.append(self.element(op.value, coords))
-                self.frame = saved
+            with self.nearby(each):
+                for k, coords in enumerate(each):
+                    saved = self.frame
+                    if dist.run == width:
+                        first = self.arith(Arith.MUL, frame.register, self.const(width, INDEX))
+                        self.frame = Frame(dist, self.arith(Arith.ADD, first, self.const(k, INDEX)), coords)
+                    held.append(self.element(op.value, coords))
+                    self.frame = saved
             stores = [self.stored(op, one) for one in held]
             made = self.plan.made(op.view)
 
@@ -1077,14 +1243,25 @@ class Lowering(Rewriter):
             with self.when(self.first_copy(dist)):
                 self.choose(self.conjoin(whole, *(valid for _, valid in stores)), vector, single, ())
 
+        entire = self.conjoin(*(self.whole_tile(view, tile, width) for view in (op, *dict.fromkeys(loads))))
+        self.by_runs(runs, entire, run, TRIP_RUNS)
+
+    def run_places(self, frame: Frame, width: int) -> list[tuple[Value, ...]]:
+        """The coordinates of the `width` elements of a run, one after another along the last axis."""
+        *lead, last = frame.coords
+        first = self.arith(Arith.MUL, last, self.const(width, INDEX))
+        return [(*lead, self.arith(Arith.ADD, first, self.const(k, INDEX))) for k in range(width)]
+
+    def by_runs(self, runs: Distribution, entire: Value | None, run: Callable[..., None], trip: int) -> None:
+        """Move each run of a tile, `trip` at once with no check of their own where the tile is `entire`."""
+
         def sweep(*, checked: bool) -> Callable[[], tuple[Value, ...]]:
             def go() -> tuple[Value, ...]:
-                self.elements(runs, lambda frame: run(frame, checked=checked), trip=1 if checked else TRIP_RUNS)
+                self.elements(runs, lambda frame: run(frame, checked=checked), trip=1 if checked else trip)
                 return ()
 
             return go
 
-        entire = self.conjoin(*(self.whole_tile(view, tile, width) for view in (op, *dict.fromkeys(loads))))
         self.choose(entire, sweep(checked=False), sweep(checked=True), ())
 
     def async_store(self, op: ops.TileStore, dist: Distribution, width: int, load: ops.TileLoad) -> None:
@@ -1100,11 +1277,7 @@ class Lowering(Rewriter):
         size = element(source.ptr.type).storage_bytes
 
         def run(frame: Frame, *, checked: bool) -> None:
-            *lead, last = frame.coords
-            starts = self.arith(Arith.MUL, last, self.const(width, INDEX))
-            each: list[tuple[Value, ...]] = [
-                (*lead, self.arith(Arith.ADD, starts, self.const(k, INDEX))) for k in range(width)
-            ]
+            each = self.run_places(frame, width)
             whole = self.conjoin(self.whole_run(op, each), self.whole_run(load, each)) if checked else None
 
             def copies() -> tuple[Value, ...]:
@@ -1134,19 +1307,7 @@ class Lowering(Rewriter):
             with self.when(self.first_copy(dist)):
                 self.choose(whole, copies, single, ())
 
-        def sweep(*, checked: bool) -> Callable[[], tuple[Value, ...]]:
-            def go() -> tuple[Value, ...]:
-                self.elements(runs, lambda frame: run(frame, checked=checked))
-                return ()
-
-            return go
-
-        self.choose(
-            self.conjoin(self.whole_tile(op, tile, width), self.whole_tile(load, tile, width)),
-            sweep(checked=False),
-            sweep(checked=True),
-            (),
-        )
+        self.by_runs(runs, self.conjoin(self.whole_tile(op, tile, width), self.whole_tile(load, tile, width)), run, 1)
 
     def whole_tile(self, op: ops.TileLoad | ops.TileStore, tile: TileType, width: int) -> Value | None:
         """Whether every run of `width` along the last axis of the tile of `op` can move as one vector.
@@ -1163,6 +1324,12 @@ class Lowering(Rewriter):
         )
         rows = [self.multiple(self.index(made.strides[axis]), width) for axis in axes[:-1]]
         return self.conjoin(unit, self.starts_aligned(first, inside, width), *rows, *inside, *end)
+
+    def holds_under(self, op: ops.TileLoad, limit: int) -> Value:
+        """Whether the tensor that `op` reads holds fewer than `limit` bytes."""
+        first, *others = (self.index(extent) for extent in self.plan.made(op.view).extents)
+        count = reduce(partial(self.arith, Arith.MUL), others, first)
+        return self.arith(Arith.LT, count, self.const(limit * 8 // element(op.results[0].type).bits, I64))
 
     def multiple(self, number: Value, width: int) -> Value:
         """Whether the integer `number` is a multiple of `width`, in its own type."""
@@ -1208,11 +1375,13 @@ class Lowering(Rewriter):
 
     def preload(self, load: ops.TileLoad, each: list[tuple[Value, ...]], whole: Value | None) -> None:
         """The elements of `load` along a run: one vector load where the run is whole, else one guarded load each. The
-        cells of the single loads are worked out in their own branch, so a whole run pays for the two ends only."""
+        cells of the single loads are worked out in their own branch, so a whole run pays for the two ends only. With
+        no `whole` the run's tile was checked, and every element is valid with no mark of its own."""
         b, made = self.builder, self.plan.made(load.view)
         dtype = element(made.ptr.type)
         zero = self.const(0.0 if dtype.is_float else 0, dtype)
-        first, bounded = self.cells(made, load, each[0])
+        first, inside = self.cells(made, load, each[0])
+        bounded = bool(inside) and whole is not None
         count = len(each)
 
         def vector() -> tuple[Value, ...]:
@@ -1230,7 +1399,7 @@ class Lowering(Rewriter):
             )
             return (*values, *(v for v in valids if v is not None))
 
-        found = self.choose(whole, vector, single, (dtype,) * count + (U1,) * count * bool(bounded))
+        found = self.choose(whole, vector, single, (dtype,) * count + (U1,) * count * bounded)
         valids = iter(found[count:])
         for coords, loaded in zip(each, found[:count], strict=True):
             self.loads[-1][self.load_key(load, coords)] = Element(loaded, next(valids) if bounded else None)
@@ -1307,7 +1476,7 @@ class Lowering(Rewriter):
             "scan": self.in_scan,
         }[verdict.home]
         what(op, value, verdict)
-        if verdict.fence:
+        if verdict.fence and value.id not in self.plan.local:
             self.builder.barrier(BarrierScope.BLOCK)
         along = f", read along its tensor's axis order {list(verdict.order)}" if verdict.order else ""
         self.note(op, f"{op.head} kept in {verdict.home}{along}", self.plan.dist(value))
@@ -1359,7 +1528,7 @@ class Lowering(Rewriter):
                 self.builder.store(home.valids, frame.register, held.valid or self.true())
 
         if dist.run > 1 and (loads := self.plan.run_loads(value)):
-            self.runs(dist, loads, write)
+            self.runs(dist, loads, lambda frames: [self.framed(frame, write) for frame in frames])
         else:
             self.elements(dist, write)
         self.homes[value.id] = home
@@ -1375,20 +1544,43 @@ class Lowering(Rewriter):
         home = self._stage_of(tile, dist, verdict)
         self.builder.barrier(BarrierScope.BLOCK)
 
-        def write(frame: Frame) -> None:
-            held = self.compute(op, frame.coords)
-            if verdict.order or home.pad:
-                position = self.ravel(frame.coords, tile.shape, verdict.order, home.pad)
-            else:
-                position = self.position(dist, frame.register)
-            with self.when(self.first_copy(dist)):
-                self.builder.store(home.values, position, held.value)
-                if home.valids is not None:
-                    self.builder.store(home.valids, position, held.valid or self.true())
-
-        self.elements(dist, write)
+        self.fill_stage(home, dist, self.plan.run_loads(value), lambda frame: self.compute(op, frame.coords))
         self.builder.barrier(BarrierScope.BLOCK)
         self.homes[value.id] = home
+
+    def fill_stage(
+        self, home: Shared, dist: Distribution, loads: tuple[ops.TileLoad, ...], made: Callable[[Frame], Element]
+    ) -> None:
+        """Write the element `made` of each frame of `dist` into `home`, a run of valid ones as one vector.
+
+        loads: the loads of global tensors that the elements read, which move as vectors with them."""
+        builder = self.builder
+
+        def write(frame: Frame, held: Element) -> None:
+            crossed = home.pad or home.order not in self._plain_orders(home)
+            where = (
+                self.ravel(frame.coords, home.shape, home.order, home.pad)
+                if crossed
+                else self.position(dist, frame.register)
+            )
+            with self.when(self.first_copy(dist)):
+                builder.store(home.values, where, held.value)
+                if home.valids is not None:
+                    builder.store(home.valids, where, held.valid or self.true())
+
+        def write_run(frames: Sequence[Frame]) -> None:
+            held = [self.framed(frame, made) for frame in frames]
+            if any(each.valid is not None for each in held) or not self.is_run(home, frames[0].coords):
+                for frame, each in zip(frames, held, strict=True):
+                    write(frame, each)
+                return
+            first, packed = self.position(dist, frames[0].register), builder.pack([each.value for each in held])
+            builder.emit(ops.Store(home.values, first, packed, attrs=(("align", self._run_bytes(home)),)))
+
+        if dist.run > 1:
+            self.runs(dist, loads, write_run)
+        else:
+            self.elements(dist, lambda frame: write(frame, made(frame)))
 
     def _stage_of(self, tile: TileType, dist: Distribution, verdict: Verdict) -> Shared:
         """The block-shared stage of a tile: one a reader crosses the rows of has rows one bank word longer."""
@@ -1398,130 +1590,6 @@ class Lowering(Rewriter):
         count = dist.elements + pad * (dist.elements // tile.shape[last])
         valids = self.stage(U1, count) if verdict.invalid and verdict.bound is None else None
         return Shared(self.stage(tile.dtype, count), valids, tile.shape, verdict.order, pad, verdict.bound)
-
-    def online(self, op: ops.TileOnline) -> None:
-        """Two dependent reductions in one pass over the row: each lane folds its elements with the one-element step of
-        the pair (the maximum and the sum of exp(x - maximum), or Welford's mean and spread), and the lanes join."""
-        tiles = [r for r in op.results if _is_tile(r)]
-        if tiles and not any(self.plan.verdicts[r.id].roots for r in tiles):
-            return
-        b = self.builder
-        with b.at(op.span):
-            if not tiles:
-                for result, total in zip(op.results, self.online_fold(op, ()), strict=True):
-                    self.bind(result, total)
-                return
-            out = _tile(op.results[0]).shape
-            # a row past the tensor's folds nothing, so its maximum is -inf: its validity masks the checks that read it
-            valids = self.local(U1, prod(out)) if self.plan.invalid[op.results[0].id] else None
-            homes = [Table(self.local(_tile(r).dtype, prod(out)), valids, out) for r in op.results]
-
-            def row(q: Value) -> None:
-                coords = self.unravel(q, out)
-                for home, total in zip(homes, self.online_fold(op, coords), strict=True):
-                    b.store(home.values, q, total)
-                if valids is not None:
-                    b.store(valids, q, self.logical_valid(op, coords) or self.true())
-
-            self.serial(prod(out), row)
-            for result, home in zip(op.results, homes, strict=True):
-                self.homes[result.id] = home
-
-    def online_fold(self, op: ops.TileOnline, out: tuple[Value, ...]) -> tuple[Value, Value]:
-        """The pair of the output element at `out`, each rounded once to the dtype of its result."""
-        b, tile = self.builder, _tile(op.x)
-        extent, skip = tile.shape[op.axis], 1 if len(out) == len(tile.shape) else 0
-        lanes, tree = self.plan.fold_lanes(op), self.plan.tree(op)
-        scope = CollectiveScope.BLOCK if lanes >= self.threads else CollectiveScope.GROUP
-        if not tile.dtype.is_float:
-            raise Refusal("tile.online", f"it folds {tile.dtype}, and only floats have a known online combine", op.span)
-        dtype = accumulator(tile.dtype, CombineOp.ADD)
-        soft = op.kind is ops.OnlineKind.SOFTMAX
-
-        def join(left: tuple[Value, ...], right: tuple[Value, ...]) -> tuple[Value, ...]:
-            return softmax_join(b, left, right) if soft else moments_join(b, left, right)
-
-        rounds = -(-extent // lanes) if tree else extent
-        width = min(rounds, TREE_ROUNDS)
-        blocks = -(-rounds // width)
-        lane = self.lane(lanes)
-        zero, one = self.const(0.0, dtype), self.const(1.0, dtype)
-        empty = (self.const(float("-inf"), dtype), zero) if soft else (zero, zero, zero)
-        self.notes.append(
-            Decision(
-                "tiles",
-                f"{op.kind} in one pass along axis {op.axis} of {list(tile.shape)}",
-                f"extent {extent}: {lanes} lanes, {rounds} rounds each, folded pairwise in trees of {width}, "
-                f"joined over {scope if tree else 'no collective'}",
-                op.span,
-            )
-        )
-
-        def leaf(index: Value, *, tail: bool) -> tuple[Value, ...]:
-            """The pair of the one element this lane folds at round `index`, the empty pair where it holds none. Only
-            the `tail` block has rounds past the last."""
-            k = self.arith(Arith.ADD, self.arith(Arith.MUL, index, self.const(lanes, INDEX)), lane) if tree else index
-            past = self.arith(Arith.LT, index, self.const(rounds, INDEX)) if tail else None
-            beyond = (
-                None if not tree or rounds * lanes == extent else self.arith(Arith.LT, k, self.const(extent, INDEX))
-            )
-            guard = self.conjoin(past, beyond)
-            where = k if guard is None else b.select(guard, k, self.const(0, INDEX))
-            held = self.element(op.x, (*out[: op.axis], where, *out[op.axis + skip :]))
-            value, valid = self.typed_cast(held.value, dtype), self.conjoin(guard, held.valid)
-            pair = (value, one) if soft else (one, value, zero)
-            return pair if valid is None else tuple(b.select(valid, p, e) for p, e in zip(pair, empty, strict=True))
-
-        def block(first: Value | None, *, tail: bool = False) -> tuple[Value, ...]:
-            """The pair of `width` rounds from round `first` (the first when None), in two passes over the block."""
-            values, counts = self.local(dtype, width), self.local(dtype, width)
-            with b.for_(Level.ELEMENTS, self.const(0, INDEX), self.const(width, INDEX), name="j") as loop, self.scope():
-                index = loop.index if first is None else self.arith(Arith.ADD, first, loop.index)
-                pair = leaf(index, tail=tail)
-                b.store(values, loop.index, pair[0] if soft else pair[1])
-                b.store(counts, loop.index, pair[1] if soft else pair[0])
-            held = [b.load(values, self.const(i, INDEX)) for i in range(width)]
-            counted = [b.load(counts, self.const(i, INDEX)) for i in range(width)]
-            if soft:
-                peak = halving(held, lambda left, right: combine(b, CombineOp.MAX, left, right))
-
-                def weight(value: Value, count: Value) -> Value:
-                    """exp(value - peak) for a leaf, and zero for an empty one."""
-                    shift = b.select(b.binary(Arith.EQ, value, peak), zero, b.sub(value, peak))
-                    return b.mul(count, b.math(Fn.EXP, shift))
-
-                return peak, halving([weight(v, c) for v, c in zip(held, counted, strict=True)], b.add)
-            count = halving(counted, b.add)
-            mean = b.div(halving(held, b.add), combine(b, CombineOp.MAX, count, one))
-
-            def deviation(value: Value, counted_: Value) -> Value:
-                """The squared deviation of a leaf from the block's mean, zero for an empty leaf."""
-                apart = b.sub(value, mean)
-                return b.mul(counted_, b.mul(apart, apart))
-
-            return count, mean, halving([deviation(v, c) for v, c in zip(held, counted, strict=True)], b.add)
-
-        if blocks == 1:
-            carried = block(None)
-        else:
-            # The whole blocks in a loop without the test of a round past the last, then the tail block alone: in a
-            # loop over every block each element paid that test, which only unrolling the loop whole folded away.
-            whole = rounds // width
-            with (
-                b.for_(Level.ELEMENTS, self.const(0, INDEX), self.const(whole, INDEX), inits=empty, name="b") as outer,
-                self.scope(),
-            ):
-                first = self.arith(Arith.MUL, outer.index, self.const(width, INDEX))
-                outer.yield_(*join(tuple(outer.carried), block(first)))
-            carried = tuple(outer.results)
-            if whole < blocks:
-                carried = join(carried, block(self.const(whole * width, INDEX), tail=True))
-        if soft:
-            first_, second_ = softmax_block(b, carried[0], carried[1], scope) if tree else carried
-        else:
-            first_, second_ = moments_block(b, carried[0], carried[1], carried[2], scope) if tree else carried[1:]
-        first_type, second_type = (element(r.type) for r in op.results)
-        return self.typed_cast(first_, first_type), self.typed_cast(second_, second_type)
 
     def in_rows(self, op: Op, value: Value, verdict: Verdict) -> None:
         """The outputs of a reduction shared out over its workers, a row at a time each, then published through shared
@@ -1540,7 +1608,7 @@ class Lowering(Rewriter):
             inside = self.arith(Arith.LT, q, self.const(count, INDEX))
             clamped = b.select(inside, q, self.const(count - 1, INDEX))
             coords = self.unravel(clamped, tile.shape)
-            total = self.fold(_Fold.of(op), coords, clamped)
+            total = self.fold(op, coords, clamped)
             with self.when(self.conjoin(inside, leader)):
                 b.store(home.values, q, total)
                 if home.valids is not None:
@@ -1552,9 +1620,12 @@ class Lowering(Rewriter):
 
     def in_scan(self, op: Op, value: Value, verdict: Verdict) -> None:
         """A scan along an axis: the operand is staged in block-shared memory with the scanned axis last (an invalid
-        lane as the neutral element), `scan_rows` scans each row in place, and the result is read from the buffer."""
+        lane as the neutral element), `scan_rows` scans each row in place, and the result is read from the buffer. A
+        tile that one thread holds takes memory of its own and no barrier."""
         assert isinstance(op, ops.TileScan)
         b, tile, source = self.builder, _tile(value), _tile(op.x)
+        alone, machine = id(op) in self.plan.local_ops, self.plan.machine
+        allocate = self.local if alone else self.stage
         if source.dtype != tile.dtype:
             raise Refusal("tile.scan", f"it scans {source.dtype} into {tile.dtype}", op.span)
         folded = accumulator(tile.dtype, op.op)
@@ -1563,30 +1634,30 @@ class Lowering(Rewriter):
         order = (*(a for a in range(len(tile.shape)) if a != op.axis), op.axis)
         dist = self.plan.dist(op.x, op)
         home = Shared(
-            self.stage(folded, rows * cols),
-            self.stage(U1, rows * cols) if verdict.invalid and verdict.bound is None else None,
+            allocate(folded, rows * cols),
+            allocate(U1, rows * cols) if verdict.invalid and verdict.bound is None else None,
             tile.shape,
             order,
             bound=verdict.bound,
         )
         neutral = identity(b, op.op, folded)
-        b.barrier(BarrierScope.BLOCK)
 
-        def write(frame: Frame) -> None:
+        def fence() -> None:
+            if not alone:
+                b.barrier(BarrierScope.BLOCK)
+
+        fence()
+
+        def made(frame: Frame) -> Element:
             held = self.element(op.x, frame.coords)
-            where = self.ravel(frame.coords, home.shape, home.order)
-            widened = self.typed_cast(held.value, folded)
-            stored = widened if held.valid is None else b.select(held.valid, widened, neutral)
-            with self.when(self.first_copy(dist)):
-                b.store(home.values, where, stored)
-                if home.valids is not None:
-                    b.store(home.valids, where, held.valid or self.true())
+            widened = self.cast(held.value, folded)
+            return Element(widened if held.valid is None else b.select(held.valid, widened, neutral), held.valid)
 
-        self.elements(dist, write)
-        b.barrier(BarrierScope.BLOCK)
+        self.fill_stage(home, dist, self.plan.run_loads(op.x), made)
+        fence()
         scan_rows(
             b,
-            self.plan.machine,
+            replace(machine, threads=1) if alone else machine,
             op.op,
             home.values,
             rows,
@@ -1595,7 +1666,7 @@ class Lowering(Rewriter):
             reverse=op.reverse,
             neutral=neutral,
         )
-        b.barrier(BarrierScope.BLOCK)
+        fence()
         self.homes[value.id] = home
 
     def in_table(self, op: Op, value: Value, verdict: Verdict) -> None:
@@ -1616,13 +1687,15 @@ class Lowering(Rewriter):
             self.builder.store(home.valids, q, held.valid or self.true())
 
     def write_homes(self, pairs: list[tuple[Value, Value]]) -> None:
-        """Stage the next values in lane registers. Finish reading the old generation before publishing shared tiles."""
+        """Stage the next values in lane registers. Finish reading the old generation before publishing shared tiles.
+
+        The widest tiles come first: a row of one reads the one value that its lane carries beside it."""
         groups: dict[Distribution, list[tuple[Registers, Value, Value]]] = {}
         for target, source in pairs:
             home = self.carry_registers[target.id]
             if self.homes.get(source.id) is not home:
                 groups.setdefault(home.dist, []).append((home, target, source))
-        for dist, group in groups.items():
+        for dist, group in sorted(groups.items(), key=lambda each: -each[0].registers):
 
             def write(frame: Frame, group: list[tuple[Registers, Value, Value]] = group) -> None:
                 held = [self.element(source, frame.coords) for _, _, source in group]
@@ -1692,13 +1765,15 @@ class Lowering(Rewriter):
                 return Element(
                     b.load(values, frame.register), None if valids is None else b.load(valids, frame.register)
                 )
+            case Shared() if self.is_run(home, coords):
+                return self.read_run(home, value)[self.near.index(coords)]
             case (
                 Table(values=values, valids=valids, shape=shape, bound=bound)
                 | Shared(values=values, valids=valids, shape=shape, bound=bound)
             ):
-                staged = isinstance(home, Shared)
-                where = self.ravel(coords, shape, home.order if staged else (), home.pad if staged else 0)
-                held = self.typed_cast(b.load(values, where), _tile(value).dtype)
+                order, pad = (home.order, home.pad) if isinstance(home, Shared) else ((), 0)
+                where = self.ravel(coords, shape, order, pad)
+                held = self.cast(b.load(values, where), _tile(value).dtype)
                 if valids is not None:
                     return Element(held, b.load(valids, where))
                 if bound is None:
@@ -1706,6 +1781,62 @@ class Lowering(Rewriter):
                 with b.at(bound.span):
                     return Element(held, self.conjoin(*self.cells(self.plan.made(bound.view), bound, coords)[1]))
         raise AssertionError(home)
+
+    @contextmanager
+    def nearby(self, each: Sequence[tuple[Value, ...]]) -> Generator[None]:
+        """The elements at `each` as the run that a lane works on, one after another in its row."""
+        saved, self.near = self.near, each
+        yield
+        self.near = saved
+
+    @staticmethod
+    def _plain_orders(home: Shared) -> tuple[tuple[int, ...], ...]:
+        """The orders of the axes of `home` that lay its rows out one after another."""
+        return (), tuple(range(len(home.shape)))
+
+    def _run_bytes(self, home: Shared) -> int:
+        """The bytes that the run at hand takes in `home`, as far as the start of a stage is aligned."""
+        return min(len(self.near) * element(home.values.type).storage_bytes, SHARED_ALIGNMENT)
+
+    def is_run(self, home: Shared, coords: tuple[Value, ...]) -> bool:
+        """Whether the run at hand (`nearby`) holds `coords` and lies in `home` as one aligned vector."""
+        pointer, count = home.values.type, len(self.near)
+        assert isinstance(pointer, PtrType)
+        return (
+            count > 1
+            and self.plan.machine.group_width > 1
+            and pointer.space is Space.SHARED
+            and home.valids is None
+            and home.bound is None
+            and not home.pad
+            and home.order in self._plain_orders(home)
+            and home.shape[-1] % count == 0
+            and count <= count * pointer.dtype.storage_bytes <= self.wide_store_bytes
+            and coords in self.near
+            and all(each[:-1] == coords[:-1] for each in self.near)
+        )
+
+    def read_run(self, home: Shared, value: Value) -> list[Element]:
+        """The elements of `value` along the run at hand, loaded from shared memory as one vector.
+
+        Lanes that read runs of four an element at a time meet in 8 of an NVIDIA card's 32 banks, and wait four turns
+        for each."""
+        b, count = self.builder, len(self.near)
+        loaded = b.load(home.values, self.ravel(self.near[0], home.shape), count, align=self._run_bytes(home))
+        made = [Element(self.cast(b.extract(loaded, place), _tile(value).dtype)) for place in range(count)]
+        for coords, held in zip(self.near, made, strict=True):
+            self.memo[-1][value.id, tuple(c.id for c in coords)] = held
+        return made
+
+    @contextmanager
+    def own_row(self, op: ops.Broadcast, coords: tuple[Value, ...], narrow: tuple[Value, ...]) -> Generator[None]:
+        """The frame at `coords` as the one of the value a row of `op` repeats, where a lane holds the row."""
+        saved = self.frame
+        if saved is not None and saved.coords is coords and {op.x.id, op.results[0].id} <= self.plan.rowwise:
+            row = self.arith(Arith.DIV, saved.register, self.const(_tile(op.results[0]).shape[-1], INDEX))
+            self.frame = Frame(self.plan.dist(op.x), row, narrow)
+        yield
+        self.frame = saved
 
     def compute(self, op: Op, coords: tuple[Value, ...]) -> Element:
         with self.builder.at(op.span):
@@ -1736,15 +1867,13 @@ class Lowering(Rewriter):
                     flipped = self.arith(Arith.SUB, last, coords[axis])
                     return self.element(x, (*coords[:axis], flipped, *coords[axis + 1 :]))
                 case ops.Broadcast(x=x):
-                    return self.element(x, self.aligned(_tile(x).shape, _tile(op.results[0]).shape, coords))
+                    narrow = self.aligned(_tile(x).shape, _tile(op.results[0]).shape, coords)
+                    with self.own_row(op, coords, narrow):
+                        return self.element(x, narrow)
                 case ops.Reshape(x=x):
                     return self.element(x, self.reshaped(coords, _tile(op.results[0]).shape, _tile(x).shape))
                 case ops.Pad():
                     return self.padded(op, coords)
-                case ops.Unfold(x=x, axis=axis, step=step):
-                    *lead, tap = coords
-                    lead[axis] = self.stepped(lead[axis], step, tap, 1)
-                    return self.element(x, tuple(lead))
                 case ops.Windows(x=x, block=block, step=step, dilation=dilation):
                     *lead, tap = coords
                     taps = self.unravel(tap, block)
@@ -1752,7 +1881,9 @@ class Lowering(Rewriter):
                         x, tuple(self.stepped(*parts) for parts in zip(lead, step, taps, dilation, strict=True))
                     )
                 case ops.TileReduce():
-                    raise AssertionError("a reduction is kept in a table, which is read, not computed")
+                    assert self.frame is not None, "a reduction is computed in the loop over the rows a lane holds"
+                    total = self.fold(op, coords, self.frame.register)
+                    return Element(total, self.logical_valid(op, coords))
             if isinstance(op, ELEMENTWISE):
                 return self.elementwise(op, coords)
         raise Refusal(op.head, "the tiles pass cannot compute an element of it", op.span)
@@ -1865,17 +1996,27 @@ class Lowering(Rewriter):
         return Element(self.guarded(valid, lambda: self.builder.load(made.ptr, where), zero), valid)
 
     def cells(
-        self, made: ops.MakeView, op: ops.TileLoad | ops.TileStore, coords: tuple[Value, ...], skip: int | None = None
+        self,
+        made: ops.MakeView,
+        op: ops.TileLoad | ops.TileStore,
+        coords: tuple[Value, ...],
+        skip: Collection[int] = (),
     ) -> tuple[Value, list[Value]]:
-        """The tile element's linear index at `coords`, and the conditions that keep it inside the tensor.
+        """The element's linear index at `coords`, and what keeps it inside on every axis but `skip`.
 
         Each cell lies below its extent, and below the stop of a bounded slice. The squeezed axes, which no coordinate
         moves, come first in both, so every element of the tile shares one value for their part and adds only its own.
-        The index is 32 bits wide in a narrow tensor whose slice starts and stops are 32-bit values, and its sums and
-        products are marked as never wrapping, so the backend may widen them into one pointer step a loop trip: a lane
-        inside the tensor never wraps, and a lane outside it reaches only the address of an access that never runs.
-        """
-        ends = (*op.starts, *(stop for stop in op.bounds if stop is not None))
+        The index is 32 bits wide in a narrow tensor whose slices start inside it or, as they stop, at 32-bit values.
+        Its sums and products are marked as never wrapping, so the backend may widen them into one pointer step a loop
+        trip: a lane inside the tensor never wraps, and one outside it reaches only an access that never runs.
+        With 64 bits a running sum of 4,096 rows took an RTX 5080 2.6 ms where 1.9 do. A place that a loop counts keeps
+        its own width: products of a row with 200 others took it 439 us with 32 bits and 237 with 64 (2026-12-26)."""
+        ends = [stop for stop in op.bounds if stop is not None]
+        ends += [
+            start
+            for axis, start in enumerate(op.starts)
+            if start.id in self.plan.below or not self.plan.is_inside(made, axis, start, 1)
+        ]
         narrow = made.ptr.id in self.plan.narrow and all(map(self.fits32, ends))
         width = I32 if narrow else I64
         moving = iter(coords)
@@ -1885,15 +2026,15 @@ class Lowering(Rewriter):
         for axis in sorted(range(len(offsets)), key=lambda axis: offsets[axis] is not None):
             start, cell = op.starts[axis], self.index(op.starts[axis], width)
             if (offset := offsets[axis]) is not None:
-                top = self.bound(start) if narrow else None
+                top = self.plan.bound(start) if narrow else None
                 cell = self.arith(Arith.ADD, cell, offset, no_wrap=top is not None and top + op.extents[axis] <= 2**31)
-            if axis != skip and not self.known_inside(
-                start, 1 if offset is None else op.extents[axis], made.extents[axis]
+            if axis not in skip and not self.plan.is_inside(
+                made, axis, start, 1 if offset is None else op.extents[axis]
             ):
                 inside.append(self.arith(Arith.LT, cell, self.index(made.extents[axis], width)))
-                if not self.nonnegative(start):
+                if not self.plan.nonnegative(start):
                     inside.append(self.arith(Arith.GE, cell, self.const(0, width)))
-            if axis != skip and (stop := op.bounds[axis]) is not None:
+            if axis not in skip and (stop := op.bounds[axis]) is not None:
                 inside.append(self.arith(Arith.LT, cell, self.index(stop, width)))
             step = self.arith(Arith.MUL, cell, self.index(made.strides[axis], width), no_wrap=narrow)
             where = self.arith(Arith.ADD, where, step, no_wrap=narrow)
@@ -1909,69 +2050,27 @@ class Lowering(Rewriter):
             return False
         if kind.bits < 32 or (kind.bits == 32 and kind.kind is Kind.SINT):
             return True
-        return self.nonnegative(value) and (top := self.bound(value)) is not None and top < 2**30
-
-    def bound(self, value: Value) -> int | None:
-        """The largest value an index expression takes, when each of its terms has one: a constant, a block index under
-        a grid of known extent, a thread index under a block of known threads, and their casts, sums and products."""
-        match self.plan.scalar.get(value.id):
-            case ops.Const(value=int() as number):
-                return number
-            case ops.Index(kind=IndexKind.BLOCK_ID | IndexKind.THREAD_ID as kind, axis=axis):
-                extents = self.plan.launch.grid if kind is IndexKind.BLOCK_ID else self.plan.launch.block
-                position = list(Axis).index(axis)
-                if position >= len(extents):
-                    return 0
-                extent = self.bound(extents[position])
-                return None if extent is None else extent - 1
-            case ops.Cast(x=x):
-                return self.bound(x)
-            case ops.Binary(op=Arith.ADD | Arith.MUL as how, lhs=lhs, rhs=rhs):
-                left, right = self.bound(lhs), self.bound(rhs)
-                if left is None or right is None:
-                    return None
-                return left + right if how is Arith.ADD else left * right
-        return None
-
-    def known_inside(self, start: Value, extent: int, whole: Value) -> bool:
-        first, total = self.known.get(start.id), self.known.get(whole.id)
-        return isinstance(first, int) and isinstance(total, int) and first >= 0 and first + extent <= total
-
-    def nonnegative(self, value: Value) -> bool:
-        """Whether a slice start is never negative: a non-negative constant, a block or thread index, a loop index
-        that starts at one, or such terms added or multiplied."""
-        if value.id in self.plan.nonneg:
-            return True
-        made = self.plan.scalar.get(value.id)
-        match made:
-            case ops.Const(value=number):
-                return isinstance(number, int) and number >= 0
-            case ops.Index():
-                return True
-            case ops.Cast(x=x):
-                return element(x.type).kind is Kind.UINT or self.nonnegative(x)
-            case ops.Binary(op=Arith.ADD | Arith.MUL, lhs=lhs, rhs=rhs):
-                return self.nonnegative(lhs) and self.nonnegative(rhs)
-        return False
+        return self.plan.nonnegative(value) and (top := self.plan.bound(value)) is not None and top < 2**30
 
     def table_reduce(self, op: ops.TileReduce, home: Table) -> None:
         out = home.shape
 
         def row(q: Value) -> None:
             coords = self.unravel(q, out)
-            self.builder.store(home.values, q, self.fold(_Fold.of(op), coords, q))
+            self.builder.store(home.values, q, self.fold(op, coords, q))
             if home.valids is not None:
                 self.builder.store(home.valids, q, self.logical_valid(op, coords) or self.true())
 
         self.serial(prod(out), row)
 
-    def logical_valid(self, op: ops.TileReduce | ops.TileOnline, out: tuple[Value, ...]) -> Value | None:
+    def logical_valid(self, op: ops.TileReduce, out: tuple[Value, ...]) -> Value | None:
         """Whether the output element at `out` is a row of the tensor."""
-        skip = 1 if len(out) == len(_tile(op.x).shape) else 0
-        return self.row_valid(op.x, (*out[: op.axis], self.const(0, INDEX), *out[op.axis + skip :]), op.axis)
+        first = self.const(0, INDEX)
+        coords = tuple(first if slot is None else slot for slot in _slots(op, out))
+        return self.row_valid(op.x, coords, op.axes)
 
-    def row_valid(self, value: Value, coords: tuple[Value, ...], axis: int) -> Value | None:
-        """The bounds of the loads under `value`, at `coords`, on every axis but `axis` (None: nothing bounds it).
+    def row_valid(self, value: Value, coords: tuple[Value, ...], axes: tuple[int, ...]) -> Value | None:
+        """The bounds of the loads under `value`, at `coords`, on every axis but `axes`, or None.
 
         A value kept in a home has the bounds of the loads it was computed from: a log softmax's line, held in registers
         because three loops read it, lost its rows' bounds and raised on the padded rows of a tile of 4 by 8."""
@@ -1982,26 +2081,27 @@ class Lowering(Rewriter):
         with self.builder.at(op.span):
             match op:
                 case ops.TileLoad():
-                    reduced = [a for a, squeezed in enumerate(op.squeezed) if not squeezed][axis]
-                    return self.conjoin(*self.cells(self.plan.made(op.view), op, coords, reduced)[1])
+                    kept = [a for a, squeezed in enumerate(op.squeezed) if not squeezed]
+                    folded = [kept[axis] for axis in axes]
+                    return self.conjoin(*self.cells(self.plan.made(op.view), op, coords, folded)[1])
                 case ops.Transpose(x=x, perm=perm):
                     moved = list(coords)
                     for position, source in enumerate(perm):
                         moved[source] = coords[position]
-                    return self.row_valid(x, tuple(moved), perm[axis])
+                    return self.row_valid(x, tuple(moved), tuple(perm[axis] for axis in axes))
                 case ops.Flip(x=x, axis=flipped):
                     last = self.const(_tile(x).shape[flipped] - 1, INDEX)
                     turned = tuple(self.arith(Arith.SUB, last, c) if a == flipped else c for a, c in enumerate(coords))
-                    return self.row_valid(x, turned, axis)
+                    return self.row_valid(x, turned, axes)
                 case ops.Repeat(x=x, factors=factors):
                     divided = tuple(
                         c if f == 1 else self.arith(Arith.DIV, c, self.const(f, INDEX))
                         for c, f in zip(coords, factors, strict=True)
                     )
-                    return self.row_valid(x, divided, axis)
+                    return self.row_valid(x, divided, axes)
                 case ops.Broadcast(x=x):
-                    return self.row_valid(x, self.aligned(_tile(x).shape, _tile(value).shape, coords), axis)
-                case ops.Windows(x=x, step=step) if axis == len(coords) - 1:
+                    return self.row_valid(x, self.aligned(_tile(x).shape, _tile(value).shape, coords), axes)
+                case ops.Windows(x=x, step=step) if axes == (len(coords) - 1,):
                     zero = self.const(0, INDEX)
                     first = tuple(self.stepped(c, s, zero, 1) for c, s in zip(coords[:-1], step, strict=True))
                     return self.element(x, first).valid
@@ -2013,44 +2113,38 @@ class Lowering(Rewriter):
                 if not _is_tile(operand):
                     continue
                 shape = _tile(operand).shape
-                here, aligned = axis - (len(whole) - len(shape)), self.aligned(shape, whole, coords)
-                found.append(
-                    self.row_valid(operand, aligned, here) if here >= 0 else self.element(operand, aligned).valid
-                )
+                lead, aligned = len(whole) - len(shape), self.aligned(shape, whole, coords)
+                here = tuple(axis - lead for axis in axes if axis >= lead)
+                found.append(self.row_valid(operand, aligned, here) if here else self.element(operand, aligned).valid)
             return self.conjoin(*found)
 
-    def reduced(self, op: ops.TileReduce) -> Value:
-        """A reduction to a scalar: the total, the same in every thread."""
-        with self.builder.at(op.span):
-            if isinstance(op.results[0].type, TileType):
-                raise AssertionError("a tile-valued reduction is kept in a table")
-            return self.fold(_Fold.of(op), (), self.const(0, INDEX))
-
-    def fold(self, fold: _Fold, out: tuple[Value, ...], row: Value) -> Value:
+    def fold(self, op: ops.TileReduce, out: tuple[Value, ...], row: Value) -> Value:
         """The total of the output element at `out`."""
-        b, op, tile = self.builder, fold.op, _tile(fold.x)
-        reduced = tuple(tile.shape[axis] for axis in fold.axes)
+        b, tile = self.builder, _tile(op.x)
+        reduced = tuple(tile.shape[axis] for axis in op.axes)
         extent = prod(reduced)
         tree = self.plan.tree(op)
-        counting = fold.kind is CombineOp.COUNT
-        combining = CombineOp.ADD if counting else fold.kind
-        dtype = I32 if counting else accumulator(tile.dtype, fold.kind)
-        if counting and (counted := self.counted(fold, out)) is not None:
-            return self.finished(fold, out, counted, dtype)
-        frame_dist = self.plan.dist(fold.x, op)
+        counting = op.op is CombineOp.COUNT
+        combining = CombineOp.ADD if counting else op.op
+        dtype = I32 if counting else accumulator(tile.dtype, op.op)
+        if counting and (counted := self.counted(op, out)) is not None:
+            return self.finished(op, out, counted, dtype)
+        frame_dist = self.plan.dist(op.x, op)
         lanes = self.plan.fold_lanes(op)
         pin = self.plan.pin(op)
-        in_place = isinstance(op, ops.TileReduce) and self.plan.reads_in_place(op)
-        held_here = in_place and self.holds_registers(fold.x)
-        loads = () if counting or pin is not None or held_here else self.plan.vector_loads(fold.x) or ()
+        held_here = self.plan.reads_in_place(op) and self.holds_registers(op.x)
+        loads = () if counting or pin is not None or held_here else self.plan.vector_loads(op.x) or ()
         is_held_run = held_here and not counting and frame_dist.run > 1
-        run = frame_dist.run if is_held_run else self.fold_run(fold, loads)
+        alone = self.walks_rows and not tree and len(loads) > 0 and dtype.is_float
+        share = extent // lanes if tree else extent
+        run = frame_dist.run if is_held_run else self.fold_run(op, loads, share, alone=alone)
         units = extent // run
         rounds = -(-units // lanes) if tree else units
         pairwise = not counting and dtype.is_float and 1 < rounds <= TREE_ROUNDS
         blocked = (
             not counting and dtype.is_float and combining in (CombineOp.ADD, CombineOp.MUL) and rounds > TREE_ROUNDS
         )
+        totals = self.side_totals(loads, run, rounds) if alone and run > 1 and rounds > UNROLLED else 0
         width = min(rounds, TREE_ROUNDS)
         blocks = -(-rounds // width)
         grouped = blocked and self.plan.machine.group_width == 1 and blocks > TREE_ROUNDS
@@ -2067,7 +2161,11 @@ class Lowering(Rewriter):
                 "" if sized is SizeClass.THREAD else f", though its size class is {sized}: its items loop is not a grid"
             )
         order: Tree = Chain(count=rounds)
-        if pairwise:
+        if totals:
+            folding = f"read in order, {totals} totals side by side for every {TREE_ROUNDS} rounds"
+            side = Strides(lanes=totals, inner=Chain(count=-(-width // totals)), outer=Halving(count=totals))
+            order = Blocks(size=width, inner=side, outer=Chain(count=blocks))
+        elif pairwise:
             order = Halving(count=rounds)
         elif blocked:
             across: Tree = Chain(count=blocks)
@@ -2083,87 +2181,106 @@ class Lowering(Rewriter):
             where = f"{where}, read {run} consecutive elements an access"
         why = (
             f"extent {extent} is {where}: {lanes} lanes, {rounds} rounds each, "
-            f"{'folded pairwise as the lane tree does' if pairwise else folding}, combined over {joined}"
+            f"{'folded pairwise as the lane tree does' if pairwise and not totals else folding}, "
+            f"combined over {joined}"
         )
         if pin is not None:
             why = f"extent {extent} folded by one thread in the tree a replay pins, in place of this target's {order}"
-        self.notes.append(
-            Decision("tiles", fold_name(fold.kind, fold.along, tile.shape), why, op.span, tree=pin or order)
-        )
+        self.notes.append(Decision("tiles", _fold_name(op), why, op.span, tree=pin or order))
         lane = self.lane(lanes)
-        slots = fold.slots(out, len(tile.shape))
+        slots = _slots(op, out)
+        partial_round = tree and rounds * lanes != units
 
-        def contribution(index: Value, inside: Value | None = None) -> tuple[Value, Value | None]:
-            """The element this lane folds at round `index`, and whether it counts. A round past the last (`inside`
-            false) reads the last round's element and does not count."""
-            if inside is not None:
-                index = b.select(inside, index, self.const(rounds - 1, INDEX))
-            k = self.arith(Arith.ADD, self.arith(Arith.MUL, index, self.const(lanes, INDEX)), lane) if tree else index
-            guard = None if not tree or rounds * lanes == units else self.arith(Arith.LT, k, self.const(units, INDEX))
-            position = k if guard is None else b.select(guard, k, self.const(0, INDEX))
-            if run > 1:
-                held_at = (frame_dist, index) if is_held_run else None
-                folded = self.fold_of_run(fold, loads, position, run, slots, dtype, combining, held_at)
-                return folded, self.conjoin(inside, guard)
-            where = iter(self.unravel(position, reduced))
-            coords = tuple(next(where) if slot is None else slot for slot in slots)
-            saved = self.frame
-            if in_place and self.holds_registers(fold.x):
-                register = self.arith(Arith.ADD, self.arith(Arith.MUL, row, self.const(rounds, INDEX)), index)
-                self.frame = Frame(frame_dist, register, coords)
-            held = self.element(fold.x, coords)
-            self.frame = saved
-            return held.value, self.conjoin(inside, guard, held.valid)
+        def rounds_total(*, checked: bool) -> Value:
+            """This lane's rounds folded in the order of the decision.
 
-        def block(first: Value | None, *, tail: bool = False) -> Value:
-            """The `width` rounds from round `first` (the first round when None) folded in one balanced tree. A width
-            that is a power of two times `UNROLLED` folds its rounds `UNROLLED` at a time in registers, round `p`
-            with the rounds a stride of `width / UNROLLED` after it: the first levels of the same tree, with one
-            local store for each `UNROLLED` rounds in place of one a round. Only a `tail` block may hold rounds past
-            the last, and tests each of its rounds for it."""
-            neutral = identity(b, combining, dtype)
+            A `checked` fold tests each run it reads as a vector for lying whole inside its tensors, which the other
+            was told once for the tile."""
 
-            def join(left: Value, right: Value) -> Value:
-                return combine(b, combining, left, right)
+            def placed(index: Value, *, ends: bool) -> tuple[Value, Value | None]:
+                """Where this lane reads at round `index`, and whether that lies in the extent where it may not."""
+                k = index
+                if tree:
+                    k = self.arith(Arith.ADD, self.arith(Arith.MUL, index, self.const(lanes, INDEX)), lane)
+                if not (partial_round and ends):
+                    return k, None
+                guard = self.arith(Arith.LT, k, self.const(units, INDEX))
+                return b.select(guard, k, self.const(0, INDEX)), guard
 
-            def leaf(offset: Value) -> Value:
-                index = offset if first is None else self.arith(Arith.ADD, first, offset)
-                inside = self.arith(Arith.LT, index, self.const(rounds, INDEX)) if tail else None
-                value, valid = contribution(index, inside)
-                widened = self.typed_cast(value, dtype)
-                return widened if valid is None else b.select(valid, widened, neutral)
+            def contribution(
+                index: Value, inside: Value | None = None, *, ends: bool = True
+            ) -> tuple[Value, Value | None]:
+                """The element this lane folds at round `index`, and whether it counts.
 
-            groups, ragged = divmod(width, UNROLLED)
-            unrolled = 1 if ragged or groups & (groups - 1) else UNROLLED
-            groups = width // unrolled
-            partials = self.local(dtype, groups)
-            with (
-                b.for_(Level.ELEMENTS, self.const(0, INDEX), self.const(groups, INDEX), name="j") as loop,
-                self.scope(),
-            ):
-                strided = [
-                    leaf(self.arith(Arith.ADD, loop.index, self.const(groups * step, INDEX)) if step else loop.index)
-                    for step in range(unrolled)
-                ]
-                b.store(partials, loop.index, halving(strided, join))
-            return halving([b.load(partials, self.const(i, INDEX)) for i in range(groups)], join)
+                A round past the last (`inside` false) reads the last round's element and does not count. `ends` says
+                that `index` may be the last round, where some lanes may have nothing to read."""
+                if inside is not None:
+                    index = b.select(inside, index, self.const(rounds - 1, INDEX))
+                position, guard = placed(index, ends=ends)
+                if run > 1:
+                    each = self.run_coords(position, run, reduced, slots)
+                    self.preload_run(loads, each, checked=checked)
+                    held_at = (frame_dist, index) if is_held_run else None
+                    return self.fold_of_run(op, each, held_at), self.conjoin(inside, guard)
+                where = iter(self.unravel(position, reduced))
+                coords = tuple(next(where) if slot is None else slot for slot in slots)
+                saved = self.frame
+                if held_here:
+                    register = self.arith(Arith.ADD, self.arith(Arith.MUL, row, self.const(rounds, INDEX)), index)
+                    self.frame = Frame(frame_dist, register, coords)
+                held = self.element(op.x, coords)
+                self.frame = saved
+                return held.value, self.conjoin(inside, guard, held.valid)
 
-        if pin is not None:
-            neutral = identity(b, combining, dtype)
-            past = pin.leaves > extent
+            def block(first: Value | None, held: int, *, last: bool) -> Value:
+                """The `held` rounds from round `first` (the first round when None) folded in one balanced tree.
 
-            def leaf(index: Value) -> Value:
-                inside = self.arith(Arith.LT, index, self.const(extent, INDEX)) if past else None
-                value, valid = contribution(index, inside)
-                widened = self.const(1, I32) if counting else self.typed_cast(value, dtype)
-                return widened if valid is None else b.select(valid, widened, neutral)
+                Up to `UNROLLED` rounds fold at a time in registers, round `p` with the rounds a stride after it: the
+                first levels of the tree, with one local store a step in place of one a round. A tree of fewer leaves
+                than a power of two passes on the leaf whose partner is missing, so only the stride that crosses the
+                end tests its rounds. A store a round made a sum of 32,000,000 values in chunks of 61 rounds 2.6 times
+                slower than one in chunks of 64 on an M4 Pro (2026-12-22). `last` says that the block ends the fold."""
+                neutral = identity(b, combining, dtype)
+                groups = max(1, (1 << (held - 1).bit_length()) // UNROLLED)
 
-            total = self.ordered(pin, leaf, combining, dtype)
-        elif pairwise or blocked:
-            if blocks == 1:
-                total = block(None)
-            else:
-                zero, whole = self.const(0, INDEX), rounds // width
+                def join(left: Value, right: Value) -> Value:
+                    return combine(b, combining, left, right)
+
+                def leaf(step: Value, start: int) -> Value:
+                    offset = self.arith(Arith.ADD, step, self.const(start, INDEX)) if start else step
+                    index = offset if first is None else self.arith(Arith.ADD, first, offset)
+                    crosses = start + groups > held
+                    inside = self.arith(Arith.LT, offset, self.const(held, INDEX)) if crosses else None
+                    value, valid = contribution(index, inside, ends=last and start + groups >= held)
+                    widened = self.cast(value, dtype)
+                    return widened if valid is None else b.select(valid, widened, neutral)
+
+                partials = self.local(dtype, groups)
+                with (
+                    b.for_(Level.ELEMENTS, self.const(0, INDEX), self.const(groups, INDEX), name="j") as loop,
+                    self.scope(),
+                ):
+                    strided = [leaf(loop.index, start) for start in range(0, held, groups)]
+                    b.store(partials, loop.index, halving(strided, join))
+                return halving([b.load(partials, self.const(i, INDEX)) for i in range(groups)], join)
+
+            if pin is not None or totals:
+                neutral = identity(b, combining, dtype)
+                past = pin is not None and pin.leaves > extent
+
+                def leaf(index: Value) -> Value:
+                    inside = self.arith(Arith.LT, index, self.const(extent, INDEX)) if past else None
+                    value, valid = contribution(index, inside)
+                    widened = self.const(1, I32) if counting else self.cast(value, dtype)
+                    return widened if valid is None else b.select(valid, widened, neutral)
+
+                if pin is None:
+                    return self.walk((rounds, totals), leaf, combining, dtype)
+                return self.ordered(pin, leaf, combining, dtype)
+            if pairwise or blocked:
+                if blocks == 1:
+                    return block(None, rounds, last=True)
+                zero, whole = self.const(0, INDEX), (rounds - partial_round) // width
 
                 def chain(start: Value, end: Value, leaf: Callable[[Value], Value]) -> Value:
                     with (
@@ -2174,7 +2291,7 @@ class Lowering(Rewriter):
                     return loop.results[0]
 
                 def block_sum(i: Value) -> Value:
-                    return block(self.arith(Arith.MUL, i, self.const(width, INDEX)))
+                    return block(self.arith(Arith.MUL, i, self.const(width, INDEX)), width, last=False)
 
                 def group(g: Value) -> Value:
                     first = self.arith(Arith.MUL, g, self.const(TREE_ROUNDS, INDEX))
@@ -2183,22 +2300,18 @@ class Lowering(Rewriter):
                 def ended(total: Value) -> Value:
                     if whole == blocks:
                         return total
-                    return combine(b, combining, total, block(self.const(whole * width, INDEX), tail=True))
+                    past = whole * width
+                    return combine(b, combining, total, block(self.const(past, INDEX), rounds - past, last=True))
 
-                # The whole blocks in a loop without the test of a round past the last, then the tail block alone,
-                # in the same order: in a loop over every block each element paid that test, which only unrolling
-                # the loop whole folded away. In groups, the whole groups run in a loop of loops of `TREE_ROUNDS`
-                # blocks, and the last group, the whole blocks left over and the tail block, follows alone.
-                if grouped:
-                    full = whole // TREE_ROUNDS
-                    total = chain(zero, self.const(full, INDEX), group)
-                    if full * TREE_ROUNDS < blocks:
-                        rest = (self.const(full * TREE_ROUNDS, INDEX), self.const(whole, INDEX))
-                        last = chain(*rest, block_sum) if full * TREE_ROUNDS < whole else identity(b, combining, dtype)
-                        total = combine(b, combining, total, ended(last))
-                else:
-                    total = ended(chain(zero, self.const(whole, INDEX), block_sum))
-        else:
+                if not grouped:
+                    return ended(chain(zero, self.const(whole, INDEX), block_sum))
+                full = whole // TREE_ROUNDS
+                total = chain(zero, self.const(full, INDEX), group)
+                if full * TREE_ROUNDS < blocks:
+                    rest = (self.const(full * TREE_ROUNDS, INDEX), self.const(whole, INDEX))
+                    last = chain(*rest, block_sum) if full * TREE_ROUNDS < whole else identity(b, combining, dtype)
+                    total = combine(b, combining, total, ended(last))
+                return total
             with (
                 b.for_(
                     Level.ELEMENTS,
@@ -2216,53 +2329,68 @@ class Lowering(Rewriter):
                         combine(b, combining, loop.carried[0], one if valid is None else b.select(valid, one, none))
                     )
                 else:
-                    grown = combine(b, combining, loop.carried[0], self.typed_cast(value, dtype))
+                    grown = combine(b, combining, loop.carried[0], self.cast(value, dtype))
                     loop.yield_(grown if valid is None else b.select(valid, grown, loop.carried[0]))
-            total = loop.results[0]
+            return loop.results[0]
+
+        entire = None
+        if run > 1 and not is_held_run:
+            reads = tuple(dict.fromkeys(loads))
+            limit = self.paced_bytes if tree else None
+            small = () if limit is None else (self.holds_under(load, limit) for load in reads)
+            entire = self.conjoin(*(self.whole_tile(load, tile, run) for load in reads), *small)
+        if entire is None:
+            total = rounds_total(checked=True)
+        else:
+            (total,) = self.choose(
+                entire, lambda: (rounds_total(checked=False),), lambda: (rounds_total(checked=True),), (dtype,)
+            )
         if tree:
             scope = CollectiveScope.BLOCK if lanes >= self.threads else CollectiveScope.GROUP
             partial, total = total, b.value(total.type)
-            b.emit(ops.Reduce.of(combining, partial, scope, results=(total,), attrs=PINNED))
-        return self.finished(fold, out, total, dtype)
+            b.emit(ops.Reduce(combining, partial, scope, results=(total,), attrs=PINNED))
+        return self.finished(op, out, total, dtype)
 
-    def finished(self, fold: _Fold, out: tuple[Value, ...], total: Value, dtype: Dtype) -> Value:
-        """The folded `total` combined with the fold's starting value where it has one, as the fold's result type."""
-        if fold.acc is not None:
-            combining = CombineOp.ADD if fold.kind is CombineOp.COUNT else fold.kind
-            start = self.typed_cast(self.element(fold.acc, out).value, dtype)
+    def finished(self, op: ops.TileReduce, out: tuple[Value, ...], total: Value, dtype: Dtype) -> Value:
+        """The folded `total` combined with the starting value of `op`, if any, as the type of its result."""
+        if op.acc is not None:
+            combining = CombineOp.ADD if op.op is CombineOp.COUNT else op.op
+            start = self.cast(self.element(op.acc, out).value, dtype)
             total = combine(self.builder, combining, start, total)
-        return total if fold.result == dtype else self.cast(total, fold.result)
+        return self.cast(total, element(op.results[0].type))
 
-    def counted(self, fold: _Fold, out: tuple[Value, ...]) -> Value | None:
-        """The valid elements a count folds along its one axis, read from the bounds of the one load that decides them,
-        or None where another tile does: a mean of a loaded line divides by what the bounds leave of it, with no fold.
+    def counted(self, op: ops.TileReduce, out: tuple[Value, ...]) -> Value | None:
+        """The valid elements a count folds along its one axis, read from the bounds of one load.
+
+        None where another tile decides them. A mean of a loaded line divides by what the bounds leave of it, with no
+        fold.
 
         An operand of extent 1 on that axis, such as a broadcast mean, adds only its row's validity, so each of a layer
         norm's three means counts from the bounds of the line it loaded (six of its twelve barriers were counts)."""
-        tile = _tile(fold.x)
-        axis = fold.axes[0]
-        loads = self.bounding_loads(fold.x, axis) if len(fold.axes) == 1 else None
+        tile = _tile(op.x)
+        axis = op.axes[0]
+        loads = self.bounding_loads(op.x, axis) if len(op.axes) == 1 else None
         if loads is None or len(loads) > 1 or any(_tile(load.results[0]).shape != tile.shape for load in loads):
             return None
         along = [[a for a, squeezed in enumerate(load.squeezed) if not squeezed][axis] for load in loads]
-        if not all(self.nonnegative(load.starts[a]) for load, a in zip(loads, along, strict=True)):
+        if not all(self.plan.nonnegative(load.starts[a]) for load, a in zip(loads, along, strict=True)):
             return None
         extent, b = tile.shape[axis], self.builder
-        coords = tuple(self.const(0, INDEX) if slot is None else slot for slot in fold.slots(out, len(tile.shape)))
+        coords = tuple(self.const(0, INDEX) if slot is None else slot for slot in _slots(op, out))
         self.notes.append(
             Decision(
                 "tiles",
-                fold_name(fold.kind, fold.along, tile.shape),
+                _fold_name(op),
                 f"extent {extent} counted from the bounds of its load: no fold",
-                fold.op.span,
+                op.span,
             )
         )
-        with b.at(fold.op.span):
-            rows, count = self.row_valid(fold.x, coords, axis), self.const(extent, I32)
+        with b.at(op.span):
+            rows, count = self.row_valid(op.x, coords, op.axes), self.const(extent, I32)
             for load, a in zip(loads, along, strict=True):
                 made, start = self.plan.made(load.view), load.starts[a]
-                rows = self.conjoin(rows, *self.cells(made, load, coords, a)[1])
-                if load.bounds[a] is None and self.known_inside(start, extent, made.extents[a]):
+                rows = self.conjoin(rows, *self.cells(made, load, coords, (a,))[1])
+                if load.bounds[a] is None and self.plan.is_inside(made, a, start, extent):
                     continue
                 end = self.index(made.extents[a])
                 if (stop := load.bounds[a]) is not None:
@@ -2297,63 +2425,121 @@ class Lowering(Rewriter):
             found += [load for load in inner if all(load is not seen for seen in found)]
         return found
 
-    def fold_run(self, fold: _Fold, loads: tuple[ops.TileLoad, ...]) -> int:
-        """The consecutive elements one access of a fold reads, 1 for one at a time: the widest vector of the target
-        that divides a row, where the fold computes each element from global tensors of whole-byte numbers and reduces
-        along their last axis, which each load keeps (a line along an earlier axis strides through memory)."""
-        tile = _tile(fold.x)
+    def fold_run(self, op: ops.TileReduce, loads: tuple[ops.TileLoad, ...], share: int, *, alone: bool) -> int:
+        """The consecutive elements one access of a fold reads, 1 for one at a time.
+
+        It is `access_run` where the fold computes each element from global tensors of whole-byte numbers and reduces
+        along their last axis, which each load keeps (a line along an earlier axis strides through memory). Each thread
+        folds `share` elements. One that folds a row `alone` reads at most `WALKED_VALUES`: 90,000 products of pairs of
+        rows of 300 took an M4 Pro 86 us in halves so and 169 by 2, and 103 and 182 in singles. The lanes of a group
+        that fold several tensors read at most `Target.pair_bytes` of each."""
+        tile = _tile(op.x)
         dtypes = [element(self.plan.made(load.view).ptr.type) for load in loads]
         if (
             not loads
-            or len(tile.shape) - 1 not in fold.axes
+            or len(tile.shape) - 1 not in op.axes
             or any(d.sub_byte or d.part is not None or (d.is_int and d.bits < 8) for d in dtypes)
             or not all(load.squeezed[-1] is False for load in loads)
         ):
             return 1
-        width = self.wide_store_bytes // max(d.storage_bytes for d in dtypes)
-        while width > 1 and tile.shape[-1] % width:
-            width //= 2
-        return max(width, 1)
+        widest, most = max(d.storage_bytes for d in dtypes), self.plan.machine.target.pair_bytes
+        run = self.access_run(tile.shape[-1], share, widest)
+        if alone:
+            return min(run, WALKED_VALUES)
+        return min(run, max(1, most // widest)) if most and len(loads) > 1 else run
 
-    def fold_of_run(
-        self,
-        fold: _Fold,
-        loads: tuple[ops.TileLoad, ...],
-        position: Value,
-        run: int,
-        slots: list[Value | None],
-        dtype: Dtype,
-        combining: CombineOp,
-        held_at: tuple[Distribution, Value] | None = None,
-    ) -> Value:
-        """The fold of the `run` consecutive elements of run `position`, read in one vector access where the run is
-        whole and joined in a balanced tree; an element that is not valid joins as the identity. `held_at` names the
-        distribution of the registers that hold the operand and this lane's round, whose run of registers is read in
-        place."""
-        b, tile = self.builder, _tile(fold.x)
-        reduced = tuple(tile.shape[axis] for axis in fold.axes)
+    def side_totals(self, loads: Collection[ops.TileLoad], run: int, rounds: int) -> int:
+        """The totals a thread that folds a row alone grows side by side, a power of two that `rounds` fill.
+
+        A trip then reads `WALKED_BYTES` of a row, so its loads wait for the memory together. The sums of 1,024 pairs of
+        rows of 1,008 halves took an M5 Ultra 23 us with 4 totals, 16 with 8 and 12 with 16 (2026-12-24)."""
+        widest = max(element(self.plan.made(load.view).ptr.type).storage_bytes for load in loads)
+        return min(WALKED_TOTALS, WALKED_BYTES // (run * widest), 1 << rounds.bit_length() - 1)
+
+    def run_coords(
+        self, position: Value, run: int, reduced: tuple[int, ...], slots: Sequence[Value | None]
+    ) -> list[tuple[Value, ...]]:
+        """The coordinates of the `run` consecutive elements of run `position`.
+
+        They run along the `reduced` axes, which are the empty `slots`."""
         first = self.arith(Arith.MUL, position, self.const(run, INDEX))
         each: list[tuple[Value, ...]] = []
         for step in range(run):
             at = self.arith(Arith.ADD, first, self.const(step, INDEX)) if step else first
             where = iter(self.unravel(at, reduced))
             each.append(tuple(next(where) if slot is None else slot for slot in slots))
-        whole = self.conjoin(*(self.whole_run(load, each) for load in dict.fromkeys(loads)))
-        for load in dict.fromkeys(loads):
+        return each
+
+    def preload_run(self, loads: tuple[ops.TileLoad, ...], each: list[tuple[Value, ...]], *, checked: bool) -> None:
+        """Reads the elements `each` of every load, in one vector access where the run is whole.
+
+        A run that is not `checked` is whole, since its tile is."""
+        distinct = tuple(dict.fromkeys(loads))
+        whole = self.conjoin(*(self.whole_run(load, each) for load in distinct)) if checked else None
+        for load in distinct:
             self.preload(load, each, whole)
+
+    def fold_of_run(
+        self, op: ops.TileReduce, each: Sequence[tuple[Value, ...]], held_at: tuple[Distribution, Value] | None = None
+    ) -> Value:
+        """The elements `each` of a run joined in a balanced tree, one that is not valid as the identity.
+
+        `held_at` names the distribution of the registers that hold the operand and this lane's round, whose run of
+        registers is read in place."""
+        b, combining = self.builder, op.op
+        dtype = accumulator(_tile(op.x).dtype, combining)
         neutral = identity(b, combining, dtype)
         leaves = []
-        for step, coords in enumerate(each):
-            saved = self.frame
-            if held_at is not None:
-                dist, round_ = held_at
-                first_register = self.arith(Arith.MUL, round_, self.const(run, INDEX))
-                self.frame = Frame(dist, self.arith(Arith.ADD, first_register, self.const(step, INDEX)), coords)
-            held = self.element(fold.x, coords)
-            self.frame = saved
-            widened = self.typed_cast(held.value, dtype)
-            leaves.append(widened if held.valid is None else b.select(held.valid, widened, neutral))
+        with self.nearby(each):
+            for step, coords in enumerate(each):
+                saved = self.frame
+                if held_at is not None:
+                    dist, round_ = held_at
+                    first_register = self.arith(Arith.MUL, round_, self.const(len(each), INDEX))
+                    self.frame = Frame(dist, self.arith(Arith.ADD, first_register, self.const(step, INDEX)), coords)
+                held = self.element(op.x, coords)
+                self.frame = saved
+                widened = self.cast(held.value, dtype)
+                leaves.append(widened if held.valid is None else b.select(held.valid, widened, neutral))
         return halving(leaves, lambda left, right: combine(b, combining, left, right))
+
+    def walk(self, shape: tuple[int, int], leaf: Callable[[Value], Value], op: CombineOp, dtype: Dtype) -> Value:
+        """The leaves a thread folds alone, read in the order they lie in.
+
+        `shape` is the number of leaves and of totals (`side_totals`). The totals grow side by side over `TREE_ROUNDS`
+        leaves and join the blocks before them. The loops need no array and stay loops. The sums of 90,000 pairs of rows
+        of 600 took an M4 Pro 1,071 us with a tree of rounds held in an array, and 211 so, with the same error
+        (2026-12-24)."""
+        (rounds, totals), b, none = shape, self.builder, self.const(0, INDEX)
+        neutral = identity(b, op, dtype)
+
+        def join(left: Value, right: Value) -> Value:
+            return combine(b, op, left, right)
+
+        def side_by_side(first: Value | None, steps: int) -> list[Value]:
+            stop, inits = self.const(steps, INDEX), (neutral,) * totals
+            with b.for_(Level.ELEMENTS, none, stop, inits=inits, name="j", notes=(LOOP_KEPT,)) as loop, self.scope():
+                start = self.arith(Arith.MUL, loop.index, self.const(totals, INDEX))
+                start = start if first is None else self.arith(Arith.ADD, first, start)
+                places = [self.arith(Arith.ADD, start, self.const(p, INDEX)) if p else start for p in range(len(inits))]
+                loop.yield_(*(join(total, leaf(place)) for total, place in zip(loop.carried, places, strict=True)))
+            return list(loop.results)
+
+        blocks, left = divmod(rounds, TREE_ROUNDS)
+        total = neutral
+        if blocks:
+            stop = self.const(blocks, INDEX)
+            with b.for_(Level.ELEMENTS, none, stop, inits=(neutral,), notes=(LOOP_KEPT,)) as loop, self.scope():
+                first = self.arith(Arith.MUL, loop.index, self.const(TREE_ROUNDS, INDEX))
+                block = halving(side_by_side(first, TREE_ROUNDS // totals), join)
+                loop.yield_(join(loop.carried[0], block))
+            total = loop.results[0]
+        if left:
+            steps, last = divmod(left, totals)
+            held = side_by_side(self.const(rounds - left, INDEX), steps) if steps else [neutral] * totals
+            ends = [join(held[p], leaf(self.const(rounds - last + p, INDEX))) for p in range(last)]
+            total = join(total, halving([*ends, *held[last:]], join))
+        return total
 
     def ordered(self, tree: Tree, leaf: Callable[[Value], Value], op: CombineOp, dtype: Dtype) -> Value:
         """The leaves `leaf(i)` combined in the order of `tree` by one thread, slowly: what a replay folds in place of
@@ -2408,26 +2594,43 @@ class Lowering(Rewriter):
 
     def holds_registers(self, value: Value) -> bool:
         """Whether computing `value` reads a tile kept in registers, which the fold must name the register of."""
-        if not _is_tile(value):
-            return False
-        if (home := self.homes.get(value.id)) is not None:
-            return isinstance(home, Registers)
-        site = self.plan.producer.get(value.id)
-        return site is not None and any(self.holds_registers(v) for v in site.op.operands())
+        pending, seen = [value], set[int]()
+        while pending:
+            each = pending.pop()
+            if each.id in seen or not _is_tile(each):
+                continue
+            seen.add(each.id)
+            home, site = self.homes.get(each.id), self.plan.producer.get(each.id)
+            if isinstance(home, Registers):
+                return True
+            pending += site.op.operands() if home is None and site is not None else ()
+        return False
 
     def elements(self, dist: Distribution, body: Callable[[Frame], None], *, trip: int = 1) -> None:
-        """A loop over the registers of one thread: `body` gets the register, and the coordinates of its element.
-        Each trip takes `trip` registers in turn where it divides them, so the accesses of one trip are in flight
-        together. A block of one thread, as on a CPU, loops over the axes of a tile of two axes or more (`axes`), unless
-        the kernel raises over a tile: the failure holds back the element whose index is the counter of the one loop
+        """Loops over the registers of one thread: `body` gets the register, and the coordinates of its element.
+
+        Each trip takes `trip` registers in turn, so the accesses of one trip are in flight together. The rounds in
+        which every lane holds an element come first with nothing to check, since a check a round made the halves of
+        1,000,000 values take an R9700 357 us where 1,048,576 took 18 (2026-12-25); what is left follows one a trip.
+
+        A block of one thread, as on a CPU, loops over the axes of a tile of two axes or more (`axes`). A kernel that
+        raises over a tile takes neither: the failure holds back the element whose index is the counter of the one loop
         over elements it stands in (`failure.element_trips`), and in the loops of `axes` a failed element held back its
         column in every later row (test_failing_element_placement, 2026-12-06)."""
         if self.threads == 1 and trip == 1 and not self.plan.raises and sum(extent > 1 for extent in dist.shape) > 1:
             self.axes(dist, body)
             return
-        trip = trip if dist.registers % trip == 0 else 1
-        trips = self.const(dist.registers // trip, INDEX)
-        with self.builder.for_(Level.ELEMENTS, self.const(0, INDEX), trips, name="r") as loop, self.scope():
+        whole = self.plan.raises and (dist.padded or dist.full % trip)
+        paired = 0 if whole else dist.full // trip * trip
+        self._rounds(dist, body, range(paired), trip)
+        self._rounds(dist, body, range(paired, dist.registers), 1)
+
+    def _rounds(self, dist: Distribution, body: Callable[[Frame], None], registers: range, trip: int) -> None:
+        """The loop of `elements` over `registers`. It checks a lane's element where a lane may hold none."""
+        if not registers:
+            return
+        start, stop = (self.const(register // trip, INDEX) for register in (registers.start, registers.stop))
+        with self.builder.for_(Level.ELEMENTS, start, stop, name="r") as loop, self.scope():
             self.counting.add(loop.index.id)
             for step in range(trip):
                 register = (
@@ -2441,7 +2644,9 @@ class Lowering(Rewriter):
                 frame = Frame(dist, register, self.unravel(position, dist.shape, dist.order))
                 saved, self.frame = self.frame, frame
                 with self.when(
-                    self.arith(Arith.LT, position, self.const(dist.elements, INDEX)) if dist.padded else None
+                    self.arith(Arith.LT, position, self.const(dist.elements, INDEX))
+                    if registers.stop > dist.full
+                    else None
                 ):
                     body(frame)
                 self.frame = saved
@@ -2469,9 +2674,17 @@ class Lowering(Rewriter):
             body(frame)
             self.frame = saved
 
-    def runs(self, dist: Distribution, loads: Sequence[ops.TileLoad], body: Callable[[Frame], None]) -> None:
-        """A loop over the runs of one thread's registers: each run's `loads` move as one vector where the run lies
-        whole inside their tensors, then `body` gets each register of the run and the coordinates of its element."""
+    def framed[R](self, frame: Frame, body: Callable[[Frame], R]) -> R:
+        """What `body` makes of `frame`, as the one of the loop being built."""
+        saved, self.frame = self.frame, frame
+        made = body(frame)
+        self.frame = saved
+        return made
+
+    def runs[R](self, dist: Distribution, loads: Sequence[ops.TileLoad], body: Callable[[Sequence[Frame]], R]) -> None:
+        """Loop over the runs of one thread's registers, and give `body` the frames of each run.
+
+        The run's `loads` move as one vector first, where it lies whole inside their tensors."""
         with (
             self.builder.for_(
                 Level.ELEMENTS, self.const(0, INDEX), self.const(dist.registers // dist.run, INDEX), name="u"
@@ -2486,10 +2699,8 @@ class Lowering(Rewriter):
             whole = self.conjoin(*(self.whole_run(load, each) for load in loads))
             for load in loads:
                 self.preload(load, each, whole)
-            for frame in frames:
-                saved, self.frame = self.frame, frame
-                body(frame)
-                self.frame = saved
+            with self.nearby(each):
+                body(frames)
 
     def serial(self, count: int, body: Callable[[Value], None]) -> None:
         """A loop every thread runs over `count` positions, in order: a place for a collective."""
@@ -2646,7 +2857,7 @@ class Lowering(Rewriter):
     def never_negative(self, value: Value) -> bool:
         """Whether an index is never negative: the thread's rank, a register loop's index, one `nonnegative` knows,
         a known number from zero, or a sum, product, quotient, remainder or mask of such."""
-        if value.id in self.counting or self.nonnegative(value):
+        if value.id in self.counting or self.plan.nonnegative(value):
             return True
         match self.formed.get(value.id):
             case (Arith.ADD | Arith.MUL | Arith.DIV | Arith.MOD | Arith.SHR | Arith.AND, left, right):
@@ -2694,9 +2905,6 @@ class Lowering(Rewriter):
                 return self.const(made.value, dtype, str(made.provenance))
         return self.cast(value, dtype)
 
-    def typed_cast(self, value: Value, dtype: Dtype) -> Value:
-        return value if value.type == dtype else self.cast(value, dtype)
-
     def cast(self, value: Value, dtype: Dtype) -> Value:
         """`value` as `dtype`, converted once in the region it is first needed."""
         if value.type == dtype:
@@ -2711,7 +2919,7 @@ class Lowering(Rewriter):
         return made
 
     def index(self, value: Value, width: Dtype = I64) -> Value:
-        return self.typed_cast(self.lookup(value), width)
+        return self.cast(self.lookup(value), width)
 
     def local(self, dtype: Dtype, count: int) -> Value:
         made = self.builder.value(PtrType(Space.LOCAL, dtype))
@@ -2743,46 +2951,24 @@ class Lowering(Rewriter):
 
 
 PURE = (ops.Const, ops.Unary, ops.Binary, ops.Math, ops.Select, ops.Cast, ops.Index, ops.Extract, ops.PtrAdd, ops.Load)
-COMPUTES = (*PURE, ops.Yield)
 TRANSPARENT = (ops.TileRaise, ops.TileStore, ops.MakeView, ops.ViewDim, *PURE)
 
 
 def prune(kernel: Kernel) -> Kernel:
-    """Drop unused pure operations. Every SSA definition precedes its uses, including uses in nested regions."""
+    """The kernel without the operations that only compute what nothing reads."""
     read = {v.id for v in (*kernel.launch.grid, *kernel.launch.block, *(w.count for w in kernel.workspaces))}
-    body = _without(kernel.body, read)
-    functions = tuple(replace(f, body=_without(f.body, read)) for f in kernel.functions)
-    return replace(kernel, body=body, functions=functions)
+    body = without_unread(kernel.body, read, may_go=_is_pure)
+    return replace(kernel, body=body)
 
 
-def _without(region: Region, read: set[int]) -> Region:
-    """Mark the operands of live operations while walking backwards. A dead pure branch needs neither arm."""
-    kept = []
-    for op in reversed(region.ops):
-        if (
-            op.results
-            and all(r.id not in read for r in op.results)
-            and (isinstance(op, PURE) or (isinstance(op, ops.If) and all(map(_computes, op.regions()))))
-        ):
-            continue
-        read.update(v.id for v in op.operands())
-        kept.append(op.map_regions(lambda inner: _without(inner, read)))
-    return Region(region.args, tuple(reversed(kept)))
+def _is_pure(op: Op) -> bool:
+    """Whether an operation only gives its results: a pure one, or a branch whose arms are pure."""
+    return isinstance(op, PURE) or (isinstance(op, ops.If) and all(map(_computes, op.regions())))
 
 
 def _computes(region: Region) -> bool:
     """Whether a region only computes values: it stores, fences and fails nothing."""
-    return all(
-        isinstance(op, COMPUTES) or (isinstance(op, ops.If) and all(map(_computes, op.regions()))) for op in region.ops
-    )
-
-
-def launch_rows(kernel: Kernel) -> int:
-    """The blocks of the launch along x when it is a constant, else 1: what the chunks of a long row share the
-    resident blocks with."""
-    made = {r.id: op for op in walk(kernel.body) for r in op.results}
-    first = made.get(kernel.launch.grid[0].id)
-    return first.value if isinstance(first, ops.Const) and isinstance(first.value, int) else 1
+    return all(isinstance(op, ops.Yield) or _is_pure(op) for op in region.ops)
 
 
 class _FoldFlips(Rewriter):
@@ -2794,7 +2980,7 @@ class _FoldFlips(Rewriter):
         self.opened: set[int] = set()
         self.closed: dict[int, Value] = {}
         self.reversed: set[int] = set()
-        for op in kernel_ops(kernel):
+        for op in walk(kernel.body):
             if not isinstance(op, ops.TileScan):
                 continue
             before, after = definers.get(op.x), users.get(op.results[0], [])
@@ -2831,7 +3017,7 @@ class TilesPass(Pass):
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         kernel = _FoldFlips(kernel).run(kernel)
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
-        machine = Machine.of(context.target, context.threads, order, launch_rows(kernel))
+        machine = Machine(target=context.target, threads=context.threads, order=order)
         facts = context.facts
         if context.target.warp_size == 1:
             facts = tuple(replace(each, unit=None) for each in facts)

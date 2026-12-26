@@ -29,9 +29,9 @@ def main() -> None:
         if device.kind != "gpu":
             log.info("%s warp %d, the host CPU target", level, target.warp_size)
             continue
-        assert target.warp_size == 32, target.warp_size
+        assert target.warp_size == (16 if target.vendor == "intel" else 32), target.warp_size
         limits = device.adapter.limit_facts
-        if target.arch == "apple_m4":
+        if target.vendor == "apple":
             assert limits.max_threads_per_block == 1024, limits.max_threads_per_block
             assert limits.shared_memory_per_block == 32768, limits.shared_memory_per_block
         log.info(

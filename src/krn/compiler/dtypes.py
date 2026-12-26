@@ -29,9 +29,18 @@ class Kind(StrEnum):
 
 
 FLOAT_NAMES = {
-    (16, 10): "f16", (16, 7): "bf16", (32, 23): "f32", (64, 52): "f64", (128, 112): "f128",
-    (8, 3): "f8e4m3fn", (8, 2): "f8e5m2", (6, 3): "f6e2m3", (6, 2): "f6e3m2", (4, 1): "f4e2m1", (8, 0): "e8m0",
-}  # fmt: skip
+    (16, 10): "f16",
+    (16, 7): "bf16",
+    (32, 23): "f32",
+    (64, 52): "f64",
+    (128, 112): "f128",
+    (8, 3): "f8e4m3fn",
+    (8, 2): "f8e5m2",
+    (6, 3): "f6e2m3",
+    (6, 2): "f6e3m2",
+    (4, 1): "f4e2m1",
+    (8, 0): "e8m0",
+}
 FNUZ_NAMES = {(8, 3): "f8e4m3fnuz", (8, 2): "f8e5m2fnuz"}
 STANDARD_BITS = (8, 16, 32, 64)
 
@@ -212,6 +221,14 @@ class Dtype:
             raise OverflowError(f"{what} takes {self}, and {value} does not fit it: pass a value in its range")
         return float(value) if self.is_float else int(value)
 
+    def wrapped(self, number: int) -> int:
+        """`number` as an integer type holds it, modulo 2**bits; a Python int has no width."""
+        if self.kind is Kind.PY_INT:
+            return number
+        span = 1 << self.bits
+        held = number % span
+        return held - span if self.kind is Kind.SINT and held >= span >> 1 else held
+
     def __str__(self) -> str:
         match self.kind:
             case Kind.UINT | Kind.SINT:
@@ -336,6 +353,14 @@ def is_sketch_type[V](found: Sketch | V | None) -> TypeGuard[type[scalar.Scalar]
     """Whether a `krn` value is a number type krn has: `T.f16`, `T.u8`, `T.uint[T.L[3]]`, `T.u8x4`."""
     origins = (integer.uint, integer.sint, floating.fp, floating.cfp, rational.frac)
     return get_origin(found) in origins or any(found is packed for packed in floating.PACKED)
+
+
+def folded(element: Dtype) -> tuple[Dtype, Dtype]:
+    """The type a sum or a product of `element` accumulates in, and the type of its result: f32 and its own for a float
+    of at most 32 bits, i32 twice for a flag, which is the number 0 or 1, and its own twice for any other."""
+    if element == U1:
+        return I32, I32
+    return F32 if element.is_float and element.bits <= 32 else element, element
 
 
 @cache

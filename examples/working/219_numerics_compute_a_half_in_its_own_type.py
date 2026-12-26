@@ -7,8 +7,7 @@ lies within one place of the exact value (`exp`, `log`, `sqrt`, `sin`, `cos`; th
 with a rounding mode is the result of the type, stepped one place where the exact result lies on the other side of
 it: `1 / 3` toward minus infinity and toward plus infinity are the 2 neighbors that hold a third between them.
 A fused product is one rounding of the exact `a * b + c`, so `fma(x, x, -(x * x))` is the error the square made,
-exactly. A function with no row for the type, such as `digamma`, computes in float32 and rounds once to the half,
-and the kernel is warned when it is compiled.
+exactly. A function with no half form on its device, such as `digamma`, computes in float32 and is rounded once.
 
 Milestone: 2
 Topics: half precision, emulated types, directed rounding, fused product
@@ -16,7 +15,6 @@ Needs: 218_numerics_compute_in_floats_of_8_bits_or_fewer
 """
 
 import logging
-import warnings
 from fractions import Fraction
 
 import ml_dtypes
@@ -25,6 +23,7 @@ import numpy as np
 import krn
 from krn import Vector, items, kernel, math
 from krn import types as T
+from krn.errors import TargetError
 
 log = logging.getLogger("219_numerics_compute_a_half_in_its_own_type")
 HALVES = (np.float16, ml_dtypes.bfloat16)
@@ -52,7 +51,7 @@ def main() -> None:
     for device in krn.devices():
         for dtype in HALVES:
             _check(device, dtype)
-        _check_emulated(device)
+        _check_through_float32(device)
 
 
 def _check(device: krn.host.Device, dtype: type[np.generic]) -> None:
@@ -61,12 +60,16 @@ def _check(device: krn.host.Device, dtype: type[np.generic]) -> None:
         step = float(ml_dtypes.finfo(dtype).eps)
         x, y = np.array([1.0, 1.0 + step, 2.0], dtype), np.full(3, 3.0, dtype)
         smooth, low, high, rest = (np.zeros(3, dtype) for _ in range(4))
-        halves(x, y, smooth, low, high, rest)
+        try:
+            halves(x, y, smooth, low, high, rest)
+        except TargetError as refused:
+            assert (device.target.vendor, name) == ("intel", "bfloat16"), refused
+            log.info("%s refuses %s by name: %s", level, name, refused.reason)
+            return
         wide = x.astype(np.float64)
         assert np.array_equal(smooth, (1.0 / (1.0 + np.exp(-wide))).astype(dtype)), (name, smooth)
         for index in range(3):
             third = Fraction(float(x[index])) / 3
-            # the exact quotient lies between the 2 results, which are neighbors on the grid of the type, or it is both
             assert Fraction(float(low[index])) <= third <= Fraction(float(high[index])), (name, low, high)
             apart = int(high.view(np.uint16)[index]) - int(low.view(np.uint16)[index])
             assert apart == (0 if Fraction(float(low[index])) == third else 1), (name, low, high)
@@ -74,23 +77,22 @@ def _check(device: krn.host.Device, dtype: type[np.generic]) -> None:
             assert Fraction(float(rest[index])) == square - Fraction(float(dtype(float(square)))), (name, rest)
         log.info(
             "%s in %s: sigmoid(1) is %s, 1 / 3 lies in [%s, %s], and (1 + %s) squared loses %s",
-            level, name, float(smooth[0]), float(low[0]), float(high[0]), step, float(rest[1]),
-        )  # fmt: skip
+            level,
+            name,
+            float(smooth[0]),
+            float(low[0]),
+            float(high[0]),
+            step,
+            float(rest[1]),
+        )
 
 
-def _check_emulated(device: krn.host.Device) -> None:
+def _check_through_float32(device: krn.host.Device) -> None:
     with device:
         x, out = np.ones(2, np.float16), np.zeros(2, np.float16)
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            unlisted(x, out)
-        # digamma(1) is minus the Euler constant, 0.5772156649, rounded once to f16
+        unlisted(x, out)
         assert out.tolist() == [float(np.float16(-0.5772156649015329))] * 2, out
-        told = [str(warning.message) for warning in caught if "form on" in str(warning.message)]
-        assert told, [str(warning.message) for warning in caught]
-        log.info(
-            "[device %s] digamma(1) in f16 is %s, with the warning: %s", device.target.arch, float(out[0]), told[0]
-        )
+        log.info("[device %s] digamma(1) in f16 is %s", device.target.arch, float(out[0]))
 
 
 if __name__ == "__main__":

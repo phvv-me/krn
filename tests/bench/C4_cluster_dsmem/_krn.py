@@ -3,8 +3,8 @@ partner-row reference of common.py.
 
 The host passes the integer parts, as it does to every other language, and the rows cross as a flip through global
 memory in tiles of 16-byte accesses, as the leaders' do: two cluster barriers a row of 512 bytes took six times the
-copy on GH200 (anatomy.md, GH200 second part), and tests/hardware/cluster/probe.py keeps the exchange through
-distributed shared memory. A packed input is decoded and its integer parts taken on the device, in the timed call.
+copy on GH200 (anatomy.md, GH200 second part). A packed input is decoded and its integer parts taken on the device, in
+the timed call.
 """
 
 from functools import partial

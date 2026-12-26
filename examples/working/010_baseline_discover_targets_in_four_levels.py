@@ -3,10 +3,10 @@
 Each target the host reports, and each target of a fixed list that needs no hardware, is surveyed in four levels. The
 library is a vendor library the host inventory lists: the NVIDIA targets need `cublas`, the AMD targets `rocblas` and
 the Apple targets `MetalPerformanceShaders`. Hardware is a device of that architecture the host reports. Emission
-needs no hardware, so a target the emitter accepts reaches it, and a target it refuses logs the refusal: gfx942 is
-refused on this run. Execution launches `add_two` on the card of this machine and matches NumPy, which only the target
-of that card can reach. A target stops at the first level that is missing and logs why, so a target without its
-hardware is reported, never crashed.
+needs no hardware, so a target the emitter accepts reaches it (gfx942 emits its AMDGPU LLVM IR with no AMD card
+present), and a target it refuses logs the refusal. Execution launches `add_two` on the card of this machine and
+matches NumPy, which only the target of that card can reach. A target stops at the first level that is missing and logs
+why, so a target without its hardware is reported, never crashed.
 
 Milestone: 0
 Topics: targets, discovery, capture, emit, devices
@@ -62,7 +62,7 @@ def survey(system: host.System, device: host.Device, arch: str, discovered: froz
 
 
 def main() -> None:
-    backend = backends.cuda_python
+    backend = backends.nv
     log.info(
         "[inspect] backend %s: %s",
         backend.name,

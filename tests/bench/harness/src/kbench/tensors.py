@@ -7,18 +7,16 @@ float4_e2m1fn, which torch holds no dtype of, moves as one uint8 code an element
 
 import ml_dtypes
 import numpy as np
+import pytest
 import torch
 
-# float4's 16 codes as float32, and its rounding boundaries: one step below a midpoint above an odd code, ties to even
 FP4_VALUES = np.arange(16, dtype=np.uint8).view(ml_dtypes.float4_e2m1fn).astype(np.float32)
 _MIDS = (FP4_VALUES[1:8] + FP4_VALUES[:7]) / 2
 FP4_BOUNDS = np.where(np.arange(7) % 2, np.nextafter(_MIDS, np.float32(-np.inf)), _MIDS).astype(np.float32)
-FP8_OVERFLOW = 464.0  # float8_e4m3fn's largest value is 448; from the midpoint to the next step up, 480, it overflows
+FP8_OVERFLOW = 464.0
 _HELD = {"bfloat16": (np.int16, torch.bfloat16), "float8_e4m3fn": (np.uint8, torch.float8_e4m3fn)}
 _NUMPY = {torch.bfloat16: ml_dtypes.bfloat16, torch.float8_e4m3fn: ml_dtypes.float8_e4m3fn}
 
-# float32 convolutions are IEEE for every language: torch 2.15's cuDNN default is TF32 (RTX 5080, 2026-11-24); matmuls
-# already default to IEEE, and setting their flag too would break reads of the legacy `allow_tf32` flags
 if hasattr(torch.backends.cudnn, "conv"):
     torch.backends.cudnn.conv.fp32_precision = "ieee"
 else:
@@ -32,6 +30,18 @@ def best_device() -> str | None:
     if torch.cuda.is_available():
         return "cuda"
     return None
+
+
+def torch_device(kind: str, vendor: str, ordinal: int) -> str:
+    """Torch's name of the device a version was given, or a skip where this torch has none."""
+    if kind != "gpu":
+        return "cpu"
+    cuda = "nv" if torch.version.hip is None else "amd"
+    cards = {cuda: (f"cuda:{ordinal}", torch.cuda), "apple": ("mps", torch.mps), "intel": (f"xpu:{ordinal}", torch.xpu)}
+    name, backend = cards.get(vendor, ("", None))
+    if backend is None or not backend.is_available():
+        pytest.skip(f"unsupported: this torch has no device for a GPU of {vendor}")
+    return name
 
 
 def hold(a: np.ndarray, device: str) -> torch.Tensor:
@@ -83,7 +93,6 @@ class Codec:
         float4 is its nearest code, ties going to the even one."""
         if held == torch.uint8:
             return torch.bucketize(values.abs(), self.bounds).to(torch.uint8) | ((values < 0).to(torch.uint8) << 3)
-        # past its largest value's rounding limit float8 overflows to NaN, as ml_dtypes does
         if held == torch.float8_e4m3fn:
             values = torch.where(values.abs() >= FP8_OVERFLOW, torch.nan, values)
         return values.to(held)

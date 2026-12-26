@@ -5,7 +5,6 @@ from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..formats.protocols import Json, TraceEvent
 from ..trace import HOST_CLOCK, MemcpyTrace, clock_on, on_host
 
 if TYPE_CHECKING:
@@ -13,6 +12,9 @@ if TYPE_CHECKING:
     from . import Profile
 
     type _Span = KernelTrace | MemcpyTrace | MemsetTrace | ActivityRecord | RegionWindow | LaunchSpan
+
+type Json = str | int | float | bool | list[Json] | dict[str, Json] | None
+type TraceEvent = dict[str, Json]
 
 _NS_PER_US = 1000.0
 _REGIONS, _KERNELS, _MEMCPYS, _ACTIVITIES, _LAUNCHES, _MEMSETS, _INTERNAL = 1, 2, 3, 4, 5, 6, 7
@@ -87,82 +89,74 @@ def write_trace(profile: Profile, path: str | PathLike[str]) -> None:
     origins = _origins((*windows, *kernels, *copies, *memsets, *internal, *profile.activities, *spans))
     processes = {clock: index for index, clock in enumerate(sorted(origins))}
     events: list[TraceEvent] = []
+
+    def emit(record: _Span, name: str, tid: int, duration_ns: float, args: dict[str, Json]) -> None:
+        events.append(
+            _timed(name, tid, record.start_ns - origins[record.clock], duration_ns, processes[record.clock], args)
+        )
+
     for clock, pid in processes.items():
         note = "one timeline through its fit" if fit is not None and clock == HOST_CLOCK else "independent origin"
         label = f"{profile.device or 'krn'} ({clock}; {note})"
         events.append(_meta("process_name", 0, label, pid))
         events.extend(_meta("thread_name", tid, label, pid) for tid, label in _TRACKS.items())
     for window in windows:
-        events.append(
-            _timed(
-                window.name,
-                _REGIONS,
-                window.start_ns - origins[window.clock],
-                window.end_ns - window.start_ns,
-                processes[window.clock],
-                {},
-            )
-        )
+        emit(window, window.name, _REGIONS, window.end_ns - window.start_ns, {})
     for kernel in kernels:
-        events.append(
-            _timed(
-                kernel.name,
-                _KERNELS,
-                kernel.start_ns - origins[kernel.clock],
-                kernel.duration_ns,
-                processes[kernel.clock],
-                {
-                    "grid": kernel.grid,
-                    "block": kernel.block,
-                    "registers": kernel.registers,
-                    "external_id": kernel.external_id,
-                },
-            )
+        emit(
+            kernel,
+            kernel.name,
+            _KERNELS,
+            kernel.duration_ns,
+            {
+                "grid": kernel.grid,
+                "block": kernel.block,
+                "registers": kernel.registers,
+                "external_id": kernel.external_id,
+            },
         )
     for copy in copies:
-        events.append(
-            _timed(
-                copy.kind,
-                _MEMCPYS,
-                copy.start_ns - origins[copy.clock],
-                copy.duration_ns,
-                processes[copy.clock],
-                {"bytes": copy.bytes_moved, "GB/s": round(copy.bandwidth_gbps, 1), "external_id": copy.external_id},
-            )
+        emit(
+            copy,
+            copy.kind,
+            _MEMCPYS,
+            copy.duration_ns,
+            {"bytes": copy.bytes_moved, "GB/s": round(copy.bandwidth_gbps, 1), "external_id": copy.external_id},
         )
     for memset in memsets:
-        events.append(
-            _timed(
-                "memset",
-                _MEMSETS,
-                memset.start_ns - origins[memset.clock],
-                memset.duration_ns,
-                processes[memset.clock],
-                {"bytes": memset.bytes_set, "value": memset.value, "external_id": memset.external_id},
-            )
+        emit(
+            memset,
+            "memset",
+            _MEMSETS,
+            memset.duration_ns,
+            {"bytes": memset.bytes_set, "value": memset.value, "external_id": memset.external_id},
         )
     for record in internal:
         label = record.kind if isinstance(record, MemcpyTrace) else "memset"
-        events.append(
-            _timed(
-                f"{label} for {record.launch}",
-                _INTERNAL,
-                record.start_ns - origins[record.clock],
-                record.duration_ns,
-                processes[record.clock],
-                {"launch": record.launch, "external_id": record.external_id},
-            )
+        emit(
+            record,
+            f"{label} for {record.launch}",
+            _INTERNAL,
+            record.duration_ns,
+            {"launch": record.launch, "external_id": record.external_id},
         )
     for span in spans:
-        events.append(
-            _timed(
-                span.name,
-                _LAUNCHES,
-                span.start_ns - origins[span.clock],
-                span.end_ns - span.start_ns,
-                processes[span.clock],
-                {"external_id": span.external_id, "kind": span.kind, "stream": span.stream, "failed": span.failed},
-            )
+        emit(
+            span,
+            span.name,
+            _LAUNCHES,
+            span.end_ns - span.start_ns,
+            {
+                "external_id": span.external_id,
+                "schedule_id": span.schedule_id,
+                "call_id": span.call_id,
+                "invocation_id": span.invocation_id,
+                "invocation_path": list(span.invocation_path),
+                "call_path": [[name, index] for name, index in span.call_path],
+                "kind": span.kind,
+                "stream": span.stream,
+                "failed": span.failed,
+            },
         )
     landings = {
         record.external_id: (record, tid)
@@ -180,15 +174,12 @@ def write_trace(profile: Profile, path: str | PathLike[str]) -> None:
                 _flow("f", span.external_id, record.start_ns, origins[record.clock], processes[record.clock], tid)
             )
     for activity in profile.activities:
-        events.append(
-            _timed(
-                activity.name,
-                _ACTIVITIES,
-                activity.start_ns - origins[activity.clock],
-                activity.duration_ns,
-                processes[activity.clock],
-                {"kind": activity.kind, "correlation": activity.correlation_id},
-            )
+        emit(
+            activity,
+            activity.name,
+            _ACTIVITIES,
+            activity.duration_ns,
+            {"kind": activity.kind, "correlation": activity.correlation_id},
         )
     if not profile.windows:
         elapsed_ns = 0

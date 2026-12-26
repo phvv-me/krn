@@ -5,10 +5,8 @@ device gets its own copy of the NumPy arguments and returns a host copy of the a
 are never modified. An integer hash over `T.vu32` must agree bit for bit on every device, and its multiply wraps
 by design, so its multiply is the plain `*`. A float kernel agrees within `rtol=1e-6`: a multiply-add may be
 contracted on one device and rounded twice on another, which moves the result by at most one rounding step (about 6e-8
-relative). The integers include the edges 0, 1 and 2**32 - 1. `krn.devices()` lists only the GPUs krn can launch on
-here. Each of our cards has one such GPU (crimson's GPU 0 belongs to another tenant, and its runs pin GPU 1), so this
-example runs on one device per card; on a machine with N usable devices it runs on all N and checks each one. A card
-that fails stops the example, so a missing device is never silently replaced by another.
+relative). The integers include the edges 0, 1 and 2**32 - 1. The example checks every device listed by
+`krn.devices()` and stops on any failure.
 
 Milestone: 0
 Topics: devices, sessions, NumPy copies, launch
@@ -19,7 +17,7 @@ import logging
 
 import numpy as np
 
-from krn import backends, items, kernel
+from krn import T, backends, items, kernel
 
 log = logging.getLogger("005_baseline_run_a_hash_and_a_float_kernel_on_every_device")
 INTEGERS = np.concatenate(
@@ -29,13 +27,13 @@ FLOATS = np.linspace(-2, 2, 1000, dtype=np.float32)
 
 
 @kernel
-def hash_u32(x, out) -> None:
+def hash_u32(x: T.vu32, out: T.vu32) -> None:
     for i in items(x):
         out[i] = ((x[i] * 40503) >> 4) ^ x[i]
 
 
 @kernel
-def square_plus_one(x, out) -> None:
+def square_plus_one(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] * x[i] + 1
 

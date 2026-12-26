@@ -17,31 +17,31 @@ import logging
 import numpy as np
 
 import krn
-from krn import items, kernel
+from krn import T, items, kernel
 from krn import math as kmath
 
 log = logging.getLogger("217_numerics_run_the_hyperbolic_and_pi_scaled_functions")
 SEED = 0
 COUNT = 4096
-BOUND = 4.0  # float32 spacings, the accuracy the item states for Metal's functions
+BOUND = 4.0
 
 
 @kernel
 def wired_functions(
-    x,
-    y,
-    z,
-    t,
-    sinh_out,
-    cosh_out,
-    asinh_out,
-    acosh_out,
-    atanh_out,
-    sinpi_out,
-    cospi_out,
-    tanpi_out,
-    sin_out,
-    cos_out,
+    x: T.vf32,
+    y: T.vf32,
+    z: T.vf32,
+    t: T.vf32,
+    sinh_out: T.vf32,
+    cosh_out: T.vf32,
+    asinh_out: T.vf32,
+    acosh_out: T.vf32,
+    atanh_out: T.vf32,
+    sinpi_out: T.vf32,
+    cospi_out: T.vf32,
+    tanpi_out: T.vf32,
+    sin_out: T.vf32,
+    cos_out: T.vf32,
 ) -> None:
     for i in items(x):
         sinh_out[i] = kmath.sinh(x[i])

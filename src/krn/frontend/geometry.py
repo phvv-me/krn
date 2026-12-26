@@ -24,6 +24,11 @@ class Blocks:
     threads: int | None = None
     cluster: tuple[int, int, int] | None = None
 
+    def parameters(self) -> tuple[tuple[str, int], ...]:
+        """Expose only the launch dimensions fixed by this grid."""
+        counts = (("grid_x", self.x), ("grid_y", self.y), ("grid_z", self.z), ("grid_blocks", self.x * self.y * self.z))
+        return counts if self.threads is None else (*counts, ("threads_per_block", self.threads))
+
     def __post_init__(self) -> None:
         if self.cluster is None:
             return

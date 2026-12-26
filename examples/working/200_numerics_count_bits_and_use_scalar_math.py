@@ -18,13 +18,13 @@ import logging
 import numpy as np
 
 import krn
-from krn import items, kernel, math
+from krn import T, items, kernel, math
 
 log = logging.getLogger("200_numerics_count_bits_and_use_scalar_math")
 
 
 @kernel
-def bit_tricks(x, ones, flipped, zeros, low) -> None:
+def bit_tricks(x: T.vu32, ones: T.vu32, flipped: T.vu32, zeros: T.vu32, low: T.vu32) -> None:
     for i in items(x):
         ones[i] = math.popc(x[i])
         flipped[i] = math.brev(x[i])
@@ -33,13 +33,13 @@ def bit_tricks(x, ones, flipped, zeros, low) -> None:
 
 
 @kernel
-def popcount64(x, ones) -> None:
+def popcount64(x: T.vu64, ones: T.vu32) -> None:
     for i in items(x):
         ones[i] = math.popc(x[i])
 
 
 @kernel
-def scalar_helpers(x, roots, logs, whole, affine) -> None:
+def scalar_helpers(x: T.vf32, roots: T.vf32, logs: T.vf32, whole: T.vf32, affine: T.vf32) -> None:
     for i in items(x):
         roots[i] = math.cbrt(x[i])
         logs[i] = math.log10(x[i])
@@ -48,19 +48,19 @@ def scalar_helpers(x, roots, logs, whole, affine) -> None:
 
 
 @kernel
-def fused(a, b, c, out) -> None:
+def fused(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
     for i in items(a):
         out[i] = math.fma(a[i], b[i], c[i])
 
 
 @kernel
-def rounded_product(a, b, c, out) -> None:
+def rounded_product(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
     for i in items(a):
-        out[i] = a[i] * b[i] + c[i]  # strict arithmetic rounds the product before the sum
+        out[i] = a[i] * b[i] + c[i]
 
 
 @kernel
-def wrapped_sum(a, b, out) -> None:
+def wrapped_sum(a: T.vu32, b: T.vu32, out: T.vu32) -> None:
     for i in items(a):
         out[i] = a[i] + b[i]
 

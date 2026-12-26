@@ -1,10 +1,12 @@
 import ast
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from .._internals import operation
-from .._internals.dataclass import value
+from .._internals.dataclass import node, value
+from ..constants import SYNTAX
 from . import binding
 from .blocks import DeclaredTile, tile_annotation
 from .dtypes import Dtype
@@ -13,14 +15,22 @@ from .source import Resolved
 if TYPE_CHECKING:
     from .capture import FunctionVal
 
-COMPOSED = frozenset({"block.sum"})
+INTRINSIC_GROUPS = {
+    "apple.matmul2d_m16": "warp",
+    "apple.matmul2d_m16_add": "warp",
+    "apple.matmul2d_m16_max_rows": "warp",
+    "apple.matmul2d_m16_sum_rows": "warp",
+    "block.sum": "block",
+    "grid.step": "grid",
+    "nv.movmatrix": "warp",
+}
 GROUPS = ("", *operation.Group)
 
 
 def collective(name: str) -> bool:
     """Whether a call of `name` makes every thread of its group join: a collective operation, a name one prints, one the
     catalog holds, or a composed one."""
-    return name in COMPOSED or operation.is_collective(name)
+    return name in INTRINSIC_GROUPS or operation.is_collective(name)
 
 
 def group_of(target: str) -> str:
@@ -28,6 +38,8 @@ def group_of(target: str) -> str:
     grid of a grid or cluster operation."""
     if (declared := operation.group_named(target)) is not None:
         return declared
+    if target in INTRINSIC_GROUPS:
+        return INTRINSIC_GROUPS[target]
     if target.startswith("warp."):
         return "warp"
     return "grid" if target.startswith(("grid.", "cluster.", "cg.")) else "block"
@@ -110,49 +122,34 @@ def _effects(fn: FunctionVal, active: frozenset[ast.FunctionDef]) -> Effects:
     if definition in active:
         return Effects()
     active = active | {definition}
-    params = [arg.arg for arg in binding.parameters(definition)]
-    own = list(_own_nodes(definition))
-    local = {n.id for n in own if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-    local |= {n.name for n in own if isinstance(n, ast.FunctionDef)}
-    local -= set(params)
-    aliases = _aliases(own)
-    callees = {n: fn.callee(n.func.id) for n in own if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-    passed = {arg for call, callee in callees.items() if callee is not None for arg in _arguments(call)}
-    augmented = {n.target for n in own if isinstance(n, ast.AugAssign)}
-    references = {
-        n.value for n in own if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and n not in augmented
-    } | passed
-    reads = {n.id for n in own if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in references}
-    writes: set[str] = set()
-    synchronizes = raises = allocates = opaque = False
+    body = _body(definition)
+    callees = {call: fn.callee(call.func.id) for call, _ in body.calls if isinstance(call.func, ast.Name)}
+    passed = {arg for call, callee in callees.items() if callee is not None for arg in binding.arguments(call)}
+    reads = {name.id for name in body.loads if name not in passed}
+    writes, raises = set(body.stores), body.raises
+    synchronizes = allocates = opaque = False
     group = ""
-    for node in own:
-        if isinstance(node, ast.Raise | ast.Assert):
-            raises = True
-        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) and isinstance(node.value, ast.Name):
-            writes.add(node.value.id)
-        elif isinstance(node, ast.Call):
-            target = ast.unparse(node.func)
-            synchronizes |= collective(target)
-            if collective(target):
-                group = max(group, group_of(target), key=GROUPS.index)
-            allocates |= target == "shared_array"
-            if target.startswith("atomic.") and node.args and isinstance(node.args[0], ast.Name):
-                writes.add(node.args[0].id)
-            if isinstance(node.func, ast.Name) and node.func.id in params:
-                opaque = True
-            elif (callee := callees.get(node)) is not None:
-                inner = _effects(callee, active)
-                reads |= _through(callee, inner.reads, node, reading=True)
-                writes |= _through(callee, inner.writes, node, reading=False)
-                synchronizes |= inner.synchronizes
-                group = max(group, inner.group, key=GROUPS.index)
-                allocates |= inner.allocates
-                raises |= inner.raises
-                opaque |= inner.opaque
+    for call, target in body.calls:
+        synchronizes |= collective(target)
+        if collective(target):
+            group = max(group, group_of(target), key=GROUPS.index)
+        allocates |= target == "shared_array"
+        if target.startswith("atomic.") and call.args and isinstance(call.args[0], ast.Name):
+            writes.add(call.args[0].id)
+        if isinstance(call.func, ast.Name) and call.func.id in body.params:
+            opaque = True
+        elif (callee := callees.get(call)) is not None:
+            inner = _effects(callee, active)
+            reads |= _through(callee, inner.reads, call, reading=True)
+            writes |= _through(callee, inner.writes, call, reading=False)
+            synchronizes |= inner.synchronizes
+            group = max(group, inner.group, key=GROUPS.index)
+            allocates |= inner.allocates
+            raises |= inner.raises
+            opaque |= inner.opaque
     return Effects(
-        reads=frozenset({_root(name, aliases) for name in reads} - local),
-        writes=frozenset({_root(name, aliases) for name in writes} - local),
+        reads=frozenset({_root(name, body.aliases) for name in reads} - body.local),
+        writes=frozenset({_root(name, body.aliases) for name in writes} - body.local),
         synchronizes=synchronizes,
         group=group,
         raises=raises,
@@ -161,8 +158,38 @@ def _effects(fn: FunctionVal, active: frozenset[ast.FunctionDef]) -> Effects:
     )
 
 
-def _arguments(call: ast.Call) -> list[ast.expr]:
-    return [*call.args, *(keyword.value for keyword in call.keywords)]
+@node
+class _Body:
+    """What a function does by itself, whoever calls it: the names it reads but does not store into, the names it
+    stores into, its calls with the text of each callee, and whether it raises."""
+
+    params: tuple[str, ...]
+    local: frozenset[str]
+    aliases: Mapping[str, str]
+    loads: tuple[ast.Name, ...]
+    stores: frozenset[str]
+    calls: tuple[tuple[ast.Call, str], ...]
+    raises: bool
+
+
+@lru_cache(maxsize=SYNTAX)
+def _body(definition: ast.FunctionDef) -> _Body:
+    own = binding.own_nodes(definition)
+    params = tuple(arg.arg for arg in binding.parameters(definition))
+    names = [n for n in own if isinstance(n, ast.Name)]
+    augmented = {n.target for n in own if isinstance(n, ast.AugAssign)}
+    stored = [n for n in own if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store)]
+    written = {n.value for n in stored if n not in augmented}
+    bound = {n.id for n in names if isinstance(n.ctx, ast.Store)}
+    return _Body(
+        params=params,
+        local=frozenset(bound | {n.name for n in own if isinstance(n, ast.FunctionDef)}) - set(params),
+        aliases=_aliases(own),
+        loads=tuple(n for n in names if isinstance(n.ctx, ast.Load) and n not in written),
+        stores=frozenset(n.value.id for n in stored if isinstance(n.value, ast.Name)),
+        calls=tuple((n, ast.unparse(n.func)) for n in own if isinstance(n, ast.Call)),
+        raises=any(isinstance(n, ast.Raise | ast.Assert) for n in own),
+    )
 
 
 def _through(callee: FunctionVal, names: frozenset[str], call: ast.Call, *, reading: bool) -> set[str]:
@@ -182,7 +209,7 @@ def _through(callee: FunctionVal, names: frozenset[str], call: ast.Call, *, read
     return passed | (names - set(params))
 
 
-def _aliases(own: list[ast.AST]) -> dict[str, str]:
+def _aliases(own: Sequence[ast.AST]) -> dict[str, str]:
     """The names a plain `y = x` binds to `x`, so a store through `y` is a store through `x`."""
     return {
         node.targets[0].id: node.value.id
@@ -202,13 +229,3 @@ def _root(name: str, aliases: Mapping[str, str]) -> str:
         seen.add(name)
         name = aliases[name]
     return name
-
-
-def _own_nodes(fn: ast.FunctionDef) -> Iterator[ast.AST]:
-    """The nodes of `fn`'s body, not those of the functions and classes it defines: those run where they are called."""
-    pending: list[ast.AST] = list(fn.body)
-    while pending:
-        node = pending.pop()
-        yield node
-        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
-            pending.extend(ast.iter_child_nodes(node))

@@ -1,0 +1,1800 @@
+about = "programs that krn once got wrong, refused though right or crashed on, a computation for each cause, with Python's own run as the reference"
+prelude = '''
+def whole(rng, shape):
+    return rng.integers(-3, 6, shape).astype('float32')
+'''
+
+[[computation]]
+title = "a name that stood for a swapped array"
+operands = { x = "n", y = "n" }
+make = "[whole(rng, (n,)), whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+third_name = '''
+c = x
+x, y = y, x
+t = c[0]
+y[:] = y + x.sum()
+out[:] = t
+'''
+alias_loop = '''
+c = x
+s = x.sum()
+for k in range(2):
+    t = c[0]
+    w = y + s
+    y[:] = w
+    out[k] = t
+    x, y = y, x
+'''
+alias_in_loop_branch = '''
+s = x.sum()
+a = y
+for k in range(3):
+    u = x[0]
+    if k > 0:
+        a = x
+    v = a + s
+    a[:] = v
+    out[k] = u
+'''
+
+[[computation]]
+title = "a name of a view that gets another value"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+view_name = '''
+row = x[::-1]
+s = x.sum()
+row, k = 2.0, 3.0
+out[:] = x * row + s
+'''
+text_if_view = '''
+k = 5
+row = x[::-1]
+s = x.sum()
+if k > 2:
+    row = 2.0
+else:
+    row = 3.0
+out[:] = x * row + s
+'''
+
+[[computation]]
+title = "an early end of a kernel"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+bare_return = '''
+k = 5
+s = x.sum()
+out[:] = x * s
+if k > 2:
+    return
+out[:] = 0
+'''
+early_none = '''
+k = 5
+if k > 2:
+    return
+s = x.sum()
+out[:] = x * s
+'''
+
+[[computation]]
+title = "an early end of a loop around steps"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+break_host = '''
+k = 2
+s = x.sum()
+for i in range(5):
+    y = x + s
+    x[:] = y
+    if i == k:
+        break
+out[:] = x
+'''
+continue_host = '''
+k = 2
+s = x.sum()
+for i in range(5):
+    if i == k:
+        continue
+    y = x + s * i
+    x[:] = y
+out[:] = x
+'''
+break_number = '''
+k = 2
+s = x.sum()
+n = 0
+for i in range(5):
+    y = x + s
+    x[:] = y
+    n = i
+    if i == k:
+        break
+out[:] = x * n
+'''
+while_break = '''
+k = 2
+s = x.sum()
+n = 0
+while n < 8:
+    y = x + s
+    x[:] = y
+    n += 1
+    if n > k:
+        break
+out[:] = x * n
+'''
+continue_deep = '''
+k = 2
+s = x.sum()
+n = 0
+for i in range(4):
+    n = n + 1
+    y = x + n
+    if i == k:
+        n = n + 10
+        if n > 3:
+            continue
+    x[:] = y
+out[:] = x * n + s
+'''
+branch_pass_break = '''
+k = 2
+s = x.sum()
+i = 0
+while i < 6:
+    i = i + 1
+    if i == k:
+        continue
+    y = x + s * i
+    x[:] = y
+out[:] = x * i
+'''
+while_true = '''
+s = x.sum()
+n = 0
+while True:
+    y = x + s
+    x[:] = y
+    n += 1
+    if n >= 3:
+        break
+out[:] = x
+'''
+nested_break = '''
+k = 1
+s = x.sum()
+for i in range(3):
+    for j in range(3):
+        if j > k:
+            break
+        y = x + s * j
+        x[:] = y
+    else:
+        x[:] = x * 100
+    x[:] = x + i
+out[:] = x
+'''
+
+[[computation]]
+title = "the else of a loop around steps"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+loop_else = '''
+s = x.sum()
+for i in range(2):
+    y = x + s
+    x[:] = y
+else:
+    x[:] = x * 3
+out[:] = x
+'''
+while_else = '''
+k = 3
+s = x.sum()
+n = 0
+while n < k:
+    y = x + s
+    x[:] = y
+    n += 1
+else:
+    x[:] = x * n
+out[:] = x
+'''
+for_break_else = '''
+k = 3
+s = x.sum()
+for i in range(5):
+    y = x + s
+    x[:] = y
+    if i > k:
+        break
+else:
+    x[:] = x * 3
+out[:] = x
+'''
+for_else_kept = '''
+s = 0.0
+for i in range(x.shape[0]):
+    s += x[i]
+else:
+    s = s * 2
+out[:] = x * s
+'''
+
+[[computation]]
+title = "a fold over the name of a generator"
+operands = { z = "n, 5" }
+make = "[whole(rng, (n, 5))]"
+shape = "z.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+lifted = '''
+m = z.max()
+for i in range(2):
+    out[i] = m + sum(z[p].sum() for p in range(3))
+'''
+
+[[computation]]
+title = "a view in a branch or a loop"
+operands = { x = "n, w" }
+make = "[whole(rng, (n, w))]"
+shape = "x.shape[1]"
+sizes = [{ n = 6, w = 5 }, { n = 3000, w = 40 }]
+refused = ["branch_one_real", "view_branch2", "view_branch", "view_source_changes_in_loop", "view_rebound_src", "array_then_view"]
+
+[computation.programs]
+view_aug = '''
+s = x.sum()
+row = x[1]
+row += s
+out[:] = x[1]
+'''
+branch_both_real = '''
+k = 5
+s = x.sum()
+y = x[0]
+if k > 2:
+    y = y * s
+else:
+    y = y + s
+out[:] = y
+'''
+branch_one_real = '''
+k = 5
+s = x.sum()
+y = x[0]
+if k > 2:
+    y = y * s
+out[:] = y
+'''
+view_branch2 = '''
+k = 1
+s = x.sum()
+if k > 2:
+    row = x[1]
+else:
+    row = x[2]
+out[:] = row + s
+'''
+view_branch = '''
+k = 5
+s = x.sum()
+row = x[0]
+if k > 2:
+    row = x[1]
+out[:] = row + s
+'''
+view_source_changes_in_loop = '''
+s = x.sum()
+row = x[0]
+for i in range(2):
+    out[i] = row[0] + s
+    y = x * 2
+    x = y
+'''
+view_rebound_src = '''
+row = x[0]
+x = x * 2 + x.sum()
+out[:] = row
+'''
+array_then_view = '''
+s = x.sum()
+row = x[0] * 1.0
+for i in range(2):
+    row = x[i]
+    row += s
+out[:] = row
+'''
+
+[[computation]]
+title = "a store by the name of a view"
+operands = { x = "n, w" }
+make = "[whole(rng, (n, w))]"
+shape = "x.shape[1]"
+sizes = [{ n = 6, w = 5 }, { n = 3000, w = 40 }]
+
+[computation.programs]
+store_by_view_in_loop = '''
+t = x[0, 0]
+u = x[1, 1] + 1
+s = x.sum()
+for i in range(2):
+    row = x[i]
+    for j in range(5):
+        row[j] = 0.0
+out[:] = t + s + u
+'''
+store_by_view_in_items = '''
+t = x[0, 0]
+s = x.sum()
+for i in items(x):
+    row = x[i]
+    row += s
+out[:] = t
+'''
+view_same_loop = '''
+s = x.sum()
+row = x[0]
+for i in range(3):
+    row += s
+    row[1] = row[0] * 2
+out[:] = x[0]
+'''
+
+[[computation]]
+title = "a store by the name of a window"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+view_aug2 = '''
+s = x.sum()
+row = x[1:4]
+row *= s
+out[:] = x
+'''
+
+[[computation]]
+title = "a store in a function beside a number read before"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+helper_in_loop = '''
+def bump(v, at):
+    v[at] = v[at] + 1.0
+    return v[at]
+t = x[0]
+s = x.sum()
+for i in items(x):
+    w = bump(x, i)
+    out[i] = w + s
+out[:] = out + t
+'''
+helper_in_store = '''
+def bump(v, at):
+    v[at] = v[at] + 1.0
+    return v[at]
+t = x[0]
+s = x.sum()
+out[1] = bump(x, 0)
+out[:] = out + t + s
+'''
+
+[[computation]]
+title = "one value for several names"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+chain = '''
+a = 1.0
+a = b = x.sum()
+out[:] = x * a + b
+'''
+chain2 = '''
+a = b = 2.0
+s = x.sum()
+out[:] = x * a + b + s
+'''
+chain3 = '''
+s = x.sum()
+a = b = x * s
+b[0] = 7.0
+out[:] = a
+'''
+mixed_target = '''
+a = 1.0
+a, out[0] = x.sum(), 2.0
+out[1:] = x[1:] * a
+'''
+list_target = '''
+a = 1.0
+[a, b] = [x.sum(), 2.0]
+out[:] = x * a + b
+'''
+
+[[computation]]
+title = "a number read before a branch that stores"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+hold_in_branch = '''
+k = 1
+t = x[0]
+s = x.sum()
+if k > 2:
+    x[:] = x * 2
+out[:] = x + t + s
+'''
+
+[[computation]]
+title = "a largest value of rows of other lengths"
+operands = { x = "n, w" }
+make = "[whole(rng, (n, w))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6, w = 5 }, { n = 3000, w = 40 }]
+
+[computation.programs]
+max_tri = '''
+s = max(x[i, j] for i in range(5) for j in range(i))
+out[:] = s
+'''
+max_gen_if = '''
+s = max(x[i, j] for i in range(6) for j in range(5) if x[i, j] < 0)
+out[:] = s
+'''
+
+[[computation]]
+title = "an array that a loop adds to a number"
+operands = { x = "n, w" }
+make = "[whole(rng, (n, w))]"
+shape = "x.shape[1]"
+sizes = [{ n = 6, w = 5 }, { n = 3000, w = 40 }]
+
+[computation.programs]
+sum_rows_acc = '''
+total = 0.0
+for i in range(x.shape[0]):
+    total = total + x[i]
+out[:] = total
+'''
+
+[[computation]]
+title = "a vector that a loop adds to a number"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+acc_from_zero = '''
+s = x.sum()
+total = 0.0
+for i in range(3):
+    total = total + x * i + s
+out[:] = total
+'''
+
+[[computation]]
+title = "a loop around steps read after its end"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+loop_index_reuse = '''
+i = 7
+s = x.sum()
+for i in range(2):
+    y = x + s + i
+    x[:] = y
+out[:] = x * i
+'''
+
+[[computation]]
+title = "a pass that a fold skips"
+operands = { x = "n, w", y = "n" }
+make = "[whole(rng, (n, w)), whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6, w = 5 }, { n = 3000, w = 40 }]
+
+[computation.programs]
+continue_rows = '''
+s = 0.0
+for i in range(x.shape[0]):
+    if y[i] < 2:
+        continue
+    s += x[i].sum()
+out[:] = y + s
+'''
+continue_rows_items = '''
+s = 0.0
+for i in items(x.shape[0]):
+    if y[i] < 2:
+        continue
+    s += x[i].sum()
+out[:] = y + s
+'''
+break_rows = '''
+s = 0.0
+for i in range(x.shape[0]):
+    if y[i] < 0:
+        break
+    s += x[i].sum()
+out[:] = y + s
+'''
+
+[[computation]]
+title = "a largest value that starts from a row"
+operands = { x = "n, w" }
+make = "[whole(rng, (n, w))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6, w = 5 }, { n = 3000, w = 40 }]
+
+[computation.programs]
+max_from_first = '''
+best = x[0].sum()
+for i in range(1, x.shape[0]):
+    v = x[i].sum()
+    if v > best:
+        best = v
+out[:] = best
+'''
+two_from_first = '''
+s = x[0].sum()
+m = x[0].max()
+for i in range(1, x.shape[0]):
+    s += x[i].sum()
+    m = max(m, x[i].max())
+out[:] = s + m
+'''
+
+[[computation]]
+title = "a name that a function takes and a view has"
+operands = { x = "n, w" }
+make = "[whole(rng, (n, w))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6, w = 5 }, { n = 3000, w = 40 }]
+
+[computation.programs]
+shadow_def = '''
+row = x[0]
+s = x.sum()
+def twice(row):
+    return row * 2.0
+out[:] = twice(s) + row[0]
+'''
+
+[[computation]]
+title = "two names of one array in a step"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+ping_pong = '''
+a, b = x, out
+for k in range(4):
+    b[:] = a * 2 - a.mean()
+    a, b = b, a
+out[:] = a * 1.0
+'''
+
+[[computation]]
+title = "what the host counts from its numbers"
+operands = { x = "n" }
+make = "[whole(rng, (n,))]"
+shape = "x.shape[0]"
+sizes = [{ n = 6 }, { n = 5000 }]
+
+[computation.programs]
+host_gen = '''
+k = 2
+n = sum(k * i for i in range(3))
+s = x.sum()
+for i in range(n):
+    y = x + s
+    x[:] = y
+out[:] = x
+'''
+host_aug = '''
+k = 5
+s = 0
+if k > 2:
+    s += 3
+m = x.sum()
+for i in range(s):
+    y = x + m
+    x[:] = y
+out[:] = x * 0.5
+'''
+
+[[computation]]
+title = "an element of a window at a place below 0"
+operands = { x = "n", a = "n, m" }
+sizes = [{ n = 40, m = 9 }, { n = 3000, m = 7 }]
+shape = "6"
+
+[computation.programs]
+"from the second" = '''
+for i in items(out):
+    out[i] = x[1:][i - 1]
+'''
+"but the last" = '''
+for i in items(out):
+    out[i] = x[:-1][i - 3]
+'''
+"backward" = '''
+for i in items(out):
+    out[i] = x[::-1][-i - 1]
+'''
+"backward in a plain loop" = '''
+for i in range(6):
+    out[i] = x[::-1][i - 2]
+'''
+"a row of a window" = '''
+for i in items(out):
+    out[i] = a[1:][i - 1].sum() + a[1:].T[0, i - 2]
+'''
+"stored" = '''
+for i in range(6):
+    out[::-1][i] = x[i]
+'''
+
+[[computation]]
+title = "a loop over two counts that fall below 0"
+operands = { a = "n, m" }
+sizes = [{ n = 1, m = 1 }, { n = 1, m = 4 }, { n = 2, m = 2 }, { n = 40, m = 30 }]
+shape = "*a.shape"
+
+[computation.programs]
+"items" = '''
+for i, j in items(a.shape[0] - 3, a.shape[1] - 3):
+    out[i, j] = a[i, j] + 3
+'''
+"ranges" = '''
+for i in range(2, a.shape[0]):
+    for j in range(2, a.shape[1]):
+        out[i, j] = a[i - 2, j - 1] + 1
+'''
+"windows" = '''
+out[1:-1, 1:-1] = a[1:-1, 1:-1] + 1
+'''
+
+[[computation]]
+title = "a range whose start the loop gives another value"
+operands = { x = "n", p = "n" }
+make = "[rng.standard_normal(n), rng.integers(0, 9, n)]"
+sizes = [{ n = 37 }, { n = 5000 }]
+shape = "len(x)"
+
+[computation.programs]
+"its own name" = '''
+i = 1
+for i in range(i + 1, 5):
+    out[i] = x[i] + i
+'''
+"a name of the body" = '''
+k = 2
+for i in range(k, x.shape[0]):
+    k = 5
+    out[i] = x[i] + k
+'''
+"an element" = '''
+for i in range(p[0] % 3, x.shape[0]):
+    p[i] = 0
+    out[i] = x[i] + i
+'''
+
+[[computation]]
+title = "a name for a window of an array that changes"
+operands = { x = "n", a = "n, m" }
+sizes = [{ n = 6, m = 6 }, { n = 3000, m = 7 }]
+shape = "len(x)"
+
+[computation.programs]
+"backward" = '''
+y = x[::-1]
+x[0] = 100
+out[:] = y * 2
+'''
+"changed by a loop" = '''
+y = x[1:]
+for i in items(x):
+    x[i] = 7
+out[1:] = y
+'''
+"changed through the name" = '''
+y = x[1:]
+y += 7
+out[:] = x
+'''
+"a transpose" = '''
+r = a.T
+a[1, 0] = 100
+out[:] = r.sum(0)
+'''
+"in each pass" = '''
+for i in items(a):
+    r = a[i, 1:]
+    a[i, 1] = 100
+    out[i] = r.sum()
+'''
+
+[[computation]]
+title = "values of a window that a later loop changes"
+operands = { x = "n", p = "n" }
+sizes = [{ n = 6 }, { n = 3000 }]
+shape = "len(x)"
+
+[computation.programs]
+"a loop" = '''
+y = x[1:] * 2
+for i in items(x):
+    x[i] = 50
+out[1:] = y
+'''
+"a store of all" = '''
+y = x[1:] * 2
+z = p[1:] + 1
+x[:] = 5
+p[:] = 6
+out[1:] = y * z
+'''
+"a few" = '''
+y = x[1:4] * 2
+for i in items(x):
+    x[i] = 0
+out[1:4] = y
+'''
+
+[[computation]]
+title = "a value of a whole array that a branch reads after a change"
+operands = { x = "n" }
+sizes = [{ n = 6 }, { n = 3000 }]
+shape = "len(x)"
+
+[computation.programs]
+"a branch of the host" = '''
+y = x * 2
+if x.shape[0] > 3:
+    x[:] = 1
+    out[:] = y
+'''
+"a branch of the device" = '''
+y = x * 2
+if x[0] > 3:
+    x[0] = 1
+    out[:] = y
+else:
+    x[1] = 1
+    out[:] = y + 1
+'''
+
+[[computation]]
+title = "a value of a whole array made with a number that changes"
+operands = { x = "n" }
+sizes = [{ n = 6 }, { n = 3000 }]
+shape = "len(x)"
+
+[computation.programs]
+"a literal" = '''
+k = 2.0
+y = x * k
+k = 5.0
+out[:] = y * k
+'''
+"an element" = '''
+k = x[0]
+y = x * k
+k = x[1]
+out[:] = y - k
+'''
+
+[[computation]]
+title = "a place that comes round after many passes"
+operands = { x = "n", a = "h, w" }
+shape = "8192"
+sizes = [{ n = 100000, h = 20, w = 30 }]
+result = "i32"
+make = "[rng.integers(1, 9, n), rng.integers(1, 9, (h, w))]"
+
+[computation.programs]
+"remainder" = '''
+for i in items(x):
+    out[i % 4096] += x[i]
+'''
+"mask" = '''
+for i in items(x):
+    slot = i & 8191
+    out[slot] = out[slot] + x[i]
+'''
+"square" = '''
+for i in items(x):
+    out[(i * i) % 5000] += x[i]
+'''
+"last one" = '''
+for i in items(x):
+    out[min(i, 8000)] += x[i]
+'''
+"lengths" = '''
+for i in items(x):
+    out[i % (a.shape[0] * a.shape[1])] += x[i]
+'''
+"two axes" = '''
+for i, j in items(x.shape[0] // 4, 4):
+    out[i % 2048 * 4 + j] += x[i]
+'''
+"read in the next loop" = '''
+for i in items(x):
+    out[i % 4096] += x[i]
+for i in items(x):
+    x[i] = out[i % 4096]
+for i in items(8192):
+    out[i] = x[i % x.shape[0]]
+'''
+
+[[computation]]
+title = "a place made of two numbers that only a launch knows"
+operands = { x = "n", first = "n", last = "n" }
+shape = "len(x)"
+sizes = [{ n = 100000 }]
+result = "i32"
+make = "[rng.integers(1, 9, n), rng.permutation(n), rng.integers(0, 1, n)]"
+
+[computation.programs]
+"elements" = '''
+for i in items(x):
+    out[first[i] - last[i]] = x[i] + i
+'''
+
+[[computation]]
+title = "a place made of two numbers that a long loop leaves"
+operands = { x = "n" }
+shape = "len(x)"
+sizes = [{ n = 100 }]
+result = "i32"
+make = "[rng.integers(1, 9, n)]"
+
+[computation.programs]
+"counts" = '''
+for i in items(x):
+    a = 0
+    b = 0
+    for j in range(100):
+        if j <= i:
+            a += 1
+        if j < 1:
+            b += 1
+    out[a - b] = x[i]
+'''
+
+[[computation]]
+title = "a loop that counts with a name which holds a number"
+operands = { x = "n" }
+shape = "len(x)"
+sizes = [{ n = 5000 }]
+result = "i32"
+make = "[rng.integers(1, 9, n)]"
+
+[computation.programs]
+"from itself" = '''
+for k in items(x):
+    i = 2
+    for t in range(2):
+        for i in range(i, 5):
+            out[k] += 1
+'''
+"read by the next pass" = '''
+for k in items(x):
+    i = 7
+    for t in range(3):
+        out[k] += i
+        for i in range(3):
+            out[k] += 1
+'''
+"kept by no pass" = '''
+for k in items(x):
+    i = 6
+    for i in range(x[k] - 1):
+        out[k] += 1
+    out[k] += 100 * i
+'''
+
+[[computation]]
+title = "a loop that counts with a name of another loop or changes its own"
+operands = { x = "n" }
+shape = "len(x)"
+sizes = [{ n = 5000 }]
+result = "i32"
+make = "[rng.integers(1, 9, n)]"
+
+[computation.programs]
+"index of items" = '''
+for i in items(x):
+    out[i] = -100
+for c in range(x.shape[0]):
+    i = c
+    out[min(i, 9)] = x[i] - out[min(i, 9)]
+'''
+"values in turn" = '''
+for k in items(x):
+    v = 3
+    for t in range(2):
+        out[k] += v
+        for v in (4, 5):
+            out[k] += v
+'''
+"changed counter" = '''
+for k in items(x):
+    for i in range(6):
+        out[k] += i
+        i += 1
+        out[k] += 10 * i
+'''
+
+[[computation]]
+title = "a place before the first by a length that is short"
+operands = { x = "n", kernel = "k" }
+shape = "len(x)"
+sizes = [{ n = 5000, k = 7 }, { n = 100, k = 1 }]
+result = "i32"
+make = "[rng.integers(1, 9, n), rng.integers(1, 9, k)]"
+
+[computation.programs]
+"read" = '''
+for i in items(x):
+    out[i] = x[i - kernel.shape[0]]
+'''
+"changed" = '''
+for i in items(x):
+    out[i - 2 * kernel.shape[0] + 1] += x[i]
+'''
+
+[[computation]]
+title = "a rounded product added at places read from memory"
+operands = { x = "n", place = "n" }
+shape = "16"
+sizes = [{ n = 100000 }, { n = 50 }]
+make = "[rng.integers(0, 5, n) * 1.0, rng.integers(0, 16, n)]"
+
+[computation.programs]
+"fma" = '''
+for i in items(x):
+    out[place[i]] = math.fma(2.0, x[i], out[place[i]])
+'''
+"named place" = '''
+for i in items(x):
+    k = place[i]
+    out[k] = math.fma(x[i], x[i], out[k])
+'''
+
+[[computation]]
+title = "a row stored twice alike and read in between"
+operands = { x = "n, m" }
+shape = "*x.shape"
+sizes = [{ n = 3, m = 8 }, { n = 40, m = 700 }]
+
+[computation.programs]
+"the same local" = '''
+for i in items(x):
+    t = x[i, :] + 1.0
+    out[i, :] = t
+    s = out[i, 3]
+    out[i, :] = t
+    out[i, :] = x[i, :] * s
+'''
+"the same constant" = '''
+for i in items(x):
+    out[i, :] = 1.0
+    s = out[i, :].sum()
+    out[i, :] = 1.0
+    out[i, :] = x[i, :] * s
+'''
+
+[[computation]]
+title = "a fold of a row that changed since it was folded"
+operands = { x = "n, m" }
+shape = "len(x)"
+make = "[1.0 + rng.random((n, m))]"
+sizes = [{ n = 3, m = 8 }, { n = 40, m = 700 }]
+
+[computation.programs]
+"a row stored whole" = '''
+for i in items(x):
+    s = x[i, :].max()
+    x[i, :] = 0.0
+    for j in range(3):
+        s = max(s, x[i, :].max())
+    out[i] = s
+'''
+"a row stored in a loop" = '''
+for i in items(x):
+    s = x[i, :].max()
+    for j in range(x.shape[1]):
+        x[i, j] = 0.0
+    for j in range(3):
+        s = max(s, x[i, :].max())
+    out[i] = s
+'''
+
+[[computation]]
+title = "a total of several terms, one of them a constant"
+operands = { x = "n, m" }
+shape = "*x.shape"
+sizes = [{ n = 3, m = 8 }, { n = 40, m = 700 }]
+
+[computation.programs]
+"two constants" = '''
+for i in items(x):
+    s = 0.0
+    for j in range(x.shape[1]):
+        s += 2.0
+        s += -1.0
+    out[i, 0] = s
+'''
+"stored between the two" = '''
+for i in items(x):
+    s = 0.0
+    for j in range(x.shape[1]):
+        s += 2.0
+        out[i, j] = s
+        s += x[i, j]
+'''
+"two factors" = '''
+for i in items(x):
+    s = 1.0
+    for j in range(4):
+        s *= 2.0
+        out[i, j] = s
+        s *= 0.5 * x[i, j]
+'''
+
+[[computation]]
+title = "a local that a pass takes from another local of the pass before"
+operands = { x = "n, m" }
+shape = "len(x), 3"
+sizes = [{ n = 3, m = 7 }, { n = 40, m = 701 }]
+
+[computation.programs]
+"two that change places" = '''
+for i in items(x):
+    a, b, s = 1.0, 2.0, 0.0
+    for j in range(x.shape[1]):
+        a, b = b, a
+        s += x[i, j] * a
+    out[i, 0] = a
+    out[i, 1] = b
+    out[i, 2] = s
+'''
+"the total one pass late" = '''
+for i in items(x):
+    s, late, most = 0.0, 7.0, 0.0
+    for j in range(x.shape[1]):
+        most = max(most, late)
+        late = s
+        s += x[i, j]
+    out[i, 0] = most
+    out[i, 1] = s
+'''
+"the second largest" = '''
+for i in items(x):
+    best, second = -1e9, -1e9
+    for j in range(x.shape[1]):
+        if x[i, j] > best:
+            second = best
+            best = x[i, j]
+    out[i, 0] = best
+    out[i, 1] = second
+'''
+"the total where the largest is" = '''
+for i in items(x):
+    s, at, best = 0.0, 0.0, -1e9
+    for j in range(x.shape[1]):
+        s += x[i, j]
+        if x[i, j] > best:
+            best = x[i, j]
+            at = s
+    out[i, 0] = s
+    out[i, 1] = at
+'''
+"the total at the last hit" = '''
+for i in items(x):
+    s, at = 0.0, 0.0
+    for j in range(x.shape[1]):
+        s += x[i, j]
+        if x[i, j] > 0.5:
+            at = s
+    out[i, 0] = s
+    out[i, 1] = at
+'''
+"a total against itself" = '''
+for i in items(x):
+    s, at = 0.0, 0
+    for j in range(x.shape[1]):
+        s += x[i, j]
+        if s <= s:
+            at = j
+    out[i, 0] = s
+    out[i, 1] = at
+'''
+
+[[computation]]
+title = "a local read after a loop whose inner loop reads it more often as a whole"
+operands = { x = "n, m" }
+shape = "len(x), 2"
+sizes = [{ n = 3, m = 8 }, { n = 20, m = 90 }]
+
+[computation.programs]
+"as written" = '''
+for i in items(x):
+    s = 0.0
+    last = 0
+    c = 0
+    j = 0
+    while j < x.shape[1]:
+        for q in range(1, x.shape[1]):
+            if x[i, q] < 0.5:
+                last = q
+            if c == q:
+                s += 5.0
+        j += 1
+    out[i, 0] = s
+    out[i, 1] = last
+'''
+
+[[computation]]
+title = "the largest value until a break"
+operands = { x = "n, m" }
+shape = "len(x)"
+sizes = [{ n = 3, m = 8 }, { n = 40, m = 700 }]
+
+[computation.programs]
+"the largest place" = '''
+for i in items(x):
+    best = -2
+    for j in range(x.shape[1]):
+        if j > best:
+            best = j
+        if 1 >= best:
+            break
+    out[i] = best
+'''
+"a break once it is large enough" = '''
+for i in items(x):
+    best = -9.0
+    for j in range(x.shape[1]):
+        best = max(best, x[i, j])
+        if best > 0.5:
+            break
+    out[i] = best
+'''
+
+[[computation]]
+title = "a row folded in each pass while the passes store its elements"
+operands = { x = "n, m" }
+shape = "len(x)"
+sizes = [{ n = 3, m = 8 }, { n = 20, m = 90 }]
+
+[computation.programs]
+"stored, then folded" = '''
+for i in items(x):
+    s = 0.0
+    for j in range(x.shape[1]):
+        x[i, j] = 1.0
+        s += x[i, :].sum()
+    out[i] = s
+'''
+"folded, then stored" = '''
+for i in items(x):
+    s = 0.0
+    for j in range(x.shape[1]):
+        s += x[i, :].sum()
+        x[i, j] = 1.0
+    out[i] = s
+'''
+"folded by a loop" = '''
+for i in items(x):
+    s = 0.0
+    for j in range(2, x.shape[1]):
+        x[i, j] = 3.0
+        for q in range(x.shape[1]):
+            s += x[i, q]
+    out[i] = s
+'''
+
+[[computation]]
+title = "running totals of an integer and of a float"
+operands = { x = "n, m", low = "n, m" }
+shape = "*x.shape"
+make = "[rng.random((n, m)), rng.integers(0, 5, (n, m))]"
+sizes = [{ n = 3, m = 8 }, { n = 40, m = 700 }]
+
+[computation.programs]
+"as written" = '''
+for i in items(x):
+    s, c = 0.0, 0
+    for j in range(x.shape[1]):
+        c += low[i, j]
+        low[i, j] = c
+        s += x[i, j]
+        out[i, j] = s
+    out[i, 0] = low[i, 3]
+'''
+
+[[computation]]
+title = "a pass of many steps, each on what the one before gave"
+operands = { x = "n, m", y = "5" }
+shape = "len(x)"
+sizes = [{ n = 3, m = 8 }, { n = 40, m = 700 }]
+
+[computation.programs]
+"one name in a loop" = '''
+for i in items(x):
+    s = 0.0
+    for j in range(x.shape[1]):
+        a = x[i, j]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        a = ((((a * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+        s += a
+    out[i] = s
+'''
+"a name for each" = '''
+for i in items(x):
+    a0 = x[i, 0]
+    a1 = ((((a0 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a2 = ((((a1 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a3 = ((((a2 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a4 = ((((a3 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a5 = ((((a4 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a6 = ((((a5 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a7 = ((((a6 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a8 = ((((a7 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a9 = ((((a8 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a10 = ((((a9 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a11 = ((((a10 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a12 = ((((a11 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a13 = ((((a12 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a14 = ((((a13 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a15 = ((((a14 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a16 = ((((a15 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a17 = ((((a16 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a18 = ((((a17 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a19 = ((((a18 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a20 = ((((a19 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a21 = ((((a20 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a22 = ((((a21 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a23 = ((((a22 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a24 = ((((a23 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a25 = ((((a24 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a26 = ((((a25 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a27 = ((((a26 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a28 = ((((a27 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a29 = ((((a28 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a30 = ((((a29 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a31 = ((((a30 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a32 = ((((a31 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a33 = ((((a32 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a34 = ((((a33 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a35 = ((((a34 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a36 = ((((a35 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a37 = ((((a36 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a38 = ((((a37 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a39 = ((((a38 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a40 = ((((a39 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a41 = ((((a40 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a42 = ((((a41 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a43 = ((((a42 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a44 = ((((a43 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a45 = ((((a44 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a46 = ((((a45 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a47 = ((((a46 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a48 = ((((a47 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a49 = ((((a48 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    a50 = ((((a49 * 0.5 + y[0]) * 0.5 + y[1]) * 0.5 + y[2]) * 0.5 + y[3]) * 0.5 + y[4]
+    if a50 > 0.0:
+        out[i] = a50
+'''
+
+[[computation]]
+title = "an update under a test of the element itself"
+operands = { x = "n" }
+sizes = [{ n = 50000 }]
+make = "[rng.integers(-3, 9, n)]"
+shape = "4"
+[computation.programs]
+"a total that stops at a number" = '''
+for j in range(x.shape[0]):
+    v = out[j % 4]
+    if v < 5.0:
+        out[j % 4] = v + 1.0
+'''
+"a total that stops at a number, of values" = '''
+for j in range(x.shape[0]):
+    v = out[j % 4]
+    if v < 100.0:
+        out[j % 4] = v + x[j]
+'''
+"a sum of the values past the total" = '''
+for j in range(x.shape[0]):
+    v = out[j % 4]
+    if x[j] > v:
+        out[j % 4] = v + x[j]
+'''
+"inside the passes of a loop" = '''
+for i in items(3):
+    for j in range(x.shape[0]):
+        v = out[i]
+        if v < 100.0:
+            out[i] = v + x[j]
+'''
+
+[[computation]]
+title = "slices of one tensor with steps of their own"
+operands = { a = "n, m", b = "n, 16" }
+sizes = [{ n = 3, m = 20000 }]
+shape = "a.shape[0], 16"
+[computation.programs]
+"two of them read" = '''
+for i in items(a):
+    t = 0.0
+    for r in range(5):
+        s = 0.0
+        for j in range(a.shape[1]):
+            s += a[i, j]
+        t = s - t
+    out[i, 0] = t + b[i, 0:8:2].sum() + b[i, 0:8].sum()
+'''
+"two of them stored" = '''
+for i in items(a):
+    t = 0.0
+    for r in range(5):
+        s = 0.0
+        for j in range(a.shape[1]):
+            s += a[i, j]
+        t = s - t
+    out[i, 0:8:2] = t + b[i, 0:4]
+    out[i, 1:9:2] = t - b[i, 0:4]
+'''
+
+[[computation]]
+title = "a loop in one arm of a branch"
+operands = { x = "n" }
+sizes = [{ n = 500 }]
+shape = "x.shape[0]"
+[computation.programs]
+"a while inside a loop" = '''
+if x[0] > 100.0:
+    out[0] = 7.0
+else:
+    for i in range(x.shape[0]):
+        v = i
+        while v > 1:
+            v = v // 2
+        out[i] = v
+'''
+"a loop over items in the else" = '''
+if x[0] < 100.0:
+    out[0] = 7.0
+else:
+    for i in items(x):
+        out[i] = i
+'''
+"a loop over items in each arm" = '''
+if x[0] < 100.0:
+    for i in items(x):
+        out[i] = 2 * i
+else:
+    for i in items(x):
+        out[i] = i
+'''
+
+[[computation]]
+title = "a test of a total that something else reads"
+operands = { x = "n" }
+sizes = [{ n = 50000 }]
+make = "[rng.permutation(n)]"
+shape = "2"
+[computation.programs]
+"a count of the records" = '''
+best = -1
+count = 0
+for j in range(x.shape[0]):
+    better = x[j] > best
+    if better:
+        best = x[j]
+    if better:
+        count += 1
+out[0] = best
+out[1] = count
+'''
+"a count of the records in memory" = '''
+best = -1
+for j in range(x.shape[0]):
+    better = x[j] > best
+    if better:
+        best = x[j]
+    if better:
+        out[1] += 1
+out[0] = best
+'''
+
+[[computation]]
+title = "two elements that a pass takes together"
+operands = { x = "n", one = "n", two = "n" }
+sizes = [{ n = 50000 }]
+make = "[rng.integers(-3, 9, n), rng.integers(0, 40, n), rng.integers(0, 40, n)]"
+shape = "40"
+result = "i32"
+[computation.programs]
+"one adds the other" = '''
+for i in range(x.shape[0]):
+    a = out[one[i]]
+    b = out[two[i]]
+    out[one[i]] = a + b
+    out[two[i]] = b + 1
+'''
+"one tests the other" = '''
+for i in range(x.shape[0]):
+    a = out[one[i]]
+    b = out[two[i]]
+    if b > 3:
+        out[one[i]] = a + 1
+    out[two[i]] = b + 1
+'''
+
+[[computation]]
+title = "a store from the end of an axis under a test"
+operands = { x = "n", keys = "n" }
+sizes = [{ n = 5003 }]
+make = "[rng.integers(-3, 9, n), rng.integers(0, n, n)]"
+shape = "x.shape[0]"
+result = "i32"
+[computation.programs]
+"a test of memory at a place from memory" = '''
+for i in range(x.shape[0]):
+    if x[keys[i]] > 2:
+        out[i] = 1
+    else:
+        out[i - 3] = 2
+'''
+"a test of a long length" = '''
+for i in items(x):
+    if x.shape[0] > 5000:
+        out[i - 3] = x[i]
+    else:
+        out[i] = 1
+'''
+"a test of a short length" = '''
+for i in items(x):
+    if x.shape[0] < 50:
+        out[i - 3] = x[i]
+    else:
+        out[i] = 1
+'''
+
+[[computation]]
+title = "updates under a test that no trip changes"
+operands = { a = "n, m", y = "n" }
+sizes = [{ n = 300, m = 200 }]
+make = "[rng.integers(-3, 9, (n, m)), rng.integers(-3, 9, n)]"
+shape = "a.shape[0], 4"
+result = "i32"
+[computation.programs]
+"of an element" = '''
+for i, j in items(a):
+    if y[i] > 0:
+        out[i, 0] += a[i, j]
+'''
+"of an element, then of the trip" = '''
+for i, j in items(a):
+    if y[i] > 0:
+        if a[i, j] > 0:
+            out[i, 0] += a[i, j]
+'''
+"of a sum" = '''
+for i, j in items(a):
+    s = 0
+    for k in range(3):
+        s += y[k]
+    if s > 0:
+        out[i, 0] += a[i, j]
+'''
+
+[[computation]]
+title = "a row changed beside two updates"
+operands = { a = "n, m" }
+sizes = [{ n = 30, m = 20 }]
+make = "[rng.integers(-3, 9, (n, m))]"
+shape = "a.shape[0], 4"
+result = "i32"
+[computation.programs]
+"as written" = '''
+for i in items(a):
+    for j in range(3):
+        out[i, 0] += 1
+        out[i, 1] += 1
+        a[i, 0:4] = a[i, 0:4] * 2
+    out[i, 2:4] = a[i, 2:4]
+'''
+
+[[computation]]
+title = "folds of rows into one element"
+operands = { a = "n, m" }
+sizes = [{ n = 5, m = 20000 }, { n = 40, m = 1000 }]
+shape = "2"
+[computation.programs]
+"the last one stays" = '''
+for i in range(a.shape[0]):
+    out[0] = a[i, :].max() + i
+'''
+"each takes the one before" = '''
+for i in range(a.shape[0]):
+    out[0] = a[i, :].sum() - out[0]
+'''
+
+[[computation]]
+title = "a sum that no array ends"
+operands = { x = "n" }
+sizes = [{ n = 37 }]
+make = "[rng.integers(1, 3, n)]"
+shape = "2"
+result = "i32"
+[computation.programs]
+"a constant count" = '''
+s = 0
+for j in range(27000):
+    s += j % 7
+out[0] = s
+'''
+"a count from a length" = '''
+n = x.shape[0]
+s = 0
+for j in range(n * 730):
+    s += j % 7
+out[0] = s
+'''
+
+[[computation]]
+title = "folds of the totals of rows"
+operands = { a = "n, m" }
+sizes = [{ n = 4, m = 20000 }, { n = 50, m = 1201 }]
+make = "[rng.integers(-3, 9, (n, m))]"
+shape = "2"
+result = "i32"
+[computation.programs]
+"a running total" = '''
+s = 0
+t = 0
+for i in range(a.shape[0]):
+    for j in range(a.shape[1]):
+        s += a[i, j]
+    t += s
+out[0] = s
+out[1] = t
+'''
+
+[[computation]]
+title = "a loop over items that one arm holds"
+operands = { a = "n, m" }
+sizes = [{ n = 5, m = 20000 }]
+make = "[rng.integers(0, 3, (n, m))]"
+shape = "a.shape[0], 2"
+result = "i32"
+[computation.programs]
+"the arm not taken" = '''
+if a[0, 0] < 100:
+    out[1, 1] = 5
+else:
+    for i, j in items(a):
+        out[i, 0] -= a[i, j]
+'''
+
+[[computation]]
+title = "places moved by a number above 0"
+operands = { x = "n", k = "" }
+shape = "x.shape[0]"
+sizes = [{ n = 5000 }, { n = 60 }]
+result = "i32"
+make = "[rng.integers(-3, 9, n), 3]"
+
+[computation.programs]
+"lag" = """
+for i in items(x):
+    out[i] = x[i] - x[i - k]
+"""
+"after another loop" = """
+n = x.shape[0]
+for i in items(n):
+    out[i] = 1
+for i in items(n):
+    out[i - k] = x[i - k] + 1
+"""
+"a changed copy" = """
+place = k
+place -= 5
+for i in items(x):
+    out[i] = x[place] + x[i]
+"""
+
+[[computation]]
+title = "places moved by a number below 0"
+operands = { x = "n", m = "" }
+shape = "x.shape[0]"
+sizes = [{ n = 5000 }, { n = 60 }]
+result = "i32"
+make = "[rng.integers(-3, 9, n), -4]"
+
+[computation.programs]
+"lag" = """
+for i in items(x):
+    out[i] = x[i] - x[i + m]
+"""
+"remainder" = """
+n = x.shape[0]
+for i in items(n):
+    out[(i + m) % n] = x[i + m]
+"""
+"one place" = """
+for i in items(x):
+    out[i] = x[m] * x[i]
+out[m] += 5
+"""
+
+[[computation]]
+title = "two changes that meet only where a number is 0"
+operands = { x = "n", k = "" }
+shape = "x.shape[0] + 1"
+sizes = [{ n = 5000 }, { n = 60 }]
+result = "i32"
+make = "[rng.integers(-3, 9, n), 1]"
+
+[computation.programs]
+"store and add" = """
+for i in items(x):
+    out[i + k] = x[i]
+    out[0] += i
+"""
+"two adds" = """
+for i in items(x):
+    out[i * k] += x[i]
+    out[0] += 1
+"""
+
+[[computation]]
+title = "many choices in a row on one name"
+operands = { x = "n, m" }
+shape = "x.shape[0]"
+sizes = [{ n = 500, m = 30 }]
+result = "i32"
+make = "[rng.integers(-3, 30, (n, m))]"
+
+[computation.programs]
+"largest of a row" = """
+for i in items(out):
+    best = -100
+    for j in range(x.shape[1]):
+        held = x[i, j]
+        held = held - 1 if held > 0 else held + 1
+        held = held - 1 if held > 1 else held + 1
+        held = held - 1 if held > 2 else held + 1
+        held = held - 1 if held > 3 else held + 1
+        held = held - 1 if held > 4 else held + 1
+        held = held - 1 if held > 5 else held + 1
+        held = held - 1 if held > 6 else held + 1
+        held = held - 1 if held > 7 else held + 1
+        held = held - 1 if held > 8 else held + 1
+        held = held - 1 if held > 9 else held + 1
+        held = held - 1 if held > 10 else held + 1
+        held = held - 1 if held > 11 else held + 1
+        held = held - 1 if held > 12 else held + 1
+        held = held - 1 if held > 13 else held + 1
+        held = held - 1 if held > 14 else held + 1
+        held = held - 1 if held > 15 else held + 1
+        held = held - 1 if held > 16 else held + 1
+        held = held - 1 if held > 17 else held + 1
+        held = held - 1 if held > 18 else held + 1
+        held = held - 1 if held > 19 else held + 1
+        held = held - 1 if held > 20 else held + 1
+        held = held - 1 if held > 21 else held + 1
+        held = held - 1 if held > 22 else held + 1
+        held = held - 1 if held > 23 else held + 1
+        best = max(best, held)
+    out[i] = best
+"""
+
+[[computation]]
+title = "a fold beside a change in place that needs one thread"
+operands = { x = "n", k = "" }
+sizes = [{ n = 5003 }, { n = 300 }]
+make = "[rng.integers(-3, 9, n).astype('int32'), 7]"
+result = "i32"
+shape = "x.shape[0]"
+
+[computation.programs]
+"least, then a walk" = """
+for i in range(x.shape[0]):
+    out[k] = min(x[i], out[k])
+for i in range(1, x.shape[0]):
+    out[i] = out[i] % 50 + out[i - 1] % 50
+"""
+"a walk, then the largest" = """
+for i in range(1, x.shape[0]):
+    out[i] = out[i - 1] % 50 + x[i]
+for i in range(x.shape[0]):
+    out[k] = max(x[i], out[k])
+"""

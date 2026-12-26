@@ -21,7 +21,7 @@ from krn import empty_like, items, kernel
 from krn import types as T
 
 log = logging.getLogger("158_language_cap_specializations_under_inflight_launches")
-CONSTANTS = 140  # more than the 128 builds the cache keeps
+CONSTANTS = 140
 
 
 @kernel
@@ -30,7 +30,7 @@ def scale(x: T.f32, factor: T.f32) -> T.f32:
 
 
 @kernel
-def transform(x, fn: krn.Kernel[[T.f32], T.f32]) -> T.vf32:
+def transform(x: T.vf32, fn: krn.Kernel[[T.f32], T.f32]) -> T.vf32:
     y = empty_like(x)
     for i in items(x):
         y[i] = fn(x[i])

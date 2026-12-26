@@ -1,18 +1,4 @@
-"""The timing protocol every device and language is measured under, in fixed counts, the same for every version.
-
-A warmup runs `warm_calls` calls back to back, and on for at least `warm_seconds`, so a short call still brings the
-device's clocks up. The steady series follows, the runtime of a warmed machine repeating work: `batches` batches of
-back-to-back calls with one synchronize at each end, each sample a batch's time over its calls. Then `settle_calls`
-calls settle the latency series in the cycle of its samples, cooled and flushed, and that series, the isolated call,
-takes `singles` samples, each after a flush of the caches. Each series runs with Python's collector paused. No series
-stops on its own spread: a noisy version keeps its noise, and the statistics downstream widen their intervals for it.
-
-Two bounds are the protocol's too, and the bench plugin enforces them: a version's first call, with its compile (a child
-process's build, start and first call), gets `compile_seconds`, and the timed series together get `run_seconds`, which a
-series whose first warm call shows it cannot fit (`Unfinishable`) gives up at once; the rest of the body, its inputs
-placed and its output checked, has the item's timeout. Every count is a field of one value,
-loadable from TOML. Every callee is timed on one clock, the host clock around synchronizes, so no language is ranked on
-a device counter that another lacks."""
+"""Measure warm throughput and isolated latency separately on a synchronized host clock."""
 
 import gc
 import math
@@ -32,9 +18,9 @@ if TYPE_CHECKING:
     from .callee import Callee, Metered
 
 _NS = 1e9
-_MAD_TO_SIGMA = 1.4826  # the consistency constant of the median absolute deviation for a normal spread
-_RHO_CAP = 0.95  # the largest lag-1 autocorrelation a series is credited with, so one never counts as a single sample
-_PROJECTED = 2.0  # how many run bounds one warm call times the series' least calls may reach before the series ends
+_MAD_TO_SIGMA = 1.4826
+_RHO_CAP = 0.95
+_PROJECTED = 2.0
 
 
 class Unfinishable(Exception):
@@ -53,10 +39,10 @@ class Flush(StrEnum):
     """What the flush before each sample did to the caches, recorded beside every series it shaped. A fill displaces
     cache lines but is never claimed to make the next call cold."""
 
-    MEMSET = auto()  # a memset of max(256 MiB, 4 x L2) on CUDA
-    FILL = auto()  # a fill of a 512 MiB private buffer on Metal
-    READ = auto()  # a read of a 256 MiB array on the CPU
-    NONE = auto()  # a callee that flushes nothing
+    MEMSET = auto()
+    FILL = auto()
+    READ = auto()
+    NONE = auto()
 
 
 @value
@@ -167,6 +153,7 @@ class Warmup:
 
     calls: int
     median_ns: float
+    samples_ns: tuple[int, ...]
 
 
 @value
@@ -184,11 +171,16 @@ class Measurement:
     flush: Flush
     warm_calls: int
     warm_ns: float
+    warm_samples_ns: tuple[int, ...]
     host: Stats
     steady: Stats | None = None
     batch_calls: int | None = None
+    batch_ns: tuple[int, ...] | None = None
     conditions: Conditions = field(default_factory=Conditions)
     warm_metered: Metered | None = None
+    steady_metered: Metered | None = None
+    post_batch_metered: Metered | None = None
+    post_batch: Stats | None = None
     metered: Metered | None = None
 
 
@@ -200,7 +192,7 @@ class Protocol:
     warm_calls, warm_seconds: the warmup's calls back to back and its floor of time; it runs whichever ends later.
     settle_calls: the calls that settle a series after the warmup, each cooled and flushed as a sample is.
     batches, batch_seconds, batch_calls: the steady series' batches, each with the calls, doubled from one, that make
-        a batch last about `batch_seconds`, and the cap of calls a batch makes.
+        a batch last about `batch_seconds`, in which an Apple GPU raises its clock, and the cap of calls it makes.
     singles: the isolated calls of the latency series, each cooled and flushed first.
     stable_rcv, drift_low, drift_high: the bounds of a stable series, its spread and its drift.
     compile_seconds: the bound on a version's first call with its compile (a child process's build and start).
@@ -210,9 +202,9 @@ class Protocol:
     warm_calls: int = 25
     warm_seconds: float = 0.25
     settle_calls: int = 20
-    batches: int = 50
-    batch_seconds: float = 0.001
-    batch_calls: int = 1000
+    batches: int = 12
+    batch_seconds: float = 0.020
+    batch_calls: int = 16384
     singles: int = 30
     stable_rcv: float = 0.05
     drift_low: float = 0.97
@@ -240,18 +232,36 @@ class Protocol:
         """Warm the callee, time its steady series, then settle it and time its isolated calls.
 
         Every series is on the host clock, which every language and device shares."""
-        warm, warm_metered = callee.meter(lambda: self._warm(callee))
-        steady = self._paused(lambda: self._steady(callee))
+        warm, warm_metered = callee.meter(lambda: self.warmup(lambda: callee.call(device=False).host_ns))
+        steady, steady_metered = callee.meter(lambda: self.steady(callee.batch))
+        post = post_metered = None
+        if steady is not None:
+            post, post_metered = callee.meter(
+                lambda: self._stats([callee.call(device=False).host_ns for _ in range(self.warm_calls)])
+            )
         self._settle(callee)
         host, metered = callee.meter(lambda: self._paused(lambda: self._single(callee)))
         measured = replace(self._measurement(callee, warm, host), warm_metered=warm_metered, metered=metered)
-        return measured if steady is None else replace(measured, steady=steady[0], batch_calls=steady[1])
+        return (
+            measured
+            if steady is None
+            else replace(
+                measured,
+                steady=steady[0],
+                batch_calls=steady[1],
+                batch_ns=steady[2],
+                steady_metered=steady_metered,
+                post_batch=post,
+                post_batch_metered=post_metered,
+            )
+        )
 
     def _measurement[Out](self, callee: Callee[Out], warm: Warmup, host: Stats) -> Measurement:
         return Measurement(
             flush=callee.flush_kind,
             warm_calls=warm.calls,
             warm_ns=warm.median_ns,
+            warm_samples_ns=warm.samples_ns,
             host=host,
             conditions=callee.conditions(),
         )
@@ -263,18 +273,19 @@ class Protocol:
         They are the warmup's, one steady batch, and the settling and isolated ones."""
         return self.warm_calls + self.batches + self.settle_calls + self.singles
 
-    def _warm[Out](self, callee: Callee[Out]) -> Warmup:
+    def warmup(self, single: Callable[[], int]) -> Warmup:
         """Call back to back `warm_calls` times, and on until `warm_seconds` have passed.
 
         Raise `Unfinishable` when the first call shows the series cannot fit `run_seconds`."""
         began = time.perf_counter_ns()
-        first = callee.call(device=False).host_ns
+        first = single()
         if first * self.least_calls > _PROJECTED * self.run_seconds * _NS:
             raise Unfinishable(first, self.least_calls)
         times = [first]
         while len(times) < self.warm_calls or time.perf_counter_ns() - began < self.warm_seconds * _NS:
-            times.append(callee.call(device=False).host_ns)
-        return Warmup(calls=len(times), median_ns=_median(times[-self.warm_calls :]))
+            times.append(single())
+        samples = tuple(times[-self.warm_calls :])
+        return Warmup(calls=len(times), median_ns=_median(samples), samples_ns=samples)
 
     def _settle[Out](self, callee: Callee[Out]) -> None:
         """Run `settle_calls` calls in the cycle of the samples, each cooled and flushed.
@@ -310,33 +321,30 @@ class Protocol:
             callee.observe()
         return self._stats(times)
 
-    def _batch_calls[Out](self, callee: Callee[Out]) -> int | None:
-        """The calls a batch makes, at most `batch_calls`.
-
-        They double from one until a batch lasts `batch_seconds`. A batch is sized by its own time, its two synchronizes
-        in it, not by the warm call's: a warm call waits in a synchronize of its own, about 100 us on the Apple GPU
-        against a few for a launch, so batches sized from it made 8 launches and timed the synchronize. None for a
-        callee that cannot batch."""
+    def _batch_calls(self, batch: Callable[[int], int | None]) -> int | None:
+        """Calibrate a fixed count with synchronized pilot batches. Record only complete batches."""
         calls = 1
-        while (
-            (took := callee.batch(calls)) is not None and took < self.batch_seconds * _NS and calls < self.batch_calls
-        ):
-            calls = min(self.batch_calls, 2 * calls)
-        return None if took is None else calls
+        target = self.batch_seconds * _NS
+        while (elapsed := batch(calls)) is not None:
+            if calls == self.batch_calls or elapsed >= target:
+                return calls
+            calls = min(self.batch_calls, calls * 2, max(calls + 1, math.ceil(calls * target / max(1, elapsed))))
+        return None
 
-    def _steady[Out](self, callee: Callee[Out]) -> tuple[Stats, int] | None:
-        """`batches` batches of back-to-back calls, one synchronize at each end.
+    def steady(self, batch: Callable[[int], int | None]) -> tuple[Stats, int, tuple[int, ...]] | None:
+        """Measure completed calls with the same calibration for diagnostics and leaderboard runs."""
+        return self._paused(lambda: self._steady(batch))
 
-        A batch makes enough calls to last about `batch_seconds`, so a short call's launch overlaps the device's work
-        as a loop that repeats it does. None for a callee that cannot batch."""
-        if (calls := self._batch_calls(callee)) is None:
+    def _steady(self, batch: Callable[[int], int | None]) -> tuple[Stats, int, tuple[int, ...]] | None:
+        """Keep raw durations so throughput can be recomputed without rounding."""
+        if (calls := self._batch_calls(batch)) is None:
             return None
-        times: list[int] = []
+        elapsed: list[int] = []
         for _ in range(self.batches):
-            if (took := callee.batch(calls)) is None:
+            if (took := batch(calls)) is None:
                 return None
-            times.append(round(took / calls))
-        return self._stats(times), calls
+            elapsed.append(took)
+        return self._stats([round(t / calls) for t in elapsed]), calls, tuple(elapsed)
 
     def _stats(self, times: Sequence[int]) -> Stats:
         stats = Stats(samples=tuple(times))

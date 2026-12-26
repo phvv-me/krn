@@ -1,8 +1,7 @@
-from ...fast import math as fast
 from ...types.numbers.floating import c64, c128, cfp
 from ...types.numbers.rational import frac
 from ..complex_rows import _scaled
-from ._base import CPU, NV, Apple, Integer, Versioned, _libm, bf16, f16, f32, f64, fp, kernel, math, operation
+from ._base import AMD, CPU, NV, Apple, Integer, Versioned, _libm, bf16, f16, f32, f64, fp, kernel, math, operation
 from ._dyadic import _dyadic
 from ._exp_double import _exp_double
 from ._exp_f64_lanes import _exp_f64_lanes
@@ -23,16 +22,24 @@ def exp[F: fp](x: F) -> F:
     return exp2(x * 1.4426950408889634)
 
 
-@exp.on(NV, method="approx")
-@exp.on(Apple, method="approx")
+exp.within(f32, approx={NV: 67, Apple: 64}, precise={NV: 1.94, Apple: 1.6, CPU: 0.52})
+
+
+@exp.on(NV | Apple | AMD, method="approx")
 def _(x: f32):
-    """The approximate e**x of an f32 on a GPU: the vendor's own fast function."""
-    return fast.exp(x)
+    """The approximate e**x on a GPU: 2 to the power of one product."""
+    return exp2(x * 1.4426950408889634)
+
+
+@exp.on(AMD)
+def _(x: f32):
+    """e**x of an f32 on an AMD GPU, whose f64 is slow: the branch-free f32 kernel."""
+    return _exp_lanes(x)
 
 
 @exp.on(CPU)
 def _(x: f32):
-    """e**x of an f32 on a CPU: a branch-free kernel in f64 lanes, rounded once, where libm is a call a value."""
+    """Use wider arithmetic and round once without an external library call."""
     return _exp_wide(x)
 
 
@@ -93,12 +100,6 @@ def _(x: c64):
     return _turned(x)
 
 
-@exp.on
-def _(x: f16 | bf16):
-    """e**x of a half through f32, rounded once, where its device has no half function of its own."""
-    return exp(x.to(f32)).to(x.dtype)
-
-
 @exp.on(NV)
 @exp.on(Apple)
 def _(x: c64):
@@ -134,9 +135,3 @@ def _[I: Integer](x: I):
 def _[Q: frac](x: Q):
     """e**x of a fraction, as a fraction of its type: the float value on a power-of-two denominator."""
     return _dyadic(exp(x.to(x.dtype.fp)), x)
-
-
-@exp.on(NV, method="approx")
-def _(x: f16 | bf16):
-    """The approximate e**x of a half on an NVIDIA GPU: the approximate f32 function, rounded once."""
-    return exp(x.to(f32)).to(x.dtype)

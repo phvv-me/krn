@@ -1,6 +1,5 @@
 from ....compiler.contract import Reproducibility
 from ....compiler.dtypes import F16, F32, I32, U8, U16, U32, U64
-from ....compiler.ir import Fn
 from ....compiler.ir import Op as Arith
 from ....errors import TargetError
 from ....facts.targets import Apple
@@ -9,7 +8,6 @@ from ..builder import Builder
 from ..ops import IndexKind, Op, ShuffleMode, VoteKind
 from ..values import Value
 from .nodes import (
-    AppleFast,
     AppleMath,
     AppleSimdBallot,
     AppleSimdgroupBarrier,
@@ -17,12 +15,11 @@ from .nodes import (
     AppleSimdShuffle,
     AppleSimdSum,
 )
-from .shared import FAST_NAMES, I8, I16, convert, emit, emit_void, flag, join, lane_tree, precise, words
+from .shared import I8, I16, convert, emit, emit_void, flag, join, lane_tree, words
 from .table import Site, row
 
 INTEGERS = (U32, I32, U16, I16, U8, I8)
 FLOATS = (F32, F16)
-FAST = frozenset({"exp", "exp2", "log2", "sin", "cos", "rsqrt"})
 WHOLE = 0xFFFFFFFF
 PARTIAL_VOTE = "Metal's simdgroup votes cover all 32 lanes, and this one names a partial mask"
 WHOLE_VOTE = "vote across the whole warp, with every lane in the mask"
@@ -50,9 +47,10 @@ def _full_width(op: Op, site: Site) -> bool:
     note="simd_shuffle by words; a narrower segment or a per-lane delta is emulated",
 )
 def _shuffle(b: Builder, op: ops.Shuffle, site: Site) -> tuple[Value, ...]:
-    """Metal's simd shuffles reach every lane of the 32-lane simdgroup, so a whole-warp shuffle whose lane every lane
-    shares is one of them. A member mask needs nothing here: a narrower segment reads only lanes of its own,
-    which are the lanes the mask names."""
+    """A whole-warp shuffle whose lane every lane shares is one of Metal's simd shuffles.
+
+    They reach every lane of the 32-lane simdgroup. A member mask needs nothing here: a narrower segment reads only
+    lanes of its own, which are the lanes the mask names."""
     warp = site.target.warp_size
     width = op.width or warp
     lane = convert(b, op.lane, U32)
@@ -143,8 +141,7 @@ def _vote(b: Builder, op: ops.Vote, site: Site) -> tuple[Value, ...]:
     note="the hardware float sum adds in its own pairwise order, so a pinned lane tree keeps the butterfly",
 )
 def _sum(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
-    (x,) = op.xs
-    return (emit(b, AppleSimdSum, x.type, x),)
+    return (emit(b, AppleSimdSum, op.x.type, op.x),)
 
 
 @row(
@@ -161,6 +158,14 @@ def _prefix(b: Builder, op: ops.Scan, site: Site) -> tuple[Value, ...]:
     return (before if op.exclusive else b.add(before, op.x),)
 
 
+@row(
+    ops.Barrier,
+    "apple.lone_simdgroup_barrier",
+    Apple,
+    variants={"block"},
+    guard=lambda _, site: site.threads <= site.target.warp_size,
+    note="a block of one simdgroup meets at the simdgroup's barrier, which costs less than the block's",
+)
 @row(ops.Barrier, "apple.simdgroup_barrier", Apple, variants={"group"})
 def _barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
     """Metal's simdgroup barrier waits for every lane of the simdgroup, with the device and threadgroup memory flags. A
@@ -177,7 +182,7 @@ def _barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
     return ()
 
 
-@row(ops.Math, "apple.math", Apple, variants={"exp", "log"}, guard=precise, note="the precise version only")
+@row(ops.Math, "apple.math", Apple, variants={"exp", "log"})
 def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
     return (emit(b, AppleMath, op.results[0].type, op.fn.value, op.args),)
 
@@ -186,23 +191,3 @@ def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
 def _libm(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     """A libm function by Metal's precise `air.<name>.f32`; a name Metal has no form of is refused when printed."""
     return (emit(b, AppleMath, op.results[0].type, op.name.removeprefix("libm."), op.args),)
-
-
-@row(ops.Intrinsic, "apple.fast", Apple, variants={"fast"})
-def _fast(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...] | None:
-    """The fast rows Metal has (`air.fast_exp`, `exp2`, `log2`, `sin`, `cos`, `rsqrt`) are its own instructions."""
-    function = op.name.removeprefix("fast.")
-    if function not in FAST_NAMES:
-        return None
-    result = op.results[0].type
-    match function:
-        case _ if function in FAST:
-            return (emit(b, AppleFast, result, function, op.args),)
-        case "sqrt":
-            return (b.math(Fn.SQRT, *op.args),)
-        case "recip":
-            return (b.div(b.const(1.0, result), op.args[0]),)
-        case "div":
-            return (b.div(*op.args),)
-        case _:
-            return (emit(b, AppleMath, result, function, op.args),)

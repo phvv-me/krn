@@ -1,3 +1,6 @@
+import cProfile
+import math
+import sys
 import threading
 import time
 import warnings
@@ -8,29 +11,31 @@ from collections.abc import (
     Iterable,
     Sequence,
 )
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import replace
+from functools import partial
 from itertools import count, islice
 from pathlib import Path
 from threading import RLock
 from types import TracebackType
+from typing import Literal
 
+from .. import tracing
 from ..errors import TargetError
 from ..hw.devices.base import Adapter
 from ..hw.enums import DeviceKind, Vendor
 from ..hw.system import System
+from ..runtime.api import Device
 from . import launches
-from .bottleneck import annotate
-from .bottleneck.owned import module_codes
 from .enums import Activity as NativeActivity
 from .enums import SpanKind
 from .exceptions import FeatureUnavailable, MissingPermission, PermissionRefusal
-from .providers.cpu import perf
 from .recording import DeviceSampler, SpanRecorder
 from .result import DeviceEvidence, Profile
 from .result.models import RegionSummary
 from .session import Collection, Feature
-from .spans import activate, active, deactivate
+from .spans import Span, activate, active, deactivate
 from .trace import (
     HOST_CLOCK,
     ClockFit,
@@ -65,12 +70,11 @@ class Profiler:
 
     active: bool
     activity_gap: str
-    auto_on: bool
     collection: Collection
     collector: TraceCollector
     dropped_launch_spans: int
     gpus: Sequence[Adapter]
-    host_kinds: bool
+    _infer_features: bool
     sampler: DeviceSampler
     spans: SpanRecorder
     _activity: bool = False
@@ -82,20 +86,60 @@ class Profiler:
         work: Callable[[], Answer],
         *,
         activities: NativeActivity = NativeActivity.KERNEL,
-        device_index: int = 0,
+        device: Device | None = None,
+        device_index: int | None = None,
     ) -> tuple[Answer, Profile]:
-        """Run once inside a synchronized, single-context native activity window."""
+        """Capture native activity on the active session or current GPU."""
+        if device is not None and device_index is not None:
+            raise ValueError("choose a device or a device_index")
         if not activities or activities & ~NativeActivity.DEFAULT:
             raise ValueError("synchronized windows currently support kernels and memory copies")
         owner = active()
         if owner is not None:
             if not isinstance(owner, cls):
                 raise RuntimeError("the active span owner cannot provide native activity windows")
-            if owner.collection.device_index != device_index:
-                raise RuntimeError("activity window requested a different CUDA-visible device")
+            if device is not None and owner.device is not None and device is not owner.device:
+                raise RuntimeError("activity window requested a different device")
+            index = (device.ordinal or 0) if device is not None else device_index
+            if index is not None and owner.collection.device_index != index:
+                raise RuntimeError("activity window requested a different device index")
             return owner.capture_window(work, activities)
-        with cls(features=Feature.SPANS | Feature.ACTIVITY, activities=activities, device_index=device_index) as owner:
+        if device is None and device_index is None:
+            device = Device.current()
+        with cls(
+            device, features=Feature.SPANS | Feature.ACTIVITY, activities=activities, device_index=device_index or 0
+        ) as owner:
             return owner.capture_window(work, activities)
+
+    @staticmethod
+    def current() -> Profiler | None:
+        """Inspect the live profiling session without starting a collector."""
+        return active()
+
+    @classmethod
+    def auto(cls, device: Device | None = None) -> Profiler:
+        """Time this GPU and include native kernels when its provider supports them."""
+        session = cls(Device.current() if device is None else device, features=Feature.SPANS | Feature.ACTIVITY)
+        session._infer_features = True
+        return session
+
+    @classmethod
+    def for_trace(cls, request: bool | Literal["auto"] | Feature | Profiler) -> Profiler:
+        """Resolve a trace request against the current GPU without probing other adapters."""
+        if isinstance(request, cls):
+            return request
+        if request is not True and request != "auto" and not isinstance(request, Feature):
+            raise TypeError("profile expects True, 'auto', a profiling feature or a krn Profiler")
+        wanted = Feature.SPANS | request if isinstance(request, Feature) else Feature.SPANS
+        owner = active()
+        if owner is None:
+            return cls.auto() if request == "auto" else cls(Device.current(), features=wanted)
+        if owner.device is None or owner.device is not Device.current():
+            raise RuntimeError("nested GPU profiling requires the same device as the active session")
+        missing = wanted & ~owner.collection.features
+        if missing:
+            raise RuntimeError(f"enable {missing} on the outer profiler before starting a nested trace")
+        return owner
 
     @classmethod
     def under(cls, collection: Collection, *, gpus: Sequence[Adapter] = ()) -> Profiler:
@@ -107,29 +151,19 @@ class Profiler:
             device_index=collection.device_index,
             sample_interval_ms=collection.sample_interval_ms,
             max_spans=collection.max_spans,
-            auto=collection.auto,
         )
 
     def __enter__(self) -> Profiler:
         if self.active:
             raise RuntimeError("a Profiler instance cannot be entered twice")
         wanted = self.collection.features
-        if wanted & (self.Feature.DEVICE | self.Feature.ACTIVITY | self.Feature.MARKERS | self.Feature.COUNTERS):
-            self.gpus = self.gpus or tuple(
-                device for device in System().visible_adapters if device.kind is DeviceKind.GPU
-            )
+        if wanted & (self.Feature.DEVICE | self.Feature.ACTIVITY | self.Feature.MARKERS):
+            if self.device is None and not self.gpus:
+                self.gpus = tuple(device for device in System().visible_adapters if device.kind is DeviceKind.GPU)
             self.sampler.gpu = self._selected()
         if wanted & (self.Feature.MARKERS | self.Feature.ACTIVITY):
-            selected = self.sampler.gpu
-            present = (
-                frozenset({selected.vendor})
-                if selected is not None
-                else (frozenset(gpu.vendor for gpu in self.gpus) or frozenset({Vendor.UNKNOWN}))
-            )
-            self.spans.tracer = Tracer.detect(present=present)
-        if wanted & self.Feature.ACTIVITY and self.host_kinds:
-            self._settle_host_kinds()
-        if wanted & self.Feature.DEVICE and self.host_kinds:
+            self._settle_activity()
+        if wanted & self.Feature.DEVICE and self._infer_features:
             self._settle_device()
         if wanted & self.Feature.MARKERS:
             self.spans.tracer.require_markers()
@@ -159,12 +193,12 @@ class Profiler:
             cleanup.callback(self.sampler.stop)
             cleanup.callback(deactivate, self)
             cleanup.callback(setattr, launches, "session", None)
-            if self.auto_on:
-                cleanup.callback(annotate.disable_auto)
-                self.auto_on = False
+            if self.python is not None:
+                cleanup.callback(self.python.disable)
 
     def __init__(
         self,
+        device: Device | None = None,
         *,
         gpus: Sequence[Adapter] = (),
         features: Feature | None = None,
@@ -172,12 +206,19 @@ class Profiler:
         device_index: int = 0,
         sample_interval_ms: int = 50,
         max_spans: int = _MAX_SPANS,
-        auto: Sequence[str] = (),
     ) -> None:
-        """With neither `features` nor `activities` named, the session asks for the device activity its host's native
-        collector gathers (KERNEL), and records it unavailable with its reason where the host has no usable collector.
-        """
-        self.host_kinds = features is None and activities is None
+        """A bound GPU defaults to stream timing. An unbound session probes host activity."""
+        self.device = device
+        self.python: cProfile.Profile | None = None
+        if device is not None:
+            if gpus or device_index:
+                raise ValueError("a runtime device already identifies the adapter and ordinal")
+            if device.kind != DeviceKind.GPU:
+                raise ValueError("device profiling requires a GPU")
+            device_index = device.ordinal or 0
+            if features is None and activities is None:
+                features = Feature.SPANS
+        self._infer_features = features is None and activities is None
         self.activity_gap = ""
         self.collection = Collection(
             features=(Feature.SPANS | Feature.DEVICE | Feature.ACTIVITY) if features is None else features,
@@ -185,13 +226,13 @@ class Profiler:
             device_index=device_index,
             sample_interval_ms=sample_interval_ms,
             max_spans=max_spans,
-            auto=tuple(auto),
         )
         self.gpus = tuple(gpus)
-        self.auto_on = False
         self.active = False
         self.collector = TraceCollector()
         self.sampler = DeviceSampler(interval_ms=self.collection.sample_interval_ms)
+        self._call_ids = count(1)
+        self._call = ContextVar[int | None]("krn_profile_call", default=None)
         self.spans = SpanRecorder(self.collection, tracer=Tracer(), snapshot=self.sampler.snapshot)
         self.dropped_launch_spans = 0
         self.launch_spans: deque[LaunchSpan] = deque()
@@ -199,26 +240,39 @@ class Profiler:
         self._notices: list[FeatureUnavailable] = []
 
     def _armed(self, rollback: ExitStack, wanted: Feature) -> None:
-        """Start the collector, auto-instrumentation and sampler `wanted` asks."""
+        """Start the collectors and the sampler `wanted` asks."""
         gpu = self.sampler.gpu
-        if wanted & self.Feature.COUNTERS:
-            self._admit_counters(gpu)
         if wanted & self.Feature.ACTIVITY:
             kinds = self.collection.activities
             self.collector = rollback.enter_context(self.spans.tracer.collect(kinds))
-        if self.collection.auto:
-            self._auto(self.collection.auto)
-            rollback.callback(annotate.disable_auto)
+        if wanted & self.Feature.PYTHON:
+            if sys.monitoring.get_tool(sys.monitoring.PROFILER_ID) is not None:
+                raise RuntimeError("cProfile needs the Python profiler slot, which another tool holds")
+            if self.python is None:
+                self.python = cProfile.Profile()
+            self.python.enable()
+            rollback.callback(self.python.disable)
         if wanted & self.Feature.DEVICE and gpu is not None:
             self.sampler.start(self.spans)
             rollback.callback(self.sampler.stop)
 
-    def _settle_host_kinds(self) -> None:
-        """Take the kinds the host's native collector gathers, KERNEL where the tracer supports it, for a session that
-        named none."""
+    def _settle_activity(self) -> None:
+        """Resolve optional activity before any user work runs.
+
+        The wait binds the device to this thread, whose current device is the one a native collector reads."""
         try:
-            self.spans.tracer.require(NativeActivity.KERNEL)
+            if self.device is not None:
+                self.device.sync()
+                self.spans.tracer = Tracer.for_device(self.device)
+            else:
+                selected = self.sampler.gpu
+                vendor = selected.vendor if selected is not None else Vendor.UNKNOWN
+                self.spans.tracer = Tracer.detect(present=frozenset({vendor}))
+            if self._infer_features:
+                self.spans.tracer.require(NativeActivity.KERNEL)
         except TargetError as unavailable:
+            if not self._infer_features:
+                raise
             self.activity_gap = f"{unavailable.reason}; {unavailable.instead}"
             if self.gpus:
                 self._notices.append(_notice(unavailable))
@@ -229,8 +283,6 @@ class Profiler:
                     activities=NativeActivity(0),
                 )
             )
-        else:
-            self._adopt(replace(self.collection, activities=NativeActivity.KERNEL))
 
     def _settle_device(self) -> None:
         """Drop DEVICE from a default session whose device lists no processes, with a notice: the sampler could
@@ -243,22 +295,6 @@ class Profiler:
         """Make `collection` the policy of this session and of its span recorder, which reads it while it spans."""
         self.collection = collection
         self.spans.collection = collection
-
-    def _admit_counters(self, gpu: Adapter | None) -> None:
-        """Refuse hardware counters that would collect nothing: any visible GPU, and a CPU host without a PMU."""
-        if gpu is not None:
-            raise TargetError(
-                "hardware counters",
-                gpu.name,
-                "no profiler path reads hardware counters yet, so the session would collect nothing",
-                "profile with an external hardware counter tool, or drop the COUNTERS feature",
-            )
-        perf.require_pmu(perf.core_pmus())
-
-    def _auto(self, modules: Sequence[str]) -> None:
-        """Enable local events for owned function bodies, leaving explicit spans active."""
-        annotate.enable_auto(module_codes(modules))
-        self.auto_on = True
 
     def _capturable(self, activities: NativeActivity) -> None:
         """Refuse a capture of `activities` this session does not collect on this device."""
@@ -309,6 +345,8 @@ class Profiler:
 
     def _selected(self) -> Adapter | None:
         """Select exactly the requested visible device; never substitute another card."""
+        if self.device is not None:
+            return self.device.adapter
         if not self.gpus:
             return None
         index = self.collection.device_index
@@ -374,11 +412,61 @@ class Profiler:
 
     def enter(self, name: str) -> int:
         """Open one span in `spans`, as every active `span` asks through this session."""
-        return self.spans.enter(name)
+        return self.spans.enter(name, call_id=self.current_call)
 
     def exit(self, token: int, *, wall_ns: int) -> None:
         """Close the span `token` names in `spans`."""
         self.spans.exit(token, wall_ns=wall_ns)
+
+    def runfunc[**P, R](self, func: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> R:
+        """Run one synchronous call in a named host span, reusing this session if open."""
+        body = func.func if isinstance(func, partial) else func
+        label = getattr(body, "__qualname__", type(body).__qualname__)
+        with self.measure(label):
+            return func(*args, **kwargs)
+
+    @property
+    def current_call(self) -> int | None:
+        """Identify the innermost measured call in this context, local to this profiler."""
+        return self._call.get()
+
+    @contextmanager
+    def measure(self, name: str) -> Generator[int]:
+        """Measure host submission and completion separately when bound to a GPU."""
+        with nullcontext() if self.active else self:
+            call_id = next(self._call_ids)
+            with self._call.set(call_id):
+                if self.device is None:
+                    with Span(name):
+                        yield call_id
+                    return
+                with self._interval(name, self.device):
+                    yield call_id
+
+    @contextmanager
+    def _interval(self, name: str, device: Device) -> Generator[None]:
+        """Read a pair of events on the active stream, without claiming native kernel time."""
+        stream = device.launch_stream()
+        device.sync()
+        token = self.enter(name)
+        start = time.perf_counter_ns()
+        elapsed = None
+        try:
+            with Span("submit"):
+                first = stream.record() if stream.device_timing else None
+                yield
+                if device.launch_stream() is not stream:
+                    raise RuntimeError("launch stream changed during measurement")
+                last = stream.record() if first is not None else None
+            with Span("wait"):
+                device.sync()
+            if first is not None and last is not None:
+                interval = last.elapsed_since(first)
+                if not math.isfinite(interval) or interval < 0:
+                    raise ValueError("invalid stream event interval")
+                elapsed = interval
+        finally:
+            self.spans.exit(token, wall_ns=time.perf_counter_ns() - start, stream_ms=elapsed)
 
     def result(self) -> Profile:
         """Freeze the evidence collected so far into one `Profile`."""
@@ -398,7 +486,10 @@ class Profiler:
                 if self.sampler.evidence
                 else (self.sampler.gpu.name if used_gpu and self.sampler.gpu is not None else ""),
                 summaries=tuple(
-                    RegionSummary.from_snaps(item.name, item.wall_ms, item.samples) for item in self.spans.measurements
+                    RegionSummary.from_snaps(
+                        item.name, item.wall_ms, item.samples, call_id=item.call_id, stream_ms=item.stream_ms
+                    )
+                    for item in self.spans.measurements
                 ),
                 windows=self._host_windows(self.spans.windows, fit),
                 kernels=kernels,
@@ -452,11 +543,16 @@ class Profiler:
                 yield
             failed = False
         finally:
+            invocation = tracing.current_invocation()
             with self._launch_lock:
                 self.dropped_launch_spans += _retain(
                     self.launch_spans,
                     LaunchSpan(
                         name=name,
+                        schedule_id=invocation.schedule_id if invocation else None,
+                        call_id=self.current_call,
+                        invocation_path=invocation.path if invocation else (),
+                        call_path=tracing.current_path(),
                         target=target,
                         stream=stream,
                         kind=kind,
@@ -486,7 +582,7 @@ class Profiler:
         memcpys = tuple(record for record in joined.records if isinstance(record, MemcpyTrace))
         memsets = tuple(record for record in joined.records if isinstance(record, MemsetTrace))
         unmatched = self._unmatched(joined.spanless)
-        gpu = self.sampler.gpu
+        gpu = self.device.adapter if self.device is not None else self.sampler.gpu
         return replace(
             profile,
             launch_spans=tuple(spans),
@@ -504,7 +600,7 @@ class Profiler:
             foreign_records=joined.foreign,
             peak=gpu.peak if gpu is not None else None,
             coherent=gpu.coherent if gpu is not None else None,
-            arch_key=gpu.arch_key if gpu is not None else None,
+            arch_key=self.device.target.arch if self.device is not None else gpu.arch_key if gpu is not None else None,
             compute_units=gpu.limits.compute_units if gpu is not None else None,
             dropped_launch_spans=self.dropped_launch_spans,
         )

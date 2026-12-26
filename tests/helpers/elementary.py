@@ -5,7 +5,6 @@ import ml_dtypes
 import mpmath
 import numpy as np
 
-from krn import Feature
 from krn.runtime.host import Device
 
 from ..kernels.elementary_callers import EACH
@@ -65,22 +64,6 @@ PLAIN: dict[str, Callable[[np.float64], np.float64]] = {
     "rsqrt": lambda x: np.float64(1.0 / np.sqrt(x)),
     "recip": lambda x: np.float64(1.0 / x),
     "erf": lambda x: np.float64(math.erf(x)),
-}
-FLOAT_OF: dict[type[np.integer], Grid] = {
-    np.uint8: np.float16,
-    np.int8: np.float16,
-    np.uint16: np.float16,
-    np.int16: np.float16,
-    np.uint32: np.float32,
-    np.int32: np.float32,
-    np.uint64: np.float64,
-    np.int64: np.float64,
-}
-FRACTION_OF: dict[type[np.integer], Grid] = {
-    np.int8: np.float32,
-    np.int16: np.float32,
-    np.int32: np.float32,
-    np.int64: np.float64,
 }
 WORDS = {np.float16: np.uint16, ml_dtypes.bfloat16: np.uint16, np.float32: np.uint32, np.float64: np.uint64}
 FAR = 1 << 62
@@ -146,11 +129,6 @@ def fractions(part: type[np.integer], seed: int) -> np.ndarray:
     held = np.zeros(num.size, np.dtype([("num", part), ("den", f"uint{np.iinfo(part).bits}")]))
     held["num"], held["den"] = num // shared, den // shared
     return held
-
-
-def computes(device: Device, grid: Grid) -> bool:
-    """Whether a device computes in the float type `grid`: every one but a float64 where the target has none."""
-    return grid is not np.float64 or device.target.has(Feature.FLOAT64)
 
 
 def asked(device: Device, want: np.ndarray) -> np.ndarray:

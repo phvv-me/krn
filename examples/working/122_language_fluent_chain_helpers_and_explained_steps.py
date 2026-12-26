@@ -17,7 +17,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import block, kernel
+from krn import T, block, kernel
 
 log = logging.getLogger("122_language_fluent_chain_helpers_and_explained_steps")
 
@@ -31,19 +31,19 @@ def sigmoid(v):
 
 
 @kernel
-def ten_helpers(x, out) -> None:
+def ten_helpers(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = step(step(step(step(step(step(step(step(step(step(x[rows, cols])))))))))) - 1.0
 
 
 @kernel
-def sigmoid_chain(x, out) -> None:
+def sigmoid_chain(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = sigmoid(x[rows, cols])
 
 
 @kernel
-def boundary_chain(x, out) -> None:
+def boundary_chain(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     values = x[rows, cols]
     out[rows, cols] = values * 2.0 - values.sum(axis=1, keepdims=True)

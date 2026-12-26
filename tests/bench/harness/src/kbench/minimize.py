@@ -4,8 +4,8 @@ The minimizer: a version file reduced to the texts its size is measured on, in t
 A Python file loses its comments, docstrings and spare whitespace, and each name the code defines (functions, classes,
 parameters, locals, fields) is renamed to a short canonical name in order of first appearance. Library names, keywords,
 literals, attributes of library values and annotations stay, so naming style never decides a comparison. Its
-implementation is the file without its module docstring and its `setup` functions, and its kernel is the functions
-decorated `kernel`, or every other top-level function when none is.
+implementation excludes the module docstring and functions marked `setup` or `preparation`. Its kernel includes
+functions marked `kernel` or, by default, all remaining top-level functions.
 
 A Mojo or Julia file keeps every name, since its names are its own, and loses its comments, docstrings, blank lines and
 spare whitespace. Its implementation is the whole file, because the test and driver glue of such a version lives in its
@@ -43,7 +43,7 @@ ASSIGNMENTS = frozenset({"=", ":=", "+=", "-=", "*=", "/=", "//=", "%=", "**=", 
 TARGET_PUNCTUATION = frozenset({",", "(", ")", "*"})
 PARAMETER_SEPARATORS = frozenset({",", ";", "*", "**", "/"})
 LOOP_STOPS = frozenset({"in", "=", "∈"})
-DEFINERS = {"def": "([", "class": "["}  # keyword to the brackets its header may open, as in `def f(x)`
+DEFINERS = {"def": "([", "class": "["}
 IMPORTS = frozenset({"import", "from"})
 COLON_BINDERS = frozenset({"lambda"})
 WORDS = frozenset(DEFINERS) | IMPORTS | COLON_BINDERS | {"as", "for", "in"}
@@ -151,8 +151,8 @@ class _Binder:
         self.closes = brackets.closes
         self.opens = {closer: opener for opener, closer in brackets.closes.items()}
         self.frames: list[_Frame] = []
-        self.allowed = ""  # the brackets the current definer's header may open
-        self.header_brackets = ""  # the brackets the next opener may open as that header
+        self.allowed = ""
+        self.header_brackets = ""
         self.definer: str | None = None
         self.aliasing = False
         self.looping = False
@@ -373,6 +373,8 @@ class Reduced:
     implementation: str
     kernel: str
     lexical: int
+    cyclomatic_kernel: int | None = None
+    cyclomatic_implementation: int | None = None
 
 
 @node
@@ -406,21 +408,63 @@ def _shared(path: Path, source: str) -> list[str]:
     `common/<language>` beside the example folders: a version is its file and what it shares with the others of its
     language, so its size counts both."""
     modules = sorted((path.parent.parent / "common" / path.suffix[1:]).glob(f"*{path.suffix}"))
-    imported = r'^from {0} import |^share\(.*"{0}"'
+    imported = r'^from (?:tests\.bench\.common\.py\.)?{0} import |^share\(.*"{0}"'
     return ["\n" + module.read_text() for module in modules if re.search(imported.format(module.stem), source, re.M)]
 
 
 def _python(source: str) -> Reduced:
-    implementation, kernel = _selections(source, ast.parse(source))
+    tree = ast.parse(source)
+    implementation, kernel = _selections(source, tree)
     minimizer = Minimizer(source)
     text = minimizer.text(implementation)
-    return Reduced(implementation=text, kernel=minimizer.text(kernel), lexical=_lexical(text))
+    return Reduced(
+        implementation=text,
+        kernel=minimizer.text(kernel),
+        lexical=_lexical(text),
+        cyclomatic_kernel=_complexity(tree, kernel),
+        cyclomatic_implementation=_complexity(tree, implementation),
+    )
+
+
+def _complexity(tree: ast.Module, selected: frozenset[int]) -> int | None:
+    """Sum Python control-flow paths over selected callables. Missing bodies remain unscored."""
+    paths = 0
+    for item in ast.walk(tree):
+        if getattr(item, "lineno", None) not in selected:
+            continue
+        if isinstance(
+            item,
+            (
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.Lambda,
+                ast.If,
+                ast.IfExp,
+                ast.For,
+                ast.AsyncFor,
+                ast.While,
+                ast.ExceptHandler,
+            ),
+        ):
+            paths += 1
+        elif isinstance(item, ast.BoolOp):
+            paths += len(item.values) - 1
+        elif isinstance(item, ast.Match):
+            paths += sum(
+                case.guard is not None or not isinstance(case.pattern, ast.MatchAs) or case.pattern.pattern is not None
+                for case in item.cases
+            )
+        elif isinstance(item, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            paths += sum(1 + len(gen.ifs) for gen in item.generators)
+    return paths or None
 
 
 def _selections(source: str, tree: ast.Module) -> tuple[frozenset[int], frozenset[int]]:
     """The line numbers of the implementation and of the kernel."""
     functions = [statement for statement in tree.body if isinstance(statement, _FUNCTIONS)]
-    setups = [statement for statement in functions if _decorated(statement, "setup")]
+    setups = [
+        statement for statement in functions if _decorated(statement, "setup") or _decorated(statement, "preparation")
+    ]
     kernels = [statement for statement in functions if _decorated(statement, "kernel")] or [
         statement for statement in functions if statement not in setups
     ]

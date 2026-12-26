@@ -1,15 +1,9 @@
-"""One side's round of an A/B: every probe timed on one device in a fresh process, one JSON line a probe.
-
-A probe's line holds the calls of a batch and each of BATCHES batches' microseconds a call, a batch lasting at least
-BATCH_SECONDS and closed by a synchronize, after WARM_CALLS calls. The probes are the board's floor calls at their
-smallest sizes and the same calls at bandwidth and compute sizes.
-
-argv: the JSON-lines file, the device's name, the side, the round, and the device kind (gpu, cpu).
-"""
+"""Measure fresh invocation, hot latency and completed batches for one side of a train."""
 
 import json
 import logging
 import platform
+import statistics
 import sys
 import time
 from collections.abc import Callable, Mapping
@@ -19,15 +13,15 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import T, Vector, items, kernel, la, lib, math
+from krn import T, Vector, items, kernel, la, math
 from krn.hw.devices import Sensors
-from krn.lib import maps
+from krn.ops import maps
 from krn.runtime.host import Device
 
-BATCHES = 7
-BATCH_SECONDS = 2e-3
-WARM_CALLS = 200  # past a held function's rest (`krn.lib.held`), so each side times its settled call
-# (vector length, rows, columns, product side), the floor's sizes first
+BATCHES = 12
+BATCH_SECONDS = 0.010
+MAX_CALLS = 16_384
+WARM_CALLS = 200
 SIZES = ((1, 4, 8, 4), (1 << 20, 1024, 1024, 256), (1 << 24, 4096, 4096, 1024))
 
 type Probe = Callable[[], krn.Tensor | None]
@@ -36,15 +30,25 @@ type Probe = Callable[[], krn.Tensor | None]
 @kernel
 def vector_add[E: T.fp](a: Vector[E], b: Vector[E], out: Vector[E]) -> None:
     for i in items(a):
-        out[i] = (a[i].to(T.f32) + b[i].to(T.f32)).to(out.dtype)
+        out[i] = a[i].to(T.f32) + b[i].to(T.f32)
 
 
 def main(path: Path, name: str, side: str, round_: int, kind: str) -> None:
     device = next(each for each in krn.devices() if each.kind == kind)
     with path.open("a") as rows:
         for label, probe in probes(device).items():
+            device.sync()
+            first = _batch(probe, 1, device)
             calls, us, clock = timed(probe, device)
+            hot = [_batch(probe, 1, device) * 1e9 for _ in range(25)]
             line = {"device": name, "side": side, "round": round_, "probe": label, "calls": calls, "us": us}
+            line.update(
+                protocol="ab-10ms-v1",
+                first_invocation_ns=first * 1e9,
+                hot_median_ns=statistics.median(hot),
+                completed_calls=len(us) * calls,
+                calls_per_second=1e6 / statistics.mean(us),
+            )
             clocks = {"clock_mhz": clock.clock_mhz, "max_clock_mhz": clock.max_clock_mhz}
             rows.write(json.dumps(line | clocks | {"host": platform.node()}) + "\n")
             logging.info("%s %s %d %-28s %10.2f us", name, side, round_, label, min(us))
@@ -66,7 +70,7 @@ def probes(device: Device) -> Mapping[str, Probe]:
             krn.tensor(values(product, product), device=device),
         )
         column, out = krn.tensor(values(product, 1), device=device), krn.empty(length, dtype=T.f32, device=device)
-        plan = lib.plan_matmul(left, right, out=krn.empty((product, product), dtype=T.f32, device=device))
+        plan = la.plan_matmul(left, right, out=krn.empty((product, product), dtype=T.f32, device=device))
         found |= {
             f"vector_add {length}": partial(vector_add, vector, vector, out),
             f"each cos {length}": partial(maps.each, vector, out, fn=math.cos, acc=T.f32),
@@ -77,7 +81,7 @@ def probes(device: Device) -> Mapping[str, Probe]:
             f"sum {height}x{width}": partial(rows.sum, axis=1),
             f"cumsum {length}": partial(vector.cumsum, axis=0),
             f"matmul plan {product}": plan,
-            f"matmul {product} @ {product}x1": partial(lib.matmul, left, column),
+            f"matmul {product} @ {product}x1": partial(la.matmul, left, column),
         }
     return found
 
@@ -91,7 +95,7 @@ def timed(probe: Probe, device: Device) -> tuple[int, list[float], Sensors]:
         probe()
     device.sync()
     calls = 1
-    while min(_batch(probe, calls, device) for _ in range(3)) < BATCH_SECONDS:  # one hiccup must not stop it
+    while calls < MAX_CALLS and min(_batch(probe, calls, device) for _ in range(3)) < BATCH_SECONDS:
         calls *= 2
     times: list[float] = []
     clock = device.adapter.during(

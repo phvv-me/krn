@@ -1,7 +1,6 @@
 from enum import StrEnum, auto
 
 from .._internals.dataclass import value
-from ..errors import OwnershipError
 
 
 class Provider(StrEnum):
@@ -38,17 +37,3 @@ class Allocation:
     producer: str = ""
     route: Route = Route.ALLOCATED
     normalized: bool = False
-
-    def require_pool(self, pool: str, *, instead: str) -> None:
-        """Raise OwnershipError unless krn may free this allocation into `pool`: never an import, which its producer's
-        deleter releases, and never another pool than the one that allocated it."""
-        if self.provider is Provider.IMPORTED:
-            raise OwnershipError(
-                f"krn cannot free the memory {self.producer} exported into pool {pool}: the exporter's deleter "
-                "releases it when the last tensor over it is released",
-                instead,
-            )
-        if self.pool != pool:
-            raise OwnershipError(
-                f"the memory was allocated from pool {self.pool} ({self.provider}), not pool {pool}", instead
-            )

@@ -26,7 +26,7 @@ log = logging.getLogger("564_tiles_ragged_loop_after_a_barrier")
 
 
 @kernel
-def reverse_groups(x, out, width: int) -> None:
+def reverse_groups(x: T.vi32, out: T.vi32, width: int) -> None:
     staged = shared_array(T.i32, 64)
     t = thread.index().x
     for step in range(-(-x.shape[0] // width)):
@@ -50,7 +50,7 @@ def reference(x: np.ndarray, width: int) -> np.ndarray:
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     for width in (32, 64):
         for size in (1, 31, 32, 33, 37, 64, 70, 100, 160):
             x = rng.integers(-1000, 1000, size, dtype=np.int32)

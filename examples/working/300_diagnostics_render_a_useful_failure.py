@@ -37,13 +37,13 @@ FACTS = ("cluster.sync", "sm_89", "CLUSTERS", "sm_120a")
 @kernel
 def swap_partner(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     i = grid.thread_rank()
-    out[i] = warp.shfl_xor(x[i], 1)  # every lane of the warp takes part in the shuffle
+    out[i] = warp.shfl_xor(x[i], 1)
 
 
 @kernel
 def barrier_clusters(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     i = grid.thread_rank()
-    cluster.sync()  # every block of the cluster waits here
+    cluster.sync()
     out[i] = x[i]
 
 
@@ -136,9 +136,7 @@ def main() -> None:
     x = np.arange(320, dtype=np.float32)
     out = np.zeros_like(x)
     swap_partner(x, out, launch=Blocks(10, threads=32))
-    if (
-        device.target.warp_size == 1
-    ):  # a one-lane CPU warp has no lane 1, so the partner is out of the warp: each keeps its own
+    if device.target.warp_size == 1:
         np.testing.assert_array_equal(out, x)
         log.info("%s a one-lane warp has no partner: shfl_xor returns each lane's own value", level)
     else:

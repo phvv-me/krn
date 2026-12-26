@@ -21,7 +21,7 @@ def check_packed(data, bench, device, fn):
 def check_each(data, bench, device, fn):
     import krn
     from krn import T
-    from krn.lib.maps import each
+    from krn.ops.maps import each
 
     if data.encoded:
         check_packed(data, bench, device, fn)

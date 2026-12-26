@@ -21,7 +21,7 @@ def main() -> None:
     rng = np.random.default_rng(187)
     a = rng.uniform(-2.0, 2.0, (4, 6)).astype(np.float32)
     b = rng.uniform(-2.0, 2.0, (4, 6)).astype(np.float32)
-    stored = np.ascontiguousarray(b.T)  # (6, 4): stored[n, m] is b[m, n]
+    stored = np.ascontiguousarray(b.T)
     for device in krn.devices():
         x, y = krn.tensor(a, device=device), krn.tensor(b, device=device)
         difference = krn.ein("m n, m n -> m n", x, y, op="subtract").numpy()

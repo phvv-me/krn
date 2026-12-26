@@ -10,7 +10,7 @@ from ...errors import TargetError
 from ...frontend.memory import Tensor
 from ...runtime.api import Device, Event, HostArgument
 from ...runtime.arguments import card_dtype, host_bounds, tensor_extents
-from ...runtime.cuda_launch import LaunchTensor
+from ...runtime.launch_arguments import LaunchTensor
 from ...runtime.permission import check_write
 from ...runtime.validate import check_aliases, check_writable
 

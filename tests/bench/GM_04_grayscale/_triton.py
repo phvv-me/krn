@@ -14,7 +14,7 @@ BLOCK = 1024
 
 @triton.jit
 def grayscale_kernel(gray_ptr, rgb_ptr, n_pixels, BLOCK: tl.constexpr):
-    offsets = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)  # 2**31 elements and more fit in int64
+    offsets = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
     mask = offsets < n_pixels
     pixel = rgb_ptr + 3 * offsets
     r = tl.load(pixel, mask=mask)

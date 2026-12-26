@@ -26,7 +26,7 @@ log = logging.getLogger("425_threads_exchange_values_between_warp_lanes")
 THREADS = 384
 LAUNCH = Blocks(3, threads=128)
 NVVM_SHUFFLE_XOR = "llvm.nvvm.shfl.sync.bfly.i32"
-AIR_SHUFFLE_XOR = "air.simd_shuffle.i32"  # a mask that is not a literal is printed per lane, as each lane's source lane
+AIR_SHUFFLE_XOR = "air.simd_shuffle.i32"
 
 
 @kernel
@@ -75,7 +75,7 @@ def main() -> None:
     rng = np.random.default_rng(3)
 
     text = emit(capture(butterfly_sum, target=device.target), device.target)
-    if device.target.vendor == "cpu":  # a one-lane warp has no partner lane: the butterfly has no rounds, so no shuffle
+    if device.target.vendor == "cpu":
         assert "shfl" not in text and "simd_shuffle" not in text, text
         log.info("[capture] warp.shfl_xor is printed as no shuffle on the one-lane warp")
     else:
@@ -96,7 +96,7 @@ def main() -> None:
     log.info("%s inclusive scan matches cumsum per warp", level)
 
     signs = np.where(np.arange(THREADS) % 4 == 0, 3, -1).astype(np.int32)
-    signs[lanes : 2 * lanes] = 7  # the second warp is unanimous
+    signs[lanes : 2 * lanes] = 7
     positive = (signs > 0).reshape(warps, lanes)
     want_ballots = [sum(1 << lane for lane in range(lanes) if row[lane]) for row in positive]
     ballots, unanimous = np.zeros(warps, np.uint64), np.zeros(warps, np.int32)

@@ -30,23 +30,22 @@ from .timers import CPUTimer, CUDATimer, MetalTimer, Timer
 
 try:
     import torch
-except ImportError:  # no torch here: the generic host finds no CUDA card through it
+except ImportError:
     torch = None
 
 try:
     import mlx.core as mx
-except ImportError:  # no MLX here: no version waits on its stream
+except ImportError:
     mx = None
 
 try:
     import Metal
-except ImportError:  # no PyObjC Metal here: the generic host finds no Metal GPU
+except ImportError:
     Metal = None
 
 HOSTS = "kbench.hosts"
 MACHINES = Path(__file__).with_name("machines.toml")
 NV = "nv"
-# The run of a version file in another language, by its suffix: the host of each language registers its run here.
 FOREIGN: dict[str, type[Run]] = {".jl": JuliaRun, ".mojo": MojoRun}
 GPU_NAMES = {NV: "NVIDIA GPU", "apple": "Apple GPU", "amd": "AMD GPU", "intel": "Intel GPU"}
 
@@ -62,7 +61,8 @@ class Machine:
     """The machine a run measured on: its device's name, vendor, architecture and kind, its CPU and GPU names, and the
     memory the size rule budgets against. `gpu` is None on a machine with no GPU. `hardware_id` is the identity token of
     the card that ran the work, so a result names its physical device; UNKNOWN ("unknown") when the host cannot name
-    one, which is stated, never left empty."""
+    one, which is stated, never left empty. `driver` is the version of the device's driver, None where the host reads
+    none."""
 
     arch: str
     cpu: str
@@ -74,6 +74,7 @@ class Machine:
     vendor: str
     hardware_id: str
     cpu_allocation: CPUAllocation | None = None
+    driver: str | None = None
 
     def same_placement(self, other: Machine) -> bool:
         """Whether two probes in this process identify the same execution device."""
@@ -217,7 +218,9 @@ class Host(ABC):
         if get(language).clock is Clock.CHILD:
             raise ProfileUnavailable("child process: profile through the driver")
         if self.machine.vendor == NV and MainboardCapture.available():
-            return MainboardCapture().window(callee, artifact)
+            if self.machine.index is None:
+                raise ProfileUnavailable("missing CUDA device index")
+            return MainboardCapture(self.machine.index).window(callee, artifact)
         if callee.device_timed:
             return DeviceWindow().window(callee, artifact)
         raise ProfileUnavailable(f"no {GPU_NAMES.get(self.machine.vendor, 'GPU')} activity API for {language}")
@@ -234,13 +237,14 @@ class GenericHost(Host):
             index = torch.cuda.current_device()
             major, minor = torch.cuda.get_device_capability(index)
             name = torch.cuda.get_device_name(index)
+            card = torch.cuda.get_device_properties(index)
             return Machine(
                 arch=f"sm_{major}{minor}",
                 cpu=cpu,
                 gpu=gpu_name("nv", name),
                 index=index,
                 kind="gpu",
-                memory_bytes=torch.cuda.get_device_properties(index).total_memory,
+                memory_bytes=shared_memory_budget() if card.is_integrated else card.total_memory,
                 name=name,
                 vendor="nv",
                 hardware_id=UNKNOWN,
@@ -276,6 +280,20 @@ class GenericHost(Host):
         if _metal_name() is not None:
             return MetalTimer()
         return self.cpu
+
+
+def bound_device_memory() -> None:
+    """Have torch refuse memory past `shared_memory_budget` on a GPU that takes it from the host.
+
+    Triton's and Helion's versions allocate through torch too. Once such a GPU holds the machine's memory, the kernel
+    kills what it finds: torch's masked attention over 1,000,000 tokens took 84 of Thor's 122 GB, three sessions in a
+    row, and the third took the machine down (2026-12-23).
+    """
+    if torch is None or not torch.cuda.is_available():
+        return
+    card = torch.cuda.get_device_properties(torch.cuda.current_device())
+    if card.is_integrated:
+        torch.cuda.set_per_process_memory_fraction(min(1.0, shared_memory_budget() / card.total_memory))
 
 
 def cpu_name(model: str, cores: int) -> str:
@@ -320,11 +338,22 @@ def _cpu_model() -> str:
     return platform.processor() or platform.machine()
 
 
+_PROVIDED: list[Callable[[], Host]] = []
+
+
 @cache
 def default() -> Host:
-    """The host of this process: the factory a package registers under `kbench.hosts`, or the generic host. Two
-    factories registered at once are refused, since one run times on one host."""
-    factories = [entry.load() for entry in entry_points(group=HOSTS)]
+    """The host of this process: the factory registered under `kbench.hosts` or provided, else the generic host.
+
+    Two factories at once are refused, since one run times on one host."""
+    factories = {*(entry.load() for entry in entry_points(group=HOSTS)), *_PROVIDED}
     if len(factories) > 1:
         raise RuntimeError(f"more than one host is registered under {HOSTS!r}; a run times on exactly one")
-    return factories[0]() if factories else GenericHost()
+    return factories.pop()() if factories else GenericHost()
+
+
+def provide(factory: Callable[[], Host]) -> None:
+    """Time this process on the host of `factory`, before the first call of `default`.
+
+    A conftest that imports its package from a tree calls it, since only an installed package has entry points."""
+    _PROVIDED.append(factory)

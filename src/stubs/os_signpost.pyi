@@ -1,7 +1,8 @@
+"""The surface of os-signpost that krn uses, checked against the package's shipped cy.pyx."""
+
 from collections.abc import Callable
 from enum import Enum
 
-# Surface used by krn, checked against os-signpost's shipped cy.pyx.
 class Signposter:
     class Category(Enum):
         PointsOfInterest = "PointsOfInterest"

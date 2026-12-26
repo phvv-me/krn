@@ -28,14 +28,14 @@ from krn import Matrix, items, kernel
 from krn import math as kmath
 from krn import types as T
 
-LOWEST = -1.0e30  # below every score yet finite, so a row's maximum minus it is never NaN
+LOWEST = -1.0e30
 
 log = logging.getLogger("670_dense_attend_over_jagged_sequences")
 
 
 @kernel
-def dot(q: Matrix[T.f32], k: Matrix[T.f32], row: int, key: int, dims: int):
-    total = 0.0
+def dot(q: Matrix[T.f32], k: Matrix[T.f32], row: int, key: int, dims: int) -> T.f32:
+    total = T.f32(0.0)
     for j in range(dims):
         total += q[row, j] * k[key, j]
     return total
@@ -43,12 +43,12 @@ def dot(q: Matrix[T.f32], k: Matrix[T.f32], row: int, key: int, dims: int):
 
 @kernel
 def jagged_attention(
-    q,
-    k,
-    v,
-    offsets,
+    q: T.mf32,
+    k: T.mf32,
+    v: T.mf32,
+    offsets: T.vu32,
     scale: T.f32,
-    out,
+    out: T.mf32,
 ) -> None:
     for document in items(offsets.shape[0] - 1):
         begin, end = offsets[document], offsets[document + 1]
@@ -96,7 +96,7 @@ def main() -> None:
     log.info("%s lengths [2, 0, 3]: the rows of each document average its values to %s", level, tiny_out[:, 0])
 
     rng = np.random.default_rng(0)
-    offsets = np.array([0, 1, 1, 18, 19, 40, 71], np.uint32)  # lengths 1, 0, 17, 1, 21, 31: ragged, with an empty one
+    offsets = np.array([0, 1, 1, 18, 19, 40, 71], np.uint32)
     rows, d, dv = int(offsets[-1]), 8, 5
     q = rng.standard_normal((rows, d)).astype(np.float32)
     k = rng.standard_normal((rows, d)).astype(np.float32)

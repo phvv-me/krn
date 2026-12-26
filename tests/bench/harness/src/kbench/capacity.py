@@ -24,8 +24,8 @@ def bound_host_memory() -> None:
     Linux grants an array of any size and kills the process once its touched pages pass the job's limit: board 16's
     part 97n died in flash_prefill's 100,000 query cell on Grace, and the part's later folders had no rows. Past the
     bound an allocation raises MemoryError, which the plugin records as the cell's capacity row. The bound is
-    `RLIMIT_DATA`, which counts private writable memory alone, so the address space a device reserves stays out of it
-    (tests/hardware/host_bound_probe.py), and a child process inherits it for itself.
+    `RLIMIT_DATA`, which counts private writable memory alone, so the address space a device reserves stays out of it,
+    and a child process inherits it for itself.
     """
     if sys.platform != "linux":
         return
@@ -48,8 +48,25 @@ def host_memory_budget(total: int | None = None) -> int:
     return min(total, budget)
 
 
+def host_memory_room() -> int:
+    """Return the host budget capped at the memory free now.
+
+    A cell is sized by the memory free when it starts. Linux reports the memory it can give without swapping as
+    `MemAvailable`; elsewhere the budget stands alone. Thor shares its 122 GB between the harness and its GPU, and a
+    session sized by the total alone was killed by the kernel in a convolution cell while other work held memory
+    (2026-12-21).
+    """
+    budget = host_memory_budget()
+    try:
+        text = Path("/proc/meminfo").read_text()
+    except OSError:
+        return budget
+    kib = next((int(line.split()[1]) for line in text.splitlines() if line.startswith("MemAvailable:")), None)
+    return budget if kib is None else min(budget, kib * 1024)
+
+
 def shared_memory_budget(total: int | None = None) -> int:
-    """Return the bytes a version's arrays may take on a device with no memory of its own, half the host budget.
+    """Return half the host budget, the bytes a version's arrays may take on a device with no memory of its own.
 
     A CPU or an Apple GPU shares the host's memory with the harness, which keeps the inputs, their encoded forms and the
     reference there. Board 10's L1_094 at 100,000 by 32,768 in mxfp8 on Grace held 59 GB of harness arrays when krn's

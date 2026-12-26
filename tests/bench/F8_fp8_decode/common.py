@@ -21,7 +21,7 @@ class Family:
     exponent_bits: int
     mantissa_bits: int
     bias: int
-    style: str  # "fn": NaN is the all-ones magnitude; "fnuz": NaN is the 0x80 code; "ieee": all-ones exponent
+    style: str
 
 
 FAMILIES = (

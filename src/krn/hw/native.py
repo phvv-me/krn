@@ -75,25 +75,21 @@ def pci_id(path: Path) -> str:
     return path.resolve().name
 
 
-def cgroup_root() -> Path:
-    membership = read_text("/proc/self/cgroup") or ""
-    relative = next((line[3:] for line in membership.splitlines() if line.startswith("0::")), "/")
-    return Path("/sys/fs/cgroup") / relative.lstrip("/")
-
-
 def cgroup_limits(root: Path | None = None, mount: Path = Path("/sys/fs/cgroup")) -> tuple[float | None, int | None]:
-    groups = [cgroup_root() if root is None else root]
-    if groups[0].is_relative_to(mount):
-        while groups[-1] != mount:
-            groups.append(groups[-1].parent)
-    quotas, memory = [], []
-    for group in groups:
-        quota = (read_text(group / "cpu.max") or "max 100000").split()
-        if quota[0] != "max":
-            quotas.append(float(quota[0]) / float(quota[1]))
-        limit = read_int(group / "memory.max")
-        if limit is not None:
-            memory.append(limit)
+    """The tightest CPU quota in cores and memory limit in bytes among a control group and its parents.
+
+    The group is the one at `root`, or this process's own in the hierarchy mounted at `mount`."""
+    if root is None:
+        membership = read_text("/proc/self/cgroup") or ""
+        relative = next((line[3:] for line in membership.splitlines() if line.startswith("0::")), "/")
+        root = mount / relative.lstrip("/")
+    groups = [root, *(parent for parent in root.parents if parent.is_relative_to(mount))]
+    quotas = [
+        float(quota[0]) / float(quota[1])
+        for group in groups
+        if (quota := (read_text(group / "cpu.max") or "max 100000").split())[0] != "max"
+    ]
+    memory = [limit for group in groups if (limit := read_int(group / "memory.max")) is not None]
     return min(quotas, default=None), min(memory, default=None)
 
 

@@ -26,6 +26,12 @@ def max[S: Ordered | Packed, D: Rank](a: S | float, b: Tile[S, D], *more: Tile[S
 def max[S: Ordered | Packed](a: S | float, b: S | float, *more: S | float) -> S: ...
 
 
+@overload
+def max[S: Ordered | Packed](
+    a: S | Tile[S] | float, b: S | Tile[S] | float, *more: S | Tile[S] | float
+) -> S | Tile[S]: ...
+
+
 @compose(_extremum("max"), Target, operands=NUMBERS | HALF)
 @operation
 def max[S: Ordered | Packed](a: S | Tile[S] | float, b: S | Tile[S] | float, *more: S | Tile[S] | float) -> S | Tile[S]:

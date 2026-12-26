@@ -1,8 +1,13 @@
 from collections import Counter
 from collections.abc import Callable
 
+import numpy as np
+
+import krn
 from krn.errors import TargetError
 from krn.runtime.host import Device
+
+from ..kernels.elementary_callers import sqrt_each
 
 CPU_FEATURES = ("error record transport", "block barrier", "block-shared array")
 OUTCOMES: Counter[tuple[str, str]] = Counter()
@@ -30,4 +35,28 @@ def ran(device: Device, launch: Callable[[], object]) -> bool:
         not_run(device, feature)
         return False
     checked(device)
+    return True
+
+
+def admitting(launch: Callable[[], object]) -> list[Device]:
+    """The devices of this machine on which `launch` runs.
+
+    One that refuses it must name itself, and is counted."""
+    return [device for device in krn.devices() if _admits(device, launch)]
+
+
+def computing(kind: type[np.generic]) -> list[Device]:
+    """The devices of this machine that compute in the element type `kind`, as a square root in it shows."""
+    one = np.ones(1, kind)
+    return admitting(lambda: sqrt_each(one, np.zeros_like(one)))
+
+
+def _admits(device: Device, launch: Callable[[], object]) -> bool:
+    try:
+        with device:
+            launch()
+    except TargetError as refused:
+        assert refused.target == device.target.arch, str(refused)
+        not_run(device, refused.feature)
+        return False
     return True

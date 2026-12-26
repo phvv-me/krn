@@ -1,15 +1,28 @@
 import ctypes
+import threading
 import weakref
+from collections.abc import Callable
 from functools import cache
 from importlib import import_module
 from math import prod
 from types import ModuleType
 
-from ..._internals.cuda import libraries
+from ..._internals import operation
+from ..._internals.nv import libraries
+from ...backends.addressed import Addressed
 from ...frontend.memory import Tensor
-from ...lib.candidates import Declined
-from ...runtime.api import Stream
-from ...types.numbers.floating import f64
+from ...ops.candidates import Declined
+from ...runtime.api import HostArgument, Stream
+from ...runtime.held import HeldMap
+from ...runtime.launcher import HeldLaunch, located
+from ...types.numbers.floating import FloatingPoint, f64
+
+NAME = "cublas.gemm_strided_batched"
+FEW = 4
+LARGE = 1 << 22
+
+type Stack = tuple[bool, int]
+type Problem = tuple[type[FloatingPoint], type[FloatingPoint], int, int, int, int, Stack, Stack, int]
 
 
 @cache
@@ -22,86 +35,173 @@ def library() -> ModuleType | None:
 
 
 class Session:
-    """The cuBLAS handle of one thread and context."""
+    """The cuBLAS handle of one thread and context, and the held launch of each stream and product."""
 
     def __init__(self) -> None:
         api = library()
         assert api is not None
         self.handle: int = api.create()
+        self.launches: HeldMap[tuple[Stream, Problem], HeldLaunch] = HeldMap()
+        self.calling = threading.Lock()
+        self._stream = 0
         self._finalizer = weakref.finalize(self, api.destroy, self.handle)
+
+    def set_stream(self, queue: int) -> None:
+        """Set the handle to the CUstream `queue` unless it is set there: the caller holds `calling`."""
+        if queue != self._stream:
+            api = library()
+            assert api is not None
+            api.set_stream(self.handle, queue)
+            self._stream = queue
 
 
 _sessions = libraries.PerThread(Session)
 
 
-def _dense(shape: tuple[int, ...], itemsize: int) -> tuple[int, ...]:
-    """The byte strides of dense row-major memory of `shape`."""
-    return tuple(itemsize * prod(shape[axis + 1 :]) for axis in range(len(shape)))
+class PinnedProduct(Addressed):
+    """The strided batch product of one problem on one stream: a call sets the session's handle to the stream unless
+    it is set there already and queues the product on its operands' addresses, under the session's lock, since a held
+    call may replay it on another thread and a handle takes one caller at a time. The stream keeps the operands until
+    the product completes, and makes the output its own."""
+
+    __slots__ = ("_queue", "_run", "_session", "_stream")
+
+    def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
+        a, b, out = (address + offset for address, offset in map(located, arguments))
+        session = self._session
+        with session.calling:
+            session.set_stream(self._queue)
+            self._run(a, b, out)
+        self._stream.produced((arguments[2],))
+        self._stream.keep_launch(NAME, arguments)
+
+    def __init__(self, session: Session, run: Callable[[int, int, int], None], stream: Stream) -> None:
+        self._session, self._run, self._stream, self._queue = session, run, stream, libraries.handle(stream)
 
 
-def _stack(tensor: Tensor) -> tuple[int, bool]:
-    """The address of a stack's first matrix, and whether each matrix is held transposed: the stack is dense row-major
-    memory, or the view of such memory with its last two axes exchanged, which the product reads by its flag."""
+def _stack(tensor: Tensor) -> Stack:
+    """How a stack holds its matrices.
+
+    Each is dense row-major memory, or the view of such memory with its last two axes exchanged, which the product
+    reads by its flag, and they are equally spaced and apart, as the matrices of dense leading axes are and the same
+    rows of each (a pass of an attention's query rows)."""
     if not isinstance(tensor, libraries.CUDAArray):
         raise TypeError(f"{type(tensor).__name__} is not CUDA device memory")
     view = tensor.view
     *lead, rows, columns = view.shape
-    for transposed in (False, True):
-        *outer, last, inner = _dense((*lead, columns, rows) if transposed else view.shape, view.itemsize)
-        if view.byte_strides == ((*outer, inner, last) if transposed else (*outer, last, inner)):
-            return tensor.__cuda_array_interface__["data"][0], transposed
+    *outer, last, inner = (stride // view.itemsize for stride in view.byte_strides)
+    count, step, spaced = 1, rows * columns, True
+    for extent, stride in zip(reversed(lead), reversed(outer), strict=True):
+        if extent > 1:
+            spaced &= count == 1 or stride == count * step
+            count, step = count * extent, stride if count == 1 else step
+    if spaced and step >= rows * columns and (last, inner) in ((columns, 1), (1, rows)):
+        return (last, inner) != (columns, 1), step
     raise Declined(
-        f"a vendor product of stacks reads dense row-major matrices or their transposes, and an operand of shape "
-        f"{tensor.shape} is a strided view; make it dense with .copy()"
+        f"a vendor product of stacks reads equally spaced dense row-major matrices or their transposes, and an "
+        f"operand of shape {tensor.shape} is another strided view; make it dense with .copy()"
     )
+
+
+def _product(
+    api: ModuleType, handle: int, problem: Problem, read: int, written: int
+) -> Callable[[int, int, int], None]:
+    """The call of `problem` on the addresses of its operands and of its result.
+
+    Their values hold `read` and `written` bytes. cuBLAS reads column-major memory, so it is given the transposed
+    product `out[p].T = b[p].T @ a[p].T`, whose operands are the same bytes.
+
+    It is one strided batch call, but one gemm a matrix for `FEW` large matrices at most of a type the matrix unit
+    does not multiply, which the batch's kernel runs slowly: two float32 products of 1,000 by 1,000 by 64 took an RTX
+    4090 83 us as a batch and 21 one by one, and an RTX 5080 34 and 19, where 32 took 166 and 342 (December 11)."""
+    operand, result_type, batch, m, k, n, (left_held, left_step), (right_held, right_step), step = problem
+    double = operand is f64
+    one, zero = (ctypes.c_double if double else ctypes.c_float)(1), (ctypes.c_double if double else ctypes.c_float)(0)
+    input_type, output_type = libraries.data_type(operand), libraries.data_type(result_type)
+    first = api.Operation.T if right_held else api.Operation.N
+    second = api.Operation.T if left_held else api.Operation.N
+    rows, columns = k if right_held else n, m if left_held else k
+    compute, algo = api.ComputeType.COMPUTE_64F if double else api.ComputeType.COMPUTE_32F, api.GemmAlgo.DFALT
+
+    def batched(left: int, right: int, result: int) -> None:
+        alpha, beta = ctypes.addressof(one), ctypes.addressof(zero)
+        api.gemm_strided_batched_ex(
+            handle,
+            first,
+            second,
+            n,
+            m,
+            k,
+            alpha,
+            right,
+            input_type,
+            rows,
+            right_step,
+            left,
+            input_type,
+            columns,
+            left_step,
+            beta,
+            result,
+            output_type,
+            n,
+            step,
+            batch,
+            compute,
+            algo,
+        )
+
+    def each(left: int, right: int, result: int) -> None:
+        alpha, beta = ctypes.addressof(one), ctypes.addressof(zero)
+        for at in range(batch):
+            api.gemm_ex(
+                handle,
+                first,
+                second,
+                n,
+                m,
+                k,
+                alpha,
+                right + at * right_step * read,
+                input_type,
+                rows,
+                left + at * left_step * read,
+                input_type,
+                columns,
+                beta,
+                result + at * step * written,
+                output_type,
+                n,
+                compute,
+                algo,
+            )
+
+    return each if batch <= FEW and read >= 4 and m * k * n >= LARGE else batched
 
 
 def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream) -> None:
     """Queue `out[p] = a[p] @ b[p]` for every matrix `p` of the stacks on `stream`, as one strided batch call, keeping
-    the operands until it completes. cuBLAS reads column-major memory, so it is given the transposed product
-    `out[p].T = b[p].T @ a[p].T`, whose operands are the same bytes."""
+    the operands until it completes. A held call replays it (`krn.ops.held`): the call's own Python took about 30 us of
+    each product of a stored-scores attention on an RTX 4090's host (December 11)."""
     api = library()
     if api is None or a.shape[-1] == 0:
         raise Declined("cuBLAS strided batch needs its bindings and a nonempty contraction")
-    double = a.dtype is f64
-    scalar = ctypes.c_double if double else ctypes.c_float
-    *lead, m, k = a.shape
-    n = b.shape[-1]
-    (left, left_held), (right, right_held), (result, result_held) = _stack(a), _stack(b), _stack(out)
-    if result_held:
+    held, step = _stack(out)
+    if held:
         raise Declined(f"a vendor product of stacks writes dense row-major matrices, and `out` of {out.shape} is not")
+    *lead, m, k = a.shape
+    problem = (a.dtype, out.dtype, prod(lead), m, k, b.shape[-1], _stack(a), _stack(b), step)
     session = _sessions()
-    api.set_stream(session.handle, libraries.handle(stream))
-    one, zero = scalar(1), scalar(0)
-    input_type = libraries.data_type(a.dtype)
+    launch = session.launches.get((stream, problem))
+    if fresh := launch is None or not launch.current():
+        call = _product(api, session.handle, problem, a.view.itemsize, out.view.itemsize)
+        pinned = PinnedProduct(session, call, stream)
+        launch = HeldLaunch(pinned, stream, a.device, NAME, operation.generation())
     try:
-        api.gemm_strided_batched_ex(
-            session.handle,
-            api.Operation.T if right_held else api.Operation.N,
-            api.Operation.T if left_held else api.Operation.N,
-            n,
-            m,
-            k,
-            ctypes.addressof(one),
-            right,
-            input_type,
-            k if right_held else n,
-            k * n,
-            left,
-            input_type,
-            m if left_held else k,
-            m * k,
-            ctypes.addressof(zero),
-            result,
-            libraries.data_type(out.dtype),
-            n,
-            m * n,
-            prod(lead),
-            api.ComputeType.COMPUTE_64F if double else api.ComputeType.COMPUTE_32F,
-            api.GemmAlgo.DFALT,
-        )
+        launch((a, b, out))
     except api.cuBLASError as error:
         if error.status in (api.Status.NOT_SUPPORTED, api.Status.ARCH_MISMATCH):
             raise Declined(f"cuBLAS cannot run this batched product on {a.device.target.arch}: {error}") from error
         raise
-    stream.keep(a, b, out)
+    if fresh:
+        session.launches[stream, problem] = launch

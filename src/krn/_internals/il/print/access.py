@@ -1,11 +1,9 @@
 from ....compiler.dtypes import U1, Dtype, Kind
 from ....errors import Span, TargetError
 from ...dataclass import node
-from ...nvvm.function import Function
-from ...nvvm.llvm_type import ScalarType
+from ..llvm.function import Function
+from ..llvm.llvm_type import ScalarType
 
-GLOBAL_SPACE = 1
-SHARED_SPACE = 3
 INDEX = "i64"
 
 

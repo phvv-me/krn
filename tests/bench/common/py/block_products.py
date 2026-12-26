@@ -3,39 +3,48 @@ from functools import partial
 from typing import NoReturn
 
 import krn
-from krn import T, block, items, kernel, lib, zeros
+from krn import Matrix, T, Vector, block, items, kernel, la, zeros
 from krn.errors import TargetError
 from krn.facts.targets import Dtype, all_targets
 from krn.quantization import E8M0
 from tests.bench.common.py.block_operands import measure, read_code, scaled_value
 from tests.bench.common.py.product_panels import traffic
 
-RUN = 32  # the k an e8m0 scale covers in `kind::mxf8f6f4.block_scale.scale_vec::1X`
-# the runs the matrix unit sums before its partial sum is added to the total in f32: the RTX 5080's block-scaled mma
-# rounds its sum toward zero, which over k = 2^20 drifts 0.26 off a GEMV row and 0.002 with partial sums of 4 runs
+RUN = 32
 SUMMED = 4
 CODES = {4: (T.f4e2m1, Dtype.F4E2M1), 6: (T.f6e2m3, Dtype.F6E2M3), 8: (T.f8e4m3fn, Dtype.F8E4M3FN)}
 
 
 @kernel
 def decode_panel(
-    codes, scales, table, out, bits: int, width: int, row_stride: int, col_stride: int, factor: T.f32, symmetric: int
-):
+    codes: T.vu8,
+    scales: Vector[T.Scalar],
+    table: T.vf32,
+    out: Matrix[T.fp],
+    bits: int,
+    width: int,
+    row_stride: int,
+    col_stride: int,
+    factor: T.f32,
+    symmetric: int,
+) -> None:
     for row, col in items(out):
         lane = row * row_stride + col * col_stride
         if symmetric != 0 and row < col:
             lane = col * row_stride + row * col_stride
-        out[row, col] = scaled_value(codes, scales, table, lane, bits, width, factor).to(out.dtype)
+        out[row, col] = scaled_value(codes, scales, table, lane, bits, width, factor)
 
 
 @kernel
-def unpack_panel(codes, table, out, bits: int):
+def unpack_panel(codes: T.vu8, table: T.vf32, out: Matrix[T.fp], bits: int) -> None:
     for row, col in items(out):
-        out[row, col] = table[read_code(codes, row * out.shape[1] + col, bits)].to(out.dtype)
+        out[row, col] = table[read_code(codes, row * out.shape[1] + col, bits)]
 
 
 @kernel
-def scaled_product(a, a_scales, w, w_scales, out, bm=64, bn=64):
+def scaled_product(
+    a: Matrix[T.fp], a_scales: Matrix[T.e8m0], w: Matrix[T.fp], w_scales: Matrix[T.e8m0], out: T.mf32, bm=64, bn=64
+) -> None:
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
     steps = a.shape[1] // RUN
@@ -50,7 +59,7 @@ def scaled_product(a, a_scales, w, w_scales, out, bm=64, bn=64):
 
 
 class ScaledPlan:
-    """The product of two MX panels in the matrix unit's block-scaled form, `out` as `lib.plan_matmul`'s plan holds
+    """The product of two MX panels in the matrix unit's block-scaled form, `out` as `la.plan_matmul`'s plan holds
     it: the codes are unpacked to one byte a code, the instruction's form, and multiplied with their e8m0 scales."""
 
     def __init__(self, panels, scales, out) -> None:
@@ -142,9 +151,8 @@ def product_plan(operands, left_shape, right_shape, device, *, transpose_a=False
     a, b, narrow = operands
     if min(a.bits, b.bits) < 8:
         _refuse_decoded(operands, device, transpose_a, symmetric)
-    scratch = [
-        krn.empty(shape, dtype=T.bf16 if narrow else T.f32, device=device) for shape in (left_shape, right_shape)
-    ]
+    kept = T.bf16 if narrow and Dtype.BF16 in device.target.storage else T.f32
+    scratch = [krn.empty(shape, dtype=kept, device=device) for shape in (left_shape, right_shape)]
     left, right = scratch
     table = krn.tensor(a.table, device=device)
     decoders = []
@@ -168,7 +176,7 @@ def product_plan(operands, left_shape, right_shape, device, *, transpose_a=False
         decoders.append(unpack)
     left = left.T if transpose_a else left
     result = krn.empty((left.shape[0], right.shape[1]), dtype=T.f32, device=device)
-    return decoders, lib.plan_matmul(left, right, out=result), moved
+    return decoders, la.plan_matmul(left, right, out=result), moved
 
 
 def check_product(data, bench, device, transpose_a=False):

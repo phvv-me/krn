@@ -4,13 +4,11 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import field, fields, replace
-from enum import StrEnum, auto
 from functools import cached_property
 from math import isfinite
 from types import MappingProxyType
 
 from ..._internals.dataclass import Record, value
-from ...errors import HardwareError
 from ...facts.targets import Dtype, Feature, Intel, Target
 from ..enums import DeviceKind, Evidence, MemoryModel, Vendor
 from ..peaks import PeakRates, resolve
@@ -64,115 +62,6 @@ class DeviceMemory:
             raise ValueError("memory total must be non-negative")
 
 
-class Allocation(StrEnum):
-    """An allocation class: explicit device memory, migrating managed memory, or host memory read in place."""
-
-    DEVICE = auto()
-    MANAGED = auto()
-    SYSTEM = auto()
-
-
-_ALLOCATION_WAYS: Mapping[Allocation, tuple[str, str]] = MappingProxyType(
-    {
-        Allocation.DEVICE: ("device memory", "run on a device that owns the memory"),
-        Allocation.MANAGED: ("managed memory", "allocate device memory and copy the data explicitly"),
-        Allocation.SYSTEM: ("host memory read in place", "copy the host data into device memory first"),
-    }
-)
-
-
-def allocation_instead(kind: Allocation) -> str:
-    """The way out a class names when it is refused or cannot be confirmed."""
-    return _ALLOCATION_WAYS[kind][1]
-
-
-class ResidencyHint(StrEnum):
-    """A performance hint on managed memory. A hint never changes a result, only where and when pages migrate."""
-
-    PREFETCH = auto()
-    READ_MOSTLY = auto()
-    PREFERRED_LOCATION = auto()
-    ACCESSED_BY = auto()
-
-
-@value
-class MemoryAccess:
-    """What a device reaches, one probed capability at a time. Ownership is not here: the allocator owns its buffers."""
-
-    explicit: bool
-    managed: bool | None = None
-    system: bool | None = None
-    host_page_tables: bool | None = None
-    direct_managed_access_from_host: bool | None = None
-    coherent: bool | None = None
-    concurrent: bool | None = None
-    host_atomics: bool | None = None
-    oversubscription: bool | None = None
-    peer: bool | None = None
-
-    def require(self, feature: str, target: str, instead: str, *facts: bool | None) -> None:
-        """Raise unless every fact is True, naming the feature, the target, why it is missing and what to do instead."""
-        if all(fact is True for fact in facts):
-            return
-        if not self.explicit:
-            reason = "this process cannot see the device"
-        elif False in facts:
-            reason = "the hardware lacks it"
-        else:
-            reason = "the probe did not confirm it"
-        raise HardwareError(f"{feature} is not available on {target}: {reason}", f"Instead: {instead}")
-
-    def require_coherent(self, target: str) -> None:
-        self.require(
-            "coherent host and device access", target, "copy explicitly between host and device", self.coherent
-        )
-
-    def allocation_facts(self, kind: Allocation) -> tuple[bool | None, ...]:
-        """The facts that admit an allocation class: the device's own memory needs explicit access, and each other class
-        its own probe too. None is unprobed, which is not the same as False (the hardware lacks it)."""
-        match kind:
-            case Allocation.DEVICE:
-                return (self.explicit,)
-            case Allocation.MANAGED:
-                return (self.explicit, self.managed)
-            case Allocation.SYSTEM:
-                return (self.explicit, self.system)
-
-    def require_allocation(self, kind: Allocation, target: str) -> None:
-        """Raise unless the device reaches the allocation class; each class names the facts it needs."""
-        feature, instead = _ALLOCATION_WAYS[kind]
-        self.require(feature, target, instead, *self.allocation_facts(kind))
-
-    def require_system_atomics(self, target: str) -> None:
-        self.require(
-            "system-wide atomics",
-            target,
-            "keep the atomics on device memory and copy the results back",
-            self.system,
-            self.coherent,
-            self.host_atomics,
-        )
-
-    def require_host_during_launch(self, target: str) -> None:
-        """Managed memory is off limits to the host while a kernel runs, unless the device allows concurrent access."""
-        if self.managed is not False:
-            self.require(
-                "host access to managed memory during a kernel",
-                target,
-                "wait for the kernel to complete before the host touches the memory",
-                self.concurrent,
-            )
-
-    def require_residency_hint(self, hint: ResidencyHint, target: str) -> None:
-        """Every residency hint names managed memory, so it needs managed memory confirmed on the device."""
-        self.require(
-            f"{str(hint).replace('_', ' ')} hint on managed memory",
-            target,
-            "drop the hint, since it changes speed and never results",
-            self.managed,
-        )
-
-
 @value
 class DeviceLimits:
     """The sizes a driver reports for one device; None is a size it did not report. `shared_memory_per_block` is what a
@@ -201,13 +90,6 @@ class PCILink:
     width: int | None = None
     numa_node: int | None = None
     cpu_affinity: tuple[int, ...] | None = None
-
-
-@value
-class NVLink:
-    index: int
-    active: bool
-    version: tuple[int, int]
 
 
 @value
@@ -332,7 +214,9 @@ class Adapter(Record, ABC):
 
     @cached_property
     def coherent(self) -> bool | None:
-        """Whether host memory is a cache-coherent peer. Unknown is not false, but a discrete card is not coherent."""
+        """Whether host memory is a cache-coherent peer.
+
+        Unknown is not false, but a discrete card is not coherent."""
         if self.coherence_facts is not None:
             return self.coherence_facts
         if self.integrated is False:
@@ -364,21 +248,6 @@ class Adapter(Record, ABC):
     def shares_host(self) -> bool:
         """Whether this device's kernels read host arrays in place at about the speed of its own allocations."""
         return self.memory_model.shares_host
-
-    @cached_property
-    def access(self) -> MemoryAccess:
-        """What this device reaches, each capability probed on its own; an unprobed one stays None."""
-        return MemoryAccess(
-            explicit=self.visible,
-            managed=self.memory.managed,
-            system=self.memory.system_access,
-            host_page_tables=self.memory.host_page_tables,
-            direct_managed_access_from_host=self.memory.direct_managed_access_from_host,
-            coherent=self.coherent,
-            concurrent=self.memory.concurrent_managed,
-            host_atomics=self.memory.host_atomics,
-            oversubscription=self.memory.oversubscription,
-        )
 
     @cached_property
     def peak(self) -> PeakRates:
@@ -436,13 +305,16 @@ class Adapter(Record, ABC):
 
     @cached_property
     def target(self) -> Target | None:
-        """What this device's kernels compile for: its row, corrected by the driver's features, opt-in shared bytes
-        and warp size."""
+        """What this device's kernels compile for: its row, corrected by the driver's features, opt-in shared bytes,
+        warp size and thread slots."""
         if self.row is None:
             return None
         limits = self.limits
         return self.row.refined(
-            self.feature_facts, shared_bytes=limits.shared_memory_per_block_optin, warp_size=limits.subgroup_size
+            self.feature_facts,
+            shared_bytes=limits.shared_memory_per_block_optin,
+            warp_size=limits.subgroup_size,
+            thread_slots=(limits.compute_units or 0) * (limits.max_threads_per_multiprocessor or self.row.unit_threads),
         )
 
     @abstractmethod
@@ -450,9 +322,6 @@ class Adapter(Record, ABC):
 
     @abstractmethod
     def processes(self) -> tuple[Process, ...] | None: ...
-
-    @abstractmethod
-    def nvlinks(self) -> tuple[NVLink, ...] | None: ...
 
     def during(self, work: Callable[[], None], every: float | None = None) -> Sensors:
         """Read telemetry over one run of `work`."""
@@ -496,16 +365,12 @@ def descriptor_match(first: Adapter, second: Adapter) -> bool:
 class ReadingAdapter(Adapter):
     telemetry_reader: Callable[[], Sensors] = field(default=Sensors, repr=False, compare=False)
     process_reader: Callable[[], tuple[Process, ...] | None] | None = field(default=None, repr=False, compare=False)
-    nvlink_reader: Callable[[], tuple[NVLink, ...] | None] | None = field(default=None, repr=False, compare=False)
 
     def telemetry(self) -> Sensors:
         return self.telemetry_reader()
 
     def processes(self) -> tuple[Process, ...] | None:
         return self.process_reader() if self.process_reader is not None else None
-
-    def nvlinks(self) -> tuple[NVLink, ...] | None:
-        return self.nvlink_reader() if self.nvlink_reader is not None else None
 
 
 @value

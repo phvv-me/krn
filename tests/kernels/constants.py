@@ -1,2 +1,0 @@
-STRIDE = 3
-OFFSET = -2.5

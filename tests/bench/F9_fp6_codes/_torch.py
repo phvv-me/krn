@@ -9,7 +9,7 @@ import torch
 from kbench import setup
 from kbench.tensors import best_device, hold, to_numpy
 
-FORMATS = ((2, 3, 1), (3, 2, 3))  # (exponent bits, mantissa bits, bias) of E2M3 and E3M2
+FORMATS = ((2, 3, 1), (3, 2, 3))
 
 
 def decode(code: torch.Tensor, exponent_bits: int, mantissa_bits: int, bias: int) -> torch.Tensor:

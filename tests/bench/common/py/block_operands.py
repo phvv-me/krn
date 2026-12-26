@@ -7,7 +7,7 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import T, items, kernel
+from krn import Kernel, T, Vector, items, kernel
 from krn import quantization as quant
 
 FORMATS = {fmt.name: fmt() for fmt in (quant.MXFP4, quant.NVFP4, quant.MXFP6, quant.MXFP8)}
@@ -65,7 +65,7 @@ def encode(values: np.ndarray, fmt: quant.BlockFormat) -> tuple[np.ndarray, Oper
 
 
 @kernel
-def read_code(codes, i, bits: int):
+def read_code(codes: T.vu8, i: T.Integer, bits: int) -> T.u32:
     bit = i * bits
     offset = bit % 8
     byte = bit // 8
@@ -76,18 +76,24 @@ def read_code(codes, i, bits: int):
 
 
 @kernel
-def scaled_value(codes, scales, table, i, bits: int, width: int, tensor_scale: T.f32):
+def scaled_value(
+    codes: T.vu8, scales: Vector[T.Scalar], table: T.vf32, i: T.Integer, bits: int, width: int, tensor_scale: T.f32
+) -> T.f32:
     return table[read_code(codes, i, bits)] * (scales[i // width].to(T.f32) * tensor_scale)
 
 
 @kernel
-def scaled_each(codes, scales, table, out, fn, bits: int, width: int, factor: T.f32):
+def scaled_each(
+    codes: T.vu8, scales: Vector[T.Scalar], table: T.vf32, out: T.vf32, fn: Kernel, bits: int, width: int, factor: T.f32
+) -> None:
     for i in items(out):
         out[i] = fn(scaled_value(codes, scales, table, i, bits, width, factor))
 
 
 @kernel
-def decode(codes, scales, table, out, bits: int, width: int, factor: T.f32):
+def decode(
+    codes: T.vu8, scales: Vector[T.Scalar], table: T.vf32, out: T.vf32, bits: int, width: int, factor: T.f32
+) -> None:
     for i in items(out):
         out[i] = scaled_value(codes, scales, table, i, bits, width, factor)
 

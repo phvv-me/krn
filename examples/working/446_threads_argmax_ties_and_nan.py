@@ -16,13 +16,13 @@ import logging
 import numpy as np
 
 import krn
-from krn import Tiles, block, kernel
+from krn import T, Tiles, block, kernel
 
 log = logging.getLogger("446_threads_argmax_ties_and_nan")
 
 
 @kernel
-def row_extrema(x, high, low) -> None:
+def row_extrema(x: T.mf32, high: T.mi32, low: T.mi32) -> None:
     rows, cols = block.tile(8, 64)
     high[rows, 0:1] = x[rows, cols].argmax(axis=1, keepdims=True)
     low[rows, 0:1] = x[rows, cols].argmin(axis=1, keepdims=True)
@@ -32,11 +32,11 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
 
-    x = np.random.default_rng(7).uniform(-3, 3, (16, 64)).astype(np.float32)  # seed 7; two blocks of 8 rows
-    x[0, [10, 50]] = 9.0  # a tie at the maximum: position 10
-    x[1, [30, 2]] = np.nan  # two NaN: the first, position 2, is the answer for both argmax and argmin
-    x[2] = 1.5  # every lane ties: position 0
-    x[3, [7, 40]] = -9.0  # a tie at the minimum: position 7
+    x = np.random.default_rng(7).uniform(-3, 3, (16, 64)).astype(np.float32)
+    x[0, [10, 50]] = 9.0
+    x[1, [30, 2]] = np.nan
+    x[2] = 1.5
+    x[3, [7, 40]] = -9.0
     high, low = np.zeros((16, 1), np.int32), np.zeros((16, 1), np.int32)
     row_extrema(x, high, low, launch=Tiles(x.shape, (8, 64)))
 

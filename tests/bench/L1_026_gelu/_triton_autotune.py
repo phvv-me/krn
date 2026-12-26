@@ -68,7 +68,7 @@ def _store(ptr, value, mask, FP4: tl.constexpr):
 @triton.autotune(configs=CONFIGS, key=["n_elements"])
 @triton.jit
 def gelu_kernel(y_ptr, x_ptr, n_elements, BLOCK: tl.constexpr, FP4: tl.constexpr):
-    offsets = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)  # 2**31 elements and more fit in int64
+    offsets = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
     mask = offsets < n_elements
     x = _load(x_ptr + offsets, mask, FP4)
     _store(y_ptr + offsets, 0.5 * x * (1.0 + tl.erf(x * 0.7071067811865476)), mask, FP4)

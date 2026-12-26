@@ -1,208 +1,307 @@
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import get_args, get_origin
 
-import ml_dtypes
 import numpy as np
 import pytest
-import scipy.special
+import scipy.special as sp
 
 import krn
-from krn import Items, T, kernel, math
-from krn._internals.forms import RealVersioned, Versioned
+from krn import Feature, Kernel, Tile, math
 from krn.errors import CaptureError
-from krn.frontend.block_scaling import mapped, quantize
-from krn.lib.maps import each
-from krn.runtime.host import Device
 
-COMMON = (
-    "abs", "acos", "asin", "atan", "ceil", "cos", "cosh", "erf", "exp", "exp2", "expm1", "floor", "log", "log10",
-    "log1p", "log2", "sin", "sinh", "sqrt", "tan", "tanh", "trunc",
-)  # fmt: skip
-PLAIN: dict[str, tuple[type[T.Scalar], np.dtype]] = {
-    "f16": (T.f16, np.dtype(np.float16)),
-    "bf16": (T.bf16, np.dtype(ml_dtypes.bfloat16)),
-    "f32": (T.f32, np.dtype(np.float32)),
+SAMPLE = 2048
+RELATIVE = 2.0**-10
+STEPS = 64
+LEAST = 2.0**-18
+LARGEST = 1e20
+FIXED = [
+    "chebyc",
+    "chebys",
+    "chebyt",
+    "chebyu",
+    "hermite",
+    "hermitenorm",
+    "laguerre",
+    "legendre",
+    "sh_chebyt",
+    "sh_chebyu",
+    "sh_legendre",
+]
+ORTHOGONAL = (*FIXED, "gegenbauer", "genlaguerre", "jacobi", "sh_jacobi")
+TEXT = """
+from krn import Vector, items, kernel, math
+from krn import types as T
+
+
+@kernel
+def {name}({operands}) -> None:
+    for i in items(x0):
+        {results} = math.{function}({arguments})
+{stores}
+"""
+
+type Reference = Callable[..., np.ndarray | tuple[np.ndarray, ...]]
+
+
+def _of_degree(evaluate: Reference, shift: float = 0.0) -> Reference:
+    """`evaluate(n, x)` as PyTorch writes it, `f(x, n)`, over `x` or, shifted, over `2 * x - 1`."""
+    return lambda x, n: evaluate(n, x * (2 if shift else 1) - shift)
+
+
+def _third(n: np.ndarray, x: np.ndarray) -> np.ndarray:
+    return np.cos((n + 0.5) * np.arccos(x)) / np.cos(0.5 * np.arccos(x))
+
+
+def _fourth(n: np.ndarray, x: np.ndarray) -> np.ndarray:
+    return np.sin((n + 0.5) * np.arccos(x)) / np.sin(0.5 * np.arccos(x))
+
+
+CHEBYSHEV = {"t": sp.eval_chebyt, "u": sp.eval_chebyu, "v": _third, "w": _fourth}
+NAMED: dict[str, Reference] = {
+    **{name: getattr(sp, f"eval_{name}") for name in ORTHOGONAL},
+    **{f"chebyshev_polynomial_{kind}": _of_degree(found) for kind, found in CHEBYSHEV.items()},
+    **{f"shifted_chebyshev_polynomial_{kind}": _of_degree(found, 1.0) for kind, found in CHEBYSHEV.items()},
+    "hermite_polynomial_h": _of_degree(sp.eval_hermite),
+    "hermite_polynomial_he": _of_degree(sp.eval_hermitenorm),
+    "laguerre_polynomial_l": _of_degree(sp.eval_laguerre),
+    "legendre_polynomial_p": _of_degree(sp.eval_legendre),
+    "assoc_laguerre": lambda x, n, k: sp.eval_genlaguerre(n, k, x),
+    "airy_ai": lambda x: sp.airy(x)[0],
+    "cospi": lambda x: np.cos(np.pi * x),
+    "clip": lambda x, low, high: np.where(low <= high, np.clip(x, low, high), np.nan),
+    "fdim": lambda x, y: np.maximum(x - y, 0),
+    "fma": lambda x, y, z: x * y + z,
+    "gelu": lambda x: x * sp.ndtr(x),
+    "hyp2f1": lambda a, b, c, x: np.where(c == 0, np.nan, sp.hyp2f1(a, b, c, x)),
+    "hyperu": lambda a, b, x: np.where(b == 0, np.nan, sp.hyperu(a, b, x)),
+    "lambertw": lambda x: sp.lambertw(x).real,
+    "lambertw_minus_one": lambda x: sp.lambertw(x, -1).real,
+    "logb": lambda x: np.floor(np.log2(np.abs(x))),
+    "nearbyint": np.rint,
+    "norm3d": lambda x, y, z: np.sqrt(x * x + y * y + z * z),
+    "norm4d": lambda x, y, z, w: np.sqrt(x * x + y * y + z * z + w * w),
+    "rcbrt": lambda x: 1 / np.cbrt(x),
+    "recip": lambda x: 1 / x,
+    "remainder": lambda x, y: x - y * np.rint(x / y),
+    "relu": lambda x: np.maximum(x, 0),
+    "rhypot": lambda x, y: 1 / np.hypot(x, y),
+    "rnorm3d": lambda x, y, z: 1 / np.sqrt(x * x + y * y + z * z),
+    "rnorm4d": lambda x, y, z, w: 1 / np.sqrt(x * x + y * y + z * z + w * w),
+    "round_away": lambda x: np.sign(x) * np.floor(np.abs(x) + 0.5),
+    "rsqrt": lambda x: 1 / np.sqrt(x),
+    "scalbln": np.ldexp,
+    "scalbn": np.ldexp,
+    "sigmoid": sp.expit,
+    "silu": lambda x: x * sp.expit(x),
+    "sincos": lambda x: (np.sin(x), np.cos(x)),
+    "sincospi": lambda x: (np.sin(np.pi * x), np.cos(np.pi * x)),
+    "sinpi": lambda x: np.sin(np.pi * x),
+    "spacing": lambda x: np.spacing(x.astype(np.float32)),
+    "tanpi": lambda x: np.tan(np.pi * x),
 }
-SCALED: dict[str, np.dtype] = {
-    "mx4": np.dtype(ml_dtypes.float4_e2m1fn),
-    "mx6": np.dtype(ml_dtypes.float6_e2m3fn),
-    "mx8": np.dtype(ml_dtypes.float8_e4m3fn),
+
+DRAWN = {
+    "agm": "pp",
+    "bdtr": "nnu",
+    "bdtrc": "nnu",
+    "beta": "pp",
+    "betaln": "pp",
+    "binom": "nn",
+    "ellipe": "u",
+    "ellipeinc": "au",
+    "elliprc": "pp",
+    "elliprj": "pppp",
+    "expn": "np",
+    "hyp0f1": "pu",
+    "hyp1f1": "ppu",
+    "hyp2f1": "uupu",
+    "hyperu": "ppp",
+    "jacobi": "npps",
+    "jn": "np",
+    "kn": "np",
+    "lambertw": "p",
+    "lambertw_minus_one": "b",
+    "nbdtr": "nnu",
+    "nbdtrc": "nnu",
+    "poch": "pp",
+    "polygamma": "np",
+    "powm1": "pa",
+    "sh_jacobi": "nppu",
+    "shifted_chebyshev_polynomial_v": "un",
+    "yn": "np",
+    "zeta": "pp",
 }
-TYPES = (*SCALED, *PLAIN)
-SCALE = np.dtype(ml_dtypes.float8_e8m0fnu)
-BLOCK = 32
-BLOCKS = 64
-ULPS = 4
-SAMPLE = 1 << 16
-PROBE = np.array([0.25, 0.5, 0.75], np.float64)
-TINY = float(np.finfo(np.float32).tiny)
+"""The operands of a function that is stated for a part of its reference's domain, a letter each: `a`ny, `p`ositive,
+whole `n`umbers, the `u`nit interval, its `s`igned form, and the `b`ranch of the Lambert function below zero."""
 
-type Reference = Callable[[np.ndarray], np.ndarray]
+QS = np.array([0.1, 1.0, 3.0, 5.0, 10.0])
+DEGREES = np.array([0.0, 17.0, 45.0, 90.0, 133.0, 200.0])
+INSIDE = np.array([-0.9, -0.5, 0.1, 0.7])
+OUTSIDE = np.array([3.5, 5.0, 10.0])
+WHOLE: dict[str, tuple[float | np.ndarray, ...]] = {
+    **{f"roots_{name}": (8,) for name in FIXED},
+    "roots_gegenbauer": (8, 1.5),
+    "roots_genlaguerre": (8, 0.5),
+    "roots_jacobi": (8, 0.5, 1.5),
+    "roots_sh_jacobi": (8, 1.5, 0.5),
+    "ellip_harm": (5.0, 8.0, 3, 2, OUTSIDE),
+    "ellip_harm_2": (5.0, 8.0, 3, 2, OUTSIDE),
+    "ellip_normal": (5.0, 8.0, 3, 2),
+    "jnyn_zeros": (2, 6),
+    "lpmv": (2, 3.0, np.abs(INSIDE)),
+    "lqmn": (2, 3, 0.5),
+    "lqn": (3, 0.5),
+    "mathieu_a": (3, QS),
+    "mathieu_b": (3, QS),
+    "mathieu_cem": (3, 2.0, DEGREES),
+    "mathieu_sem": (3, 2.0, DEGREES),
+    "obl_ang1": (1, 2, 2.0, INSIDE),
+    "obl_ang1_cv": (1, 2, 2.0, sp.obl_cv(1, 2, np.full(INSIDE.shape, 2.0)), INSIDE),
+    "obl_cv": (1, 2, QS),
+    "pbdv": (1.5, INSIDE),
+    "pbvv": (1.5, INSIDE),
+    "pbwa": (1.0, INSIDE),
+    "pro_ang1": (1, 2, 2.0, INSIDE),
+    "pro_ang1_cv": (1, 2, 2.0, sp.pro_cv(1, 2, np.full(INSIDE.shape, 2.0)), INSIDE),
+    "pro_cv": (1, 2, QS),
+}
+"""The arguments of each function that takes a whole array on the host.
+
+The zeros of the Bessel functions share a kernel that takes 12 to 84 s to build, so one function stands for them."""
 
 
-def _reference(name: str) -> Reference | None:
-    """NumPy's function of this name, else SciPy's, when it maps a float array to a float array of the same shape."""
-    for module in (np, scipy.special):
-        found = getattr(module, name, None)
-        if not callable(found):
-            continue
-        try:
-            with np.errstate(all="ignore"):
-                out = found(PROBE)
-        except TypeError, ValueError:
-            continue
-        if isinstance(out, np.ndarray) and out.shape == PROBE.shape and out.dtype.kind == "f":
-            return found
-    return None
+def _is_variable(annotation: type) -> bool:
+    return hasattr(annotation, "__bound__")
 
 
-def _cases() -> dict[str, Reference]:
-    """Each public function of one required operand in `krn.math` that has a reference, by name."""
-    found = {}
+def _kind(annotation: type) -> str | None:
+    """`f32` for an operand that takes any float, `i32` for a degree or an order, else None."""
+    if get_origin(annotation) is Tile:
+        return None
+    if _is_variable(annotation) or any(map(_is_variable, get_args(annotation)[:1])):
+        bound = str(getattr(annotation, "__bound__", None))
+        return None if "Integer" in bound and "fp" not in bound and "Scalar" not in bound else "f32"
+    return "i32" if "sint[typing.Literal[32]]" in str(annotation) else None
+
+
+def _required(function: Callable) -> list[inspect.Parameter]:
+    try:
+        signature = inspect.signature(function)
+    except TypeError, ValueError:
+        return []
+    if "device" in signature.parameters:
+        return []
+    return [p for p in signature.parameters.values() if p.default is p.empty and p.kind is not p.VAR_POSITIONAL]
+
+
+def _drawn(name: str, kinds: Sequence[str]) -> list[np.ndarray]:
+    """Operands of every size a function is stated for: 11 binades, the unit interval and small integers."""
+    random = np.random.default_rng(20261225)
+    drawn: list[np.ndarray] = []
+    for kind, pool in zip(kinds, DRAWN.get(name, "a" * len(kinds)), strict=True):
+        whole = random.integers(0, 9, SAMPLE)
+        spread, unit = np.exp2(random.uniform(-6, 5, SAMPLE)), random.uniform(1e-3, 1, SAMPLE)
+        mixed = np.choose(random.integers(0, 4, SAMPLE), (spread, -spread, unit, whole.astype(np.float64)))
+        pools = {"a": mixed, "p": np.abs(mixed), "n": whole, "u": unit, "s": 2 * unit - 1, "b": -unit / np.e}
+        drawn.append(whole.astype(np.int32) if kind == "i32" else pools[pool].astype(np.float32))
+    return drawn
+
+
+def _wanted(reference: Reference, operands: Sequence[np.ndarray]) -> np.ndarray:
+    """The results of the reference in float64, one row a result."""
+    exact = [x.astype(np.float64) if x.dtype.kind == "f" else x for x in operands]
+    with np.errstate(all="ignore"):
+        found = reference(*exact)
+    return np.stack([np.asarray(each) for each in (found if isinstance(found, tuple) else (found,))])
+
+
+def _cases() -> dict[str, tuple[tuple[str, ...], Reference]]:
+    """Each public function that takes numbers and has a reference, with the kinds of its operands."""
+    cases: dict[str, tuple[tuple[str, ...], Reference]] = {}
     for name, function in sorted(vars(math).items()):
-        if name.startswith("_") or not callable(function) or inspect.isclass(function):
+        reference = NAMED.get(name) or getattr(np, name, None) or getattr(sp, name, None)
+        if name.startswith("_") or not callable(function) or inspect.isclass(function) or reference is None:
+            continue
+        required = _required(function)
+        kinds = tuple(filter(None, (_kind(each.annotation) for each in required)))
+        if not kinds or len(kinds) < len(required):
             continue
         try:
-            operands = [
-                each
-                for each in inspect.signature(function).parameters.values()
-                if each.default is each.empty and each.kind in (each.POSITIONAL_ONLY, each.POSITIONAL_OR_KEYWORD)
-            ]
+            wanted = _wanted(reference, _drawn(name, kinds))
         except TypeError, ValueError:
             continue
-        if len(operands) == 1 and (reference := _reference(name)) is not None:
-            found[name] = reference
-    return found
+        if wanted.dtype.kind in "biuf" and wanted.shape[1:] == (SAMPLE,):
+            cases[name] = kinds, reference
+    return cases
 
 
 CASES = _cases()
 
 
-def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    """One test a function and type the session names: the common functions and every type unless options say."""
-    named = metafunc.config.getoption("--math")
-    names = COMMON if named is None else sorted(CASES) if named == "all" else tuple(named.split(","))
-    if unknown := [name for name in names if name not in CASES]:
-        raise pytest.UsageError(f"--math names {unknown}, which krn.math has no function of one value for")
-    types = (metafunc.config.getoption("--math-types") or ",".join(TYPES)).split(",")
-    if unknown := [label for label in types if label not in TYPES]:
-        raise pytest.UsageError(f"--math-types names {unknown}; the types are {', '.join(TYPES)}")
-    metafunc.parametrize(("name", "label"), [(name, label) for name in names for label in types])
+def _launcher(name: str, kinds: Sequence[str], results: Sequence[str]) -> Kernel:
+    """A kernel that calls the function once an item and stores each of its results."""
+    operands = [f"x{i}: Vector[T.{kind}]" for i, kind in enumerate(kinds)]
+    outputs = [f"out{i}: Vector[T.{kind}]" for i, kind in enumerate(results)]
+    text = TEXT.format(
+        name=f"{name}_each",
+        function=name,
+        operands=", ".join((*operands, *outputs)),
+        arguments=", ".join(f"x{i}[i]" for i in range(len(kinds))),
+        results=", ".join(f"r{i}" for i in range(len(results))),
+        stores="\n".join(f"        out{i}[i] = r{i}" for i in range(len(results))),
+    )
+    return getattr(krn.debug.from_text(text, name), f"{name}_each")
 
 
-@kernel
-def blocks(codes, scales, out, out_scales, fn) -> None:
-    mapped(fn, codes, scales, out, out_scales)
+def _slack(reference: Reference, operands: Sequence[np.ndarray], wanted: np.ndarray) -> np.ndarray:
+    """What a result may be off: a part of itself, and what an operand's last places move the reference."""
+    moved = np.zeros_like(wanted, np.float64)
+    for place, operand in enumerate(operands):
+        if operand.dtype.kind == "f":
+            near = [*operands]
+            near[place] = np.nextafter(operand, np.float32(np.inf))
+            step = np.abs(_wanted(reference, near).astype(np.float64) - wanted)
+            moved += np.where(np.isfinite(step), step, 0)
+    return RELATIVE * np.abs(wanted) + STEPS * moved + LEAST
 
 
-def _devices(config: pytest.Config) -> list[Device]:
-    """The devices of the session: every one krn lists, or those whose target a word of `--math-devices` names."""
-    words = (config.getoption("--math-devices") or "").split(",")
-    listed = krn.devices()
-    return [d for d in listed if not words[0] or any(word in f"{d.target.vendor} {d.target.arch}" for word in words)]
+@pytest.mark.parametrize("name", CASES)
+def test_a_function_matches_its_reference_on_every_device(name: str) -> None:
+    kinds, reference = CASES[name]
+    operands = _drawn(name, kinds)
+    wanted = _wanted(reference, operands)
+    size = np.abs(wanted.astype(np.float64))
+    held = (np.isfinite(size) & (size < LARGEST) & ((size == 0) | (size > 1 / LARGEST))).all(axis=0)
+    assert held.any(), "no drawn operand lies where the reference is finite"
+    whole = np.dtype(np.int64) if wanted.dtype.kind in "biu" else np.dtype(np.float32)
+    launcher = _launcher(name, kinds, ["i64" if whole.kind == "i" else "f32"] * len(wanted))
+    slack, ran = _slack(reference, operands, wanted), 0
+    for device in krn.devices():
+        outputs = [np.zeros(SAMPLE, whole) for _ in wanted]
+        with device:
+            try:
+                launcher(*operands, *outputs)
+            except CaptureError as refused:
+                assert "nstead" in str(refused), refused
+                continue
+        off = np.abs(np.stack(outputs).astype(np.float64) - wanted)
+        off = np.where(np.isfinite(off), off, np.inf)[:, held]
+        row, column = np.unravel_index(np.argmax(off - slack[:, held]), off.shape)
+        at = [x[held][column].item() for x in operands]
+        pair = outputs[row][held][column], wanted[row][held][column]
+        assert off[row, column] <= slack[:, held][row, column], (device, at, pair)
+        ran += 1
+    assert ran, f"no device computes {name}"
 
 
-def _values(dtype: np.dtype) -> np.ndarray:
-    """Every finite value of a type below 32 bits, sorted."""
-    codes = np.arange(1 << ml_dtypes.finfo(dtype).bits, dtype=f"u{dtype.itemsize}").view(dtype)
-    return np.unique(codes[np.isfinite(codes.astype(np.float64))])
-
-
-def _operands(dtype: np.dtype) -> np.ndarray:
-    """Every value of a type below 32 bits, and a seeded sample of f32 over 12 binades around 1 with both signs."""
-    if dtype.itemsize < 4:
-        return _values(dtype)
-    random = np.random.default_rng(20261128)
-    return (random.choice([-1.0, 1.0], SAMPLE) * np.exp2(random.uniform(-6, 6, SAMPLE))).astype(dtype)
-
-
-def _places(got: np.ndarray, want: np.ndarray, dtype: np.dtype) -> np.ndarray:
-    """How many values of the type lie between each result and its reference rounded to the type."""
-    if dtype.itemsize == 4:
-        return np.abs(got.astype(np.float64) - want) / np.spacing(np.abs(want).astype(np.float32)).astype(np.float64)
-    grid = _values(dtype).astype(np.float64)
-    rounded = np.clip(want, grid[0], grid[-1]).astype(dtype).astype(np.float64)
-    return np.abs(np.searchsorted(grid, got.astype(np.float64)) - np.searchsorted(grid, rounded))
-
-
-def _allowed(function: Callable, device: Device, label: str) -> float:
-    """The places a result may sit from its reference. A function with versions runs its fastest one, which states its
-    own bound for the target (`within`) or keeps the approximate contract, 2**-11 of the value: 2**12 places of f32."""
-    if label != "f32" or not isinstance(function, Versioned | RealVersioned):
-        return ULPS
-    return max(ULPS, function.bound(device.target, T.f32) or 2.0**12)
-
-
-def _normal(values: np.ndarray) -> np.ndarray:
-    """Zero or at least the smallest normal f32, since the functions run in f32 and a GPU flushes below it."""
-    return (values == 0) | (np.abs(values) >= TINY)
-
-
-def _plain(name: str, label: str, device: Device) -> bool:
-    """Check the function over a plain float type: every value of a type below 32 bits, a seeded sample of f32."""
-    element, dtype = PLAIN[label]
-    function = getattr(math, name)
-    x = _operands(dtype)
-    with np.errstate(all="ignore"):
-        want = CASES[name](x.astype(np.float64))
-    largest = float(np.finfo(dtype).max) if dtype.itemsize == 4 else float(_values(dtype).astype(np.float64)[-1])
-    held = np.isfinite(want) & (np.abs(want) <= largest) & _normal(x.astype(np.float64)) & _normal(want)
-    if not held.any():
-        pytest.skip(f"{name} has no finite result inside {label}")
-    source = krn.tensor(x, device=device)
-    out = krn.empty(source.shape, dtype=element, device=device)
-    each(source, out, fn=function, acc=T.f32)
-    got = out.numpy()[held]
-    places = _places(got, want[held], dtype)
-    worst = int(np.argmax(places))
-    assert places[worst] <= _allowed(function, device, label), (device, name, label, x[held][worst], got[worst])
-    return True
-
-
-def _scaled(name: str, label: str, device: Device) -> bool:
-    """Check the function over an MX vector: blocks of 32 codes, each under one power-of-two scale."""
-    with device:
-        dtype = SCALED[label]
-        random = np.random.default_rng(20261128)
-        values = random.standard_normal((BLOCKS, BLOCK)) * np.exp2(random.uniform(-3, 3, (BLOCKS, 1)))
-        values[::2] = np.abs(values[::2])
-        codes, scales = np.zeros(BLOCKS * BLOCK, dtype), np.zeros(BLOCKS, SCALE)
-        quantize(values.astype(np.float32).reshape(-1), codes, scales, launch=Items(BLOCKS))
-        out, out_scales = np.zeros_like(codes), np.zeros_like(scales)
-        blocks(codes, scales, out, out_scales, fn=getattr(math, name), launch=Items(BLOCKS))
-        x = codes.astype(np.float64).reshape(BLOCKS, BLOCK) * scales.astype(np.float64)[:, None]
-        with np.errstate(all="ignore"):
-            want = CASES[name](x)
-        peak = np.abs(want).max(axis=1)
-        rows = np.isfinite(want).all(axis=1) & _normal(want).all(axis=1) & (peak > 0)
-        if not rows.any():
-            pytest.skip(f"{name} has no block of finite results")
-        scale = out_scales.astype(np.float64)[rows, None]
-        largest = float(_values(dtype).astype(np.float64)[-1])
-        top = 2.0 ** np.floor(np.log2(largest))
-        ratio = peak[rows] / scale[:, 0]
-        assert ((ratio >= top / 2 * 0.999) & (ratio <= top * 2 * 1.001)).all(), (
-            device,
-            name,
-            label,
-            ratio.min(),
-            ratio.max(),
-        )
-        places = _places(out.reshape(BLOCKS, BLOCK)[rows], want[rows] / scale, dtype)
-        assert places.max() <= ULPS, (device, name, label, float(places.max()))
-        return True
-
-
-def test_a_function_of_one_value_matches_its_reference_on_every_device(
-    name: str, label: str, request: pytest.FixtureRequest
-) -> None:
-    """Every function of one value in `krn.math` against NumPy's or SciPy's of the same name, in float64."""
-    check = _scaled if label in SCALED else _plain
-    ran = 0
-    for device in _devices(request.config):
-        try:
-            ran += check(name, label, device)
-        except CaptureError as refused:
-            assert name in str(refused) or label in str(refused), (device, refused)
-    if not ran:
-        pytest.skip(f"no device of this session computes {name} in {label}")
+@pytest.mark.parametrize("name", WHOLE)
+def test_a_whole_array_function_matches_scipy_on_every_device(name: str) -> None:
+    found = getattr(sp, name)(*WHOLE[name])
+    wanted = [np.real(each) for each in (found if isinstance(found, tuple) else (found,))]
+    for device in krn.devices():
+        double = Feature.FLOAT64 in device.target.features
+        results = getattr(math, name)(*WHOLE[name], dtype=np.float64 if double else np.float32, device=device)
+        for result, want in zip(results if isinstance(results, tuple) else (results,), wanted, strict=True):
+            off = np.abs(result.numpy().reshape(want.shape) - want) / np.maximum(np.abs(want), 1.0)
+            assert (off <= (1e-7 if double else 1e-4)).all(), (device, result.numpy(), want)

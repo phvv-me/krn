@@ -15,7 +15,7 @@ from pathlib import Path
 
 DEVICES = Path(__file__).with_name("devices.toml")
 WALLTIME = "03:00:00"
-PBS_WALLTIME = "00:30:00"  # debug-mig's cap
+PBS_WALLTIME = "00:30:00"
 
 
 @dataclass(frozen=True, kw_only=True)

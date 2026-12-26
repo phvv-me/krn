@@ -3,11 +3,9 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, ClassVar
 
 from .. import debug
-from .._internals.il import Refusal
 from ..compiler.dtypes import Dtype
 from ..errors import TargetError
 from ..facts.targets import Target
-from ..frontend.geometry import Blocks
 from ..runtime.compile_options import Opt
 
 if TYPE_CHECKING:
@@ -19,18 +17,6 @@ if TYPE_CHECKING:
     from ..runtime.launcher import Launcher
     from .lowered import Lowered
     from .staged import Staged
-
-
-def refuse_other_arch(kernel: IrKernel, target: Target) -> None:
-    """Refuse to lower a kernel for a target other than the one it was captured for: its instructions and printed module
-    name the captured architecture, so they would not run as the target expects."""
-    if kernel.arch != target.arch:
-        raise TargetError(
-            f"kernel {kernel.name!r} captured for {kernel.arch}",
-            target.arch,
-            f"it was captured for {kernel.arch}, and lowering it for {target.arch} would mix the two",
-            f"capture the kernel for {target.arch}, by launching it on a device of that architecture",
-        )
 
 
 def refuse_compile_level(vendor: str, level: Opt | None, target: Target, toolchain: str) -> None:
@@ -57,27 +43,18 @@ def refuse_compile_setting(
     raise TargetError(f"compile.{vendor}.{name}={value!r}", target.arch, reason, instead)
 
 
-def refuse_cluster_launch(geometry: Geometry, target: Target, backend: str) -> None:
-    """Refuse a launch with a cluster shape on a backend that models no clusters: its blocks run one at a time, and only
-    cuda-python runs a cluster together."""
-    if isinstance(geometry, Blocks) and geometry.cluster is not None:
-        raise TargetError(
-            "a cluster launch",
-            target.arch,
-            f"cluster launches run on cuda-python, and the {backend} backend models no clusters yet",
-            "launch without cluster=, or configure the cuda-python backend",
-        )
-
-
 class Backend(ABC):
     """A compiler and launcher for a set of targets. Each backend is one instance, shared by every device it serves, and
     `name` is its one spelling: settings and messages use it."""
 
-    name: ClassVar[str]
-    own_source: ClassVar[bool] = False
-    allocates_returns: ClassVar[bool] = True
+    debug_instead: ClassVar[str] = "run the kernel on an NVIDIA GPU under cuda-gdb"
+    dynamic_shared: ClassVar[bool] = False
+    family: ClassVar[type[Target]]
+    has_debugger: ClassVar[bool] = False
     makes: ClassVar[frozenset[debug.Artifact]] = frozenset({debug.Artifact.IR, debug.Artifact.SOURCE})
-    source_suffix: ClassVar[str] = "py"
+    name: ClassVar[str]
+    route: ClassVar[tuple[str, str]]
+    source_suffix: ClassVar[str] = "ll"
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}()"
@@ -88,7 +65,7 @@ class Backend(ABC):
 
     @abstractmethod
     def unavailable_reason(self) -> str | None:
-        """Why this machine cannot run the backend, naming what is missing and the remedy, or None when it can run."""
+        """What this machine lacks to run the backend and the remedy, or None."""
 
     def may_admit(self, target: Target) -> bool:
         """Whether `targets()` can hold `target`, answered without the hardware. `choose` asks this first, so a backend
@@ -109,17 +86,10 @@ class Backend(ABC):
         """Raise the explained error of the first feature the target lacks; return None when it admits the kernel. The
         geometry is the launch the kernel runs with, which fixes the threads per block a backend may print into it."""
 
-    def lower(self, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
-        """The source a backend that prints its own (`own_source`) compiles the checked kernel to."""
-        raise NotImplementedError(f"the {self.name} backend prints the legal IL, not a source of its own")
-
+    @abstractmethod
     def lower_legal(self, legal: IlKernel, kernel: IrKernel, target: Target, geometry: Geometry) -> Lowered:
         """The text this backend compiles the legal IL kernel `legal` to, for the launch `geometry`. `kernel` is the
         checked IR `legal` came from, which a launch reads its parameters and errors from."""
-        raise Refusal(
-            f"the {self.name} backend",
-            f"it prints its own source and not the legal IL, so {kernel.name} falls back to today's printer",
-        )
 
     def inspect(self, lowered: Lowered, kinds: frozenset[debug.Artifact]) -> dict[debug.Artifact, str | bytes]:
         """The artifacts of `kinds` beyond the IR and the text, each one this backend `makes`, from the build the launch

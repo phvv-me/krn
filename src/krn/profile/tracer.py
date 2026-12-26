@@ -5,13 +5,15 @@ from typing import TYPE_CHECKING, ClassVar
 from patos import Registry
 
 from ..errors import TargetError
-from ..hw.enums import Vendor
+from ..hw.enums import DeviceKind, Vendor
 from .enums import Activity
 from .providers import VENDORS
 from .trace import TraceCollector
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from ..runtime.api import Device
 
 type Marker = Callable[[], None]
 
@@ -26,13 +28,32 @@ class Tracer(Registry):
     @classmethod
     def detect(cls, *, present: frozenset[Vendor] = frozenset()) -> Tracer:
         """A strategy matching a present vendor, or the documented empty base strategy."""
-        for vendor in VENDORS:
-            importlib.import_module(f"krn.profile.providers.{vendor}.tracer")
-        backends = list(cls.implementations())
-        for backend in backends:
+        for vendor in present:
+            name = "cpu" if vendor is Vendor.UNKNOWN else vendor.name.lower()
+            if name in VENDORS:
+                importlib.import_module(f"krn.profile.providers.{name}.tracer")
+        for backend in cls.implementations():
             if backend.vendor in present:
                 return backend()
         return cls()
+
+    @classmethod
+    def for_device(cls, device: Device | None = None) -> Tracer:
+        """Find the native provider for one GPU without starting a collector."""
+        if device is None:
+            from ..runtime.api import Device
+
+            device = Device.current()
+        if device.kind is not DeviceKind.GPU:
+            raise ValueError("native profiling requires a GPU")
+        vendor = device.adapter.vendor
+        if vendor is not Vendor.UNKNOWN:
+            provider = cls.detect(present=frozenset({vendor}))
+            if provider.vendor is vendor:
+                return provider
+        raise TargetError(
+            "native profiling", device.target.arch, "no registered GPU provider", "use krn.trace(profile=True)"
+        )
 
     @classmethod
     def is_available(cls) -> bool:
@@ -51,7 +72,7 @@ class Tracer(Registry):
                 "activity collection",
                 self.label,
                 self.activity_gap,
-                "profile without ACTIVITY, or on a target whose native collector gathers device activity (CUDA, CUPTI)",
+                "use krn.trace(profile=True) for the current GPU interval",
             )
         if missing := kinds & ~supported:
             raise TargetError(

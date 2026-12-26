@@ -18,10 +18,24 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel, simd, targets
+from krn import Items, Vector, debug, items, kernel, simd, targets
 from krn import types as T
 from krn.debug import capture
 from krn.errors import TargetError
+
+REFUSED = debug.from_text(
+    """
+    from krn import Vector, items, kernel, simd
+    from krn import types as T
+
+
+    @kernel
+    def scalar_add(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
+        for i in items(a):
+            out[i] = simd.saturating_add(a[i], b[i])
+    """,
+    "refused_packed_lanes",
+)
 
 log = logging.getLogger("460_threads_compute_lanes_of_packed_words")
 SEED = 0
@@ -110,12 +124,6 @@ def lanes_u16x2(
         distance[i] = simd.abs_diff(a[i], b[i])
         average[i] = simd.avg(a[i], b[i])
         negation[i] = simd.neg(a[i])
-
-
-@kernel
-def scalar_add(a: Vector[T.u32], b: Vector[T.u32], out: Vector[T.u32]) -> None:
-    for i in items(a):
-        out[i] = simd.saturating_add(a[i], b[i])
 
 
 @kernel
@@ -250,7 +258,9 @@ def main() -> None:
 
     for other in (targets.CPU.of("avx512"), targets.Apple.of("apple_m4"), targets.NV.of("sm_120a")):
         try:
-            capture(scalar_add, np.zeros(4, np.uint32), np.zeros(4, np.uint32), np.zeros(4, np.uint32), target=other)
+            capture(
+                REFUSED.scalar_add, np.zeros(4, np.uint32), np.zeros(4, np.uint32), np.zeros(4, np.uint32), target=other
+            )
         except TargetError as error:
             assert "krn.math" in error.instead, error.instead
             log.info("[capture] %s refuses the scalar operand of simd.saturating_add: %s", other.arch, error.instead)

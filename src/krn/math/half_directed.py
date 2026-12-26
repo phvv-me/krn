@@ -2,7 +2,7 @@ from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
 from ..types.numbers.integer import i32, u1, u16, u32
-from .half_rows import _above, _below
+from .half_rows import _below
 
 
 @kernel
@@ -105,38 +105,12 @@ def _down[H: fp](nearest: H, excess: i32) -> H:
 
 
 @kernel
-def _up[H: fp](nearest: H, excess: i32) -> H:
-    """`nearest`, or the value next above it where the exact result is above it."""
-    return _above(nearest) if excess > 0 else nearest
-
-
-@kernel
-def _inward[H: fp](nearest: H, excess: i32) -> H:
-    """`nearest`, or the value next toward zero where the exact result is nearer zero."""
-    return _up(nearest, excess) if math.bitcast(nearest, u16) >= 0x8000 else _down(nearest, excess)
-
-
-@kernel
 def sum_down[H: fp](a: H, b: H) -> H:
     """a + b rounded toward minus infinity. An exact zero sum is -0 unless both operands are +0 (IEEE 754)."""
     nearest, excess = _sum_excess(a, b)
     plus = (math.bitcast(a, u16) | math.bitcast(b, u16)) == 0
     zero = nearest == 0.0 and excess == 0 and not plus
     return math.bitcast(math.bitcast(nearest, u16) | 0x8000, a.dtype) if zero else _down(nearest, excess)
-
-
-@kernel
-def sum_up[H: fp](a: H, b: H) -> H:
-    """a + b rounded toward plus infinity. An exact zero sum is +0 unless both operands are -0, as to nearest."""
-    nearest, excess = _sum_excess(a, b)
-    return _up(nearest, excess)
-
-
-@kernel
-def sum_inward[H: fp](a: H, b: H) -> H:
-    """a + b rounded toward zero. An exact zero sum is +0 unless both operands are -0, as to nearest."""
-    nearest, excess = _sum_excess(a, b)
-    return _inward(nearest, excess)
 
 
 @kernel
@@ -147,35 +121,7 @@ def product_down[H: fp](a: H, b: H) -> H:
 
 
 @kernel
-def product_up[H: fp](a: H, b: H) -> H:
-    """a * b rounded toward plus infinity: the smallest value of the type not below the exact product."""
-    nearest, excess = _product_excess(a, b)
-    return _up(nearest, excess)
-
-
-@kernel
-def product_inward[H: fp](a: H, b: H) -> H:
-    """a * b rounded toward zero."""
-    nearest, excess = _product_excess(a, b)
-    return _inward(nearest, excess)
-
-
-@kernel
 def quotient_down[H: fp](a: H, b: H) -> H:
     """a / b rounded toward minus infinity: the largest value of the type not above the exact quotient."""
     nearest, excess = _quotient_excess(a, b)
     return _down(nearest, excess)
-
-
-@kernel
-def quotient_up[H: fp](a: H, b: H) -> H:
-    """a / b rounded toward plus infinity: the smallest value of the type not below the exact quotient."""
-    nearest, excess = _quotient_excess(a, b)
-    return _up(nearest, excess)
-
-
-@kernel
-def quotient_inward[H: fp](a: H, b: H) -> H:
-    """a / b rounded toward zero."""
-    nearest, excess = _quotient_excess(a, b)
-    return _inward(nearest, excess)

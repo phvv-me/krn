@@ -8,7 +8,6 @@ WORD_BYTES = 4
 WINDOW_BYTES = BANKS * WORD_BYTES
 WARP_LANES = 32
 SHARED_ALIGNMENT = 16
-RING_NAME = "ring"
 
 
 class SwizzleError(ValueError):

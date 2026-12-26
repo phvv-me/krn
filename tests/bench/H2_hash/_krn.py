@@ -18,7 +18,7 @@ def murmur3_keys(keys: Vector[T.u32], out: Vector[T.u32], seed: T.u32) -> None:
 
 
 @kernel
-def xxh_keys(keys, out, seed) -> None:
+def xxh_keys[W: T.uint](keys: Vector[W], out: Vector[W], seed: W) -> None:
     for i in items(keys):
         out[i] = xxh(keys[i], seed)
 

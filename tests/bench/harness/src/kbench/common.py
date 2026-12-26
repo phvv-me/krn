@@ -6,7 +6,7 @@ import math
 import operator
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import field
+from dataclasses import field, replace
 from functools import cache
 from itertools import pairwise, product
 from pathlib import Path
@@ -20,12 +20,12 @@ from ._values import Param, value
 from .minimize import DIALECTS
 from .placement import RanOn
 
-RUNG = "-rung"  # a rung of a scaling ladder is the size class `<timed class>-rung<position>`
-GRID = "grid:"  # a cell of a scaling grid is the size class `grid:<axis>=<extent>,<axis>=<extent>`
-SET = "set:"  # sizes a run names itself (`--bench-set`): `set:<axis>=<extent>,...` over the largest size class
-MEMORY_SHARE = 0.4  # the share of device memory a timed size, a rung or a cell may move
-RUNGS = 7  # the extents a ladder asks for, spaced geometrically from one row to the timed extent
-MIN_RUNGS = 5  # a ladder with fewer distinct extents cannot show how a rate climbs, so it is no ladder
+RUNG = "-rung"
+GRID = "grid:"
+SET = "set:"
+MEMORY_SHARE = 0.4
+RUNGS = 7
+MIN_RUNGS = 5
 _OPERATORS: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -102,24 +102,29 @@ class Tolerance:
     within which the versions of the example agree: a version inside `atol` and `rtol` and outside `ulp` is `loose`
     (`kbench.data.Data`). None where the example states no agreement bound yet. `types` holds the bounds a number type
     states in its own `[tolerance.<type>]` table, over the example's, where a correct kernel's error grows with the
-    type faster than its spacing widens `rtol`: a flash kernel rounds its probabilities to the input type."""
+    type faster than its spacing widens `rtol`: a flash kernel rounds its probabilities to the input type.
+
+    `growth` is the least `atol` as a formula over the sizes, for an output that sums many terms and may land near 0:
+    its rounding error follows the sum of the terms' magnitudes, which no share of the output bounds."""
 
     atol: float
     rtol: float
     ulp: float | None = None
+    growth: Formula | None = None
     types: dict[str, Tolerance] = field(default_factory=dict)
 
     @classmethod
     def parse(cls, table: Mapping[str, float | dict[str, float]]) -> Tolerance:
         """The `[tolerance]` table of a common.toml, whose sub-tables are the types' own."""
         bounds = {name: bound for name, bound in table.items() if not isinstance(bound, dict)}
-        return cls(
-            **bounds, types={name: cls.parse(bounds | own) for name, own in table.items() if isinstance(own, dict)}
-        )
+        types = {name: cls.parse(bounds | own) for name, own in table.items() if isinstance(own, dict)}
+        growth = Formula(str(bounds.pop("growth"))) if "growth" in bounds else None
+        return cls(**bounds, growth=growth, types=types)
 
-    def of(self, dtype: str) -> Tolerance:
-        """The bounds an output of the number type `dtype` meets."""
-        return self.types.get(dtype, self)
+    def of(self, dtype: str | None, sizes: Mapping[str, int]) -> Tolerance:
+        """The bounds of an output of the type `dtype` at `sizes`, the example's own where it is None."""
+        found = self if dtype is None else self.types.get(dtype, self)
+        return found if found.growth is None else replace(found, atol=max(found.atol, found.growth(sizes)))
 
 
 @value
@@ -175,6 +180,9 @@ class Common:
     tolerance: Tolerance
     topics: tuple[str, ...]
     operation: str = ""
+    sparse_input: str | None = None
+    sparse_pattern: str = "blocked"
+    sparsity: str = "dense"
     input_revision: int = 1
     native_only: bool = False
     fixed_size: str | None = None
@@ -198,6 +206,8 @@ class Common:
         return cls(
             check=Check(**data["check"]) if "check" in data else None,
             folder=folder,
+            sparse_input=data.get("sparse_input"),
+            sparse_pattern=data.get("sparse_pattern", "blocked"),
             decade_axes=tuple(data.get("decade_axes", ())),
             minimum_extent=data.get("minimum_extent", {}),
             extent_multiple=data.get("extent_multiple", {}),
@@ -333,10 +343,10 @@ class Common:
         )
 
     def types_for(self, language: str) -> tuple[str, ...]:
-        """Formats the version can actually consume, including its own additional implementations. A derived variant
-        (torch.compile) is made from its base's file, so it consumes what that file declares too."""
-        entry = languages.get(language)
-        names = (language, entry.variant_of) if entry.derive and entry.variant_of else (language,)
+        """Formats the version can actually consume, including its own additional implementations. A language that
+        takes another's file (torch.compile, TLX) consumes what that file declares too."""
+        base = languages.get(language).base
+        names = (language, base) if base else (language,)
         common = self.types if any(name in self.typed for name in names) else ()
         declared = (kind for name in names for kind in self.types_by_language.get(name, ()))
         return tuple(dict.fromkeys((*common, *declared)))

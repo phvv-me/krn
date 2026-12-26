@@ -30,13 +30,12 @@ from krn import Blocks, block, kernel, shared_array, thread
 from krn import types as T
 
 log = logging.getLogger("550_tiles_transpose_through_shared_memory")
-PACKED, PADDED = 8, 12  # words per shared row: 32 bytes, and the same row padded to 48 bytes
+PACKED, PADDED = 8, 12
 THREADS = 64
 
 
 @kernel
-def transpose_tile(a, out, row_words: int) -> None:
-    # Kernels read no module variables: the tile is 8 rows of a compile-time stride, and 8 is a literal.
+def transpose_tile(a: T.mi32, out: T.mi32, row_words: int) -> None:
     tile = shared_array(T.i32, 8 * row_words)
     t = thread.index().x
     row = block.index().y * 8 + t // 8
@@ -80,7 +79,7 @@ def main() -> None:
         np.testing.assert_array_equal(transpose(a, words), [[0, 3], [1, 4], [2, 5]])
     log.info("%s 2x3 input through packed and padded tiles with ragged edges: %s", level, a.T.tolist())
 
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = rng.integers(-1000, 1000, (19, 13), dtype=np.int32)
     for words in (PACKED, PADDED):
         np.testing.assert_array_equal(transpose(a, words), a.T)

@@ -2,15 +2,15 @@ from collections.abc import Callable
 from dataclasses import replace
 from math import inf
 
-from krn._internals.dataclass import node, value
-from krn.compiler.contract import ReductionOrder
-from krn.compiler.dtypes import F32, I32, I64, U1, U32, Dtype, Kind
-from krn.compiler.ir import Fn
-from krn.compiler.ir import Op as Arith
-from krn.errors import Span
-from krn.facts.targets import REDUCTION_WARP, Target
-from krn.trees import Blocks, Chain, Halving, Tree
-
+from ....compiler.contract import ReductionOrder
+from ....compiler.dtypes import F32, I32, U1, U32, Dtype, Kind
+from ....compiler.ir import Fn
+from ....compiler.ir import Op as Arith
+from ....errors import Span
+from ....facts.targets import REDUCTION_WARP, Target
+from ....trees import Blocks, Chain, Halving, Tree
+from ...arithmetic import ceildiv
+from ...dataclass import node, value
 from ..builder import Builder, Rewriter
 from ..context import Context, Pass, Refusal
 from ..ops import (
@@ -20,7 +20,6 @@ from ..ops import (
     CollectiveScope,
     CombineOp,
     Const,
-    FoldKind,
     For,
     If,
     IndexKind,
@@ -33,8 +32,7 @@ from ..ops import (
     While,
 )
 from ..regions import Decision, Kernel, Region
-from ..size import SizeClass, chunk_count, group_lanes
-from ..size import size_class as size_class_of
+from ..size import SizeClass, group_lanes, size_class
 from ..types import INDEX, Level, PtrType, Space, Type, element
 from ..values import Provenance, Value
 from ..verify import divergent_values
@@ -46,15 +44,8 @@ __all__ = [
     "SizeClass",
     "accumulator",
     "combine",
-    "grid_blocks",
     "identity",
-    "lanes",
-    "merge",
-    "moments_join",
-    "neutral",
     "scan_rows",
-    "size_class",
-    "softmax_join",
 ]
 
 BARRIER_LEVELS = frozenset({Level.BLOCK, Level.GROUP, Level.ELEMENTS})
@@ -135,111 +126,24 @@ def _highest(dtype: Dtype) -> int:
     return (1 << (dtype.bits - 1)) - 1 if dtype.kind is Kind.SINT else (1 << dtype.bits) - 1
 
 
-def merge(b: Builder, kind: FoldKind, left: tuple[Value, ...], right: tuple[Value, ...]) -> tuple[Value, ...]:
-    """The state `left`, then the state `right`, under `kind`: the one definition of every statistic's combine, for this
-    pass's block expansion, for the chunks' partials and for the legal rows that spell a group tree by shuffles."""
-    match kind:
-        case FoldKind.SOFTMAX:
-            return softmax_join(b, left, right)
-        case FoldKind.MOMENTS:
-            return moments_join(b, left, right)
-        case FoldKind.ARGMAX | FoldKind.ARGMIN:
-            return _arg_join(b, kind is FoldKind.ARGMAX, left, right)
-        case _:
-            return (combine(b, CombineOp(kind.value), left[0], right[0]),)
-
-
-def neutral(b: Builder, kind: FoldKind, dtype: Dtype) -> tuple[Value, ...]:
-    """The state that leaves any other unchanged under `kind` over `dtype`: the identity of a scalar kind, (-inf, 0) for
-    SOFTMAX, (0, 0, 0) for MOMENTS, and for ARGMAX and ARGMIN the worst value with the largest index, so that a real
-    element wins every tie against it."""
-    match kind:
-        case FoldKind.SOFTMAX:
-            return b.const(-inf, dtype), b.const(0.0, dtype)
-        case FoldKind.MOMENTS:
-            return tuple(b.const(0.0, dtype) for _ in range(3))
-        case FoldKind.ARGMAX | FoldKind.ARGMIN:
-            worst = -inf if kind is FoldKind.ARGMAX else inf
-            return b.const(worst, dtype), b.const(_highest(I64), I64)
-        case _:
-            return (identity(b, CombineOp(kind.value), dtype),)
-
-
-def softmax_join(b: Builder, left: tuple[Value, ...], right: tuple[Value, ...]) -> tuple[Value, ...]:
-    """Two (peak, total) pieces as one: the larger peak, and each total rescaled to it. A piece whose peak is the larger
-    keeps its total as it is, so two empty pieces (peak minus infinity) join as an empty piece, not as NaN."""
-    (peak, total), (other, rest) = left, right
-    top = combine(b, CombineOp.MAX, peak, other)
-    zero = b.const(0.0, element(top.type))
-    return top, b.add(b.mul(total, _weight(b, peak, top, zero)), b.mul(rest, _weight(b, other, top, zero)))
-
-
-def _weight(b: Builder, held: Value, top: Value, zero: Value) -> Value:
-    """exp(held - top) with the shift taken as exactly zero where the two are equal, which an empty piece (minus
-    infinity on both sides) would turn into NaN."""
-    return b.math(Fn.EXP, b.select(b.binary(Arith.EQ, held, top), zero, b.sub(held, top)))
-
-
-def moments_join(b: Builder, left: tuple[Value, ...], right: tuple[Value, ...]) -> tuple[Value, ...]:
-    """Two (count, mean, m2) pieces as one by Chan's update: with delta the difference of the means, the mean moves by
-    delta * n' / (n + n') and the m2 gains delta ** 2 * n * n' / (n + n'). Two empty pieces join as an empty piece."""
-    (count, mean, spread), (other, shifted, rest) = left, right
-    total = b.add(count, other)
-    share = b.div(other, combine(b, CombineOp.MAX, total, b.const(1.0, element(total.type))))
-    delta = b.sub(shifted, mean)
-    return (
-        total,
-        b.add(mean, b.mul(delta, share)),
-        b.add(b.add(spread, rest), b.mul(b.mul(delta, delta), b.mul(count, share))),
-    )
-
-
-def _arg_join(b: Builder, largest: bool, left: tuple[Value, ...], right: tuple[Value, ...]) -> tuple[Value, ...]:
-    """Two (value, index) pieces as one, the way torch picks an argmax or argmin: the right piece takes over when its
-    value is strictly better, or equal with the smaller index; a NaN beats every number, and of two NaNs the smaller
-    index wins."""
-    (value_, index), (other, later) = left, right
-    nan, other_nan = b.binary(Arith.NE, value_, value_), b.binary(Arith.NE, other, other)
-    beats = b.binary(Arith.GT if largest else Arith.LT, other, value_)
-    tie = b.binary(Arith.LAND, b.binary(Arith.EQ, other, value_), b.binary(Arith.LT, later, index))
-    both = b.binary(Arith.LAND, b.binary(Arith.LAND, nan, other_nan), b.binary(Arith.LT, later, index))
-    cleanly = b.binary(
-        Arith.LAND,
-        b.binary(Arith.LAND, b.unary(Arith.NOT, nan), b.unary(Arith.NOT, other_nan)),
-        b.binary(Arith.LOR, beats, tie),
-    )
-    lone = b.binary(Arith.LAND, b.unary(Arith.NOT, nan), other_nan)
-    take = b.binary(Arith.LOR, b.binary(Arith.LOR, lone, cleanly), both)
-    return b.select(take, other, value_), b.select(take, later, index)
-
-
 @value
 class Machine:
     """What a block collective reads: the threads of the block, the lanes of one hardware group (`group_width`, which
     scans and votes use), the lanes of the reduction's group (`reduction_width`, at most 32 on every target: a wave of
     64 reduces as two logical warps), and the order the kernel's contract asks for."""
 
-    arch: str
+    target: Target
     threads: int
-    group_width: int
-    reduction_width: int
     order: ReductionOrder
     rows: int = 1
-    resident: int = 0
-    tensor_alignment: int = 0
 
-    @classmethod
-    def of(cls, target: Target, threads: int, order: ReductionOrder, rows: int = 1) -> Machine:
-        return cls(
-            arch=target.arch,
-            threads=threads,
-            group_width=target.warp_size,
-            reduction_width=target.reduction_warp,
-            order=order,
-            rows=rows,
-            resident=target.resident_blocks,
-            tensor_alignment=target.tensor_alignment,
-        )
+    @property
+    def group_width(self) -> int:
+        return self.target.group_width
+
+    @property
+    def reduction_width(self) -> int:
+        return self.target.reduction_warp
 
     @property
     def groups(self) -> int:
@@ -256,15 +160,15 @@ class Machine:
         else:
             raise Refusal(
                 what,
-                f"a lane tree over {threads} threads on {self.arch} needs a power of two below {width} threads or a "
-                f"multiple of {width}. Instead: launch a block of such a size",
+                f"a lane tree over {threads} threads on {self.target.arch} needs a power of two below {width} threads "
+                f"or a multiple of {width}. Instead: launch a block of such a size",
                 span,
             )
         if self.group_width == 1 and self.order is not ReductionOrder.ROUTINE:
             raise Refusal(
                 what,
-                f"{self.arch} has one-lane groups, so the {self.order} order of the kernel's contract has no lane tree "
-                "to fold in. Instead: request reproducibility=native, or launch on a target with 32-lane groups",
+                f"{self.target.arch} has one-lane groups, so the {self.order} order of the kernel's contract has no "
+                "lane tree to fold in. Instead: ask for reproducibility=native, or launch on a target of 32-lane warps",
                 span,
             )
         return tree
@@ -280,43 +184,17 @@ class Machine:
             return Halving(count=lanes)
         return Blocks(size=width, inner=Halving(count=width), outer=Chain(count=-(-lanes // width)))
 
-    def chunks(self, elements: int) -> int:
-        """The chunks a row of `elements` is cut into (`size.chunk_count`): 1 means the row stays one block."""
-        return chunk_count(elements, self.group_width, self.threads, self.rows, self.resident)
-
     def size_class(self, elements: int) -> SizeClass:
         """The class of a region over `elements` of one row (`size.size_class`)."""
-        return size_class_of(elements, self.group_width, self.threads, self.rows, self.resident)
+        return size_class(elements, self.threads, self.target)
 
     def lanes(self, size: SizeClass) -> int:
         """The lanes that hold a region of this class: one, a group (or the block, when narrower), or the block."""
-        group = group_lanes(self.group_width, self.threads)
+        group = group_lanes(self.target, self.threads)
         return {SizeClass.THREAD: 1, SizeClass.GROUP: group}.get(size, self.threads)
 
 
-def size_class(elements: int, machine: Machine) -> SizeClass:
-    return machine.size_class(elements)
-
-
-def lanes(size: SizeClass, machine: Machine) -> int:
-    return machine.lanes(size)
-
-
-def grid_blocks(kernel: Kernel) -> int:
-    """The blocks of the launch when its grid extents are constants, else 1: what a long row shares the device with."""
-    constants = {r: op.value for op in kernel.body.ops if isinstance(op, Const) for r in op.results}
-    blocks = 1
-    for extent in kernel.launch.grid:
-        number = constants.get(extent)
-        blocks *= number if isinstance(number, int) and not isinstance(number, bool) else 1
-    return blocks
-
-
 type Spells = Callable[[Op], bool]
-
-
-def spells_nothing(op: Op) -> bool:
-    return False
 
 
 @node
@@ -325,11 +203,11 @@ class CollectivesPass(Pass):
     vote the target spells in one instruction (a barrier that counts its threads' predicates), which stays one planned
     operation: a collective with a legal row is never expanded."""
 
-    spells: Spells = spells_nothing
+    spells: Spells
 
     def run(self, kernel: Kernel, context: Context) -> Kernel:
         order = kernel.contract.reduction_order if kernel.contract is not None else ReductionOrder.ROUTINE
-        machine = Machine.of(context.target, context.threads, order, grid_blocks(kernel))
+        machine = Machine(target=context.target, threads=context.threads, order=order)
         return _Lowering(machine, self.spells).run(kernel)
 
 
@@ -376,13 +254,7 @@ class _Lowering(Rewriter):
     def visit_Reduce(self, op: Reduce) -> None:
         if op.scope is not CollectiveScope.BLOCK:
             return self.copy(op)
-        if len(op.xs) != 1 or (combining := op.kinds[0].combine) is None:
-            raise Refusal(
-                f"reduce {[str(k) for k in op.kinds]} (scope block)",
-                "the block expansion of a tuple or pair reduce is not built yet: reduce each value alone",
-                op.span,
-            )
-        what = f"reduce {combining} (scope block)"
+        what = f"reduce {op.op} (scope block)"
         self._admit(what, op)
         if self._whole(op, what):
             return self.copy(op)
@@ -393,7 +265,7 @@ class _Lowering(Rewriter):
         own = None if PINNED[0] in op.attrs else self.machine.lane_tree(self.machine.threads)
         self.decisions.append(Decision("collectives", what, why, op.span, tree=own))
         with self.builder.at(op.span):
-            self.bind(op.results[0], self._reduce(combining, self.lookup(op.xs[0]), tree))
+            self.bind(op.results[0], self._reduce(op.op, self.lookup(op.x), tree))
 
     def visit_Scan(self, op: Scan) -> None:
         if op.scope is not CollectiveScope.BLOCK:
@@ -467,7 +339,7 @@ class _Lowering(Rewriter):
     def _reduce(self, op: CombineOp, x: Value, tree: int) -> Value:
         """The block's total of `x` in every thread: each segment reduces, and the totals fold in segment order."""
         b, m = self.builder, self.machine
-        partial = self._pinned(Reduce.of(op, x, CollectiveScope.GROUP, tree), x, "partial")
+        partial = self._pinned(Reduce(op, x, CollectiveScope.GROUP, tree), x, "partial")
         segments = m.segments(tree)
         if segments == 1:
             return b.shuffle(ShuffleMode.IDX, partial, self._index(0), tree, name="total")
@@ -601,7 +473,11 @@ class _Row:
 class RowScan:
     """Scans each row of a row-major shared buffer in place, along the row: the lowering of a declared `Tile` scan of
     any length on any target, which `tiles` calls once it has staged the operand in `buffer` (with the barrier before
-    and after)."""
+    and after).
+
+    Each lane scans a run of its own. Runs of an odd length start in different banks of shared memory
+    (`Target.shared_banks`), where runs of 32 values all start in one: 1,000 running sums of 1,000 singles by 32 lanes
+    each took a Thor 97 us with runs of 32 and 16 with runs of 33, and an R9700 39 and 8 (2026-12-25)."""
 
     def __init__(self, builder: Builder, machine: Machine, op: CombineOp, buffer: Value, rows: int, cols: int) -> None:
         self.b = builder
@@ -615,8 +491,9 @@ class RowScan:
         self.by_group = groups > 0 and rows >= groups
         self.lanes = width if self.by_group else threads
         self.rows_at_once = groups if self.by_group else 1
-        self.virtual = REDUCTION_WARP if self.lanes == 1 else 0
-        self.per_lane = -(-cols // (self.virtual or self.lanes))
+        self.virtual = min(REDUCTION_WARP, cols) if self.lanes == 1 else 0
+        run = ceildiv(cols, self.virtual or self.lanes)
+        self.per_lane = run | 1 if self.lanes > 1 and machine.target.shared_banks else run
 
     def run(self, *, exclusive: bool = False, reverse: bool = False, neutral: Value | None = None) -> None:
         b = self.b
@@ -637,7 +514,7 @@ class RowScan:
         """One thread's row as `virtual` lanes: each scans its run, the totals scan as a group's lanes would, and each
         run takes the carry of the totals before it."""
         b, lanes = self.b, self.virtual
-        totals = b.alloc_local(self.dtype, lanes, name="totals")
+        totals = b.alloc_local(self.dtype, lanes)
         with b.for_(Level.SERIAL, b.const(0, INDEX), b.const(lanes, INDEX), name="virtual") as each:
             b.store(totals, each.index, self._local(_Row(base, each.index, reverse), seed))
         offset = 1

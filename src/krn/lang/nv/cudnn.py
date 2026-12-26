@@ -1,7 +1,6 @@
 import ctypes
 import threading
 import weakref
-from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import replace
 from functools import cache
@@ -11,45 +10,41 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..._internals import operation
-from ..._internals.budget import BoundedMap
-from ..._internals.cuda import libraries
-from ...backends.pinned import Pinned
+from ..._internals.nv import libraries
+from ...backends.addressed import Addressed
 from ...facts.targets import NV
 from ...frontend.memory import Vector
 from ...frontend.tensor import Tensor
-from ...lib.candidates import Declined
+from ...ops.candidates import Declined
 from ...runtime.api import Device, HostArgument, Stream
+from ...runtime.budget import BoundedMap
+from ...runtime.held import HeldMap
 from ...runtime.launcher import HeldLaunch, located
 from ...types.numbers.floating import FloatingPoint, bf16, f16, f32
 from ...types.numbers.integer import u8
 
 if TYPE_CHECKING:
-    from ...lib.convolution.problem import Problem
+    from ...ops.convolution.problem import Problem
 
-NAME = "cudnn.convolve"  # the launch's name in the stream's records
+NAME = "cudnn.convolve"
 LIBRARY = "libcudnn.so.9"
 DATA_TYPES: dict[type[FloatingPoint], int] = {f32: 0, f16: 2, bf16: 9}
 NCHW = 0
 CROSS_CORRELATION = 1
 TENSOR_OP_MATH = 1
 FMA_MATH = 3
-BWD_DATA_FFT = (2, 3)  # CUDNN_CONVOLUTION_BWD_DATA_ALGO_FFT and FFT_TILING
-BWD_DATA_PRODUCTS = (0, 1)  # CUDNN_CONVOLUTION_BWD_DATA_ALGO_0 and ALGO_1, which multiply the operands' own values
+BWD_DATA_FFT = (2, 3)
+BWD_DATA_PRODUCTS = (0, 1)
 BWD_DATA_WINOGRAD_NONFUSED = 5
-FWD_PRODUCTS = (0, 1, 2, 3)  # CUDNN_CONVOLUTION_FWD_ALGO_IMPLICIT_GEMM, IMPLICIT_PRECOMP_GEMM, GEMM and DIRECT
+FWD_PRODUCTS = (0, 1, 2, 3)
 LISTED = 8
-MOST_ELEMENTS = (1 << 31) - 1  # a descriptor counts a tensor's elements in a C int
-# cuDNN 9 geometry refusals: generic, graph pattern, shape, dtype, layout, shared memory and padding.
+MOST_ELEMENTS = (1 << 31) - 1
 UNSUPPORTED_PLAN = frozenset((3000, 3001, 3002, 3003, 3004, 3010, 3011))
-# cuDNN 9 allocation failures, of host and of device memory: the device is full, which kbench counts as its capacity.
 ALLOCATION_FAILED = frozenset((4003, 4004))
-# `cudnnConvolutionForward` and `cudnnConvolutionBackwardData` typed, so a call passes plain ints for the addresses:
-# the handle, alpha, two operands' descriptors and addresses, the convolution, the algorithm, the workspace and its
-# size, beta, and the result's descriptor and address (2.7 of 24.1 us a call on loki built them as ctypes objects)
 RUN = ctypes.CFUNCTYPE(
     ctypes.c_int, *(ctypes.c_void_p,) * 7, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t, *(ctypes.c_void_p,) * 3
 )
-SCALES = (ctypes.c_float(1.0), ctypes.c_float(0.0))  # alpha and beta: the result is the convolution alone
+SCALES = (ctypes.c_float(1.0), ctypes.c_float(0.0))
 ONE, ZERO = map(ctypes.addressof, SCALES)
 
 
@@ -136,7 +131,6 @@ class Plan:
             planning=True,
         )
         _check(api.cudnnSetConvolutionGroupCount(self.conv, problem.groups), "the group count", planning=True)
-        # A matrix unit rounds float32 inputs to TF32's 10 bits, which keeps only values drawn from a half type exact.
         math = FMA_MATH if problem.values is f32 else TENSOR_OP_MATH
         _check(api.cudnnSetConvolutionMathType(self.conv, math), "the math type", planning=True)
         found, listed = ctypes.c_int(), (Perf * LISTED)()
@@ -152,10 +146,8 @@ class Plan:
         _check(choose(*order, LISTED, ctypes.byref(found), listed), "the algorithm choice", planning=True)
         usable = [entry for entry in listed[: found.value] if entry.status == 0]
         if problem.transposed and problem.dtype is f32:
-            # The nonfused Winograd transform exceeded the FP32 error bound on Hopper.
             usable = [entry for entry in usable if entry.algo != BWD_DATA_WINOGRAD_NONFUSED]
         if problem.values is not problem.dtype:
-            # An FFT or Winograd transform's values are no half type's, so TF32 rounds them: 0.03 off on GH200.
             products = BWD_DATA_PRODUCTS if problem.transposed else FWD_PRODUCTS
             usable = [entry for entry in usable if entry.algo in products]
         if not usable:
@@ -167,7 +159,6 @@ class Plan:
         if problem.dtype is not f32 and problem.transposed:
             chosen = next((entry for entry in usable if entry.determinism), chosen)
             if problem.dtype is f16:
-                # The zero-workspace backward-data variants can round partial sums to FP16.
                 chosen = next((entry for entry in usable if entry.algo in BWD_DATA_FFT), chosen)
         if math == TENSOR_OP_MATH:
             _check(
@@ -205,18 +196,13 @@ class Plan:
         _check(self._run(handle, ONE, *operands, ZERO, self.out, out), "the convolution")
 
 
-class PinnedConvolution(Pinned):
+class PinnedConvolution(Addressed):
     """The convolution of one problem on one stream with its workspace: a call sets the session's handle to the stream
     unless it is set there already and queues the plan on its operands' addresses, under the session's lock, since a
     held call may replay it on another thread and a handle takes one caller at a time. The stream keeps the operands and
     the workspace until the convolution completes, and makes the output its own."""
 
     __slots__ = ("_handle", "_plan", "_queue", "_scratch", "_session", "_stream", "_workspace")
-
-    def __init__(self, session: Session, plan: Plan, stream: Stream, workspace: Vector[u8]) -> None:
-        self._session, self._handle, self._plan = session, session.handle, plan
-        self._stream, self._queue = stream, libraries.handle(stream)
-        self._workspace, self._scratch = workspace, libraries.address(workspace)
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
         x, w, out = (address + offset for address, offset in map(located, arguments))
@@ -227,17 +213,10 @@ class PinnedConvolution(Pinned):
         self._stream.produced((arguments[2],))
         self._stream.keep_launch(NAME, (*arguments, self._workspace))
 
-    @property
-    def addressed(self) -> bool:
-        """True: a call reads each operand's buffer address and where its view starts (`located`)."""
-        return True
-
-    def hold(self, arguments: Sequence[HostArgument]) -> None:
-        """Nothing: a call reads its operands' addresses itself."""
-
-    def takes(self, arguments: Sequence[HostArgument]) -> bool:
-        """Always: the plan reads dense memory of its element type at any address."""
-        return True
+    def __init__(self, session: Session, plan: Plan, stream: Stream, workspace: Vector[u8]) -> None:
+        self._session, self._handle, self._plan = session, session.handle, plan
+        self._stream, self._queue = stream, libraries.handle(stream)
+        self._workspace, self._scratch = workspace, libraries.address(workspace)
 
 
 class Session:
@@ -246,9 +225,9 @@ class Session:
 
     def __init__(self) -> None:
         self.plans: BoundedMap[Problem, Plan] = BoundedMap()
-        self.launches: BoundedMap[tuple[Stream, Problem], HeldLaunch] = BoundedMap()
+        self.launches: HeldMap[tuple[Stream, Problem], HeldLaunch] = HeldMap()
         self.scratch: weakref.WeakKeyDictionary[Stream, libraries.Scratch] = weakref.WeakKeyDictionary()
-        self.calling = threading.Lock()  # a handle's stream and the calls queued after it are one caller's
+        self.calling = threading.Lock()
         self._handle: ctypes.c_void_p | None = None
         self._lock = threading.Lock()
         self._stream = 0
@@ -271,7 +250,8 @@ class Session:
         key = (stream, problem)
         if (launch := self.launches.get(key)) is None or not launch.current():
             plan = self.plan(problem)
-            pinned = PinnedConvolution(self, plan, stream, self.workspace(stream, plan.workspace))
+            workspace = libraries.workspace(self.scratch, stream, plan.workspace)
+            pinned = PinnedConvolution(self, plan, stream, workspace)
             launch = self.launches[key] = HeldLaunch(pinned, stream, device, NAME, operation.generation())
         return launch
 
@@ -279,7 +259,7 @@ class Session:
         try:
             return self.plans[problem]
         except KeyError:
-            with self.calling:  # the algorithm search runs on the handle, which a replay on another thread may hold
+            with self.calling:
                 return self.plans.setdefault(problem, Plan(self.handle, problem))
 
     def set_stream(self, queue: int) -> None:
@@ -289,14 +269,6 @@ class Session:
             assert api is not None
             _check(api.cudnnSetStream(self.handle, ctypes.c_void_p(queue)), "the stream")
             self._stream = queue
-
-    def workspace(self, stream: Stream, nbytes: int) -> Vector[u8]:
-        try:
-            scratch = self.scratch[stream]
-        except KeyError:
-            scratch = self.scratch[stream] = libraries.Scratch(stream.device)
-        scratch.at_least(nbytes)
-        return scratch.buffer
 
 
 _sessions = libraries.PerThread(Session)
@@ -311,7 +283,7 @@ def images_a_run(problem: Problem) -> int:
 
 def convolve(x: Tensor, w: Tensor, out: Tensor, problem: Problem, stream: Stream) -> None:
     """Queue `out = conv(x, w)` on `stream` through cuDNN, keeping the operands until it completes. A held call
-    replays it (`krn.lib.held`).
+    replays it (`krn.ops.held`).
 
     A descriptor counts its elements in a C int, so a batch past it is queued as runs of whole images, each planned
     by its own shape, as an image's result depends on no other."""

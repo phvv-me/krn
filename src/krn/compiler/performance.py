@@ -86,27 +86,3 @@ def check(kernel: Kernel, target: str, limits: Warn, facts: Facts) -> None:
         messages["aliasing"] = "cannot prove writable arguments disjoint; use separate buffers or split the kernel"
     for kind, message in messages.items():
         warn_once(kernel.name, target, kind, message, PerformanceWarning, kernel.span)
-
-
-@value
-class Compilation:
-    cubin: bytes
-    registers: int | None = None
-    spilled_bytes: int | None = None
-
-
-def compilation(cubin: bytes, compiler_log: str) -> Compilation:
-    """Read ptxas resource lines, never mistake local arrays or stack bytes for spills."""
-    registers = None
-    spilled = None
-    for line in compiler_log.splitlines():
-        words = line.replace(",", "").split()
-        if "Used" in words and "registers" in words:
-            registers = int(words[words.index("registers") - 1])
-        if "spill" in words:
-            spilled = sum(
-                int(words[i - 3])
-                for i, word in enumerate(words)
-                if word in {"stores", "loads"} and words[i - 1] == "spill"
-            )
-    return Compilation(cubin=cubin, registers=registers, spilled_bytes=spilled)

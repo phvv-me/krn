@@ -25,26 +25,26 @@ log = logging.getLogger("172_language_fluent_chain_compiles_once_and_agrees_acro
 
 
 @kernel
-def ten_steps(x, out) -> None:
+def ten_steps(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     v = x[rows, cols]
     out[rows, cols] = (((((v * 1.5 + 0.25) * v - 2.0) / 3.0 + v) * v).abs().sqrt() + v) * 0.5 - v
 
 
 @kernel
-def scaled_by_literal(x, out) -> None:
+def scaled_by_literal(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * 0.5
 
 
 @kernel
-def scaled_by_quarter(x, out) -> None:
+def scaled_by_quarter(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * 0.25
 
 
 @kernel
-def scaled_by_parameter(x, s: T.f32, out) -> None:
+def scaled_by_parameter(x: T.mf32, s: T.f32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * s
 

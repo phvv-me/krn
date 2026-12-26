@@ -7,7 +7,7 @@ import mlx.core as mx
 import numpy as np
 from kbench import setup
 
-FORMATS = ((2, 3, 1), (3, 2, 3))  # (exponent bits, mantissa bits, bias) of E2M3 and E3M2
+FORMATS = ((2, 3, 1), (3, 2, 3))
 
 
 def _power(exponent: mx.array) -> mx.array:

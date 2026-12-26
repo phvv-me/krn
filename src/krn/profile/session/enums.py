@@ -8,5 +8,5 @@ class Feature(Flag):
     DEVICE = auto()
     MARKERS = auto()
     ACTIVITY = auto()
-    COUNTERS = auto()
+    PYTHON = auto()
     DEFAULT = SPANS | DEVICE | MARKERS | ACTIVITY

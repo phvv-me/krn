@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import items, kernel
+from krn import items, kernel, testing
 from krn import types as T
 from krn.errors import KernelErrorGroup
 
@@ -25,14 +25,14 @@ log = logging.getLogger("186_language_checked_assert_and_empty_folds_fail_by_nam
 
 
 @kernel
-def checked_inverse(x, out) -> None:
+def checked_inverse(x: T.vf32, out: T.vf32) -> None:
     for i in items(out):
         assert x[i] != 0.0, "x must not be zero"
         out[i] = 1.0 / x[i]
 
 
 @kernel
-def largest(x, n: T.u32, out) -> None:
+def largest(x: T.vf32, n: T.u32, out: T.vf32) -> None:
     for i in items(out):
         out[i] = max(x[j] for j in range(n))
 
@@ -42,20 +42,16 @@ def line_of(marker: str) -> int:
     return next(n for n, text in enumerate(Path(__file__).read_text().splitlines(), 1) if marker in text)
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         path = str(Path(__file__))
         level = f"[device {device.target.arch}]"
 
-        x = krn.tensor(np.array([2, 0, 0, 4], np.float32))  # lanes 1 and 2 fail the same assert
+        x = krn.tensor(np.array([2, 0, 0, 4], np.float32))
         out = krn.zeros(4, dtype=T.f32)
         try:
-            checked_inverse(x, out)  # the failing launch
+            checked_inverse(x, out)
             device.sync()
         except KernelErrorGroup as failure:
             (error,) = failure.exceptions
@@ -68,7 +64,7 @@ def check(device: krn.host.Device) -> None:
         assert notes[0].startswith(f"raised in kernel checked_inverse at {path}:{line}:"), notes
         assert notes[1] == "item 1 (block 0, thread 1)", notes
         assert notes[2] == "1 other lane failed identically", notes
-        launch = line_of("# the failing launch")
+        launch = line_of("checked_inverse(x, out)")
         assert any(f"launched at {path}:{launch} " in note for note in group_notes), group_notes
         np.testing.assert_array_equal(out.numpy(), np.array([0.5, 0.0, 0.0, 0.25], np.float32))
         log.info("%s assert: notes %s; lanes 0 and 3 kept their writes", level, notes)
@@ -86,5 +82,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

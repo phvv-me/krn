@@ -25,7 +25,7 @@ log = logging.getLogger("140_language_match_break_and_guards_in_kernels")
 
 
 @kernel
-def classify(x, out) -> None:
+def classify(x: T.vu32, out: T.vu32) -> None:
     """A runtime integer picks its arm: the first matching arm runs, and the wildcard catches the rest."""
     for i in items(out):
         match x[i] % 4:
@@ -38,7 +38,7 @@ def classify(x, out) -> None:
 
 
 @kernel
-def width[F: T.fp](x: Vector[F], bits) -> None:
+def width[F: T.fp](x: Vector[F], bits: T.vu32) -> None:
     """The width of the element type in bits, from the type alone: only the matching arm is captured."""
     for i in items(bits):
         match x.dtype:
@@ -51,7 +51,7 @@ def width[F: T.fp](x: Vector[F], bits) -> None:
 
 
 @kernel
-def lanes(out) -> None:
+def lanes(out: T.vu32) -> None:
     """The family of the target is a fact of the capture: 2 on NVIDIA, 3 on any other target."""
     for i in items(out):
         match target:
@@ -62,7 +62,7 @@ def lanes(out) -> None:
 
 
 @kernel
-def first_hit(x, keys, out) -> None:
+def first_hit(x: T.vf32, keys: T.vf32, out: T.vu32) -> None:
     """The first even index whose value is the key, found by `break`; the `else` runs only when no index matches."""
     for i in items(out):
         for j in range(x.shape[0]):
@@ -76,7 +76,7 @@ def first_hit(x, keys, out) -> None:
 
 
 @kernel
-def guarded_next(x, out) -> None:
+def guarded_next(x: T.vf32, out: T.vf32) -> None:
     """Keep `x[i]` when the next value is positive, else 0. The view is the first `out.shape[0]` values of a longer
     buffer, so the last element's successor lies past the view, and the guard must not read it."""
     n = out.shape[0]
@@ -85,7 +85,7 @@ def guarded_next(x, out) -> None:
 
 
 @kernel
-def running_max(x, out) -> None:
+def running_max(x: T.vf32, out: T.vf32) -> None:
     """A running maximum from -inf, so the first element always wins, in one thread."""
     for _ in items(1):
         peak = -math.inf
@@ -130,7 +130,7 @@ def main() -> None:
     np.testing.assert_array_equal(found, np.array(want, np.uint32))
     log.info("%s break and for-else: first even hits for 300 keys agree with numpy", level)
 
-    buffer = np.append(rng.standard_normal(300), 5.0).astype(np.float32)  # the 301st value is a positive sentinel
+    buffer = np.append(rng.standard_normal(300), 5.0).astype(np.float32)
     short = buffer[:300]
     kept = np.zeros(300, np.float32)
     guarded_next(buffer, kept)

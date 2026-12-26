@@ -1,54 +1,54 @@
 from collections.abc import Callable
 
 try:
-    import dpctl
-except ImportError:
-    dpctl = None
-
-try:
     import openvino
 except ImportError:
     openvino = None
 
+from ..._internals.intel import level_zero as ze
+from ...errors import HardwareError
+from ...facts.targets import Intel
 from ..enums import DeviceKind, Vendor
-from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingAdapter, availability, brand_vendor
+from .base import (
+    Availability,
+    DeviceLimits,
+    DeviceMemory,
+    PCILink,
+    Probe,
+    ReadingAdapter,
+    availability,
+    brand_vendor,
+)
+
+INTEGRATED = 1
 
 
 class IntelAdapter(ReadingAdapter):
-    """An Intel GPU reported by SYCL."""
+    """An Intel GPU as Level Zero reports it, or an Intel CPU, GPU or NPU as OpenVINO does."""
 
 
 class IntelProbe(Probe[IntelAdapter]):
+    """Intel's GPUs through Level Zero, the driver krn launches on, and the devices OpenVINO lists beside them."""
+
     def available(self) -> Availability:
-        if dpctl is None and openvino is None:
-            return Availability(available=False, reason="Intel: OpenVINO and SYCL imports unavailable")
         return availability("Intel", self.discover)
 
     def discover(self) -> tuple[IntelAdapter, ...]:
-        devices = self._openvino()
-        if dpctl is None or any(d.kind == DeviceKind.GPU for d in devices):
-            return devices
-        return devices + tuple(
-            IntelAdapter(
-                vendor=Vendor.INTEL,
-                index=index,
-                name=d.name,
-                source="sycl",
-                memory_facts=DeviceMemory(total=d.global_mem_size),
-                capabilities=frozenset({"fp64"} if d.has_aspect_fp64 else set()),
-                limit_facts=DeviceLimits(
-                    compute_units=d.max_compute_units,
-                    subgroup_sizes=tuple(d.sub_group_sizes),
-                    max_threads_per_block=d.max_work_group_size,
-                    shared_memory_per_block=d.local_mem_size,
-                    max_clock_mhz=d.max_clock_frequency,
-                ),
-            )
-            for index, d in enumerate(dpctl.get_devices(device_type="gpu"))
-            if "intel" in d.vendor.lower()
-        )
+        return self._level_zero() + self._openvino()
 
-    def _openvino(self) -> tuple[IntelAdapter, ...]:
+    @staticmethod
+    def _level_zero() -> tuple[IntelAdapter, ...]:
+        """Each GPU of the Level Zero drivers, with the facts krn compiles and launches by: its architecture from its
+        IP version, its PCI identity, and the sizes of its groups, sub-groups and shared local memory. A machine without
+        an Intel GPU or without the loader lists none."""
+        try:
+            gpus = ze.loader().gpus
+        except HardwareError:
+            return ()
+        return tuple(_adapter(gpu) for gpu in gpus if gpu.properties.vendorId == 0x8086)
+
+    @staticmethod
+    def _openvino() -> tuple[IntelAdapter, ...]:
         if openvino is None:
             return ()
         try:
@@ -89,15 +89,40 @@ class IntelProbe(Probe[IntelAdapter]):
                     else None,
                     integrated=device_type.name == "INTEGRATED" if device_type is not None else None,
                     memory_facts=DeviceMemory(total=total),
-                    limit_facts=DeviceLimits(
-                        compute_units=_property(lambda key=name: core.get_property(key, "GPU_EXECUTION_UNITS_COUNT"))
-                        if kind == DeviceKind.GPU
-                        else None
-                    ),
                     capabilities=frozenset(value.lower().replace("_", "-") for value in capabilities),
                 )
             )
         return tuple(devices)
+
+
+def _adapter(gpu: ze.GPU) -> IntelAdapter:
+    """One Level Zero GPU as an adapter. A compute unit is one of its cores, since a block runs on one."""
+    properties, compute, lanes = gpu.properties, gpu.compute, min(gpu.subgroup_sizes)
+    return IntelAdapter(
+        vendor=Vendor.INTEL,
+        index=gpu.ordinal,
+        ordinal=gpu.ordinal,
+        name=properties.name.decode(),
+        source="level_zero",
+        architecture=Intel.IP_VERSIONS.get(gpu.ip[:2]),
+        pci_bus_id=gpu.pci_bus_id,
+        product_id=properties.deviceId,
+        integrated=bool(properties.flags & INTEGRATED),
+        driver=gpu.driver_version,
+        memory_facts=DeviceMemory(total=gpu.memory_bytes, max_buffer_length=properties.maxMemAllocSize),
+        limit_facts=DeviceLimits(
+            compute_units=properties.numSlices * properties.numSubslicesPerSlice,
+            max_threads_per_multiprocessor=lanes * properties.numEUsPerSubslice * properties.numThreadsPerEU,
+            subgroup_size=lanes,
+            subgroup_sizes=gpu.subgroup_sizes,
+            max_threads_per_block=compute.maxTotalGroupSize,
+            max_grid=(compute.maxGroupCountX, compute.maxGroupCountY, compute.maxGroupCountZ),
+            shared_memory_per_block=compute.maxSharedLocalMemory,
+            l2_bytes=gpu.cache_bytes,
+            max_clock_mhz=properties.coreClockRate,
+        ),
+        pci=PCILink(generation=gpu.pci.maxSpeed.genVersion, width=gpu.pci.maxSpeed.width),
+    )
 
 
 def _property[T](read: Callable[[], T]) -> T | None:

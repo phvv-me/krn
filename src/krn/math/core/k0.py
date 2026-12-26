@@ -1,5 +1,5 @@
 from ._base import Unary, fp, kernel, math, operation
-from ._k0_large_ratio import _k0_large_ratio
+from .functions import _k0_large_ratio
 
 
 @kernel

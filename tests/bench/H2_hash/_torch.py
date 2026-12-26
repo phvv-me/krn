@@ -77,8 +77,6 @@ def _xxh64_rows(x: torch.Tensor, seed: int) -> torch.Tensor:
     return _XXH64.rows(x, torch.full((len(x),), seed, device=x.device, dtype=torch.int64))
 
 
-# A constant, so torch.compile calls it rather than tracing it: Dynamo ignores `cache` and would turn its NumPy uint32
-# shifts into torch ones, which torch lacks (GH200, 2026-12-04)
 @torch.compiler.disable
 @cache
 def _positions(length: int, device: torch.device) -> torch.Tensor:

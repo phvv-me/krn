@@ -7,7 +7,6 @@ import torch
 
 from .plugin import NamedRefusal
 
-# Inductor's Metal backend has no float8 dtype: the compile raises this KeyError (torch 2.15, M4 Pro, 2026-11-24)
 METAL_FP8 = "KeyError: torch.float8_e4m3fn"
 
 
@@ -23,7 +22,7 @@ def torch_compile[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
     def call(*args: P.args, **kwargs: P.kwargs) -> R:
         try:
             return compiled(*args, **kwargs)
-        except RuntimeError as error:  # Inductor's errors are RuntimeErrors; any other one is raised again
+        except RuntimeError as error:
             if METAL_FP8 not in str(error):
                 raise
             raise NamedRefusal("unsupported: torch.compile's Metal backend has no float8_e4m3fn dtype") from error

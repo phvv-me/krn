@@ -25,7 +25,7 @@ log = logging.getLogger("304_diagnostics_identical_failures_count_as_a_group")
 
 
 @kernel
-def fail_negative(x, out) -> None:
+def fail_negative(x: T.vf32, out: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = 1.0

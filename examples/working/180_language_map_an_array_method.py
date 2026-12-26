@@ -26,24 +26,24 @@ def shift(v: T.f32) -> T.f32:
 
 
 @kernel
-def root(x) -> T.vf32:
+def root(x: T.vf32) -> T.vf32:
     return x.map(math.sqrt)
 
 
 @kernel
-def root_of_quadruple(x) -> T.vf32:
+def root_of_quadruple(x: T.vf32) -> T.vf32:
     return x.map(lambda v: v * 4.0).map(math.sqrt)
 
 
 @kernel
-def shift_then_root(x) -> T.vf32:
+def shift_then_root(x: T.vf32) -> T.vf32:
     return x.map(shift).map(math.sqrt)
 
 
 def main() -> None:
     level = f"[device {krn.device().target.arch}]"
     rng = np.random.default_rng(180)
-    x = rng.random(1003, dtype=np.float32) * np.float32(100)  # not a multiple of the block, so the last block is ragged
+    x = rng.random(1003, dtype=np.float32) * np.float32(100)
 
     np.testing.assert_array_equal(root(x).numpy(), np.sqrt(x))
     np.testing.assert_array_equal(root_of_quadruple(x).numpy(), np.sqrt(x * np.float32(4)))

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
-from .. import Vector, atomic, cg, items, kernel, struct, tensor
+from .. import Kernel, Vector, atomic, cg, items, kernel, struct, tensor
 from .._internals.arithmetic import align_up, ceildiv
 from ..errors import PlacementError
 from ..runtime.api import Device, default_device
@@ -52,16 +52,6 @@ class Lists[F: Scalar](Column[F]):
 @struct
 class Output[F: Scalar](Column[F]):
     """Distinct operand names avoid duplicate struct declarations without changing the layout."""
-
-
-@struct
-class Other[F: Scalar](Column[F]):
-    pass
-
-
-@struct
-class Condition[F: Scalar](Column[F]):
-    pass
 
 
 @struct
@@ -154,23 +144,6 @@ def fill_values[B: Scalar](out: Output[B], value: Vector[B], valid: u32, start: 
 
 
 @kernel
-def choose_values[C: Scalar, A: Scalar, B: Scalar, D: Scalar](
-    cond: Condition[C], a: Column[A], b: Other[B], out: Output[D]
-) -> None:
-    for item in items(out.rows):
-        i = item.to(u32)
-        good = False
-        if cond.is_valid(i):
-            if cond.values[i] != 0:
-                good = a.is_valid(i)
-                out.values[i] = a.values[i].to(out.values.dtype)
-            else:
-                good = b.is_valid(i)
-                out.values[i] = b.values[i].to(out.values.dtype)
-        mark(out.valid, i, good)
-
-
-@kernel
 def null_flags[A: Scalar](src: Column[A], out: Output[u8]) -> None:
     for item in items(src.rows):
         i = item.to(u32)
@@ -196,7 +169,7 @@ def strided_count(rows: u32, start: u32, stride: u32) -> u32:
 
 
 @kernel
-def fold(src: Column, out: Column, j: u32, op) -> None:
+def fold(src: Column, out: Column, j: u32, op: Kernel[..., Scalar]) -> None:
     total = out.values[j]
     seen = False
     for k in range(strided_count(src.rows, j, out.rows)):
@@ -217,13 +190,13 @@ def fold_sum[A: Scalar, B: Scalar](src: Column[A], out: Output[B]) -> None:
 
 
 @kernel
-def smaller(a, b):
+def smaller(a: i32, b: i32) -> i32:
     """Comparison selection also supports f16, which capture's min intrinsic currently refuses."""
     return a if a < b else b
 
 
 @kernel
-def larger(a, b):
+def larger(a: i32, b: i32) -> i32:
     return a if a > b else b
 
 
@@ -270,7 +243,7 @@ def first_equal[A: Scalar](src: Column[A], value: Vector[A], out: Output[i64]) -
 
 
 @kernel
-def scan_chunk(src: Column, out: Column, totals: Column, c: u32, chunk: u32, op) -> None:
+def scan_chunk(src: Column, out: Column, totals: Column, c: u32, chunk: u32, op: Kernel[..., Scalar]) -> None:
     total = out.values[c * chunk]
     seen = False
     for i in range(c * chunk, min((c + 1) * chunk, src.rows)):
@@ -307,7 +280,7 @@ def scan_max[A: Scalar, B: Scalar](src: Column[A], out: Output[B], totals: Parti
 
 
 @kernel
-def scan_offset(out: Column, prefix: Column, i: u32, chunk: u32, op) -> None:
+def scan_offset(out: Column, prefix: Column, i: u32, chunk: u32, op: Kernel[..., Scalar]) -> None:
     """A null chunk has no identity; look back to the last valid scanned total."""
     c = i // chunk
     if c > 0 and out.is_valid(i):
@@ -486,24 +459,6 @@ def new_column(rows: int, dtype: np.typing.DTypeLike, device: Device | None = No
     return Column(on._upload(empty(rows, _dtype(dtype))), on._upload(empty(ceildiv(rows, 32), np.uint32)), u32(rows))
 
 
-def lists_arrays(rows: Sequence[Sequence[Number] | np.ndarray | None], dtype: np.typing.DTypeLike) -> Lists:
-    """Build nullable lists with non-null children of dtype; null lists have equal adjacent offsets."""
-    offsets = offsets_array(np.array([0 if row is None else len(row) for row in rows], np.int64))
-    values = empty(int(offsets[len(rows)]), _dtype(dtype))
-    values[: int(offsets[len(rows)])] = np.array([v for row in rows if row is not None for v in row], values.dtype)
-    valid = validity_words(np.array([row is not None for row in rows], bool))
-    return Lists(tensor(values), tensor(valid), u32(len(rows)), tensor(offsets))
-
-
-def lists_values(c: Lists) -> list[list[int | float] | None]:
-    """Read logical lists, preserving nulls and valid empty lists."""
-    values, offsets = c.values.numpy(), c.offsets.numpy()
-    return [
-        values[offsets[i] : offsets[i + 1]].tolist() if good else None
-        for i, good in enumerate(validity_bits(c.valid.numpy(), int(c.rows)))
-    ]
-
-
 def _new_lists(rows: int, dtype: np.typing.DTypeLike, offsets: np.ndarray, device: Device) -> Lists:
     """Zeroed child values and all-null validity for lists with these offsets, which the host has already computed."""
     values = empty(int(offsets[rows]), _dtype(dtype))
@@ -665,56 +620,6 @@ def fill(launch: Launch, c: Column, value: Number | None, start: int = 0, stop: 
     return out
 
 
-def _operand(value: Column | Number | None, rows: int, adopted: np.dtype | None) -> Column:
-    """A column as it is; a scalar broadcast to a column. A Python literal adopts the dtype of the other operand."""
-    match value:
-        case Lists():
-            raise TypeError("copy_if_else takes columns and Python numbers, not list columns")
-        case Column():
-            if int(value.rows) != rows:
-                raise ValueError("operands must have equal row counts")
-            return value
-        case None | bool() | int() | float() if adopted is not None and not isinstance(value, np.generic):
-            return column_arrays([value] * rows, adopted)
-        case _:
-            return column_arrays([value] * rows, None if value is None else np.asarray(value).dtype)
-
-
-def copy_if_else(
-    launch: Launch,
-    cond: Column,
-    a: Column | Number | None,
-    b: Column | Number | None,
-) -> Column:
-    """Nonzero chooses a, zero b, null condition null; the result dtype is the lossless common dtype of a and b."""
-    if _dtype_of(cond).kind not in "iu":
-        raise TypeError("condition must have integer storage")
-    left_dtype = _dtype_of(a) if isinstance(a, Column) else None
-    right_dtype = _dtype_of(b) if isinstance(b, Column) else None
-    rows = int(cond.rows)
-    left, right = _operand(a, rows, right_dtype), _operand(b, rows, left_dtype)
-    out = new_column(rows, common_type(_dtype_of(left), _dtype_of(right)))
-    _run(launch, "choose_values", rows, cond, left, right, out)
-    return out
-
-
-def is_null(launch: Launch, c: Column) -> Column:
-    """A never-null u8 column, one exactly where the input is null."""
-    rows = int(c.rows)
-    out = new_column(rows, np.uint8)
-    _run(launch, "null_flags", rows, c, out)
-    return out
-
-
-def fill_null(launch: Launch, c: Column, value: Number) -> Column:
-    """Replace nulls; Python scalars use the column dtype, numpy scalars choose a lossless common dtype."""
-    dtype = common_type(_dtype_of(c), value.dtype) if isinstance(value, (np.number, np.bool_)) else _dtype_of(c)
-    rows = int(c.rows)
-    out = new_column(rows, dtype)
-    _run(launch, "replace_nulls", rows, c, padded(np.array([value], dtype)), out)
-    return out
-
-
 class Reduction(StrEnum):
     SUM = auto()
     MIN = auto()
@@ -794,13 +699,6 @@ def reduce(
     if not out.valid.numpy()[0] & 1:
         return 0 if kind in (Reduction.SUM, Reduction.COUNT) else None
     return out.values.numpy()[0].item()
-
-
-def null_count(launch: Launch, c: Column) -> int:
-    """Number of null rows, computed by the shared non-null count reduction."""
-    rows = int(c.rows)
-    count = reduce(launch, c, Reduction.COUNT)
-    return rows - int(count) if count is not None else rows
 
 
 def scan(

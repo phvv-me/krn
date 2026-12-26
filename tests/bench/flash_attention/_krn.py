@@ -4,7 +4,7 @@ import numpy as np
 from kbench import setup
 
 import krn
-from krn import T, lib
+from krn import T, nn
 from tests.bench.common.py.block_operands import decode, measure
 
 
@@ -23,5 +23,5 @@ def check(data, bench, device):
         else:
             tensor = krn.tensor(np.ascontiguousarray(a), device=device)
         tensors.append(tensor)
-    result = measure(bench, decoders, lib.attention, *tensors)
+    result = measure(bench, decoders, nn.attention, *tensors)
     data.check(result.numpy().transpose(2, 0, 1, 3))

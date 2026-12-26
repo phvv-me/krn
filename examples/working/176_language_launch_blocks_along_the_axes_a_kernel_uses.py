@@ -13,25 +13,25 @@ import logging
 import numpy as np
 
 import krn
-from krn import Blocks, Tiles, block, kernel
+from krn import Blocks, T, Tiles, block, kernel
 
 log = logging.getLogger("176_language_launch_blocks_along_the_axes_a_kernel_uses")
 
 
 @kernel
-def tile_copy(x, out) -> None:
+def tile_copy(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(4, 8)
     out[rows, cols] = x[rows, cols]
 
 
 @kernel
-def x_only_copy(x, out) -> None:
+def x_only_copy(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(4), slice(0, 8)
     out[rows, cols] = x[rows, cols]
 
 
 @kernel
-def row_of_block(x, out) -> None:
+def row_of_block(x: T.vf32, out: T.vf32) -> None:
     row = block.index().y
     out[row] = x[row]
 

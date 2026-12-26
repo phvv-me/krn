@@ -9,3 +9,5 @@ class SpanMeasurement:
     name: str
     wall_ms: float
     samples: tuple[ProcessReading, ...]
+    call_id: int | None = None
+    stream_ms: float | None = None

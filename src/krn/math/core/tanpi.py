@@ -1,10 +1,10 @@
-from ..._internals.forms import Analytic
+from ..._internals.forms import Folded
 from ._base import CPU, NV, _libm, f32, f64, fp, intercepted_by_capture, operation
 from .cospi import cospi
 from .sinpi import sinpi
 
 
-@Analytic
+@Folded
 @_libm
 @operation
 def tanpi[F: fp](x: F) -> F:

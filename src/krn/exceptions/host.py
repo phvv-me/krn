@@ -1,28 +1,12 @@
 from collections.abc import Sequence
 
-from .._internals.dataclass import value
 from .._internals.records import CAUSE_TRUNCATED, EXPLICIT_CAUSE, SUPPRESS_CONTEXT, Scalar
-from .._internals.records.attributes import RAISED
 from ..errors import KernelError
 from .coalesce import coalesce
 from .counts import FailureCounts
 from .group import assemble
 from .records import ErrorEvent
-from .sites import RaiseSite
 from .table import ErrorClassTable, importable
-
-_SATURATED = "the device counter wrapped past 2^32 - 1 failures, so the count is a lower bound"
-
-
-@value
-class Raised:
-    """Where a kernel raised one failure: its raise site, the lane that raised it, and its logical item when the raise
-    sat in an `items` loop."""
-
-    site: RaiseSite
-    block: int
-    thread: int
-    item: int | None = None
 
 
 def deliver(
@@ -46,7 +30,6 @@ def deliver(
         observed=None if counts.saturated else counts.observed,
         lost=None if counts.saturated else counts.lost,
         capacity=capacity,
-        reason=_SATURATED,
     )
 
 
@@ -55,8 +38,14 @@ def rebuild(table: ErrorClassTable, event: ErrorEvent, *, tiled: bool) -> BaseEx
     error = _construct(table.cls_of(event.class_id), event.site.arguments(event.values), event)
     for note in _notes(event, tiled):
         error.add_note(note)
-    setattr(error, RAISED, Raised(site=event.site, block=event.block, thread=event.thread, item=event.item))
     _link(error, table, event, tiled)
+    return error
+
+
+def refused(table: ErrorClassTable, event: ErrorEvent) -> BaseException:
+    """The exception of a check that the host made before the launch, so that no lane raised it."""
+    error, site = _construct(table.cls_of(event.class_id), event.site.arguments(event.values), event), event.site
+    error.add_note(f"raised in kernel {site.kernel} at {site.file}:{site.line}:{site.column}, before its launch")
     return error
 
 

@@ -18,14 +18,14 @@ def gelu(n: Int64, x: Pointer[Float32, MutAnyOrigin], y: Pointer[Float32, MutAny
 
 
 struct Job:
-    var ctx: DeviceContext
+    var ctx: DeviceContext[]
     var n: Int
     var y: List[Float32]
     var dev_x: DeviceBuffer[DType.float32]
     var dev_y: DeviceBuffer[DType.float32]
 
     def __init__(out self, work: String, constants: Dict[String, String]) raises:
-        self.ctx = DeviceContext()
+        self.ctx = DeviceContext[]()
         self.n = Int(String(constants["batch"])) * Int(String(constants["dim"]))
         self.dev_x = self.ctx.enqueue_create_buffer[DType.float32](self.n)
         self.dev_y = self.ctx.enqueue_create_buffer[DType.float32](self.n)

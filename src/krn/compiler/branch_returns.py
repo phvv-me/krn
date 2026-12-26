@@ -1,7 +1,9 @@
 import ast
 import copy
-import functools
 from collections.abc import Sequence
+from functools import lru_cache
+
+from ..constants import SYNTAX
 
 RESULT = "_returned"
 
@@ -54,9 +56,9 @@ def _assigned(block: Sequence[ast.stmt], returns: ast.expr | None) -> list[ast.s
     return list(block)
 
 
-@functools.cache
+@lru_cache(maxsize=SYNTAX)
 def single(fn: ast.FunctionDef) -> ast.FunctionDef:
-    """`fn` with one `return` as its last statement, where it returns from the arms of `if` statements; else `fn`."""
+    """`fn` with one `return` as its last statement, where it returns from `if` arms; else `fn`."""
     closed = _closed(fn.body)
     if closed[-1] is fn.body[-1] or not _always_returns(closed):
         return fn

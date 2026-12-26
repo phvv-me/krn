@@ -58,7 +58,7 @@ bytes = "4 * m * k + 4 * k * n + 4 * m * n"
 source = "torch.sparse.to_sparse_semi_structured (cuSPARSELt 2:4 kernels) and torch.mm on padded FP16 and BF16 operands"
 
 [provenance.krn]
-source = "FP16 and BF16 on supported NVIDIA GPUs use native mma.sp with zero-padded edge tiles. Other precision and placement combinations multiply compressed rows in FP32. MXFP8 includes on-device decode and gathering the two retained values in each group."
+source = "FP16 and BF16 on supported NVIDIA GPUs use native mma.sp with zero-padded edge tiles. Other precision and placement combinations multiply compressed rows in FP32. MXFP8 requires a compressed decoder."
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton, Triton 3.9.0 as locked in the bench environment"
@@ -78,7 +78,7 @@ adapted = "a named refusal, no kernel: hl.dot and torch.addmm lower to Triton's 
 [implementations]
 krn = "KRN sparse tensor-core product for NVIDIA FP16 and BF16. Other eligible cells use compressed sparse rows and FP32 accumulation."
 torch = "PyTorch sparse tensor cores (FP16 or BF16)"
-mlx = "MLX dense product after 2:4 pruning"
+mlx = "MLX requires a packed 2:4 implementation"
 
 [types]
 encoded = ["mxfp8"]
@@ -88,8 +88,8 @@ by_language.mlx = ["float16", "bfloat16"]
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/_internals/nvvm/shared_arrays.py",
-    "../../../src/krn/_internals/nvvm/sparse_mma.py",
-    "../../../src/krn/la/sparse*.py",
+    "../../../src/krn/_internals/il/llvm/shared_arrays.py",
+    "../../../src/krn/_internals/il/llvm/sparse_mma.py",
+    "../../../src/krn/la/sparse/*.py",
     "../../../src/krn/lang/nv/__init__.py",
 ]

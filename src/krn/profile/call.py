@@ -5,39 +5,51 @@ import cProfile
 import time
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from types import CodeType
-from typing import TYPE_CHECKING
 
 from .._internals.dataclass import value
 from ..hw.enums import DeviceKind
-from ._constants import MICROSECONDS_PER_SECOND, STEADY_CALLS
+from ..runtime.api import Device
 from .benchmark import BenchSample, steady
-from .enums import Activity
+from .constants import MICROSECONDS_PER_SECOND, STEADY_CALLS
 from .ladder import Ladder, ladder
-from .launched import Launched
-from .profiler import Profiler
-from .spend import Spend
+from .profiler import Feature, Profiler
 from .trace import KernelTrace
-
-if TYPE_CHECKING:
-    from ..runtime.api import Device
 
 _PACKAGE = Path(__file__).resolve().parent.parent
 _NANOSECONDS_PER_MICROSECOND = 1e3
 
 
 @value
-class CallProfile:
-    """A call's steady time, its spends on the host and its kernels on the device, each a call.
+class Launched:
+    """One kernel's part of a call's device work (`profile_call`): its name in the device's records, its launches a
+    call and its device time a call."""
 
-    The spends divide the best steady batch in the proportions of a batch under cProfile, whose own cost inflates
-    every call it counts. The kernels come from a batch under the device's collector alone: `traced_us` is that
-    batch's time a call, above the steady time by the collector's cost (and on Metal by one command buffer a launch),
-    and `device_us` the union of its kernels' device intervals, so kernels that overlap count once. Both are None on
-    a device that keeps no records, a CPU, whose kernels are host work. `ladder` is the call split into the layers it
-    crosses, each timed apart (`ladder.ladder`), None for a call no held call or held launch answers."""
+    name: str
+    per_call: float
+    us: float
+
+
+@value
+class Spend:
+    """One module's part of a call's host time (`profile_call`).
+
+    `where` is a krn module's path in the package, another package's module or a native function; `top` the function
+    that spends the most of it; `us` its self time a call, scaled to the steady time, and `calls` its calls a call."""
+
+    where: str
+    top: str
+    us: float
+    calls: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class CallProfile:
+    """Per-call steady, Python and GPU measurements from separate passes."""
 
     steady: BenchSample
     spends: tuple[Spend, ...]
@@ -45,20 +57,25 @@ class CallProfile:
     traced_us: float | None
     device_us: float | None
     ladder: Ladder | None = None
+    stream_us: float | None = None
+    activity_gap: str = ""
 
     def lines(self, top: int = 12) -> list[str]:
         """The steady time, the device's share with each kernel, then the `top` largest spends."""
         total = self.steady.min_us
+        interval = f"stream {self.stream_us:.2f} us a call" if self.stream_us is not None else "no device timing"
         device = (
-            "no device records: the device's kernels are host work"
+            interval
             if self.traced_us is None or self.device_us is None
             else f"device busy {self.device_us:.2f} of {self.traced_us:.2f} us a traced call "
             f"({self.device_us / self.traced_us:.0%}), {sum(k.per_call for k in self.kernels):.2f} kernels a call"
         )
         return [
             f"{self.steady.label}: {total:.2f} us a call, the best of {self.steady.runs} batches; {device}",
+            *([self.activity_gap] if self.activity_gap else []),
             *(f"{k.per_call:8.2f} x {k.us:7.2f} us  {k.name}" for k in self.kernels),
-            *(["layers, each timed apart (time, own cost, share):", *self.ladder.lines()] if self.ladder else []),
+            f"batch medians per call, total {self.steady.median_us:.2f} us, {self.steady.phases()}",
+            *(["layers timed separately, medians per call", *self.ladder.lines()] if self.ladder else []),
             *(
                 f"{s.us:8.2f} us {s.us / total:6.1%} {s.calls:7.1f} calls  {s.where}"
                 + ("" if s.top == s.where else f" ({s.top})")
@@ -70,25 +87,24 @@ class CallProfile:
 def profile_call[T](
     fn: Callable[[], T],
     *,
-    device: Device,
+    device: Device | None = None,
     label: str = "fn",
     calls: int = STEADY_CALLS,
     batches: int = 5,
 ) -> CallProfile:
-    """Time zero-arg `fn` in steady batches, then read one batch on `device` and one on its host.
-
-    On a GPU, `Profiler.capture` gives the device's own kernel records (CUPTI on NVIDIA, the Metal collector on
-    Apple); cProfile, through `sys.monitoring`, gives each module's self time and calls."""
+    """Measure steady batches, native kernels and Python calls in separate passes."""
+    if device is None:
+        device = Device.current()
     sample = steady(fn, label=label, calls=calls, batches=batches, sync=device.sync)
-    seconds, kernels = _traced(fn, calls, device)
+    seconds, kernels, stream_us, gap = _traced(fn, calls, device)
     host = cProfile.Profile()
-    host.enable()
-    _batch(fn, calls, device.sync)
-    host.disable()
+    host.runcall(_batch, fn, calls, device.sync)
     return CallProfile(
         steady=sample,
         spends=_spends(host, sample.min_us, calls),
         kernels=_launched(kernels, calls),
+        stream_us=stream_us,
+        activity_gap=gap,
         traced_us=None if seconds is None else seconds * MICROSECONDS_PER_SECOND / calls,
         device_us=None if seconds is None else _busy_us(kernels, calls),
         ladder=ladder(fn, device=device, calls=calls, batches=batches),
@@ -145,14 +161,25 @@ def _spends(host: cProfile.Profile, total_us: float, calls: int) -> tuple[Spend,
     return tuple(sorted(spends, key=lambda spend: -spend.us))
 
 
-def _traced[T](fn: Callable[[], T], calls: int, device: Device) -> tuple[float | None, Sequence[KernelTrace]]:
-    """The seconds of one batch under the device's collector and the kernels it recorded; none on a CPU."""
+def _traced[T](
+    fn: Callable[[], T], calls: int, device: Device
+) -> tuple[float | None, Sequence[KernelTrace], float | None, str]:
+    """Measure one batch using native activity or the stream clock."""
     if device.kind is not DeviceKind.GPU:
-        return None, ()
-    seconds, traced = Profiler.capture(
-        partial(_batch, fn, calls, device.sync), activities=Activity.KERNEL, device_index=device.ordinal or 0
-    )
-    return seconds, traced.kernels
+        return None, (), None, ""
+    owner = Profiler.current()
+    with Profiler.auto(device) if owner is None else nullcontext(owner) as session:
+        batch = partial(_batch, fn, calls, device.sync)
+        if session.collection.features & Feature.ACTIVITY:
+            seconds, traced = Profiler.capture(batch, device=device)
+            return seconds, traced.kernels, None, ""
+        if session.device is not device:
+            raise RuntimeError("stream profiling requires the same device as the active session")
+        with session.measure("batch"):
+            batch()
+        interval = session.result().summaries[-1].stream_ms
+        gap = session.activity_gap or "the active profiler did not enable kernel activity"
+        return None, (), None if interval is None else interval * 1000 / calls, gap
 
 
 def _where(code: CodeType | str) -> tuple[str, str]:

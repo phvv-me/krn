@@ -19,9 +19,9 @@ import math
 import numpy as np
 
 import krn
-from krn import Lib, T, configure
-from krn.lib.candidates import NoCandidate
-from krn.lib.graph import Graph
+from krn import Dispatch, T, configure
+from krn.ops.candidates import NoCandidate
+from krn.ops.graph import Graph
 
 log = logging.getLogger("651_dense_run_a_whole_graph_on_the_neural_engine")
 SIZE = 512
@@ -56,7 +56,7 @@ def main() -> None:
     )
     for device in krn.devices():
         level = f"[device {device.target.arch}]"
-        with configure(lib=Lib(mode="npu")):
+        with configure(dispatch=Dispatch(mode="npu")):
             for graph, hosts, want in cases:
                 tensors = [krn.tensor(each, device=device) for each in hosts]
                 try:

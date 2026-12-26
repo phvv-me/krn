@@ -23,7 +23,7 @@ log = logging.getLogger("202_numerics_read_type_limits_with_info")
 
 
 @kernel
-def clamp_to_float16(x):
+def clamp_to_float16(x: T.vf32) -> T.vf32:
     """Clip each float32 to the finite float16 range; both bounds are weak numbers from `T.info`."""
     out = empty_like(x)
     i = grid.thread_rank()
@@ -33,7 +33,7 @@ def clamp_to_float16(x):
 
 
 @kernel
-def scale_by_epsilon(x):
+def scale_by_epsilon(x: T.vf32) -> T.vf32:
     """Multiply by the epsilon of the argument's own type: `x.dtype` is the float32 of the call."""
     out = empty_like(x)
     i = grid.thread_rank()

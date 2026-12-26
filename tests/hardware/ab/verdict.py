@@ -26,7 +26,7 @@ from kbench.report.best import MEDIAN_ERROR, Estimate, Posterior, Process
 
 HERE = Path(__file__).parent
 EVIDENCE = HERE.parents[2] / "evidence" / "bench" / "ab"
-CLOCK_SHARE = 0.9  # of a cell's top clock, under which a process is left out
+CLOCK_SHARE = 0.9
 SLOWER = "slower"
 VERDICTS = ("faster", SLOWER, "equivalent", "undecided")
 
@@ -36,6 +36,22 @@ log = logging.getLogger(__name__)
 def main(argv: Sequence[str]) -> int:
     without = {value for option, value in zip(argv[1::2], argv[2::2], strict=True) if option == "--without"}
     processes = _processes(argv[0])
+    cells = {(item.device, item.example) for item in processes}
+    for device, example in sorted(cells):
+        pairs = [
+            {
+                item.session
+                for item in processes
+                if item.device == device and item.example == example and item.version == side
+            }
+            for side in ("a", "b")
+        ]
+        if min(map(len, pairs)) < 2:
+            log.error("incomplete: %s %s needs two processes per side after clock filtering", device, example)
+            return 2
+    if not cells:
+        log.error("incomplete: no observations")
+        return 2
     posterior = Posterior(processes)
     found = sorted({process.device for process in processes})
     slower = False
@@ -87,6 +103,8 @@ def _processes(name: str) -> list[Process]:
         for path in sorted((EVIDENCE / name).glob("*/*/rows.jsonl"))
         for line in path.read_text().splitlines()
     ]
+    if len({row.get("protocol", "legacy") for row in rows}) > 1:
+        raise ValueError("A/B rows mix timing protocols")
     slow = _off_clock(rows)
     processes = []
     for row in rows:

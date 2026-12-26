@@ -1,9 +1,7 @@
-from ._base import f32, kernel, u32
-from ._pow2 import _pow2
+from ._base import f32, i32, kernel, math
 
 
 @kernel
-def _two_to(k):
-    """2**k for an integer tile -127 <= k <= 127: 1 / 2**a for a negative k, exact while the power stays normal."""
-    p = _pow2((-k if k < 0 else k).to(u32))
-    return f32(1.0) / p if k < 0 else p
+def _two_to[K: i32](k: K):
+    """2**k for an integer -127 <= k <= 127, from the bits of its exponent; 2**-127, which a GPU flushes, is 0."""
+    return math.bitcast((k + 127) << 23, f32)

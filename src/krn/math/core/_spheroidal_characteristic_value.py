@@ -60,7 +60,7 @@ def _sturm_below[F: fp](lam: F, c2: F, k0: F, m: F, s: F) -> F:
 
 
 @operation
-def _characteristic_value[F: fp](c2: F, k0: F, index: F, m: F, s: F) -> F:
+def _spheroidal_characteristic_value[F: fp](c2: F, k0: F, index: F, m: F, s: F) -> F:
     """The (index + 1)-th smallest eigenvalue of the class matrix, by 120 bisection steps on the Sturm count."""
     bound = _radius(c2, k0, m, s)
     lo = -bound

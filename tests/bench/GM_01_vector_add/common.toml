@@ -91,4 +91,4 @@ adapted = "the example's VectorAdd script as it stands, 1024 elements a block an
 strictness = "float32 throughout; one rounding of the sum"
 
 [unsupported]
-tilus = "unsupported: tilus 0.2.0 fails at import on Python 3.14, the Python of every bench environment: its script compiler finds a name through co_freevars, which 3.14 leaves empty for a name only a local annotation uses (roadmap/upstream/nv-tilus-py314-annotation-names)"
+tilus = "unsupported: tilus 0.2.0 fails at import on Python 3.14, the Python of every bench environment: its script compiler finds a name through co_freevars, which 3.14 leaves empty for a name only a local annotation uses (docs/upstream/nv-tilus-py314-annotation-names)"

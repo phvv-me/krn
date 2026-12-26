@@ -70,7 +70,7 @@ def attention_kernel(
 
 def attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     batch, heads, seq, emb = q.shape
-    head = max(16, triton.next_power_of_2(emb))  # a dot takes no side below 16
+    head = max(16, triton.next_power_of_2(emb))
     o = torch.empty_like(q)
     row_tiles = triton.cdiv(seq, BLOCK_M)
     for grid, first in grids(row_tiles * batch * heads):

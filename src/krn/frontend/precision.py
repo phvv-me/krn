@@ -1,10 +1,11 @@
 from enum import StrEnum, auto
 
 from .._internals.dataclass import node
+from ..enums import Policy
 from ..errors import TargetError
 from ..facts.targets import Dtype, Target
 from ..quantization import Format, Plain16, Plain32, PlainBF16
-from ..runtime.settings import Policy, Settings, current_settings
+from ..runtime.settings import Settings, current_settings
 
 
 class Route(StrEnum):

@@ -8,8 +8,8 @@ from tests.bench.attention_block.metal import finish
 
 @setup
 def check(data, bench, device):
-    if device.target.arch != "apple_m4":
-        raise NamedRefusal("the comparison requires the M4 GPU")
+    if device.target.vendor != "apple":
+        raise NamedRefusal("MLX runs on an Apple GPU")
     with mx.stream(mx.gpu):
         x, qkv, out = (mx.array(a.astype(np.float32)).astype(getattr(mx, a.dtype.name)) for a in data.inputs)
         qkv = qkv.reshape(x.shape[1], -1)

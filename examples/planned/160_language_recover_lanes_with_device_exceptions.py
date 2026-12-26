@@ -87,7 +87,7 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
 
-    x_host = np.tile(np.array([2.0, 0.0, 4.0, 8.0], np.float32), LANES // 4)  # every fourth lane fails and recovers
+    x_host = np.tile(np.array([2.0, 0.0, 4.0, 8.0], np.float32), LANES // 4)
     y = krn.zeros(LANES, dtype=T.f32, device=device)
     recover(krn.tensor(x_host, device=device), y, launch=Items(LANES))
     np.testing.assert_array_equal(y.numpy(), np.tile([0.5, -1.0, 0.25, 0.125], LANES // 4))
@@ -96,24 +96,24 @@ def main() -> None:
     count = krn.zeros(LANES, dtype=T.i32, device=device)
     zeros = krn.zeros(LANES, dtype=T.f32, device=device)
     recover_counted(krn.tensor(x_host, device=device), zeros, count, launch=Items(LANES))
-    np.testing.assert_array_equal(count.numpy(), np.ones(LANES, np.int32))  # the caught lanes ran finally too
+    np.testing.assert_array_equal(count.numpy(), np.ones(LANES, np.int32))
     log.info("%s recover_counted: finally ran once on every lane, caught or not", level)
 
     x_bad = np.ones(LANES, np.float32)
-    x_bad[1] = -2.0  # lane 1 has no handler
+    x_bad[1] = -2.0
     negative, y = krn.tensor(x_bad, device=device), krn.zeros(LANES, dtype=T.f32, device=device)
     try:
         uncaught(negative, y, launch=Items(LANES))
         device.sync()
     except ValueError as error:
-        assert str(error) == "negative input"  # one actual failure is delivered bare
+        assert str(error) == "negative input"
     else:
         raise AssertionError("the uncaught error was not delivered")
-    np.testing.assert_array_equal(y.numpy(), np.where(x_bad < 0, 10.0, 20.0))  # the other lanes kept their writes
+    np.testing.assert_array_equal(y.numpy(), np.where(x_bad < 0, 10.0, 20.0))
     log.info("%s uncaught delivered bare; the other %d lanes kept their writes", level, LANES - 1)
 
     x_grouped = np.ones(LANES, np.float32)
-    x_grouped[[1, 3]] = [-2.0, -3.0]  # lanes 1 and 3 fail, each with a payload
+    x_grouped[[1, 3]] = [-2.0, -3.0]
     grouped, y = krn.tensor(x_grouped, device=device), krn.zeros(LANES, dtype=T.f32, device=device)
     try:
         negatives(grouped, y, launch=Items(LANES))
@@ -129,7 +129,7 @@ def main() -> None:
         assert f"block 0, thread {lane_of[str(member)]}" in member.__notes__, member.__notes__
         for note in member.__notes__:
             log.info("%s device record: %s", level, note)
-    np.testing.assert_array_equal(y.numpy(), np.where(x_grouped < 0, 10.0, 20.0))  # each failing lane kept its write
+    np.testing.assert_array_equal(y.numpy(), np.where(x_grouped < 0, 10.0, 20.0))
 
     x_one = np.ones(LANES, np.float32)
     x_one[1] = 0.0
@@ -141,7 +141,7 @@ def main() -> None:
         assert str(error) == "zero input"
     else:
         raise AssertionError("the uncaught error was not delivered")
-    np.testing.assert_array_equal(count.numpy(), np.ones(LANES, np.int32))  # finally ran once on every lane
+    np.testing.assert_array_equal(count.numpy(), np.ones(LANES, np.int32))
     log.info("%s finally ran once per lane with an uncaught error; count is 1 everywhere", level)
 
 

@@ -1,0 +1,6 @@
+Apple M4 Pro Version 27.2.1 (Build 26B131)
+precise::pow(0.99999994, -8.4e+08) = 5.548991e+21, exact 5.5489915e+21
+precise::pow(0.99999994, -8.5e+08) = inf, exact 1.0071026e+22
+precise::pow(0.99999994, -1.2e+09) = inf, exact 1.156546e+31
+precise::pow(0.99999994, 8.5e+08) = 9.929475e-23, exact 9.929475e-23
+precise::pow(0.99999994, 1.2e+09) = 8.646435e-32, exact 8.646435e-32

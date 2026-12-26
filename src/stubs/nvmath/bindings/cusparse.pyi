@@ -1,7 +1,8 @@
-# Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. ALL RIGHTS RESERVED.
-# SPDX-License-Identifier: Apache-2.0
+"""Used declarations from nvmath-python 1.0.0; callable signatures from the adjacent NVIDIA .pxd.
 
-"""Used declarations from nvmath-python 1.0.0; callable signatures from the adjacent NVIDIA .pxd."""
+Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. ALL RIGHTS RESERVED.
+SPDX-License-Identifier: Apache-2.0
+"""
 
 from enum import IntEnum
 

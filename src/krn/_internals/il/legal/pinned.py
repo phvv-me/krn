@@ -1,18 +1,22 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 
-from ....compiler.dtypes import F32, I32, I64, U1, U16, U32, U64, fp
-from ....compiler.narrow import FORMATS, native
+from ....compiler.dtypes import BF16, F16, F32, I32, I64, U1, U16, U32, U64, fp
+from ....compiler.narrow import native
 from ....errors import TargetError
-from ....facts.targets import NV, Apple, Feature, Target
+from ....facts.catalog import TMEM_WIDTHS
+from ....facts.targets import AMD, NV, Apple, Feature, Target
 from ....facts.targets import Dtype as Token
+from ....quantization import E4M3FN, E8M0
 from .. import ops
 from ..builder import Builder
 from ..context import Refusal
-from ..ops import CastKind, ShuffleMode, VendorOp
-from ..types import VecType, element
+from ..llvm.amdgpu import AMDGPU
+from ..llvm.dialect import AIR, NVVM, Dialect
+from ..ops import CastKind, CombineOp, ShuffleMode, VendorOp
+from ..types import VecType, element, is_shared
 from ..values import Value
+from .matrix import ANY_COLUMNS, tile_columns, tile_type
 from .nodes import (
-    AppleFast,
     AppleSimdBallot,
     AppleSimdgroupBarrier,
     AppleSimdgroupLoad,
@@ -20,7 +24,13 @@ from .nodes import (
     AppleSimdgroupStore,
     AppleSimdPrefixExclusiveSum,
     AppleSimdSum,
+    AppleTile,
+    AppleTileMultiplyAccumulate,
+    AppleTilePlaces,
+    AppleTileRows,
     MatrixElement,
+    MmaOperand,
+    MmaShape,
     NarrowFormat,
     NVBulkLoad,
     NVClusterRank,
@@ -32,13 +42,15 @@ from .nodes import (
     NVCvtFromNarrow,
     NVCvtToNarrow,
     NVDsmemLoad,
-    NVFast,
     NVLdMatrix,
     NVMbarrierArrive,
     NVMbarrierArriveExpectTx,
     NVMbarrierInit,
     NVMbarrierWait,
+    NVMmaHalf,
     NVMmaScaled,
+    NVMmaSync,
+    NVMovMatrix,
     NVRedux,
     NVReduxSync,
     NVShflSync,
@@ -51,19 +63,22 @@ from .nodes import (
     NVTmemLoad,
     NVTmemMma,
     NVTmemMmaScaled,
+    NVTmemReduce,
     NVTmemRelinquish,
     NVTmemStore,
     NVVote,
     NVVoteSync,
+    VendorFast,
 )
-from .shared import FAST_NAMES, convert, emit, emit_void, flag
+from .shared import convert, emit, emit_void, flag
 from .table import Site, row
 
 type Build = Callable[[Builder, ops.Intrinsic, Site], tuple[Value, ...]]
 
 SM80 = NV[80]
 TMEM_COLUMNS = (32, 64, 128, 256, 512)
-APPLE_FAST = ("exp", "exp2", "log2", "sin", "cos", "rsqrt")
+TMEM_SCALES = (1, 2, 4)
+APPLE_ROWS = 16
 CVT = {
     "e4m3": (NarrowFormat.E4M3FN, fp(4, 3)),
     "e5m2": (NarrowFormat.E5M2, fp(5, 2)),
@@ -103,11 +118,16 @@ def _node(node: type[VendorOp]) -> Build:
     return build
 
 
-def _fast(node: type[VendorOp], function: str) -> Build:
+def _fast(function: str) -> Build:
     def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-        return (emit(b, node, op.results[0].type, function, op.args),)
+        return (emit(b, VendorFast, op.results[0].type, function, op.args),)
 
     return build
+
+
+def _approximate(dialect: type[Dialect]) -> dict[str, Build]:
+    """The approximate functions of a vendor, one for each form its dialect spells."""
+    return {f"fast_{function}": _fast(function) for function in dialect.fast_forms}
 
 
 def _shuffle(mode: ShuffleMode) -> Build:
@@ -150,7 +170,71 @@ def _filled(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     return (block,)
 
 
+def _sizes(op: ops.Intrinsic, site: Site) -> tuple[int, int]:
+    """The constants `n` and `k` that end a call of `matmul2d`: the columns of its sum and the depth it adds over."""
+    columns, depth = (int(_constant(op, site, value, name)) for value, name in zip(op.args[-2:], "nk", strict=True))
+    return columns, depth
+
+
+def _tile(b: Builder, op: ops.Intrinsic, first: Value, sizes: tuple[Value, ...], columns: int) -> Value:
+    """The tile whose first element `first` points at, where it lies: `sizes` are its stride, rows and columns, and
+    `columns` the ones every such tile has."""
+    dtype = element(first.type)
+    if dtype not in (F16, BF16, F32):
+        raise Refusal(op.name, f"it multiplies tiles of f16, bf16 or f32, not of {dtype}", op.span)
+    extents = (convert(b, each, I32) for each in sizes)
+    return emit(b, AppleTile, tile_type(dtype, columns), MatrixElement(str(dtype)), first, *extents)
+
+
+def _matmul(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    first, second, across, down, high, wide, _, _ = op.args
+    columns, depth = _sizes(op, site)
+    left = _tile(b, op, first, (across, high, b.const(depth, I32)), depth)
+    right = _tile(b, op, second, (down, wide, b.const(depth, I32)), depth)
+    kinds = (MatrixElement(str(element(each.type))) for each in (first, second))
+    held = (False, True, is_shared(first.type), is_shared(second.type), depth, depth, left, right)
+    kind = op.results[0].type
+    return (emit(b, AppleTileMultiplyAccumulate, kind, *kinds, APPLE_ROWS, columns, depth, *held),)
+
+
+def _matmul_add(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    *registers, first, stride, high, wide, _, _ = op.args
+    columns, depth = _sizes(op, site)
+    held, factor = registers[: columns // 2], registers[columns // 2 :]
+    if len(factor) != depth // 2 or {element(each.type) for each in factor} != {element(first.type)}:
+        need = f"`a` is the {depth // 2} registers a lane holds of 16 rows of {depth} elements of b's type"
+        raise Refusal(op.name, f"{need}, and `c` the {columns // 2} it holds of 16 rows of {columns}", op.span)
+    right = _tile(b, op, first, (stride, high, wide), int(site.consts.get(wide, ANY_COLUMNS)))
+    kinds = (MatrixElement(str(element(first.type))),) * 2
+    shared = is_shared(first.type), ANY_COLUMNS, tile_columns(right)
+    values = (False, False, False, *shared, b.pack(factor), right, b.pack(held))
+    kind = op.results[0].type
+    return (emit(b, AppleTileMultiplyAccumulate, kind, *kinds, APPLE_ROWS, columns, depth, *values),)
+
+
+def _matmul_place(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    columns, depth = _sizes(op, site)
+    like, given, _, _ = op.args
+    slot, kind = int(_constant(op, site, given, "slot")), MatrixElement(str(element(like.type)))
+    places = emit(b, AppleTilePlaces, VecType(columns, I32), kind, APPLE_ROWS, columns, depth)
+    return (b.pack([convert(b, b.extract(places, 2 * slot + axis), U32) for axis in (1, 0)]),)
+
+
+def _matmul_rows(reduction: CombineOp) -> Build:
+    def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+        *held, like, _, _ = op.args
+        shape = MatrixElement(str(element(like.type))), APPLE_ROWS, *_sizes(op, site)
+        return (emit(b, AppleTileRows, op.results[0].type, reduction, *shape, b.pack(held)),)
+
+    return build
+
+
 APPLE: Mapping[str, Build] = {
+    "matmul2d_m16": _matmul,
+    "matmul2d_m16_add": _matmul_add,
+    "matmul2d_m16_max_rows": _matmul_rows(CombineOp.MAX),
+    "matmul2d_m16_place": _matmul_place,
+    "matmul2d_m16_sum_rows": _matmul_rows(CombineOp.ADD),
     "simd_shuffle": _shuffle(ShuffleMode.IDX),
     "simd_shuffle_up": _shuffle(ShuffleMode.UP),
     "simd_shuffle_down": _shuffle(ShuffleMode.DOWN),
@@ -163,7 +247,7 @@ APPLE: Mapping[str, Build] = {
     "simdgroup_load": _load,
     "simdgroup_multiply_accumulate": _node(AppleSimdgroupMultiplyAccumulate),
     "simdgroup_store": _store,
-    **{f"fast_{function}": _fast(AppleFast, function) for function in APPLE_FAST},
+    **_approximate(AIR),
 }
 
 
@@ -193,6 +277,11 @@ def _redux(instruction: NVRedux) -> Build:
     return build
 
 
+def _movmatrix(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    _need(op, site, NV[75].matches(site.target), "movmatrix needs sm_75 or later", "transpose by lane shuffles")
+    return (emit(b, NVMovMatrix, U32, op.args[0]),)
+
+
 def _ldmatrix(count: int) -> Build:
     def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
         _need(
@@ -204,9 +293,31 @@ def _ldmatrix(count: int) -> Build:
         )
         source, trans = op.args
         transposed = bool(_constant(op, site, trans, "trans"))
-        return (emit(b, NVLdMatrix, VecType(count, I32), count, transposed, source),)
+        return (emit(b, NVLdMatrix, op.results[0].type, count, transposed, source),)
 
     return build
+
+
+def _mma_words(b: Builder, op: ops.Intrinsic, site: Site) -> Iterator[Value]:
+    """The A, B and C vectors of a register `mma.sync` of 16 of k, packed from the call's operands, a lane's registers
+    one by one."""
+    _need(op, site, SM80.matches(site.target), "mma.sync.m16n8k16 is an sm_80 instruction", "multiply with `@`")
+    return (b.pack(registers) for registers in (op.args[:4], op.args[4:6], op.args[6:]))
+
+
+def _mma(operand: MmaOperand) -> Build:
+    """The register `mma.sync` of 16 of k over half-type words into f32 accumulators."""
+
+    def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+        words = _mma_words(b, op, site)
+        return (emit(b, NVMmaSync, op.results[0].type, MmaShape.M16N8K16, operand, *words),)
+
+    return build
+
+
+def _mma_half(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    """The register `mma.sync` of 16 of k over f16 words into f16 accumulators."""
+    return (emit(b, NVMmaHalf, op.results[0].type, *_mma_words(b, op, site)),)
 
 
 def _unbuilt(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
@@ -220,18 +331,21 @@ def _unbuilt(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     )
 
 
-def _mma_nvfp4(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-    """NVFP4's block-scaled `mma.sync`, the instruction the target names for e2m1 by e2m1 with an e4m3 scale for each
-    16 of k: the call's operands are the lane's registers one by one, packed here into its A, B and C vectors."""
-    arch = site.target.arch
-    form = site.target.matrix_scaled(Token.F4E2M1, Token.F4E2M1, FORMATS[fp(4, 3)], 16)
-    if form is None or form.depth != 64:
+def _mma_block_scaled(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    """Lower a register product only when the target consumes the exact packed layout."""
+    name = _function(op)
+    scale, run = (E4M3FN, 16) if name == "mma_sync_m16n8k64_mxf4nvf4" else (E8M0, 32)
+    if name == "mma_sync_m16n8k32_mxf8":
+        code, depth = Token.F8E4M3FN, 32
+    else:
+        code, depth = Token.F4E2M1, 64
+    form = site.target.matrix_scaled(code, code, scale, run)
+    if form is None or form.depth != depth or form.tensor_memory:
         raise TargetError(
-            f"krn.lang.nv.{_function(op)}",
-            arch,
-            f"the matrix unit of {arch} has no block-scaled instruction of 64 of k for e2m1 by e2m1 with an e4m3 scale "
-            "for each 16 of k",
-            "run it on a card with `kind::mxf4nvf4` (sm_120a), or multiply `a.scaled(sa) @ w.scaled(sw).transpose()`",
+            f"krn.lang.nv.{name}",
+            site.target.arch,
+            f"no packed {depth}-wide {code.name} warp product with one scale per {run} codes",
+            "run on sm_120a or use a.scaled(sa) @ w.scaled(sw).transpose() on a target with block scaling",
             span=op.span,
         )
     a, w, c, scales = op.args[:4], op.args[4:6], op.args[6:10], op.args[10:]
@@ -259,7 +373,8 @@ def _commit(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
 
 
 def _wait(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
-    emit_void(b, NVCpAsyncWait, convert(b, op.args[0], I32))
+    groups = int(_constant(op, site, op.args[0], "pending groups"))
+    emit_void(b, NVCpAsyncWait, b.const(groups, I32))
     return ()
 
 
@@ -387,8 +502,16 @@ def _tmem_mma(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
 
 def _tmem_mma_scaled(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     _tensor_memory(op, site)
-    *operands, accumulate = op.args
-    emit_void(b, NVTmemMmaScaled, *operands, b.cast(accumulate, U32, CastKind.CONVERT))
+    *operands, accumulate, scales = op.args
+    count = int(_constant(op, site, scales, "scales"))
+    _need(
+        op,
+        site,
+        count in TMEM_SCALES,
+        f"a block-scaled tcgen05 multiply has 1, 2 or 4 scales a row, not {count}",
+        "pass 1 for `kind::mxf8f6f4`, 2 for `kind::mxf4` or 4 for `kind::mxf4nvf4`",
+    )
+    emit_void(b, NVTmemMmaScaled, count, *operands, b.cast(accumulate, U32, CastKind.CONVERT))
     return ()
 
 
@@ -406,7 +529,38 @@ def _tmem_commit(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]
 
 def _tmem_load(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     _tensor_memory(op, site)
-    return (b.cast(emit(b, NVTmemLoad, U32, *op.args), F32, CastKind.BITCAST),)
+    if len(op.args) == 1:
+        return (b.cast(emit(b, NVTmemLoad, U32, 1, *op.args), F32, CastKind.BITCAST),)
+    address, width = op.args
+    columns = int(_constant(op, site, width, "columns"))
+    _need(op, site, columns in TMEM_WIDTHS, f"cannot load {columns} columns", "use a power of two from 2 to 128")
+    return (emit(b, NVTmemLoad, op.results[0].type, columns, address),)
+
+
+def _tmem_reduce(*, maximum: bool, keep: bool = False) -> Build:
+    def build(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+        _need(
+            op,
+            site,
+            Feature.TENSOR_MEMORY_REDUCTION in site.target.features,
+            "it lacks TENSOR_MEMORY_REDUCTION for tcgen05.ld.red",
+            "reduce register values or use sm_103a or sm_110a",
+        )
+        address, width = op.args
+        columns = int(_constant(op, site, width, "columns"))
+        _need(
+            op,
+            site,
+            columns in TMEM_WIDTHS,
+            f"tcgen05.ld.red cannot reduce {columns} columns",
+            "use a power of two from 2 to 128",
+        )
+        if keep:
+            return (emit(b, NVTmemReduce, op.results[0].type, maximum, True, columns, address),)
+        word = emit(b, NVTmemReduce, U32, maximum, False, columns, address)
+        return (b.cast(word, F32, CastKind.BITCAST),)
+
+    return build
 
 
 def _tmem_fence(*, before: bool) -> Build:
@@ -441,12 +595,16 @@ NV_BUILDS: Mapping[str, Build] = {
     **{f"shfl_sync_{mode}": _shfl(mode) for mode in NVShuffle},
     **{f"vote_sync_{mode}": _vote(mode) for mode in NVVote},
     **{f"redux_sync_{instruction}": _redux(instruction) for instruction in NVRedux},
+    "movmatrix": _movmatrix,
     "ldmatrix_x2": _ldmatrix(2),
     "ldmatrix_x4": _ldmatrix(4),
-    "mma_sync_m16n8k16_f16": _unbuilt,
-    "mma_sync_m16n8k16_bf16": _unbuilt,
+    "mma_sync_m16n8k16_f16": _mma(MmaOperand.F16),
+    "mma_sync_m16n8k16_bf16": _mma(MmaOperand.BF16),
+    "mma_sync_m16n8k16_f16_f16": _mma_half,
     "mma_sync_m16n8k32_s8": _unbuilt,
-    "mma_sync_m16n8k64_mxf4nvf4": _mma_nvfp4,
+    "mma_sync_m16n8k32_mxf8": _mma_block_scaled,
+    "mma_sync_m16n8k64_mxf4": _mma_block_scaled,
+    "mma_sync_m16n8k64_mxf4nvf4": _mma_block_scaled,
     "mma_sync_m8n8k4_f64": _unbuilt,
     "cp_async": _cp_async,
     "cp_async_commit_group": _commit,
@@ -471,12 +629,20 @@ NV_BUILDS: Mapping[str, Build] = {
     "tcgen05_store": _tmem_store,
     "tcgen05_commit": _tmem_commit,
     "tcgen05_load": _tmem_load,
+    "tcgen05_load_columns": _tmem_load,
+    "tcgen05_reduce_min": _tmem_reduce(maximum=False),
+    "tcgen05_load_min": _tmem_reduce(maximum=False, keep=True),
+    "tcgen05_reduce_max": _tmem_reduce(maximum=True),
+    "tcgen05_load_max": _tmem_reduce(maximum=True, keep=True),
     "tcgen05_fence_before": _tmem_fence(before=True),
     "tcgen05_fence_after": _tmem_fence(before=False),
-    **{f"fast_{function}": _fast(NVFast, function) for function in sorted(FAST_NAMES)},
+    **_approximate(NVVM),
     **{f"cvt_rn_satfinite_{name}x2_f32": _encode(name) for name in CVT},
     **{f"cvt_rn_f16x2_{name}x2": _decode(name) for name in CVT},
 }
+
+
+AMD_BUILDS: Mapping[str, Build] = _approximate(AMDGPU)
 
 
 def _build(builds: Mapping[str, Build], op: ops.Intrinsic) -> Build:
@@ -484,6 +650,11 @@ def _build(builds: Mapping[str, Build], op: ops.Intrinsic) -> Build:
     if (build := builds.get(_function(op))) is None:
         raise Refusal(op.name, f"krn.lang.{op.name.partition('.')[0]} has no function {_function(op)}", op.span)
     return build
+
+
+@row(ops.Intrinsic, "pinned.amd", AMD, variants={"amd"}, note="an approximate function of krn.math")
+def _amd(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
+    return _build(AMD_BUILDS, op)(b, op, site)
 
 
 @row(ops.Intrinsic, "pinned.apple", Apple, variants={"apple"}, note="a call of krn.lang.apple")

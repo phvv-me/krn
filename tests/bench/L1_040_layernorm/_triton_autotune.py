@@ -25,7 +25,7 @@ from triton.compiler.errors import CompilationError
 
 ROW_MAX = 8192
 CHUNKS = 256
-GRAIN = 8192  # the largest block, so every chunk is a whole number of blocks in every config
+GRAIN = 8192
 ROW_CONFIGS = [triton.Config({}, num_warps=w) for w in (1, 2, 4, 8, 16)]
 CONFIGS = [triton.Config({"BLOCK": b}, num_warps=w) for b in (1024, 2048, 4096, 8192) for w in (4, 8)]
 
@@ -91,7 +91,7 @@ def _store(row_ptr, offs, hi, value, EVEN: tl.constexpr, FP4: tl.constexpr):
 @triton.autotune(configs=ROW_CONFIGS, key=["n_cols"])
 @triton.jit
 def _row(x_ptr, y_ptr, n_cols, BLOCK: tl.constexpr, EVEN: tl.constexpr, FP4: tl.constexpr):
-    row = tl.program_id(0).to(tl.int64) * n_cols  # 2**31 elements and more fit in int64
+    row = tl.program_id(0).to(tl.int64) * n_cols
     cols = tl.arange(0, BLOCK)
     x = _load(x_ptr + row, cols, n_cols, 0.0, EVEN, FP4)
     mean = tl.sum(x, 0) / n_cols

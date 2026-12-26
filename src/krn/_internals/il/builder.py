@@ -4,10 +4,10 @@ from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING
 
-from ...compiler.dtypes import I32, I64, U1, U32, Dtype
+from ...compiler.dtypes import I32, U1, U32, Dtype
 from ...compiler.ir import Fn
 from ...compiler.ir import Op as Arith
-from ...frontend.atomic import AtomicOp, MemoryScope
+from ...frontend.atomic import AtomicOp
 from ..dataclass import node
 from . import ops
 from .ops import (
@@ -20,13 +20,12 @@ from .ops import (
     CollectiveScope,
     CombineOp,
     IndexKind,
-    MatchKind,
     Op,
     OpArg,
     ShuffleMode,
     VoteKind,
 )
-from .regions import Decision, Function, Inline, Kernel, Launch, Region, Workspace, max_id
+from .regions import Decision, Kernel, Launch, Region, Workspace, max_id
 from .types import (
     INDEX,
     FactType,
@@ -104,38 +103,6 @@ class Branch:
         self._builder.yield_(*values)
 
 
-class Loop2:
-    """What `while_` hands the body: `with w.cond() as carried:` ending in `w.condition(pred, *values)`, then
-    `with w.body() as carried:` ending in `w.yield_(*values)`. After the block, `results` holds the final values."""
-
-    def __init__(self, builder: Builder, inits: tuple[Value, ...]) -> None:
-        self._builder = builder
-        self._inits = inits
-        self._cond = Region()
-        self._body = Region()
-        self.results: tuple[Value, ...] = ()
-
-    @contextmanager
-    def cond(self) -> Generator[tuple[Value, ...]]:
-        args = tuple(self._builder.value(v.type, v.name) for v in self._inits)
-        with self._builder.region(args) as scope:
-            yield args
-        self._cond = scope.region
-
-    @contextmanager
-    def body(self) -> Generator[tuple[Value, ...]]:
-        args = tuple(self._builder.value(v.type, v.name) for v in self._inits)
-        with self._builder.region(args) as scope:
-            yield args
-        self._body = scope.region
-
-    def condition(self, pred: Value, *values: Value) -> None:
-        self._builder.emit(ops.Condition(pred, values))
-
-    def yield_(self, *values: Value) -> None:
-        self._builder.yield_(*values)
-
-
 class Builder:
     """Appends operations to the current region of one kernel and returns the values they define."""
 
@@ -179,8 +146,9 @@ class Builder:
 
     @contextmanager
     def noted(self, *notes: Attr) -> Generator[None]:
-        """Add `notes` (attrs such as `("row", "reduce add i32 NV>=sm_80")`) to every operation emitted inside the
-        block, after the ones it carries."""
+        """Add `notes` to every operation emitted inside the block, after the ones it carries.
+
+        They are attrs such as `("row", "reduce add i32 NV>=sm_80")`."""
         saved, self.notes = self.notes, (*self.notes, *notes)
         try:
             yield
@@ -188,7 +156,13 @@ class Builder:
             self.notes = saved
 
     def emit(self, op: Op) -> Op:
-        """Append an operation built by hand; it takes the builder's span when it has none, and the builder's notes."""
+        """Append an operation built by hand, with the builder's notes and its span when it has none.
+
+        A barrier right after an equal one orders nothing more, and is left out."""
+        if isinstance(op, ops.Barrier) and self._stack[-1]:
+            last = self._stack[-1][-1]
+            if isinstance(last, ops.Barrier) and (last.scope, last.mask, last.attrs) == (op.scope, op.mask, op.attrs):
+                return last
         if op.span is None and self.span is not None:
             op = replace(op, span=self.span)
         if self.notes:
@@ -209,22 +183,18 @@ class Builder:
         """A constant of `type_`; a literal unless `provenance` says why else."""
         return self._one(ops.Const, type_, value, provenance or Provenance.literal(), name=name)
 
-    def argument(self, name: str, value: ConstValue, type_: Type) -> Value:
-        """An entry argument fixed by the specialization."""
-        return self.const(value, type_, name=name, provenance=Provenance.argument(name))
-
     def derived(self, expression: str, value: ConstValue, type_: Type, *, name: str | None = None) -> Value:
         """A constant computed from others; `expression` is the text of how (`tile / threads`)."""
         return self.const(value, type_, name=name, provenance=Provenance.derived(expression))
 
     def fact(self, fact: str, value: ConstValue, type_: Type | str) -> Value:
-        """A target fact (`group_width`, `shared_bytes`, `matrix_unit`); a str type names an enum (`FactType`)."""
+        """A target fact, such as `group_width` or `matrix_unit`; a str type names an enum (`FactType`)."""
         return self.const(
             value, FactType(type_) if isinstance(type_, str) else type_, name=fact, provenance=Provenance.target(fact)
         )
 
-    def unary(self, op: Arith, x: Value, *, name: str | None = None) -> Value:
-        return self._one(ops.Unary, with_dtype(x.type, U1) if op is Arith.NOT else x.type, op, x, name=name)
+    def unary(self, op: Arith, x: Value) -> Value:
+        return self._one(ops.Unary, with_dtype(x.type, U1) if op is Arith.NOT else x.type, op, x)
 
     def binary(
         self, op: Arith, lhs: Value, rhs: Value, *, name: str | None = None, attrs: tuple[Attr, ...] = ()
@@ -233,11 +203,11 @@ class Builder:
         type_ = with_dtype(shape, U1) if op in PREDICATES else shape
         return self._one(ops.Binary, type_, op, lhs, rhs, name=name, attrs=attrs)
 
-    def add(self, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
-        return self.binary(Arith.ADD, lhs, rhs, name=name)
+    def add(self, lhs: Value, rhs: Value) -> Value:
+        return self.binary(Arith.ADD, lhs, rhs)
 
-    def sub(self, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
-        return self.binary(Arith.SUB, lhs, rhs, name=name)
+    def sub(self, lhs: Value, rhs: Value) -> Value:
+        return self.binary(Arith.SUB, lhs, rhs)
 
     def mul(self, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
         return self.binary(Arith.MUL, lhs, rhs, name=name)
@@ -248,51 +218,49 @@ class Builder:
     def mod(self, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
         return self.binary(Arith.MOD, lhs, rhs, name=name)
 
-    def lt(self, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
-        return self.binary(Arith.LT, lhs, rhs, name=name)
+    def lt(self, lhs: Value, rhs: Value) -> Value:
+        return self.binary(Arith.LT, lhs, rhs)
 
-    def eq(self, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
-        return self.binary(Arith.EQ, lhs, rhs, name=name)
+    def eq(self, lhs: Value, rhs: Value) -> Value:
+        return self.binary(Arith.EQ, lhs, rhs)
 
     def ceil_div(self, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
         """`(lhs + rhs - 1) / rhs` for non-negative integers, written as three operations."""
         one = self.const(1, rhs.type)
         return self.div(self.add(lhs, self.sub(rhs, one)), rhs, name=name)
 
-    def math(self, fn: Fn, *args: Value, name: str | None = None) -> Value:
-        return self._one(ops.Math, args[0].type, fn, args, name=name)
+    def math(self, fn: Fn, *args: Value) -> Value:
+        return self._one(ops.Math, args[0].type, fn, args)
 
-    def select(self, cond: Value, then: Value, other: Value, *, name: str | None = None) -> Value:
-        return self._one(ops.Select, then.type, cond, then, other, name=name)
+    def select(self, cond: Value, then: Value, other: Value) -> Value:
+        return self._one(ops.Select, then.type, cond, then, other)
 
     def cast(self, x: Value, type_: Type, kind: CastKind = CastKind.CONVERT, *, name: str | None = None) -> Value:
         return self._one(ops.Cast, type_, x, kind, name=name)
 
-    def pack(self, values: Sequence[Value], *, name: str | None = None) -> Value:
-        return self._one(ops.Pack, VecType(len(values), element(values[0].type)), tuple(values), name=name)
+    def pack(self, values: Sequence[Value]) -> Value:
+        return self._one(ops.Pack, VecType(len(values), element(values[0].type)), tuple(values))
 
-    def extract(self, x: Value, lane: int, *, name: str | None = None) -> Value:
-        return self._one(ops.Extract, element(x.type), x, lane, name=name)
-
-    def insert(self, x: Value, value: Value, lane: int, *, name: str | None = None) -> Value:
-        return self._one(ops.Insert, x.type, x, value, lane, name=name)
+    def extract(self, x: Value, lane: int) -> Value:
+        return self._one(ops.Extract, element(x.type), x, lane)
 
     def index(self, kind: IndexKind, axis: Axis = Axis.X, type_: Type = INDEX, *, name: str | None = None) -> Value:
         return self._one(ops.Index, type_, kind, axis, name=name)
 
-    def load(self, ptr: Value, index: Value, width: int = 1, *, align: int = 0, name: str | None = None) -> Value:
-        """`ptr[index]`; `width` above 1 loads that many consecutive elements as a vector, which starts on a multiple
-        of `align` bytes when that is given."""
+    def load(self, ptr: Value, index: Value, width: int = 1, *, align: int = 0) -> Value:
+        """`ptr[index]`; `width` above 1 loads that many consecutive elements as a vector.
+
+        It starts on a multiple of `align` bytes when that is given."""
         dtype = element(ptr.type)
-        result = self.value(dtype if width == 1 else VecType(width, dtype), name)
+        result = self.value(dtype if width == 1 else VecType(width, dtype))
         self.emit(ops.Load(ptr, index, results=(result,), attrs=(("align", align),) if align else ()))
         return result
 
     def store(self, ptr: Value, index: Value, value: Value) -> None:
         self.emit(ops.Store(ptr, index, value))
 
-    def ptr_add(self, ptr: Value, offset: Value, *, name: str | None = None) -> Value:
-        return self._one(ops.PtrAdd, ptr.type, ptr, offset, name=name)
+    def ptr_add(self, ptr: Value, offset: Value) -> Value:
+        return self._one(ops.PtrAdd, ptr.type, ptr, offset)
 
     def alloc_shared(self, dtype: Dtype, count: int, *, name: str | None = None) -> Value:
         return self._one(ops.AllocShared, PtrType(Space.SHARED, dtype), dtype, count, name=name)
@@ -309,25 +277,16 @@ class Builder:
         ptr: Value,
         index: Value,
         value: Value,
-        *,
-        compare: Value | None = None,
-        scope: MemoryScope = MemoryScope.DEVICE,
-        name: str | None = None,
     ) -> Value:
-        return self._one(ops.Atomic, value.type, op, ptr, index, value, compare, scope, name=name)
+        return self._one(ops.Atomic, value.type, op, ptr, index, value)
 
     def reduce(
         self,
         op: CombineOp,
         x: Value,
         scope: CollectiveScope = CollectiveScope.GROUP,
-        width: int | None = None,
-        *,
-        name: str | None = None,
     ) -> Value:
-        result = self.value(x.type, name)
-        self.emit(ops.Reduce.of(op, x, scope, width, results=(result,)))
-        return result
+        return self._one(ops.Reduce, x.type, op, x, scope)
 
     def scan(
         self,
@@ -348,58 +307,55 @@ class Builder:
         x: Value,
         lane: Value,
         width: int | None = None,
-        mask: Value | None = None,
         *,
         name: str | None = None,
     ) -> Value:
-        return self._one(ops.Shuffle, x.type, mode, x, lane, width, mask, name=name)
+        return self._one(ops.Shuffle, x.type, mode, x, lane, width, name=name)
 
-    def ballot(
-        self, pred: Value, scope: CollectiveScope = CollectiveScope.GROUP, type_: Type = U32, *, name: str | None = None
-    ) -> Value:
-        return self._one(ops.Ballot, type_, pred, scope, name=name)
+    def ballot(self, pred: Value) -> Value:
+        return self._one(ops.Ballot, U32, pred)
 
     def vote(
         self, kind: VoteKind, pred: Value, scope: CollectiveScope = CollectiveScope.GROUP, *, name: str | None = None
     ) -> Value:
         return self._one(ops.Vote, U32 if kind is VoteKind.COUNT else U1, kind, pred, scope, name=name)
 
-    def match(self, kind: MatchKind, x: Value, *, name: str | None = None) -> Value:
-        return self._one(ops.Match, U32 if kind is MatchKind.ANY else U1, kind, x, name=name)
-
-    def frag_zero(self, role: FragRole, rows: int, cols: int, dtype: Dtype, *, name: str | None = None) -> Value:
-        return self._one(ops.FragZero, FragType(role, rows, cols, dtype), name=name)
+    def frag_zero(self, role: FragRole, rows: int, cols: int, dtype: Dtype) -> Value:
+        return self._one(ops.FragZero, FragType(role, rows, cols, dtype))
 
     def frag_load(
-        self, ptr: Value, offset: Value, stride: Value, role: FragRole, rows: int, cols: int, *, name: str | None = None
+        self,
+        ptr: Value,
+        offset: Value,
+        stride: Value,
+        role: FragRole,
+        rows: int,
+        cols: int,
+        extents: tuple[Value, ...] = (),
     ) -> Value:
-        return self._one(ops.FragLoad, FragType(role, rows, cols, element(ptr.type)), ptr, offset, stride, name=name)
+        space = ptr.type.space if isinstance(ptr.type, PtrType) else None
+        kind = FragType(role, rows, cols, element(ptr.type), space)
+        return self._one(ops.FragLoad, kind, ptr, offset, stride, extents)
+
+    def frag_scale(self, frag: Value, ptr: Value, offset: Value, stride: Value) -> Value:
+        return self._one(ops.FragScale, frag.type, frag, ptr, offset, stride)
 
     def frag_store(self, frag: Value, ptr: Value, offset: Value, stride: Value) -> None:
         self.emit(ops.FragStore(frag, ptr, offset, stride))
 
-    def mma(
-        self, a: Value, b: Value, c: Value, sa: Value | None = None, sb: Value | None = None, *, name: str | None = None
-    ) -> Value:
-        return self._one(ops.Mma, c.type, a, b, c, sa, sb, name=name)
+    def mma(self, a: Value, b: Value, c: Value, sa: Value | None = None, sb: Value | None = None) -> Value:
+        return self._one(ops.Mma, c.type, a, b, c, sa, sb)
 
-    def call(self, callee: str, args: Sequence[Value], result_types: Sequence[Type] = ()) -> tuple[Value, ...]:
-        results = tuple(self.value(t) for t in result_types)
-        self.emit(ops.Call(callee, tuple(args), results=results))
-        return results
-
-    def intrinsic(self, name: str, args: Sequence[Value], type_: Type, *, result_name: str | None = None) -> Value:
-        return self._one(ops.Intrinsic, type_, name, tuple(args), name=result_name)
+    def intrinsic(self, name: str, args: Sequence[Value], type_: Type) -> Value:
+        return self._one(ops.Intrinsic, type_, name, tuple(args))
 
     def yield_(self, *values: Value) -> None:
         self.emit(ops.Yield(values))
 
-    def return_(self, *values: Value) -> None:
-        self.emit(ops.Return(values))
-
     def raise_(self, site: int, *values: Value, deferred: bool = False) -> None:
-        """The lane fails at `site`. Immediate (the default): it runs no further, so end an `if`'s then region with it.
-        `deferred`: it records the failure and keeps reaching later barriers with its effects suppressed."""
+        """The lane fails at `site` and runs no further, so end an `if`'s then region with it.
+
+        deferred: it records the failure and keeps reaching later barriers with its effects suppressed."""
         self.emit(ops.Raise(site, values, deferred))
 
     @contextmanager
@@ -412,9 +368,12 @@ class Builder:
         *,
         inits: Sequence[Value] = (),
         name: str = "i",
+        notes: tuple[Attr, ...] = (),
     ) -> Generator[Loop]:
-        """A loop whose index is `start`'s type. Inside the block, `loop.index` and `loop.carried` are defined; end it
-        with `loop.yield_(...)` when it carries values."""
+        """A loop whose index is `start`'s type; `notes` go to the loop alone.
+
+        Inside the block, `loop.index` and `loop.carried` are defined; end it with `loop.yield_(...)` when it carries
+        values."""
         step = step if step is not None else self.const(1, start.type)
         index = self.value(start.type, name)
         carried = tuple(self.value(v.type, v.name) for v in inits)
@@ -422,7 +381,7 @@ class Builder:
         with self.region((index, *carried)) as scope:
             yield loop
         loop.results = tuple(self.value(v.type, v.name) for v in inits)
-        self.emit(ops.For(level, start, stop, step, tuple(inits), scope.region, results=loop.results))
+        self.emit(ops.For(level, start, stop, step, tuple(inits), scope.region, results=loop.results, attrs=notes))
 
     @contextmanager
     def if_(self, cond: Value, result_types: Sequence[Type] = ()) -> Generator[Branch]:
@@ -431,13 +390,6 @@ class Builder:
         yield branch
         branch.results = tuple(self.value(t) for t in result_types)
         self.emit(ops.If(cond, branch._then, branch._orelse, results=branch.results))
-
-    @contextmanager
-    def while_(self, inits: Sequence[Value] = ()) -> Generator[Loop2]:
-        loop = Loop2(self, tuple(inits))
-        yield loop
-        loop.results = tuple(self.value(v.type, v.name) for v in inits)
-        self.emit(ops.While(tuple(inits), loop._cond, loop._body, results=loop.results))
 
     def local_get(self, name: str, type_: Type) -> Value:
         return self._one(ops.LocalGet, type_, name, name=name)
@@ -470,9 +422,8 @@ class Builder:
         *,
         layout: TileLayout = TileLayout.CYCLIC,
         ahead: bool = False,
-        name: str | None = None,
     ) -> Value:
-        """A tile read; `ahead` marks one issued where it is written and kept in registers, not read at its reader."""
+        """A tile read; `ahead` marks one issued where it is written and kept in registers until read."""
         squeezed = tuple(squeezed or (False,) * len(extents))
         shape = tuple(e for e, s in zip(extents, squeezed, strict=True) if not s)
         bounds = tuple(bounds or (None,) * len(extents))
@@ -484,7 +435,6 @@ class Builder:
             tuple(extents),
             squeezed,
             bounds,
-            name=name,
         )
 
     def tile_store(
@@ -500,92 +450,47 @@ class Builder:
         bounds = tuple(bounds or (None,) * len(extents))
         self.emit(ops.TileStore(view, tuple(starts), tuple(extents), squeezed, bounds, value))
 
-    def tile_fold(
-        self,
-        kinds: Sequence[ops.FoldKind],
-        xs: Sequence[Value],
-        axes: Sequence[int],
-        *,
-        keepdims: bool = False,
-        index: Dtype = I64,
-    ) -> tuple[Value, ...]:
-        """The statistics `kinds[k]` of the operand tile `xs[k]` over `axes`, in one pass: the results in the order of
-        `kinds` (one for a scalar kind, two for SOFTMAX, MOMENTS, ARGMAX and ARGMIN), each a scalar of its operand's
-        dtype, or a tile with the axes dropped (kept at extent 1 with `keepdims`)."""
-        results: list[Value] = []
-        for kind, x in zip(kinds, xs, strict=True):
-            tile = x.type
-            assert isinstance(tile, TileType)
-            shape = tuple(1 if a in axes else e for a, e in enumerate(tile.shape) if keepdims or a not in axes)
-            if kind in (ops.FoldKind.ARGMAX, ops.FoldKind.ARGMIN):
-                dtypes = (tile.dtype, index)
-            else:
-                dtypes = (I32,) if kind is ops.FoldKind.COUNT else (tile.dtype,) * kind.outputs
-            results.extend(self.value(TileType(dtype, shape) if shape else dtype) for dtype in dtypes)
-        self.emit(ops.TileFold(tuple(kinds), tuple(xs), tuple(axes), results=tuple(results)))
-        return tuple(results)
-
-    def fill(self, value: Value, shape: Sequence[int], *, name: str | None = None) -> Value:
-        return self._one(ops.Fill, TileType(element(value.type), tuple(shape)), value, name=name)
+    def fill(self, value: Value, shape: Sequence[int]) -> Value:
+        return self._one(ops.Fill, TileType(element(value.type), tuple(shape)), value)
 
     def arange(
         self,
         axis: int,
         shape: Sequence[int],
-        start: Value | None = None,
         dtype: Dtype = I32,
-        *,
-        name: str | None = None,
     ) -> Value:
-        return self._one(ops.Arange, TileType(dtype, tuple(shape)), axis, start, name=name)
+        return self._one(ops.Arange, TileType(dtype, tuple(shape)), axis)
 
-    def transpose(self, x: Value, perm: Sequence[int], *, name: str | None = None) -> Value:
+    def transpose(self, x: Value, perm: Sequence[int]) -> Value:
         tile = x.type
         assert isinstance(tile, TileType)
-        return self._one(
-            ops.Transpose, TileType(tile.dtype, tuple(tile.shape[a] for a in perm)), x, tuple(perm), name=name
-        )
+        return self._one(ops.Transpose, TileType(tile.dtype, tuple(tile.shape[a] for a in perm)), x, tuple(perm))
 
-    def scaled(self, codes: Value, scales: Value, *, name: str | None = None) -> Value:
-        return self._one(ops.Scaled, codes.type, codes, scales, name=name)
+    def broadcast(self, x: Value, shape: Sequence[int]) -> Value:
+        return self._one(ops.Broadcast, TileType(element(x.type), tuple(shape)), x)
 
-    def broadcast(self, x: Value, shape: Sequence[int], *, name: str | None = None) -> Value:
-        return self._one(ops.Broadcast, TileType(element(x.type), tuple(shape)), x, name=name)
-
-    def reshape(self, x: Value, shape: Sequence[int], *, name: str | None = None) -> Value:
-        return self._one(ops.Reshape, TileType(element(x.type), tuple(shape)), x, name=name)
-
-    def flip(self, x: Value, axis: int, *, name: str | None = None) -> Value:
-        return self._one(ops.Flip, x.type, x, axis, name=name)
+    def reshape(self, x: Value, shape: Sequence[int]) -> Value:
+        return self._one(ops.Reshape, TileType(element(x.type), tuple(shape)), x)
 
     def tile_reduce(
         self,
         op: CombineOp,
         x: Value,
-        axis: int,
-        *,
-        keepdims: bool = False,
-        acc: Value | None = None,
-        name: str | None = None,
+        axes: Sequence[int],
     ) -> Value:
         tile = x.type
         assert isinstance(tile, TileType)
-        shape = (
-            tuple(1 if a == axis else e for a, e in enumerate(tile.shape))
-            if keepdims
-            else tuple(e for a, e in enumerate(tile.shape) if a != axis)
-        )
+        shape = tuple(extent for axis, extent in enumerate(tile.shape) if axis not in axes)
         dtype = I32 if op is CombineOp.COUNT else tile.dtype
-        return self._one(
-            ops.TileReduce, TileType(dtype, shape) if shape else dtype, op, x, axis, keepdims, acc, name=name
-        )
+        kind = TileType(dtype, shape) if shape else dtype
+        return self._one(ops.TileReduce, kind, op, x, tuple(axes))
 
-    def dot(self, acc: Value, lhs: Value, rhs: Value, *, name: str | None = None) -> Value:
-        return self._one(ops.Dot, acc.type, acc, lhs, rhs, name=name)
+    def dot(self, acc: Value, lhs: Value, rhs: Value) -> Value:
+        return self._one(ops.Dot, acc.type, acc, lhs, rhs)
 
 
 class KernelBuilder(Builder):
-    """A builder that also owns the kernel's parameters, launch, functions and decisions."""
+    """A builder that also owns the kernel's parameters, launch and decisions."""
 
     def __init__(
         self,
@@ -595,7 +500,6 @@ class KernelBuilder(Builder):
         target: str | None = None,
         contract: NumericContract | None = None,
         origin: CapturedKernel | None = None,
-        dynamic_shared: int = 0,
         ids: Ids | None = None,
     ) -> None:
         super().__init__(ids)
@@ -604,12 +508,9 @@ class KernelBuilder(Builder):
         self.target = target
         self.contract = contract
         self.origin = origin
-        self.dynamic_shared = dynamic_shared
         self._params: list[Value] = []
         self._launch: Launch | None = None
-        self._functions: list[Function] = []
         self._decisions: list[Decision] = []
-        self._workspaces: list[Workspace] = []
 
     def param(self, name: str, type_: Type) -> Value:
         """The next parameter in launch-ABI order."""
@@ -620,23 +521,6 @@ class KernelBuilder(Builder):
     def set_launch(self, grid: Sequence[Value], block: Sequence[Value]) -> None:
         """The grid and block extents: values already defined in the top-level region."""
         self._launch = Launch(tuple(grid), tuple(block))
-
-    @contextmanager
-    def function(
-        self, name: str, params: Sequence[tuple[str, Type]], results: Sequence[Type] = (), inline: Inline = Inline.AUTO
-    ) -> Generator[tuple[Value, ...]]:
-        """An IL function; the block yields its parameters and ends in `return_`. Open it at the top level."""
-        values = tuple(self.value(t, n) for n, t in params)
-        with self.region(values) as scope:
-            yield values
-        self._functions.append(Function(name, values, tuple(results), Region((), scope.region.ops), inline))
-
-    def workspace(self, name: str, dtype: Dtype, count: Value) -> Value:
-        """Global scratch of `count` elements (a value defined in the top-level region, from the grid and the
-        arguments), allocated by the launcher and shared by the launches a grid barrier splits the kernel into."""
-        pointer = self.value(PtrType(Space.GLOBAL, dtype), name)
-        self._workspaces.append(Workspace(pointer, count))
-        return pointer
 
     def decide(self, pass_name: str, what: str, why: str, span: Span | None = None, *, value: str = "") -> None:
         self._decisions.append(Decision(pass_name, what, why, span, value))
@@ -650,13 +534,10 @@ class KernelBuilder(Builder):
             params=tuple(self._params),
             launch=self._launch,
             body=Region((), tuple(self._stack[0])),
-            functions=tuple(self._functions),
             target=self.target,
             contract=self.contract,
             decisions=tuple(self._decisions),
-            workspaces=tuple(self._workspaces),
             origin=self.origin,
-            dynamic_shared=self.dynamic_shared,
         )
 
 
@@ -672,7 +553,6 @@ class Rewriter:
         self.env = {}
         self.builder = Builder(Ids(max_id(kernel) + 1))
         body = self.rewrite_region(kernel.body)
-        functions = tuple(replace(f, body=self.rewrite_region(f.body)) for f in kernel.functions)
         launch = Launch(tuple(map(self.lookup, kernel.launch.grid)), tuple(map(self.lookup, kernel.launch.block)))
         workspaces = tuple(Workspace(self.lookup(w.ptr), self.lookup(w.count)) for w in kernel.workspaces)
         return replace(
@@ -680,7 +560,6 @@ class Rewriter:
             params=tuple(map(self.lookup, kernel.params)),
             launch=launch,
             body=body,
-            functions=functions,
             workspaces=workspaces,
         )
 
@@ -693,6 +572,12 @@ class Rewriter:
     def fresh(self, value: Value, type_: Type | None = None) -> Value:
         """A new value like `value`, optionally of another type."""
         return self.builder.value(value.type if type_ is None else type_, value.name)
+
+    def renewed(self, olds: Sequence[Value], likes: Sequence[Value] | None = None) -> tuple[Value, ...]:
+        """New values bound in place of `olds`, each of the type of its own among `likes` where given."""
+        made = tuple(self.fresh(old, like.type) for old, like in zip(olds, likes or olds, strict=True))
+        self.env.update(zip(olds, made, strict=True))
+        return made
 
     def rewrite_region(self, region: Region, args: Sequence[Value] | None = None) -> Region:
         with self.builder.region(region.args if args is None else args) as scope:
@@ -713,6 +598,5 @@ __all__ = [
     "Builder",
     "KernelBuilder",
     "Loop",
-    "Loop2",
     "Rewriter",
 ]

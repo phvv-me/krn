@@ -1,0 +1,30 @@
+call 0: status 0x78000001, 0 drivers
+Fatal Python error: Segmentation fault
+
+Current thread 0x00007cd5bda67780 [python] (most recent call first):
+  File "/tmp/ze-repro/repro.py", line 21 in <module>
+
+Current thread's C stack trace (most recent call first):
+  Binary file "python", at _Py_DumpStack+0x4a [0x56c14b96702c]
+  Binary file "python", at +0x1a5a1f [0x56c14b96ca1f]
+  Binary file "/usr/lib/x86_64-linux-gnu/libc.so.6", at +0x45cb0 [0x7cd5bd845cb0]
+  Binary file "/usr/lib/x86_64-linux-gnu/libze_loader.so.1", at zeInitDrivers+0xf4 [0x7cd5bca3a1c4]
+  Binary file "<env>/lib/python3.14/lib-dynload/../../libffi.so.8", at +0x8e52 [0x7cd5bdbafe52]
+  Binary file "<env>/lib/python3.14/lib-dynload/../../libffi.so.8", at +0x78ff [0x7cd5bdbae8ff]
+  Binary file "<env>/lib/python3.14/lib-dynload/../../libffi.so.8", at ffi_call+0x101 [0x7cd5bdbaf561]
+  Binary file "<env>/lib/python3.14/lib-dynload/_ctypes.cpython-314-x86_64-linux-gnu.so", at +0x17677 [0x7cd5bd6d3677]
+  Binary file "<env>/lib/python3.14/lib-dynload/_ctypes.cpython-314-x86_64-linux-gnu.so", at +0x9903 [0x7cd5bd6c5903]
+  Binary file "python", at _PyObject_MakeTpCall+0x36c [0x56c14b9996ec]
+  Binary file "python", at _PyEval_EvalFrameDefault+0x1016 [0x56c14b9ae746]
+  Binary file "python", at +0x2c6f5f [0x56c14ba8df5f]
+  Binary file "python", at PyEval_EvalCode+0xb0 [0x56c14ba8db20]
+  Binary file "python", at +0x30a11f [0x56c14bad111f]
+  Binary file "python", at +0x3098df [0x56c14bad08df]
+  Binary file "python", at +0x308cee [0x56c14bacfcee]
+  Binary file "python", at +0x308aed [0x56c14bacfaed]
+  Binary file "python", at Py_RunMain+0x319 [0x56c14ba7c8e9]
+  Binary file "python", at Py_BytesMain+0x35 [0x56c14ba76b85]
+  Binary file "/usr/lib/x86_64-linux-gnu/libc.so.6", at +0x2a601 [0x7cd5bd82a601]
+  Binary file "/usr/lib/x86_64-linux-gnu/libc.so.6", at __libc_start_main+0x88 [0x7cd5bd82a718]
+  Binary file "python", at +0x2aedba [0x56c14ba75dba]
+exit 139

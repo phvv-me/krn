@@ -1,15 +1,8 @@
-"""Attach to a process that is already running, ask it what it is doing, and dump its stacks when it is stuck
+"""Read recent dispatches and stacks from a live Python worker.
 
-Python 3.14 can attach to a live interpreter without a debugger: `python -m pdb -p PID` for a person, `sys.remote_exec`
-for a program. `debug.attach(pid)` injects a script that calls `debug.snapshot()` in the target and returns a typed
-`Snapshot`: the interpreter and build kind, the active krn settings, what every watched object reports (a device stream:
-its queue length, whether a worker drains it, the next task, any sticky error) and the stack of every thread. The OS
-must let you trace the process, the interpreter versions and build kind must match, and the target must reach a safe
-point; a process stuck in a driver call raises `TimeoutError`, and `debug.install()` there arms `kill -USR1 PID` to dump
-all stacks. On macOS the attach needs root or the `com.apple.system-task-ports` entitlement, and without it `attach`
-raises `PermissionError: Cannot get task port`. This file catches that refusal and prints it, then shows what needs no
-task port: the stack dump of the child on SIGUSR1, and the snapshot of this process. The child launches on the device
-forever, the way an engine would.
+The worker records its last four product decisions. The parent requests a
+snapshot, then asks the worker's installed SIGUSR1 handler for a stack dump.
+Interactive debugging uses `python -m pdb -p PID` on Python 3.14 or newer.
 
 Milestone: 5
 Topics: attach, snapshot, stuck processes, remote debugging
@@ -28,34 +21,38 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Items, T, debug, grid, kernel
+from krn import debug
 
 log = logging.getLogger("attach")
 
 
-@kernel
-def saxpy(a: T.f32, x, y) -> None:
-    i = grid.thread_rank()
-    if i < x.shape[0]:
-        y[i] = a * x[i] + y[i]
+def _check_history(found: debug.Snapshot) -> None:
+    """Verify that the worker reported a bounded window of real schedules."""
+    history = next(obj for obj in found.objects if obj.get("name") == "worker" and obj["type"] == "Recorder")
+    events = history["events"]
+    assert isinstance(events, list) and len(events) == 4
+    for event in events:
+        assert isinstance(event, dict) and event["operation"] == "matmul" and event["schedule_id"]
+    log.info("most recent product: %s", events[-1])
 
 
 async def serve() -> None:
-    """The child: launch work on the default stream forever, the way an engine would."""
+    """Keep the worker alive with a bounded dispatch history."""
     device = krn.device()
-    x, y = (
-        krn.tensor(np.ones(1 << 16, np.float32)),
-        krn.tensor(np.zeros(1 << 16, np.float32)),
-    )
+    matrix = krn.tensor(np.eye(32, dtype=np.float32))
+    history = debug.Recorder("worker", limit=4)
     debug.install()
-    saxpy(0.5, x, y, launch=Items(1 << 16))
-    await device.record()
-    sys.stdout.write("ready\n")
-    sys.stdout.flush()
-    while True:
-        saxpy(0.5, x, y, launch=Items(1 << 16))
-        await device.record()
-        await asyncio.sleep(0.02)
+    with history.trace("serve", where=krn.Watch(kind="selection")):
+        for _ in range(6):
+            result = matrix @ matrix
+        np.testing.assert_array_equal(result.numpy(), np.eye(32))
+        _check_history(debug.snapshot())
+        sys.stdout.write("ready\n")
+        sys.stdout.flush()
+        while True:
+            _ = matrix @ matrix
+            await device.record()
+            await asyncio.sleep(0.02)
 
 
 def attached(pid: int, level: str) -> None:
@@ -70,8 +67,8 @@ def attached(pid: int, level: str) -> None:
         found.free_threaded,
         [Path(a).name for a in found.argv],
     )
-    for obj in found.objects:
-        log.info("%s watched: %s", level, obj)
+    assert found.pid == pid
+    _check_history(found)
     main_stack = next(iter(found.threads.values()))
     log.info("%s %d threads; the main thread is at: %s", level, len(found.threads), main_stack[-1].strip())
 
@@ -83,23 +80,22 @@ def main() -> None:
     child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
     try:
         assert child.stdout is not None
-        assert child.stdout.readline().strip() == "ready"
+        if child.stdout.readline().strip() != "ready":
+            raise RuntimeError(f"worker exited before startup: {child.communicate()[1]}")
         try:
             attached(child.pid, level)
         except PermissionError as refusal:
             log.info(
-                "%s attach refused by the OS, which needs root or the task-port entitlement on macOS: %s",
+                "%s OS refused the snapshot request: %s",
                 level,
                 refusal,
             )
-        child.send_signal(signal.SIGUSR1)  # faulthandler writes every stack to stderr, without the interpreter
+        child.send_signal(signal.SIGUSR1)
         time.sleep(0.3)
     finally:
         child.kill()
         _, stderr = child.communicate()
     dump = stderr.splitlines()
-    # faulthandler writes "Current thread" for the thread the signal interrupted, and "Thread" for the others, so the
-    # first header is the one that exists in every dump, whichever thread the signal reached
     current = next(index for index, line in enumerate(dump) if line.startswith(("Current thread", "Thread ")))
     log.info(
         "%s after SIGUSR1 the child's stderr has %d lines; its first thread is at: %s",

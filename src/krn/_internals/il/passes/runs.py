@@ -6,7 +6,7 @@ starts so is checked once, before the serial loop that holds the run's loop when
 by a multiple of their trips, or before the run's loop itself when no loop holds it, and the loop checked runs as it was
 where they do not. A run's loop held in any other loop is left as it is: a check on each of its passes made the
 one-token head of the linear cross entropy folder slower on the GH200 (0.241 ms against 0.212 for four 2-byte loads a
-lane), while one 8-byte load a lane in straight code took it to 0.171 (December 7, `tests/hardware/head_words.py`)."""
+lane), while one 8-byte load a lane in straight code took it to 0.171 (December 7)."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
@@ -16,18 +16,18 @@ from ....compiler.ir import Op as Arith
 from ..builder import Rewriter
 from ..context import Context, Pass
 from ..ops import Binary, Cast, CastKind, Const, For, If, Load, Math, Op, Select, Unary, While, Yield
-from ..regions import Decision, Kernel, kernel_ops, walk
+from ..regions import Decision, Kernel, walk
 from ..types import Level, PtrType, Space, element
 from ..values import Value
 
-TRIPS = (2, 4, 8)  # the trips of a run's loop, each a vector's width
-VECTOR_BYTES = (4, 8, 16)  # the bytes of a vector load
-ARITHMETIC = (Binary, Cast, Const, Select, Unary)  # what a run's first index is worked out from before a loop
-PURE = (*ARITHMETIC, Load, Math, Yield)  # what a run's loop may do
-QUIET = (*PURE, For, If)  # what a loop that holds run's loops may do: nothing that writes or waits on other lanes
+TRIPS = (2, 4, 8)
+VECTOR_BYTES = (4, 8, 16)
+ARITHMETIC = (Binary, Cast, Const, Select, Unary)
+PURE = (*ARITHMETIC, Load, Math, Yield)
+QUIET = (*PURE, For, If)
 RUN_OF_LOADS = "a run of loads as one vector"
 
-type Plan = list[tuple[For, list[Load]]]  # run's loops, each with the runs it reads as vectors
+type Plan = list[tuple[For, list[Load]]]
 
 
 class RunsPass(Pass):
@@ -48,7 +48,7 @@ class _Runs(Rewriter):
     loads."""
 
     def __init__(self, kernel: Kernel, context: Context) -> None:
-        ops = list(kernel_ops(kernel))
+        ops = list(walk(kernel.body))
         units = {f"{each.name}_s{each.unit}" for each in context.facts if each.unit is not None}
         others = {v for op in ops for v in ((op.index,) if isinstance(op, Load) else op.operands())}
         self.alignment = context.target.tensor_alignment

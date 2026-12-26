@@ -19,8 +19,8 @@ from ._values import value
 from .common import MIN_RUNGS, RUNG
 from .records import Row, ScalingRow
 
-LINE_ERROR = 0.15  # a line that misses a rung by more than this describes no version, and its row says so
-_TERA_PER_NS = 1e-3  # FLOP per nanosecond to TFLOP per second
+LINE_ERROR = 0.15
+_TERA_PER_NS = 1e-3
 _NS_PER_MS = 1e6
 log = logging.getLogger(__name__)
 

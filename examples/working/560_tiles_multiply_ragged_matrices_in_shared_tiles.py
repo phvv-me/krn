@@ -27,7 +27,7 @@ THREADS = TILE * TILE
 
 
 @kernel
-def matmul_tile(a, b, out) -> None:
+def matmul_tile(a: T.mi32, b: T.mi32, out: T.mi32) -> None:
     a_tile = shared_array(T.i32, 64)
     b_tile = shared_array(T.i32, 64)
     t = thread.index().x
@@ -70,7 +70,7 @@ def main() -> None:
         "%s A=2x3 times B=3x2 (K=3, a partial tile) gives %s, the expected [[4, 5], [10, 11]]", level, out.tolist()
     )
 
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = rng.integers(-50, 50, (19, 13), dtype=np.int32)
     b = rng.integers(-50, 50, (13, 21), dtype=np.int32)
     out = matmul(a, b)

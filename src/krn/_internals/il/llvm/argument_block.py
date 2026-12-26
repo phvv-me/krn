@@ -1,0 +1,83 @@
+from ...dataclass import value
+from .dialect import CONSTANT_SPACE, Dialect
+from .names import llvm_name
+from .parameter import AirArgument, Parameter
+
+BIND_LIMIT = 31
+BOUND = BIND_LIMIT - 1
+BLOCK = "krn.block"
+WORD = 8
+
+
+@value
+class Entry:
+    """A parameter a kernel reads from the block: its name, the type the body reads it as, and the bytes a number
+    occupies in its word. A buffer has size 0, since its word is its GPU address and its type is the pointer's."""
+
+    name: str
+    type: str
+    size: int = 0
+    folded: str = ""
+
+
+@value
+class ArgumentBlock:
+    """The entries of one block, in the order the host fills them: entry `i` is word `i`."""
+
+    entries: tuple[Entry, ...]
+
+    def loads(self, dialect: Dialect) -> list[str]:
+        """The entry block's definition of each entry under its parameter's name."""
+        lines: list[str] = []
+        block = f"%{llvm_name(BLOCK)}"
+        for index, entry in enumerate(self.entries):
+            if entry.folded:
+                continue
+            size = entry.size or WORD
+            element = entry.type if entry.size else "i64"
+            typed = dialect.element_type(CONSTANT_SPACE, element)
+            base = f"%{llvm_name(f'{entry.name}.base')}"
+            slot = f"%{llvm_name(f'{entry.name}.slot')}"
+            name = f"%{llvm_name(entry.name)}"
+            lines.append(f"  {base} = bitcast {dialect.pointer(CONSTANT_SPACE)} {block} to {typed}")
+            lines.append(f"  {slot} = getelementptr {element}, {typed} {base}, i64 {index * WORD // size}")
+            if entry.size:
+                lines.append(f"  {name} = load {element}, {typed} {slot}, align {size}")
+            else:
+                word = f"%{llvm_name(f'{entry.name}.word')}"
+                lines.append(f"  {word} = load i64, {typed} {slot}, align {WORD}")
+                lines.append(f"  {name} = inttoptr i64 {word} to {entry.type}")
+        folded = [f"  %{llvm_name(each.name)} = {each.folded}" for each in reversed(self.entries) if each.folded]
+        return lines + folded
+
+    def parameter(self, dialect: Dialect) -> Parameter:
+        """The block's argument, after the buffers the kernel binds: one constant buffer of words."""
+        air = AirArgument(
+            type_name="ulong", space=CONSTANT_SPACE, access="air.read", buffer_size=WORD * len(self.entries)
+        )
+        return Parameter(type=dialect.pointer(CONSTANT_SPACE), name=BLOCK, air=air)
+
+
+def split(parameters: tuple[Parameter, ...], dialect: Dialect) -> tuple[tuple[Parameter, ...], ArgumentBlock | None]:
+    """The parameters Metal binds as arguments, and the block that carries the rest."""
+    if not dialect.typed:
+        return parameters, None
+    numbers = tuple(parameter for parameter in parameters if _is_number(parameter))
+    buffers = tuple(parameter for parameter in parameters if not _is_number(parameter))
+    if not numbers and len(buffers) <= BIND_LIMIT:
+        return parameters, None
+    block = ArgumentBlock(entries=tuple(_entry(parameter) for parameter in (*numbers, *buffers[BOUND:])))
+    return (*buffers[:BOUND], block.parameter(dialect)), block
+
+
+def _entry(parameter: Parameter) -> Entry:
+    """The block entry of a parameter that is a constant buffer of one scalar, or else a buffer."""
+    match parameter.air:
+        case AirArgument(scalar=str() as scalar, buffer_size=int() as size):
+            return Entry(name=parameter.name, type=scalar, size=size, folded=parameter.folded)
+        case _:
+            return Entry(name=parameter.name, type=parameter.type)
+
+
+def _is_number(parameter: Parameter) -> bool:
+    return parameter.air is not None and parameter.air.scalar is not None

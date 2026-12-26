@@ -25,7 +25,7 @@ log = logging.getLogger("510_tiles_convolve_with_pad_and_conv")
 
 
 @kernel
-def conv_same(x, w, y) -> None:
+def conv_same(x: T.mf32, w: T.mf32, y: T.mf32) -> None:
     y[:, :] = x[:, :].pad[1, 1](0.0).conv[3, 3](w[:, :])
 
 
@@ -45,18 +45,18 @@ def main() -> None:
     level = f"[device {device.target.arch}]"
 
     small = np.arange(16, dtype=np.float32).reshape(4, 4)
-    w_small = np.array([[0, 1, 0], [0, 0, 0], [0, 0, -1]], np.float32)  # out[0, 0] is -x[1, 1] = -5 by hand
+    w_small = np.array([[0, 1, 0], [0, 0, 0], [0, 0, -1]], np.float32)
     y = np.zeros((4, 4), np.float32)
     conv_same(small, w_small, y, launch=Blocks(1))
     np.testing.assert_allclose(y, correlate_same(small, w_small), rtol=0, atol=1e-6)
     log.info("%s 4x4 image, same-size correlation: %s", level, y.tolist())
 
-    rng = np.random.default_rng(0)  # seed 0 for the image and the weights
+    rng = np.random.default_rng(0)
     image = rng.standard_normal((8, 256)).astype(np.float32)
     weights = rng.standard_normal((3, 3)).astype(np.float32)
     y = np.zeros((8, 256), np.float32)
     conv_same(image, weights, y, launch=Blocks(1))
-    tolerance = 9 * np.finfo(np.float32).eps * np.abs(image).max() * np.abs(weights).max()  # 9 products per output
+    tolerance = 9 * np.finfo(np.float32).eps * np.abs(image).max() * np.abs(weights).max()
     error = np.abs(y - correlate_same(image, weights)).max()
     assert error <= tolerance, f"max abs error {error:.3g} > {tolerance:.3g}"
     log.info("%s 8x256 image, 3x3 weights: max abs error %.3g <= %.3g", level, error, tolerance)

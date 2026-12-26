@@ -9,6 +9,7 @@ from krn._internals.dataclass import node, value
 
 __all__ = [
     "AccessError",
+    "ArgumentError",
     "BackendUnavailable",
     "CaptureError",
     "CompileFailure",
@@ -33,6 +34,7 @@ __all__ = [
     "ProbeError",
     "QuarantinedError",
     "SettingError",
+    "SignatureWarning",
     "Span",
     "StaleDeviceError",
     "StreamOwnerError",
@@ -48,6 +50,10 @@ class PrecisionWarning(UserWarning):
 
 class PerformanceWarning(UserWarning):
     """A computed kernel resource or launch fact exceeds a configurable budget."""
+
+
+class SignatureWarning(UserWarning):
+    """A kernel's parameter or result names no type; the message gives the type its call supplied."""
 
 
 @node
@@ -150,6 +156,10 @@ class ConstantOverflowError(CaptureError, OverflowError):
     """A capture-time constant outside its type: a literal that does not fit, or a constant result that does not."""
 
 
+class ArgumentError(CaptureError, TypeError):
+    """An argument the kernel's annotation refuses, such as a tensor of another rank than its parameter declares."""
+
+
 class ConstantZeroDivisionError(CaptureError, ZeroDivisionError):
     """A capture-time division or modulo by a constant zero."""
 
@@ -163,7 +173,7 @@ class ConstantValueError(CaptureError, ValueError):
 
 
 class MethodNotImplemented(CaptureError, NotImplementedError):
-    """A version of a function, named with `method=`, that the type of the operand has no path for on the target."""
+    """The device's own version of a function, named with `method="native"`, for a type of operand it has none for."""
 
 
 class FormNotImplemented(CaptureError, NotImplementedError):

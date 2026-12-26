@@ -28,7 +28,7 @@ log = logging.getLogger("820_launch_read_profiler_notices_and_device_readings")
 
 
 @kernel
-def scale(x, out) -> None:
+def scale(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = 2 * x[i]
 
@@ -39,7 +39,7 @@ def main() -> None:
     source = np.arange(4096, dtype=np.float32)
     x, out = krn.tensor(source), krn.empty(source.size, dtype=T.f32)
     launch = device.launcher(scale)
-    launch(x, out)  # the first call compiles, outside the profiled session
+    launch(x, out)
     device.sync()
 
     with warnings.catch_warnings(record=True) as notices:

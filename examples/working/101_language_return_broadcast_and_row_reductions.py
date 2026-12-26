@@ -15,14 +15,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Matrix, block, empty_like, kernel
+from krn import Matrix, block, empty_like, kernel, testing
 from krn import types as T
 
 log = logging.getLogger("101_language_return_broadcast_and_row_reductions")
 
 
 @kernel
-def add_row_bias(x, bias) -> Matrix[T.f32]:
+def add_row_bias(x: T.mf32, bias: T.vf32) -> Matrix[T.f32]:
     y = empty_like(x)
     rows, cols = block.tile(1, 8)
     y[rows, cols] = x[rows, cols] + bias[cols]
@@ -30,7 +30,7 @@ def add_row_bias(x, bias) -> Matrix[T.f32]:
 
 
 @kernel
-def row_softmax(x) -> Matrix[T.f32]:
+def row_softmax(x: T.mf32) -> Matrix[T.f32]:
     y = empty_like(x)
     rows, cols = block.tile(1, 8)
     values = x[rows, cols]
@@ -45,15 +45,11 @@ def softmax_reference(x: np.ndarray) -> np.ndarray:
     return e / e.sum(axis=1, keepdims=True)
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         rng = np.random.default_rng(5)
-        x = rng.uniform(-2, 2, (3, 7)).astype(np.float32)  # seven columns in a tile of eight
+        x = rng.uniform(-2, 2, (3, 7)).astype(np.float32)
         bias = rng.uniform(-1, 1, 7).astype(np.float32)
         level = f"[device {device.target.arch}]"
         before = x.copy()
@@ -71,5 +67,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

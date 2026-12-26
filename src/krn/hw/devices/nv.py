@@ -36,7 +36,6 @@ from .base import (
     Availability,
     DeviceLimits,
     DeviceMemory,
-    NVLink,
     PCILink,
     Probe,
     Process,
@@ -47,7 +46,6 @@ from .base import (
 )
 
 _KILO = 1000
-# GB10 reports its memory's transfer rate as the clock (8533 MHz, Thor 4266 for the same LPDDR5X).
 _TRANSFERS_PER_CLOCK: Mapping[str, int] = {"sm_121a": 1}
 
 
@@ -174,15 +172,6 @@ def _processes(device: ManagementDevice) -> tuple[Process, ...] | None:
     )
 
 
-def _nvlinks(device: ManagementDevice) -> tuple[NVLink, ...] | None:
-    return _optional(
-        lambda: tuple(
-            NVLink(index=index, active=link.state, version=link.version)
-            for index, link in enumerate(device.get_nvlinks())
-        )
-    )
-
-
 def _capacity(management: ManagementDevice, compute: CoreDevice | None) -> int | None:
     """CUDA's allocatable capacity for a visible ordinal, or NVML's physical capacity for a hidden card."""
     if compute is None:
@@ -261,6 +250,7 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
         ordinal=ordinal,
         architecture=architecture,
         source="cuda",
+        driver=None if nvml is None else _optional(nvml.system_get_driver_version),
         limit_facts=limits,
         peak_facts=peak,
         coherence_facts=coherent,
@@ -275,7 +265,6 @@ def _device(index: int, management: ManagementDevice, cuda: tuple[int, CoreDevic
         ),
         telemetry_reader=partial(_reading, management),
         process_reader=partial(_processes, management),
-        nvlink_reader=partial(_nvlinks, management),
     )
 
 

@@ -1,12 +1,11 @@
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from enum import StrEnum, auto
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from ....compiler.contract import Reproducibility
 from ....compiler.dtypes import Dtype
-from ....errors import TargetError
-from ....facts.targets import Feature, Level, Target, all_targets
+from ....facts.targets import Feature, Level, Target
 from ...dataclass import value
 from ...operation import AmbiguousLowering, Rule
 from ...operation import overlaps as rule_overlaps
@@ -17,9 +16,6 @@ from ..context import Refusal
 from ..ops import Op
 from ..types import FactType, FragType, element
 from ..values import ConstValue, Value
-
-if TYPE_CHECKING:
-    from ....errors import Span
 
 
 @value
@@ -51,16 +47,6 @@ class Direct(StrEnum):
 
 
 @value
-class Refused:
-    """The action of a row that says the hardware has no form of its node: a refusal naming the target, why and what to
-    do instead."""
-
-    feature: str
-    reason: str
-    instead: str
-
-
-@value
 class Row:
     """One legalization: `kind` and `variants` pick the planned nodes, `rule` the targets, `guard` the nodes a rule
     cannot tell apart (an operand's width, a lane that every lane shares), `action` what it becomes."""
@@ -70,7 +56,7 @@ class Row:
     rule: Rule
     variants: frozenset[str] | None
     guard: Guard | None
-    action: Rewrite | Refused | Direct
+    action: Rewrite | Direct
     note: str = ""
 
     def __str__(self) -> str:
@@ -94,10 +80,7 @@ def variant_of(op: Op) -> str | None:
     match op:
         case ops.Shuffle(mode=mode):
             return mode.value
-        case ops.Reduce(kinds=kinds, scope=scope):
-            combine = kinds[0].combine if len(kinds) == 1 else None
-            return f"{'tuple' if combine is None else combine.value}.{scope.value}"
-        case ops.Scan(op=combine, scope=scope):
+        case ops.Reduce(op=combine, scope=scope) | ops.Scan(op=combine, scope=scope):
             return f"{combine.value}.{scope.value}"
         case ops.Vote(kind=kind, scope=scope):
             return f"{kind.value}.{scope.value}"
@@ -174,12 +157,6 @@ class Table:
         self._rows[row.kind].append(row)
         return row
 
-    def rows(self, kind: type[Op]) -> tuple[Row, ...]:
-        return tuple(self._rows.get(kind, ()))
-
-    def kinds(self) -> frozenset[type[Op]]:
-        return frozenset(self._rows)
-
     def resolve(self, op: Op, site: Site) -> Row | None:
         """The row of `op` on its site's target: None where its class has no rows (every target spells it itself), else
         the best row. A class with rows and no match is `Refusal`: the node has no legal form in this table yet."""
@@ -201,25 +178,6 @@ class Table:
             f"{', '.join(sorted({r.name for r in candidates}))})",
             op.span,
         )
-
-    def coverage(self, targets: Iterable[Target] | None = None) -> dict[type[Op], dict[str, list[str]]]:
-        """For each class with rows, the architectures each row serves: which targets of `all_targets` match its rule.
-        A gap shows as a target no row of a class names. Read by the integrator's gate, never by a launch."""
-        found: dict[type[Op], dict[str, list[str]]] = {}
-        for kind, rows in self._rows.items():
-            found[kind] = {
-                row.name: [t.arch for t in (targets or all_targets()) if _rule_admits(row.rule, t)] for row in rows
-            }
-        return found
-
-
-def _rule_admits(rule: Rule, target: Target) -> bool:
-    return (
-        (not rule.targets or isinstance(target, rule.targets))
-        and (not rule.archs or target.arch in rule.archs)
-        and (rule.minimum is None or rule.minimum.matches(target))
-        and rule.requires <= target.features
-    )
 
 
 TABLE = Table()
@@ -299,35 +257,3 @@ def keep(
             action=Direct.KEEP,
         )
     )
-
-
-def refuse(
-    kind: type[Op],
-    name: str,
-    *targets: type[Target],
-    reason: str,
-    instead: str,
-    variants: Iterable[str] | None = None,
-    archs: Iterable[str] = (),
-    minimum: Level | None = None,
-    requires: Iterable[Feature] = (),
-    dtypes: Iterable[Dtype] | None = None,
-    modes: Iterable[Reproducibility] | None = None,
-) -> Row:
-    """A row that says the hardware has no form of the node: `TargetError` with the reason and the way out, as today's
-    `refuse(...)` rows of an operation."""
-    return TABLE.add(
-        Row(
-            name=name,
-            kind=kind,
-            rule=_rule(targets, archs, minimum, requires, dtypes, modes),
-            variants=None if variants is None else frozenset(variants),
-            guard=None,
-            action=Refused(feature=name, reason=reason, instead=instead),
-        )
-    )
-
-
-def refusal(action: Refused, target: Target, span: Span | None) -> TargetError:
-    """The error of a refusing row, named for the target, as every refusal of krn says what, where, why and instead."""
-    return TargetError(action.feature, target.arch, action.reason, action.instead, span=span)

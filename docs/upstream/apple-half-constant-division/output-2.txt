@@ -1,0 +1,4 @@
+Apple M4 Pro Version 27.2.1 (Build 26B131)
+by_constant wrong 20178 of 60416 1.001 / 1.5 = 0.667, exact 0.6675
+by_precise wrong 20178 of 60416 1.001 / 1.5 = 0.667, exact 0.6675
+by_value wrong 0 of 60416 

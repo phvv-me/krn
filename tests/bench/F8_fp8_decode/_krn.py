@@ -1,5 +1,5 @@
 """Correctness folder F8 in krn: every byte decoded under the four fp8 families, against the closed form of common.py.
-e4m3fn and e5m2 are krn element types, so their codes are widened with `.to(T.f32)`. The two fnuz families have no
+e4m3fn and e5m2 are krn element types, so a store widens their codes. The two fnuz families have no
 NVIDIA or Apple device representation, so the closed form stands in for them: the fields of the byte scaled by a power
 of two, with the one NaN code 0x80."""
 
@@ -27,9 +27,9 @@ def fnuz(code: T.i32, mantissa_bits: int, bias: int) -> T.f32:
 def decode(e4m3: Vector[T.f8e4m3fn], e5m2: Vector[T.f8e5m2], codes: Vector[T.u8], out: Matrix[T.f32]) -> None:
     for i in items(codes):
         code = codes[i].to(T.i32)
-        out[i, 0] = e4m3[i].to(T.f32)
+        out[i, 0] = e4m3[i]
         out[i, 1] = fnuz(code, 3, 8)
-        out[i, 2] = e5m2[i].to(T.f32)
+        out[i, 2] = e5m2[i]
         out[i, 3] = fnuz(code, 2, 16)
 
 

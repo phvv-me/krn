@@ -128,7 +128,7 @@ def _(x: f32):
     inverse = 1.0 / large
     lag = inverse * math.poly(inverse * inverse, PHASE)
     square = lag * lag
-    c, s = math.cos(size), math.sin(size)
+    c, s = math.cos(size, method="precise"), math.sin(size, method="precise")
     wave = (c + s) * (1.0 - square * (0.5 - square / 24.0)) - (s - c) * lag * (1.0 - square / 6.0)
     far = math.rsqrt(large) * math.poly(inverse, MODULUS) * ROOT_HALF * wave
     return near if size <= SERIES_END else (far if size == size else size)

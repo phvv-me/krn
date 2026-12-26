@@ -15,7 +15,6 @@ from .._internals.records import (
     slot_value,
     slot_word,
 )
-from ..runtime.settings import current_settings
 from .counts import FailureCounts
 from .sites import ErrorSiteTable, RaiseSite
 from .transport import CAPACITY, FLAGS, HEADER_BYTES, OBSERVED, buffer_bytes, record_bytes
@@ -110,11 +109,6 @@ class ErrorBuffer:
     def nbytes(self) -> int:
         """The bytes of the buffer, header included."""
         return buffer_bytes(self.capacity, self.slots)
-
-    @classmethod
-    def from_settings(cls, slots: int) -> Self:
-        """The buffer a launch gets under the current `errors` settings."""
-        return cls(capacity=current_settings().errors.capacity, slots=slots)
 
     @classmethod
     def of(cls, memory: np.ndarray, slots: int) -> Self:

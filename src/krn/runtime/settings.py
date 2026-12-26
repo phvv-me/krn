@@ -3,22 +3,21 @@ from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import field, fields, is_dataclass, replace
-from enum import StrEnum, auto
 from functools import cached_property, wraps
 from pathlib import Path
 from threading import RLock
 from types import MappingProxyType, TracebackType
 from typing import TYPE_CHECKING, Literal
 
-from .._internals.dataclass import value
+from .._internals.dataclass import differs, value
 from ..backends import Backend, resolve
 from ..compiler.contract import Invariance, Reproducibility
 from ..debug import Debug
+from ..enums import Mode, Policy
 from ..errors import SettingError as SettingError
 from ..errors import TargetError
 from ..facts.portability import Portable
 from ..facts.targets import Target
-from ..frontend.options import Mode as Mode
 from .compile_options import Opt
 
 if TYPE_CHECKING:
@@ -27,13 +26,6 @@ if TYPE_CHECKING:
 VENDORS = ("nv", "amd", "apple", "cpu", "intel")
 SUPPORTED = {"vendors": VENDORS}
 _DEVICE_NAMES = {"apple": "Metal", "intel": "Intel"}
-
-
-class Policy(StrEnum):
-    """How a precision ladder trades decode work for bytes moved."""
-
-    COMPUTE_BOUND = auto()
-    MEMORY_BOUND = auto()
 
 
 def _positive(name: str, value: int | None) -> None:
@@ -120,41 +112,18 @@ class Precision:
         object.__setattr__(self, "pins", MappingProxyType(dict(self.pins)))
 
 
-LIB_MODES = frozenset(
-    (
-        "auto",
-        "ours",
-        "vendor",
-        "cublas",
-        "cublaslt",
-        "cusparse",
-        "hipblaslt",
-        "mps",
-        "mpsgraph",
-        "npu",
-        "mkl",
-        "onednn",
-    )
-)
-
-
 @value
-class Lib:
+class Dispatch:
     mode: str = field(default="auto", metadata=SUPPORTED)
     matmul: str | None = field(default=None, metadata=SUPPORTED)
-    cholesky: str | None = field(default=None, metadata=SUPPORTED)
-    solve_triangular: str | None = field(default=None, metadata=SUPPORTED)
-    fft: str | None = field(default=None, metadata=SUPPORTED)
     spmv: str | None = field(default=None, metadata=SUPPORTED)
     spmm: str | None = field(default=None, metadata=SUPPORTED)
-    tune: str = field(default="lazy", metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
         for item in fields(self):
             value = getattr(self, item.name)
-            allowed = {"off", "lazy", "eager"} if item.name == "tune" else LIB_MODES
-            if value is not None and value not in allowed:
-                raise SettingError(f"lib.{item.name}", value, "|".join(sorted(allowed)))
+            if value is not None and value not in Mode:
+                raise SettingError(f"dispatch.{item.name}", value, "|".join(Mode))
 
 
 @value
@@ -197,6 +166,7 @@ class Compile:
 class Warn:
     """Conservative warning budgets: half typical GPU resources, any spill, and whole warps."""
 
+    max_casts: int = field(default=64, metadata=SUPPORTED)
     max_registers_per_thread: int = field(default=128, metadata=SUPPORTED)
     min_occupancy: float = field(default=0.25, metadata=SUPPORTED)
     max_spilled_bytes: int = field(default=0, metadata=SUPPORTED)
@@ -206,10 +176,10 @@ class Warn:
     warn_on_unfilled_warps: bool = field(default=True, metadata=SUPPORTED)
     warn_software_fallback: bool = field(default=True, metadata=SUPPORTED)
     software_fallback_min_instructions: int = field(default=3, metadata=SUPPORTED)
-    warn_denormal_flush: bool = field(default=True, metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
         for name in (
+            "max_casts",
             "max_registers_per_thread",
             "max_spilled_bytes",
             "min_threads_per_block",
@@ -225,7 +195,6 @@ class Warn:
             "warn_on_unproven_aliasing",
             "warn_on_unfilled_warps",
             "warn_software_fallback",
-            "warn_denormal_flush",
         ):
             if not isinstance(getattr(self, name), bool):
                 raise SettingError(f"warn.{name}", str(getattr(self, name)), "a boolean")
@@ -271,13 +240,12 @@ class Log:
 class Schedule:
     """The numbers that shape an inferred launch, each None for the value krn measured for the target."""
 
-    item_run: int | None = field(default=None, metadata=SUPPORTED)
     element_threads: int | None = field(default=None, metadata=SUPPORTED)
     tile_threads: int | None = field(default=None, metadata=SUPPORTED)
     unroll: int | None = field(default=None, metadata=SUPPORTED)
 
     def __post_init__(self) -> None:
-        for name in ("item_run", "element_threads", "tile_threads", "unroll"):
+        for name in ("element_threads", "tile_threads", "unroll"):
             chosen = getattr(self, name)
             if chosen is not None and (isinstance(chosen, bool) or not isinstance(chosen, int) or chosen < 1):
                 raise SettingError(f"schedule.{name}", str(chosen), "a positive integer, or None for the target's own")
@@ -310,7 +278,7 @@ class Numerics:
 class Settings:
     warn: Warn = field(default_factory=Warn, metadata=SUPPORTED)
     debug: Debug = field(default_factory=Debug, metadata=SUPPORTED)
-    lib: Lib = field(default_factory=Lib, metadata=SUPPORTED)
+    dispatch: Dispatch = field(default_factory=Dispatch, metadata=SUPPORTED)
     cache: Cache = field(default_factory=Cache, metadata=SUPPORTED)
     precision: Precision = field(default_factory=Precision, metadata=SUPPORTED)
     compile: Compile = field(default_factory=Compile, metadata=SUPPORTED)
@@ -329,12 +297,6 @@ class Settings:
     def key(self) -> str:
         """Stable value key: sets and mappings print sorted, so the key does not follow the string hash seed."""
         return _canonical(self)
-
-    @property
-    def records_graphs(self) -> bool:
-        """Whether a graph records its launches on its device. A configured backend launches outside the device's
-        recorder, so under one a graph replays as plain launches, as it does with run.graphs=False."""
-        return self.run.graphs and self.backend is None
 
     def validate(self, target: Target) -> None:
         """Check target capabilities before compilation or device allocation."""
@@ -375,13 +337,11 @@ _derivations: dict[tuple[int, tuple[tuple[str, Value], ...]], tuple[Settings, Se
 
 
 def current_settings() -> Settings:
-    """The snapshot for work beginning in this thread/task.
-
-    Every launch reads it, and with nothing published a raised `IndexError` was most of its cost (0.16 us on loki's Zen
-    2), so it reads the last published snapshot as a slice, one step that another thread's `configure` cannot split
-    between a test of the list and its index on free-threaded Python."""
+    """Read the scoped settings or the latest published snapshot."""
     if (scoped := _scoped.get()) is not None:
         return scoped
+    if not _published:
+        return _defaults
     return tail[0] if (tail := _published[-1:]) else _defaults
 
 
@@ -418,7 +378,7 @@ type Value = (
     | Mapping[str, str]
     | frozenset[str]
     | Debug
-    | Lib
+    | Dispatch
     | Cache
     | Precision
     | Compile
@@ -436,8 +396,10 @@ type Value = (
 
 
 def _canonical(value: Settings | Value | tuple[Value, ...]) -> str:
-    """The text of a settings value with every set and mapping sorted, since a set's repr follows the string hash seed
-    and `Debug.keep` would otherwise key the same plan differently in each process."""
+    """The text of a settings value: what differs from its defaults, with every set and mapping sorted.
+
+    A set's repr follows the string hash seed, so `Debug.keep` would otherwise key the same plan differently in each
+    process, and a setting that krn adds or drops leaves the key of a call that never set it."""
     if isinstance(value, frozenset):
         return "frozenset({" + ", ".join(sorted(_canonical(item) for item in value)) + "})"
     if isinstance(value, Mapping):
@@ -445,7 +407,7 @@ def _canonical(value: Settings | Value | tuple[Value, ...]) -> str:
     if isinstance(value, tuple):
         return "(" + ", ".join(_canonical(item) for item in value) + ")"
     if is_dataclass(value) and not isinstance(value, type):
-        parts = (f"{item.name}={_canonical(getattr(value, item.name))}" for item in fields(value))
+        parts = (f"{f.name}={_canonical(held)}" for f in fields(value) if differs(held := getattr(value, f.name), f))
         return f"{type(value).__name__}({', '.join(parts)})"
     return repr(value)
 
@@ -457,14 +419,14 @@ def _change[T: DataclassInstance](snapshot: T, path: list[str], value: Value, do
     previous = getattr(snapshot, name)
     if tail:
         value = _change(previous, tail, value, dotted)
-    elif isinstance(previous, Lib) and isinstance(value, str):
+    elif isinstance(previous, Dispatch) and isinstance(value, str):
         value = replace(previous, mode=value)
     elif isinstance(previous, Cache) and isinstance(value, str | Path):
         value = Cache(dir=Path(value))
     elif name == "backend" and isinstance(value, str):
         value = resolve(value)
     elif isinstance(
-        previous, (Debug, Lib, Cache, Precision, Compile, BackendCompile, Run, Warn, Errors, Log, Numerics)
+        previous, (Debug, Dispatch, Cache, Precision, Compile, BackendCompile, Run, Warn, Errors, Log, Numerics)
     ) and not isinstance(value, type(previous)):
         raise SettingError(name, str(value), type(previous).__name__)
     return replace(snapshot, **{name: value})
@@ -566,7 +528,7 @@ class CompileView:
 class Config:
     warn = GroupView("warn")
     debug = GroupView("debug")
-    lib = GroupView("lib")
+    dispatch = GroupView("dispatch")
     cache = GroupView("cache")
     precision = GroupView("precision")
     compile = CompileView()

@@ -1,8 +1,7 @@
 from ..._internals.forms import RealVersioned
-from ._base import NV, Apple, f32, fp, math, operation
-from ._i0_series import _i0_series
-from ._i0e_above_8 import _i0e_above_8
+from ._base import CPU, NV, Apple, f32, fp, math, operation
 from .constants import BESSEL_I_EDGE, I0_FAR_TERMS, I0_NEAR_TERMS
+from .functions import _i0_series, _i0e_above_8
 
 
 @RealVersioned
@@ -15,6 +14,9 @@ def i0[F: fp](x: F) -> F:
     above = math.exp(head) * (math.exp(ax - head) * _i0e_above_8(ax))
     value = series if ax <= 8.0 else above
     return math.where(ax == math.inf, math.nan, value)
+
+
+i0.within(f32, approx={NV: 6.6, Apple: 7.4}, precise={NV: 5.3, Apple: 5.8, CPU: 5.4})
 
 
 @i0.on(Apple | NV, method="approx")

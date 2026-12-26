@@ -24,7 +24,7 @@ log = logging.getLogger("811_launch_taskgroup_catches_device_failures")
 
 
 @kernel
-def double_positive(x, out) -> None:
+def double_positive(x: T.vf32, out: T.vf32) -> None:
     for i in items(out):
         if x[i] < 0.0:
             raise ValueError(f"negative input {x[i]:g}")
@@ -40,9 +40,11 @@ async def batch(device: host.Device, x: krn.Tensor, out: krn.Tensor) -> None:
 
 async def two_launches(device: host.Device, x: krn.Tensor, y: krn.Tensor) -> None:
     with device:
-        """Two launches, both failing: the synchronize of the task raises their failures together."""
-        double_positive(x, krn.zeros(2, dtype=T.f32))
-        double_positive(y, krn.zeros(2, dtype=T.f32))
+        """Two launches, both failing: the synchronize of the task raises their failures together. Both outputs are
+        made first, since an upload may wait for the work before it, and a wait raises."""
+        left, right = krn.zeros(2, dtype=T.f32), krn.zeros(2, dtype=T.f32)
+        double_positive(x, left)
+        double_positive(y, right)
         device.sync()
 
 

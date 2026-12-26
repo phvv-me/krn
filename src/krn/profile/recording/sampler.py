@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING, ClassVar
 
 from ...errors import TargetError
 from ...hw.enums import Vendor
-from .._constants import MILLISECONDS_PER_SECOND
 from .._logging import logger
+from ..constants import MILLISECONDS_PER_SECOND
 from ..result.models import ProcessReading
 
 if TYPE_CHECKING:

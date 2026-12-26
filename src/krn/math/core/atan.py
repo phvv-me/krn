@@ -1,6 +1,6 @@
-from ._base import CPU, NV, Apple, Versioned, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, operation, u16
-from ._half_settled import _half_settled
-from .bitcast import bitcast
+from ._base import CPU, NV, Apple, Versioned, _libm, bf16, f16, f32, fp, intercepted_by_capture, operation
+from ._half_exact import _half_exact
+from ._half_once import _half_once
 
 
 @Versioned
@@ -12,20 +12,19 @@ def atan[F: fp](x: F) -> F:
     intercepted_by_capture("math.atan")
 
 
+atan.within(f32, precise={NV: 1.21, Apple: 3, CPU: 0.76})
+
+
 @atan.on(CPU)
 def _(x: f16 | bf16):
     """The arctangent of a half on a CPU, exact on every code."""
-    fast = atan(x.to(f32))
-    return fast.to(x.dtype) if _half_settled(fast, x) else atan(x.to(f64)).to(x.dtype)
+    return _half_exact(x, function=atan)
 
 
 @atan.on(Apple)
 def _(x: bf16):
     """The arctangent of a bf16 on an Apple GPU: the f32 function, rounded once."""
-    result = x
-    if (bitcast(x, u16) & 0x7F80) != 0:
-        result = atan(x.to(f32)).to(x.dtype)
-    return result
+    return _half_once(x, function=atan)
 
 
 @atan.on(Apple)
@@ -37,8 +36,4 @@ def _(x: f16):
 @atan.on(NV)
 def _(x: f16):
     """The arctangent of an f16 on an NVIDIA GPU, exact on every code."""
-    fast = atan(x.to(f32))
-    result = fast.to(x.dtype)
-    if not _half_settled(fast, x):
-        result = atan(x.to(f64)).to(x.dtype)
-    return result
+    return _half_exact(x, function=atan)

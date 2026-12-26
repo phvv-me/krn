@@ -87,6 +87,11 @@ def _linux_libraries() -> dict[str, LibrarySpec]:
             fix='Install ROCm and pip install "krn[amd]"',
         ),
         "drm_amdgpu": LibrarySpec(loader="soname", filenames=("libdrm_amdgpu.so.1",), fix="Install libdrm"),
+        "level_zero": LibrarySpec(
+            loader="soname",
+            filenames=("libze_loader.so.1",),
+            fix="Install Intel's Level Zero loader and GPU compute runtime (level-zero and intel-level-zero-gpu)",
+        ),
         "libsystem": LibrarySpec(loader="soname", filenames=("libc.so.6",)),
     } | _nv_specs("Linux")
 
@@ -196,7 +201,7 @@ class LibraryLoader(ABC):
 
 
 class SonameLoader(LibraryLoader):
-    names = frozenset({"amd_smi", "hip", "drm_amdgpu", "libsystem"})
+    names = frozenset({"amd_smi", "hip", "drm_amdgpu", "level_zero", "libsystem"})
     source = "soname"
 
     def candidates(self, name: str) -> tuple[str, ...]:
@@ -313,7 +318,7 @@ class NVLoader(SonameLoader):
 
 
 class Libraries:
-    """Process-wide flyweights; failures persist until clear_cache is called."""
+    """Process-wide flyweights. A failure stays for the process."""
 
     @staticmethod
     def _strategies(name: str) -> tuple[LibraryLoader, ...]:
@@ -361,11 +366,6 @@ class Libraries:
     @staticmethod
     def available(name: str) -> bool:
         return isinstance(Libraries._result(_canonical(name)), LoadedLibrary)
-
-    @staticmethod
-    def clear_cache() -> None:
-        Libraries._result.cache_clear()
-        Libraries._find.cache_clear()
 
 
 def importable(name: str) -> bool:

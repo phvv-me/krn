@@ -1,6 +1,4 @@
-from .conj import conj
-from .deg2rad import deg2rad
-from .rad2deg import rad2deg
+from .functions import conj, deg2rad, rad2deg
 
 radians = deg2rad
 

@@ -26,7 +26,6 @@ def check(data, bench):
     a, b = data.inputs
     if a.dtype.name not in ("float16", "bfloat16"):
         raise NamedRefusal(f"cuSPARSELt 2:4 requires FP16 or BF16 operands for this comparison, received {a.dtype}")
-    # A 64-wide envelope also fits PyTorch's CUTLASS sparse backend.
     left, right = pad_tiles(a, b, 64, 64, 8)
     x, y = (hold(operand, "cuda") for operand in (left, right))
     compressed = to_sparse_semi_structured(prune_2_4(x))

@@ -1,9 +1,10 @@
 from collections.abc import Callable
 from dataclasses import field, fields, replace
 from enum import StrEnum, auto
-from functools import cache
+from functools import cache, lru_cache
+from operator import is_not
 from types import GenericAlias, UnionType
-from typing import TYPE_CHECKING, ClassVar, get_args, get_origin
+from typing import TYPE_CHECKING, ClassVar, TypeIs, get_args, get_origin
 
 from ...compiler.dtypes import Dtype
 from ...compiler.ir import Fn
@@ -19,7 +20,9 @@ if TYPE_CHECKING:
 
 type Attr = tuple[str, int | str | bool]
 
-NO_WRAP: Attr = ("no_wrap", True)  # an integer add, subtract or multiply whose signed result never wraps
+NO_WRAP: Attr = ("no_wrap", True)
+OWN_COUNTER: Attr = ("counter", "index")
+"""On a loop whose counter reaches one step past its stop in the type of its index, so it counts in that type."""
 
 type OpArg = (
     Value
@@ -65,7 +68,6 @@ ARITH_NAMES: dict[Arith, str] = {
     Arith.WMUL: "wrapping_mul",
     Arith.MUL_OVERFLOWS: "mul_overflows",
 }
-ARITH_BY_NAME = {name: member for member, name in ARITH_NAMES.items()}
 COMPARISONS = frozenset({Arith.LT, Arith.LE, Arith.GT, Arith.GE, Arith.EQ, Arith.NE})
 LOGICAL = frozenset({Arith.LAND, Arith.LOR, Arith.NOT})
 UNARY = frozenset({Arith.NEG, Arith.NOT, Arith.INVERT})
@@ -126,46 +128,6 @@ class VoteKind(StrEnum):
     ANY = auto()
     EQ = auto()
     COUNT = auto()
-
-
-class OnlineKind(StrEnum):
-    SOFTMAX = auto()
-    MOMENTS = auto()
-
-
-class FoldKind(StrEnum):
-    """What one statistic of a fold is. A collective `Reduce` merges states (`inputs` values in, as many out); a
-    `TileFold` yields `outputs` results from one operand tile."""
-
-    ADD = auto()
-    MUL = auto()
-    MAX = auto()
-    MIN = auto()
-    AND = auto()
-    OR = auto()
-    XOR = auto()
-    COUNT = auto()
-    SOFTMAX = auto()
-    MOMENTS = auto()
-    ARGMAX = auto()
-    ARGMIN = auto()
-
-    @property
-    def inputs(self) -> int:
-        """The state values a collective merges for this kind."""
-        return {FoldKind.SOFTMAX: 2, FoldKind.MOMENTS: 3, FoldKind.ARGMAX: 2, FoldKind.ARGMIN: 2}.get(self, 1)
-
-    @property
-    def outputs(self) -> int:
-        """The results a `TileFold` yields for this kind."""
-        return 2 if self in (FoldKind.SOFTMAX, FoldKind.MOMENTS, FoldKind.ARGMAX, FoldKind.ARGMIN) else 1
-
-    @property
-    def combine(self) -> CombineOp | None:
-        """The plain combine of a one-value kind (COUNT merges as ADD); None for the pair kinds."""
-        if self.inputs != 1:
-            return None
-        return CombineOp.ADD if self is FoldKind.COUNT else CombineOp(self.value)
 
 
 class ShuffleMode(StrEnum):
@@ -252,7 +214,7 @@ class Op:
         return tuple(found)
 
     def regions(self) -> tuple[Region, ...]:
-        return tuple(getattr(self, spec.name) for spec in _schema(type(self)) if spec.kind is FieldKind.REGION)
+        return tuple([getattr(self, name) for name in _region_names(type(self))])
 
     def map_operands(self, mapper: Callable[[Value], Value]) -> Op:
         """The operation reading `mapper(v)` for every operand `v`; regions and results are untouched."""
@@ -260,19 +222,20 @@ class Op:
         for spec in _schema(type(self)):
             match spec.kind:
                 case FieldKind.OPERAND:
-                    if (operand := getattr(self, spec.name)) is not None:
-                        changes[spec.name] = mapper(operand)
+                    if (operand := getattr(self, spec.name)) is not None and (new := mapper(operand)) is not operand:
+                        changes[spec.name] = new
                 case FieldKind.OPERANDS:
-                    changes[spec.name] = tuple(None if o is None else mapper(o) for o in getattr(self, spec.name))
+                    held = getattr(self, spec.name)
+                    mapped = tuple([None if o is None else mapper(o) for o in held])
+                    if any(map(is_not, held, mapped, strict=True)):
+                        changes[spec.name] = mapped
                 case FieldKind.REGION | FieldKind.ATTR:
                     pass
-        return replace(self, **changes)
+        return replace(self, **changes) if changes else self
 
     def map_regions(self, mapper: Callable[[Region], Region]) -> Op:
         """The operation with `mapper` applied to each of its regions."""
-        changes = {
-            spec.name: mapper(getattr(self, spec.name)) for spec in _schema(type(self)) if spec.kind is FieldKind.REGION
-        }
+        changes = {name: mapper(getattr(self, name)) for name in _region_names(type(self))}
         return replace(self, **changes) if changes else self
 
     def remap(self, mapper: Callable[[Value], Value]) -> Op:
@@ -282,21 +245,14 @@ class Op:
         return replace(mapped, results=tuple(map(mapper, self.results)))
 
 
+@lru_cache(maxsize=256)
+def _region_names(cls: type[Op]) -> tuple[str, ...]:
+    return tuple(spec.name for spec in _schema(cls) if spec.kind is FieldKind.REGION)
+
+
 @cache
 def _schema(cls: type[Op]) -> tuple[FieldSpec, ...]:
     return tuple(FieldSpec(f.name, _kind_of(f.type)) for f in fields(cls) if f.init and f.name not in _BASE_FIELDS)
-
-
-def all_ops() -> list[type[Op]]:
-    """Every concrete operation class defined so far, vendor nodes included once their module is imported."""
-    found: list[type[Op]] = []
-    pending = list(Op.__subclasses__())
-    while pending:
-        cls = pending.pop(0)
-        if "__slots__" in cls.__dict__ and cls is not VendorOp:
-            found.append(cls)
-        pending.extend(cls.__subclasses__())
-    return found
 
 
 @node
@@ -343,8 +299,7 @@ class Binary(Op):
 
 @node
 class Math(Op):
-    """An elementwise float function of today's `Fn` (exp, log, sqrt, fma, ...). The legal stage picks the fast or
-    precise spelling from the numerics contract."""
+    """An elementwise float function of today's `Fn` (exp, log, sqrt, fma, ...), in its precise form."""
 
     mnemonic: ClassVar[str] = "math"
 
@@ -493,30 +448,15 @@ class Atomic(Op):
 
 @node
 class Reduce(Op):
-    """Merges the states `xs` over the lanes of a group, or the threads of a block, into every one of them, in one tree
-    and one barrier phase."""
+    """Combines `x` over the lanes of a group, or the threads of a block, and gives each of them the total."""
 
     mnemonic: ClassVar[str] = "reduce"
     stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
-    kinds: tuple[FoldKind, ...]
-    xs: tuple[Value, ...]
+    op: CombineOp
+    x: Value
     scope: CollectiveScope
     width: int | None = None
-
-    @classmethod
-    def of(
-        cls,
-        op: CombineOp | FoldKind,
-        x: Value,
-        scope: CollectiveScope,
-        width: int | None = None,
-        *,
-        results: tuple[Value, ...] = (),
-        attrs: tuple[Attr, ...] = (),
-    ) -> Reduce:
-        """The one-value reduction of `x` by `op`."""
-        return cls((FoldKind(op.value),), (x,), scope, width, results=results, attrs=attrs)
 
 
 @node
@@ -574,6 +514,7 @@ class Match(Op):
 
     kind: MatchKind
     x: Value
+    mask: Value | None = None
 
 
 @node
@@ -587,7 +528,7 @@ class FragZero(Op):
 @node
 class FragLoad(Op):
     """The fragment whose element (r, c) is `ptr[offset + r * stride + c]`; `ptr` may point into shared or global
-    memory."""
+    memory. `extents`, where given, are the rows and columns that exist there, and the elements past them are zero."""
 
     mnemonic: ClassVar[str] = "frag.load"
     stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
@@ -595,11 +536,30 @@ class FragLoad(Op):
     ptr: Value
     offset: Value
     stride: Value
+    extents: tuple[Value, ...] = ()
 
 
 @node
 class FragStore(Op):
+    """Stores element (r, c) of a fragment at `ptr[offset + r * stride + c * step]`, a step of one where none is given,
+    if it lies within `extents`, the rows and columns that exist there."""
+
     mnemonic: ClassVar[str] = "frag.store"
+    stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
+
+    frag: Value
+    ptr: Value
+    offset: Value
+    stride: Value
+    extents: tuple[Value, ...] = ()
+    step: Value | None = None
+
+
+@node
+class FragScale(Op):
+    """The fragment with each element of row r times `ptr[offset + r * stride]`."""
+
+    mnemonic: ClassVar[str] = "frag.scale"
     stages: ClassVar[frozenset[Stage]] = UP_TO_PLANNED
 
     frag: Value
@@ -624,18 +584,8 @@ class Mma(Op):
 
 
 @node
-class Call(Op):
-    """A call of an IL function of the kernel (`Kernel.function(callee)`); the results are its return values."""
-
-    mnemonic: ClassVar[str] = "call"
-
-    callee: str
-    args: tuple[Value, ...]
-
-
-@node
 class Intrinsic(Op):
-    """A named primitive the dialect spells (`libm.exp`, `fast.exp`, `table.x`, `header.f`). Today's capture already
+    """A named primitive the dialect spells (`libm.exp`, `nv.fast_exp`, `table.x`, `header.f`). Today's capture already
     resolves a call to one of these per target, so the bridge emits them; the vendor-free form is `Math`."""
 
     mnemonic: ClassVar[str] = "intrinsic"
@@ -650,6 +600,7 @@ class VendorOp(Op):
     A subclass sets `mnemonic` to its vendor name and declares its own fields."""
 
     stages: ClassVar[frozenset[Stage]] = LEGAL_ONLY
+    block_uniform: ClassVar[bool] = False
 
 
 @node
@@ -674,14 +625,6 @@ class Condition(Op):
 
 
 @node
-class Return(Op):
-    mnemonic: ClassVar[str] = "return"
-    terminator: ClassVar[bool] = True
-
-    values: tuple[Value, ...] = ()
-
-
-@node
 class Raise(Op):
     """The lane fails at failure site `site` carrying `values` (the operands of the error's message). Its failure
     stores nothing after this point and every other lane keeps its result (ruling 7). Two forms, by `deferred`:"""
@@ -696,6 +639,24 @@ class Raise(Op):
     @property
     def ends_region(self) -> bool:
         return not self.deferred
+
+
+@node
+class Print(Op):
+    """`print(...)` of the calling lane: one line of `pieces` joined by spaces, where a text is printed as written and
+    None is the next of `values`, a scalar printed as Python prints it."""
+
+    mnemonic: ClassVar[str] = "print"
+
+    pieces: tuple[str | None, ...]
+    values: tuple[Value, ...] = ()
+
+
+@node
+class Breakpoint(Op):
+    """`breakpoint()`: the calling lane stops here under the device's debugger."""
+
+    mnemonic: ClassVar[str] = "breakpoint"
 
 
 @node
@@ -866,9 +827,8 @@ class Scaled(Op):
 
 @node
 class Broadcast(Op):
-    """`x` stretched to the result's shape: the same rank, each axis equal or 1 (an extent-1 axis repeats). Where
-    today's `keepdims_broadcast` applies, a keepdims tile meets a bigger one through this, so operand types stay
-    exact."""
+    """`x` stretched to the result's shape: the same rank, each axis equal or 1 (an extent-1 axis repeats). A keepdims
+    tile meets a bigger one through this, so operand types stay exact."""
 
     mnemonic: ClassVar[str] = "tile.broadcast"
     stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
@@ -905,17 +865,6 @@ class Pad(Op):
 
 
 @node
-class Unfold(Op):
-    mnemonic: ClassVar[str] = "tile.unfold"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
-
-    x: Value
-    axis: int
-    size: int
-    step: int
-
-
-@node
 class Windows(Op):
     """The blocks of `x`: one axis a tile axis, counting its blocks, then one axis of a block's elements in row-major
     order. A block starts every `step` elements and takes every `dilation`-th one."""
@@ -931,14 +880,14 @@ class Windows(Op):
 
 @node
 class TileReduce(Op):
-    """Combines `x` along `axis`, onto `acc` when one is given."""
+    """Combines `x` along `axes`, onto `acc` when one is given."""
 
     mnemonic: ClassVar[str] = "tile.reduce"
     stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
 
     op: CombineOp
     x: Value
-    axis: int
+    axes: tuple[int, ...]
     keepdims: bool = False
     acc: Value | None = None
 
@@ -953,31 +902,6 @@ class TileScan(Op):
     axis: int
     exclusive: bool = False
     reverse: bool = False
-
-
-@node
-class TileOnline(Op):
-    """Two dependent reductions of the tile `x` along `axis`, folded in one pass (what the pairs pass writes where it
-    finds a maximum then a sum of exp(x - maximum), or a mean then a sum of squared deviations)."""
-
-    mnemonic: ClassVar[str] = "tile.online"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
-
-    kind: OnlineKind
-    x: Value
-    axis: int
-
-
-@node
-class TileFold(Op):
-    """Several statistics of tiles folded over `axes` in one pass: `kinds[k]` of the operand `xs[k]`."""
-
-    mnemonic: ClassVar[str] = "tile.fold"
-    stages: ClassVar[frozenset[Stage]] = PORTABLE_ONLY
-
-    kinds: tuple[FoldKind, ...]
-    xs: tuple[Value, ...]
-    axes: tuple[int, ...]
 
 
 @node
@@ -1001,6 +925,25 @@ class Dot(Op):
     acc: Value
     lhs: Value
     rhs: Value
+
+
+type Declared = TileReduce | TileScan
+
+
+def is_declared(op: Op) -> TypeIs[Declared]:
+    """Whether `op` folds or scans a tile across the threads that hold it."""
+    return isinstance(op, TileReduce | TileScan)
+
+
+def tile_place(op: TileLoad | TileStore) -> tuple:
+    """What decides the elements `op` reads or writes."""
+    return op.view, op.starts, op.extents, op.squeezed, op.bounds
+
+
+def yielded(region: Region) -> tuple[Value, ...]:
+    """The values of the `Yield` that closes a region, none for a region that ends otherwise."""
+    last = region.ops[-1] if region.ops else None
+    return last.values if isinstance(last, Yield) else ()
 
 
 def argument_constants(kernel: Kernel) -> dict[str, ConstValue]:

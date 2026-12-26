@@ -31,8 +31,8 @@ M, N, K = 128, 64, 64
 
 
 @kernel
-def multiply_in_tensor_memory(a, b, out, idesc: T.u32) -> None:
-    a_tile = shared_array(T.bf16, 4 * 2048)  # 4 steps of k, each 128 rows of 2 core matrices of 64 elements
+def multiply_in_tensor_memory(a: T.mbf16, b: T.mbf16, out: T.mf32, idesc: T.u32) -> None:
+    a_tile = shared_array(T.bf16, 4 * 2048)
     b_tile = shared_array(T.bf16, 4 * 1024)
     slot = shared_array(T.u32, 1)
     bar = shared_array(T.u64, 1)
@@ -43,10 +43,8 @@ def multiply_in_tensor_memory(a, b, out, idesc: T.u32) -> None:
         tcgen05.relinquish()
     if t == 0:
         mbarrier.init(bar[0], 1)
-    rows, chunk, lane = t % 64 // 8, t // 64 * 8, t % 8  # a thread's row of a core matrix, its half of k, its element
-    for n in range(
-        64
-    ):  # round n fills the 128 elements from n * 128, one for each thread: group n % 16 of step n // 16
+    rows, chunk, lane = t % 64 // 8, t // 64 * 8, t % 8
+    for n in range(64):
         a_tile[t + T.u32(n) * block.num_threads()] = a[n % 16 * 8 + rows, n // 16 * 16 + chunk + lane]
     for n in range(32):
         b_tile[t + T.u32(n) * block.num_threads()] = b[n % 8 * 8 + rows, n // 8 * 16 + chunk + lane]

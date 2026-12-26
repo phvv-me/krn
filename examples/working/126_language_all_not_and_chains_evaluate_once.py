@@ -16,7 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Vector, items, kernel
+from krn import Vector, items, kernel, testing
 from krn import types as T
 
 log = logging.getLogger("126_language_all_not_and_chains_evaluate_once")
@@ -33,19 +33,19 @@ def bump_value(counter: Vector[T.u32], v: T.f32):
 
 
 @kernel
-def all_counted(x, counter, out) -> None:
+def all_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     for i in items(out):
         out[i] = all(bump_test(counter, x[j]) for j in range(x.shape[0]))
 
 
 @kernel
-def not_counted(x, counter, out) -> None:
+def not_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     for i in items(out):
         out[i] = not bump_test(counter, x[i])
 
 
 @kernel
-def chain_counted(x, counter, out) -> None:
+def chain_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     for i in items(out):
         out[i] = 0.0 < bump_value(counter, x[i]) < 2.0
 
@@ -58,12 +58,8 @@ def run(kernel_fn, values: list[float], device: krn.host.Device) -> tuple[int, i
         return int(out.numpy()[0]), int(counter.numpy()[0])
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     level = f"[device {device.target.arch}]"
 
     result, terms = run(all_counted, [0, 2, 3, 4], device)
@@ -85,5 +81,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

@@ -1,6 +1,6 @@
-from ._base import CPU, NV, Apple, Versioned, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, operation, u16
-from ._half_settled import _half_settled
-from .bitcast import bitcast
+from ._base import CPU, NV, Apple, Versioned, _libm, bf16, f16, f32, fp, intercepted_by_capture, operation
+from ._half_exact import _half_exact
+from ._half_once import _half_once
 
 
 @Versioned
@@ -11,27 +11,22 @@ def sinh[F: fp](x: F) -> F:
     intercepted_by_capture("math.sinh")
 
 
+sinh.within(f32, precise={NV: 3, Apple: 3.3, CPU: 1.88})
+
+
 @sinh.on(CPU)
 def _(x: f16 | bf16):
     """The hyperbolic sine of a half on a CPU, exact on every code."""
-    fast = sinh(x.to(f32))
-    return fast.to(x.dtype) if _half_settled(fast, x) else sinh(x.to(f64)).to(x.dtype)
+    return _half_exact(x, function=sinh)
 
 
 @sinh.on(Apple)
 def _(x: bf16):
     """The hyperbolic sine of a bf16 on an Apple GPU: the f32 function, rounded once."""
-    result = x
-    if (bitcast(x, u16) & 0x7F80) != 0:
-        result = sinh(x.to(f32)).to(x.dtype)
-    return result
+    return _half_once(x, function=sinh)
 
 
 @sinh.on(NV)
 def _(x: f16):
     """The hyperbolic sine of an f16 on an NVIDIA GPU, exact on every code."""
-    fast = sinh(x.to(f32))
-    result = fast.to(x.dtype)
-    if not _half_settled(fast, x):
-        result = sinh(x.to(f64)).to(x.dtype)
-    return result
+    return _half_exact(x, function=sinh)

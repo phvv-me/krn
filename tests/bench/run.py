@@ -6,6 +6,9 @@ import os
 import signal
 import subprocess
 import sys
+import time
+import tomllib
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -24,15 +27,26 @@ class StartedItems:
             arguments.write(f"--deselect={nodeid}\n")
 
 
-def run_case(arguments: list[str]) -> int:
+def run_case(arguments: list[str], seconds: float = 180) -> int:
     """After a stuck or crashed worker, run the unattempted cells in a fresh interpreter."""
     with TemporaryDirectory(prefix="krn-pytest-") as directory:
         journal = Path(directory) / "started"
         journal.touch()
         command = [sys.executable, str(BENCH / "run.py"), "--pytest-worker", str(journal), *arguments]
+        deadline = time.monotonic() + seconds
         last_size = status = 0
         while True:
-            code = subprocess.run(command, check=False).returncode
+            with subprocess.Popen(command, start_new_session=True) as worker:
+                try:
+                    code = worker.wait(timeout=max(0, deadline - time.monotonic()))
+                except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+                    with suppress(ProcessLookupError):
+                        os.killpg(worker.pid, signal.SIGKILL)
+                    worker.wait()
+                    if isinstance(error, KeyboardInterrupt):
+                        raise
+                    logging.error("Problem exceeded %.2f s. Resume from completed receipts.", seconds)
+                    return 124
             if code == 2 or (code < 0 and -code not in WORKER_FAILURES):
                 return code
             status = max(status, 128 - code if code < 0 else code)
@@ -49,6 +63,7 @@ def main(args: list[str]) -> int:
     from tests.bench.harness.src.kbench import resume
     from tests.bench.harness.src.kbench.common import Common
     from tests.bench.harness.src.kbench.records import Session
+    from tests.bench.harness.src.kbench.sparsity import MODES
 
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -56,7 +71,14 @@ def main(args: list[str]) -> int:
         epilog="Other options pass through to pytest. Use --collect-only to preview the selected cells. "
         "Run mb run --env krn pytest krn/krn.py/tests/bench --help for pytest and benchmark options.",
     )
+    families = tomllib.loads((BENCH / "families.toml").read_text())["family"]
+    folders = [name for names in families.values() for name in names]
+    if len(families) != 50 or sorted(folders) != sorted(p.parent.name for p in BENCH.glob("*/common.toml")):
+        parser.error("families.toml must assign every folder exactly once across 50 families")
+    parser.add_argument("--family", choices=sorted(families), help="Share a single budget across this family")
+    parser.add_argument("--problem-seconds", type=int, default=180, help="Wall budget per case across retries")
     parser.add_argument("--shard", help="one of N disjoint parts for a time-limited allocation, written I/N")
+    parser.add_argument("--bench-sparsity", choices=(*MODES, "all", "dense"))
     parser.add_argument("--bench-operation", help="only the cases belonging to this operation")
     parser.add_argument("--bench-problem", help="only the case with this name")
     parser.add_argument("--bench-set", help="run cases that accept these explicit dimensions")
@@ -65,6 +87,8 @@ def main(args: list[str]) -> int:
     parser.add_argument("--bench-json", metavar="PATH", help="the pytest receipt destination")
     parser.add_argument("--bench-session", type=Session.parse, help="the pytest campaign:environment:replicate:order")
     options, pytest_args = parser.parse_known_args(args)
+    if options.problem_seconds <= 0:
+        parser.error("--problem-seconds must be positive")
     first, step = 1, 1
     if options.shard:
         try:
@@ -77,6 +101,7 @@ def main(args: list[str]) -> int:
     problems = [
         case
         for manifest in sorted(BENCH.glob("*/common.toml"))
+        if not options.family or manifest.parent.name in families[options.family]
         for case in Common.matching(
             manifest.parent,
             name=options.bench_problem,
@@ -85,9 +110,19 @@ def main(args: list[str]) -> int:
             presets=presets,
         )
     ]
+    if options.bench_sparsity:
+        compressed = options.bench_sparsity != "dense"
+        problems = [case for case in problems if bool(case.sparse_input) == compressed]
+        pytest_args.append(f"--bench-sparsity={options.bench_sparsity}")
     if not problems:
-        filters = [value for value in (options.bench_problem, options.bench_operation, dimensions, presets) if value]
+        filters = [
+            value
+            for value in (options.bench_problem, options.bench_operation, options.bench_sparsity, dimensions, presets)
+            if value
+        ]
         parser.error(f"no leaderboard cases match {', '.join(filters)!r}")
+    if options.family:
+        problems.sort(key=lambda case: families[options.family].index(case.folder.name))
     selected = problems[first - 1 :: step]
     if not selected:
         parser.error(f"shard {first}/{step} has no cases (matched {len(problems)} before sharding)")
@@ -113,10 +148,15 @@ def main(args: list[str]) -> int:
     if presets is not None:
         pytest_args.append(f"--bench-size={presets}")
     status = 0
+    deadline = time.monotonic() + options.problem_seconds
     for case in selected:
+        seconds = deadline - time.monotonic() if options.family else options.problem_seconds
+        if seconds <= 0:
+            logging.error("Family budget exhausted before %s. Resume from completed receipts.", case.name)
+            return 124
         logging.info("Running %s / %s", case.folder.name, case.name)
         code = run_case(
-            ["-c", str(BENCH / "pytest.ini"), str(case.folder), f"--bench-problem={case.name}", *pytest_args]
+            ["-c", str(BENCH / "pytest.ini"), str(case.folder), f"--bench-problem={case.name}", *pytest_args], seconds
         )
         if code == 2:
             return code

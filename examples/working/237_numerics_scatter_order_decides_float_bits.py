@@ -15,12 +15,11 @@ Needs: 220_numerics_total_into_a_one_element_vector
 """
 
 import logging
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import Items, Reproducibility, atomic, configure, grid, kernel
+from krn import Items, Reproducibility, T, atomic, configure, grid, kernel, testing
 from krn.errors import TargetError
 
 log = logging.getLogger("237_numerics_scatter_order_decides_float_bits")
@@ -29,14 +28,14 @@ ORDERS = (VALUES, VALUES[[0, 2, 1, 3]])
 
 
 @kernel
-def scatter_in_order(values, out) -> None:
+def scatter_in_order(values: T.vf32, out: T.vf32) -> None:
     if grid.thread_rank() == 0:
         for k in range(values.shape[0]):
             atomic.add(out, 0, values[k])
 
 
 @kernel
-def scatter_integers_in_order(values, out) -> None:
+def scatter_integers_in_order(values: T.vu32, out: T.vu32) -> None:
     if grid.thread_rank() == 0:
         for k in range(values.shape[0]):
             atomic.add(out, 0, values[k])
@@ -50,23 +49,8 @@ def canonical_sum(values: np.ndarray) -> np.float32:
     return total
 
 
-def refused(level: str, fragment: str, launch: Callable[[], None]) -> None:
-    """The launch must raise TargetError whose message holds `fragment`."""
-    try:
-        launch()
-    except TargetError as error:
-        assert fragment in str(error), str(error)
-        log.info("%s refused under REPEATABLE: %s", level, fragment)
-    else:
-        raise AssertionError("expected TargetError for the float atomic")
-
-
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         sums = []
@@ -89,14 +73,10 @@ def check(device: krn.host.Device) -> None:
 
         with configure(reproducibility=Reproducibility.REPEATABLE):
             out = np.zeros(1, np.float32)
-            refused(
-                level,
-                "atomic.add on f32",
-                lambda: scatter_in_order(VALUES, out, launch=Items(1)),
-            )
+            with testing.refuses(TargetError, "atomic.add on f32"):
+                scatter_in_order(VALUES, out, launch=Items(1))
         assert out[0] == 0.0, "a refused scatter wrote its output"
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

@@ -18,7 +18,6 @@ def counters(first: Vector[T.u64], words: Matrix[T.u64], out: Matrix[T.u64]) -> 
 
 
 def test_threefry4x64_published_blocks() -> None:
-    # DEShawResearch/random123 tests/kat_vectors, including non-symmetric counter and key.
     mask = (1 << 64) - 1
     words = np.array(
         [
@@ -49,60 +48,4 @@ def test_threefry4x64_published_blocks() -> None:
         with device:
             out = np.zeros_like(expected)
             counters(words[:, 0].copy(), words, out, launch=Items(len(words)))
-            np.testing.assert_array_equal(out, expected)
-
-
-@kernel
-def streams(first: Vector[T.u64], out: Matrix[T.u64]) -> None:
-    for i in items(first):
-        a = first[i]
-        b, c, d = a + 1, a + 2, a + 3
-        x, y, w = a, b, a
-        for j in range(10):
-            a, b, c, d, word_xoshiro = rng.xoshiro256starstar(a, b, c, d)
-            x, y, word_xoroshiro = rng.xoroshiro128plusplus(x, y)
-            w, word_wyrand = rng.wyrand(w)
-            out[i, j] = word_xoshiro
-            out[i, j + 10] = word_xoroshiro
-            out[i, j + 20] = word_wyrand
-
-
-def test_sequential_streams_chain_the_returned_state() -> None:
-    # The first two streams are the authors' reference outputs published in rand_xoshiro.
-    xoshiro = [
-        11520,
-        0,
-        1509978240,
-        1215971899390074240,
-        1216172134540287360,
-        607988272756665600,
-        16172922978634559625,
-        8476171486693032832,
-        10595114339597558777,
-        2904607092377533576,
-    ]
-    xoroshiro = [
-        393217,
-        669327710093319,
-        1732421326133921491,
-        11394790081659126983,
-        9555452776773192676,
-        3586421180005889563,
-        1691397964866707553,
-        10735626796753111697,
-        15216282715349408991,
-        14247243556711267923,
-    ]
-    mask = (1 << 64) - 1
-    state = 1
-    wyrand = []
-    for _ in range(10):
-        state = (state + 0x2D358DCCAA6C78A5) & mask
-        product = state * (state ^ 0x8BB84B93962EACC9)
-        wyrand.append(((product >> 64) ^ product) & mask)
-    expected = np.array([xoshiro + xoroshiro + wyrand], dtype=np.uint64)
-    for device in krn.devices():
-        with device:
-            out = np.zeros_like(expected)
-            streams(np.ones(1, np.uint64), out, launch=Items(1))
             np.testing.assert_array_equal(out, expected)

@@ -11,19 +11,18 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import field
 from enum import StrEnum, auto
 from functools import partial
+from importlib import metadata
 from pathlib import Path
 from types import FunctionType, MethodType
 
 from ._values import value
 from .placement import CUDA_ARRAY, JAX, MLX, NO_PROBE, NUMPY, TAICHI, TORCH, WARP, Probe, RanOn
 
-# Each JAX item opens a client beside the held inputs, so reserving 75% of the device ran JAX and Pallas out of memory
-# (board 8, GH200)
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 try:
     import jax.extend.backend as jax_backend
-except ImportError:  # no JAX here, so no client whose pool could be returned
+except ImportError:
     jax_backend = None
 
 
@@ -92,7 +91,9 @@ class Language:
     measured and timed as its own row, and is never ranked against its base: the size entry of a language is its own
     `_<language>.py` file, and a variant's size is reported beside it. `derive` names, as `module:function`, the
     transform that makes a variant from its base's file (`kbench.derive`), so the variant has no file: its items are the
-    base file's tests with the benched callable transformed, and its sizes are the base file's.
+    base file's tests with the benched callable transformed, and its sizes are the base file's. `compiles` names the
+    language whose files this one's compiler takes too, as TLX's takes Triton's, so an example without a file of this
+    language runs that one's. `needs` names the distribution an environment holds to run such a file as this language.
     """
 
     kind: Kind
@@ -103,61 +104,75 @@ class Language:
     release: Callable[[], None] = _release_nothing
     variant_of: str | None = None
     derive: str | None = None
+    compiles: str | None = None
+    needs: str | None = None
+
+    @property
+    def base(self) -> str | None:
+        """The language whose file this one's version comes from where the example has none of its own."""
+        return self.variant_of if self.derive is not None else self.compiles
 
     def expected_for(self, vendor: str) -> RanOn:
         """The device this language runs on for a machine of `vendor`."""
         return self.expected_on.get(vendor, self.expected)
 
+    def missing(self) -> str | None:
+        """Why this environment cannot run the language, None where it can."""
+        if self.needs is None:
+            return None
+        try:
+            metadata.version(self.needs)
+        except metadata.PackageNotFoundError:
+            return f"{self.needs} is not installed in this environment"
+        return None
+
 
 LANGUAGES: dict[str, Language] = {
-    "krn": Language(kind=Kind.KERNEL, clock=Clock.KRN),  # the host of krn reads its launches' device
-    "triton": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH),  # its tensors are torch's
-    "cuda": Language(kind=Kind.KERNEL, probe=CUDA_ARRAY, release=_release_numba_cuda),  # Numba-CUDA-MLIR
+    "krn": Language(kind=Kind.KERNEL, clock=Clock.KRN),
+    "triton": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, needs="triton"),
+    "tlx": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, compiles="triton", needs="fbtriton"),
+    "cuda": Language(kind=Kind.KERNEL, probe=CUDA_ARRAY, release=_release_numba_cuda),
     "cute": Language(kind=Kind.KERNEL, probe=TORCH),
     "cutile": Language(kind=Kind.KERNEL, probe=TORCH),
-    "tilelang": Language(kind=Kind.KERNEL, probe=TORCH),  # its output's device is the one its kernel compiled for
+    "tilelang": Language(kind=Kind.KERNEL, probe=TORCH),
     "tilus": Language(kind=Kind.KERNEL, probe=TORCH),
     "helion": Language(kind=Kind.KERNEL, probe=TORCH),
-    "mojo": Language(kind=Kind.KERNEL, clock=Clock.CHILD),  # its child times each call and reports the device it ran on
-    # its child process times each launch and reports the device it ran on
+    "mojo": Language(kind=Kind.KERNEL, clock=Clock.CHILD),
     "julia": Language(kind=Kind.KERNEL, clock=Clock.CHILD),
-    "pallas": Language(kind=Kind.KERNEL, probe=JAX, release=_release_jax),  # JAX's kernel language
+    "pallas": Language(kind=Kind.KERNEL, probe=JAX, release=_release_jax),
     "taichi": Language(kind=Kind.KERNEL, probe=TAICHI),
-    "warp": Language(kind=Kind.KERNEL, probe=WARP, expected_on={"apple": RanOn.CPU}),  # Warp has no Metal backend
-    "numba": Language(kind=Kind.KERNEL, clock=Clock.CPU, expected=RanOn.CPU, probe=NUMPY),  # on the CPU
+    "warp": Language(kind=Kind.KERNEL, probe=WARP, expected_on={"apple": RanOn.CPU}),
+    "numba": Language(kind=Kind.KERNEL, clock=Clock.CPU, expected=RanOn.CPU, probe=NUMPY),
     "cupy": Language(kind=Kind.LIBRARY, probe=CUDA_ARRAY, release=_release_cupy),
-    "jax": Language(kind=Kind.LIBRARY, probe=JAX, expected_on={"apple": RanOn.CPU}, release=_release_jax),  # no Mac GPU
-    "mlx": Language(kind=Kind.LIBRARY, clock=Clock.MLX, probe=MLX),  # a call queues with mx.async_eval
+    "jax": Language(kind=Kind.LIBRARY, probe=JAX, expected_on={"apple": RanOn.CPU}, release=_release_jax),
+    "mlx": Language(kind=Kind.LIBRARY, clock=Clock.MLX, probe=MLX),
     "numpy": Language(kind=Kind.LIBRARY, clock=Clock.CPU, expected=RanOn.CPU, probe=NUMPY),
     "torch": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
-    "nvmath": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),  # nvmath-python on torch tensors
+    "nvmath": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+    "nvmath_syrkx": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH, variant_of="nvmath"),
+    "nvmath_batched": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH, variant_of="nvmath"),
+    "nvmath_repeatable": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH, variant_of="nvmath"),
     "flex_attention": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "quack": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+    "quack_symmetric": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH, variant_of="quack"),
     "flash_attn1": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "flash_attn2": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "flash_attn3": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
+    "flash_attn4": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "torch_compile": Language(
         kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH, variant_of="torch", derive="kbench.derive:torch_compile"
-    ),  # torch.compile, mode max-autotune-no-cudagraphs, derived from the torch file
-    "triton_autotune": Language(
-        kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="triton"
-    ),  # Triton with `@triton.autotune`
-    "helion_autotune": Language(
-        kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="helion"
-    ),  # Helion's autotuner on
+    ),
+    "triton_autotune": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="triton", needs="triton"),
+    "helion_autotune": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="helion"),
 }
-# The classes of a plan a version builds before its timed call, which then runs the plan: a row whose call holds one is
-# `prepared` (`prepared`, `kbench.records.Row`). Prepared versions mark nothing: the registry names their classes.
 PLANS = (
-    "krn.lib.lib:MatmulPlan",  # `lib.plan_matmul`
-    "krn.lib.graph:GraphPlan",  # `Compiled.plan`
-    "krn.runtime.api:Graph",  # `device.graph`: launches recorded once and replayed
-    "nvmath.linalg.advanced:Matmul",  # a cuBLASLt product planned by `Matmul.plan`
-    "torch.cuda:CUDAGraph",  # launches captured once and replayed
+    "krn.ops.product.plan:MatmulPlan",
+    "krn.ops.graph:GraphPlan",
+    "krn.runtime.api:Graph",
+    "nvmath.linalg.advanced:Matmul",
+    "torch.cuda:CUDAGraph",
 )
-PLAN_DEPTH = 3  # the levels of closures, methods, partials and containers `prepared` reads into
-# Records written under an old name still read: `krn_kernel` was the written kernel, now `krn`, and `krn_library` and
-# `krn_autotune` were second krn versions of a folder until each problem kept one krn version (owner, 2026-12-01).
+PLAN_DEPTH = 3
 RENAMED = {"krn_kernel": "krn", "krn_library": "krn", "krn_autotune": "krn"}
 
 
@@ -172,9 +187,20 @@ def get(name: str) -> Language:
         ) from None
 
 
-def derived(base: str) -> list[str]:
-    """The languages whose versions are derived from `base`'s file."""
-    return [name for name, language in LANGUAGES.items() if language.derive is not None and language.variant_of == base]
+def derived(version: Path) -> list[str]:
+    """The languages that run an example from the file `version`, without a file of their own."""
+    base = language_of(version)
+    return [
+        name
+        for name, language in LANGUAGES.items()
+        if language.base == base and not version.with_name(f"_{name}.py").is_file()
+    ]
+
+
+def file_of(folder: Path, name: str) -> Path:
+    """The file the language `name` runs for the example in `folder`: its own, else its base's."""
+    own, base = folder / f"_{name}.py", get(name).base
+    return own if base is None or own.is_file() else folder / f"_{base}.py"
 
 
 def is_ours(name: str) -> bool:
@@ -190,10 +216,11 @@ def language_of(version: Path) -> str:
 
 
 def prepared[T](values: Iterable[T]) -> bool:
-    """Whether `values`, a benched callable and its arguments, hold a plan of a class `PLANS` names: as themselves, or
-    within a function's closure and the globals its code names, a bound method's instance, a partial's function and
-    arguments, or the items of a tuple, list or dict, `PLAN_DEPTH` levels down. A class is read only once its module
-    was imported, since no plan of it exists before."""
+    """Whether `values`, a benched callable and its arguments, hold a plan of a class `PLANS` names.
+
+    A plan counts as itself, or within a function's closure and the globals its code names, a bound method's instance,
+    a partial's function and arguments, or the items of a tuple, list or dict, `PLAN_DEPTH` levels down. A class is
+    read only once its module was imported, since no plan of it exists before."""
     kinds = tuple(pkgutil.resolve_name(name) for name in PLANS if name.partition(":")[0] in sys.modules)
     return any(_holds(value, kinds, PLAN_DEPTH) for value in values)
 
@@ -207,7 +234,7 @@ def _holds[T](value: T, kinds: tuple[type, ...], depth: int) -> bool:
         case FunctionType():
             try:
                 names = inspect.getclosurevars(value)
-            except ValueError:  # a cell the enclosing function fills only after the call was benched
+            except ValueError:
                 return False
             inner = (*names.nonlocals.values(), *names.globals.values())
         case MethodType():

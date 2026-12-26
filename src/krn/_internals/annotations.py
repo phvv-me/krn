@@ -1,5 +1,5 @@
 import inspect
-from annotationlib import Format, ForwardRef, get_annotations
+from annotationlib import Format, ForwardRef
 from collections.abc import Callable, Hashable
 from types import GenericAlias, ModuleType, UnionType
 from typing import Annotated, get_args, get_origin
@@ -10,11 +10,6 @@ type Annotation = type | GenericAlias | UnionType | str | ForwardRef
 def signature[R](function: Callable[..., R]) -> inspect.Signature:
     """The signature of `function`, read with FORWARDREF: a name that does not resolve stays a `ForwardRef`."""
     return inspect.signature(function, annotation_format=Format.FORWARDREF)
-
-
-def hints(klass: type) -> dict[str, Annotation]:
-    """The annotations `klass` declares itself, read with FORWARDREF. A base class's annotations are its own to read."""
-    return get_annotations(klass, format=Format.FORWARDREF)
 
 
 def evaluated(annotation: Annotation, module: ModuleType) -> Annotation:

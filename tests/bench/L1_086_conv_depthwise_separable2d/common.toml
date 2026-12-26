@@ -89,9 +89,9 @@ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/lib/tiles.py",
-    "../../../src/krn/lib/convolution/*.py",
-    "../../../src/krn/lib/lib_kernels.py",
+    "../../../src/krn/ops/tiles.py",
+    "../../../src/krn/ops/convolution/*.py",
+    "../../../src/krn/ops/product/kernels.py",
     "../../../src/krn/lang/nv/cudnn.py",
     "../../../src/krn/lang/apple/mpsgraph.py",
 ]

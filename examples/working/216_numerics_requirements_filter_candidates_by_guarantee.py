@@ -19,7 +19,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Reproducibility, configure, lib
+from krn import Reproducibility, configure, la, testing
 from krn.compiler.resolve import OperationRequirement
 from krn.errors import TargetError
 from krn.lang.nv.cublaslt import CANDIDATES as CUBLASLT
@@ -37,26 +37,22 @@ def vendor_bodies(device: krn.host.Device) -> tuple[frozenset[str], frozenset[Re
     return None
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     level = f"[device {device.target.arch}]"
     a = krn.tensor(np.ones((8, 8), np.float32), device=device)
     vendor = vendor_bodies(device)
 
-    with configure(lib=krn.Lib(matmul="ours"), reproducibility=Reproducibility.REPEATABLE):
-        ours = lib.explain_matmul(a, a)
+    with configure(dispatch=krn.Dispatch(matmul="ours"), reproducibility=Reproducibility.REPEATABLE):
+        ours = la.explain_matmul(a, a)
     assert ours.algorithm == "ours" and ours.guarantee is Reproducibility.REPEATABLE, ours
     log.info("%s our kernel plans %s with a %s guarantee under REPEATABLE", level, ours.algorithm, ours.guarantee)
 
-    with configure(lib=krn.Lib(matmul="vendor")):
+    with configure(dispatch=krn.Dispatch(matmul="vendor")):
         for reproducibility in (Reproducibility.NATIVE, Reproducibility.REPEATABLE):
             with configure(reproducibility=reproducibility):
                 try:
-                    plan = lib.explain_matmul(a, a)
+                    plan = la.explain_matmul(a, a)
                 except TargetError as error:
                     assert vendor is None or reproducibility not in vendor[1], str(error)
                     assert vendor is None or any(f"{name} guarantees" in str(error) for name in vendor[0]), str(error)
@@ -73,10 +69,10 @@ def check(device: krn.host.Device) -> None:
                     )
 
     with configure(reproducibility=Reproducibility.REPEATABLE), configure(reproducibility=Reproducibility.NATIVE):
-        inner = lib.explain_matmul(a, a, requirement=OperationRequirement(reproducibility=Reproducibility.REPEATABLE))
-        default = lib.explain_matmul(a, a)
+        inner = la.explain_matmul(a, a, requirement=OperationRequirement(reproducibility=Reproducibility.REPEATABLE))
+        default = la.explain_matmul(a, a)
     with configure(reproducibility=Reproducibility.REPEATABLE):
-        scoped = lib.explain_matmul(a, a)
+        scoped = la.explain_matmul(a, a)
     assert inner.algorithm == scoped.algorithm and inner.guarantee is Reproducibility.REPEATABLE, inner
     assert default.guarantee is Reproducibility.NATIVE, default
     log.info(
@@ -89,5 +85,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

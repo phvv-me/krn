@@ -1,6 +1,7 @@
 from ...compiler.dtypes import F32, F64, I32
 from ...compiler.ir import Intrinsic
 from ...errors import CaptureError
+from ...facts.targets import AMD, Intel
 from ._base import NV, Apple, Expr, Services, Span, compose, fp, i32, operation
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
@@ -18,7 +19,7 @@ def _ldexp(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) ->
 
 
 @_elementwise
-@compose(_ldexp, NV, Apple, operands=frozenset({F32, F64, I32}))
+@compose(_ldexp, NV, Apple, AMD, Intel, operands=frozenset({F32, F64, I32}))
 @operation
 def ldexp[F: fp](x: F, exponent: i32) -> F:
     """IEEE scaling by a power of two; overflow returns infinity, never an exception."""

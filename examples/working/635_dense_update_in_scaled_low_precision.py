@@ -28,7 +28,16 @@ log = logging.getLogger("635_dense_update_in_scaled_low_precision")
 
 
 @kernel
-def update(c, u, w, scale_u: T.f32, scale_v: T.f32, bm=16, bn=16, bk=8) -> Matrix[T.f32]:
+def update(
+    c: T.mf32,
+    u: T.mf8e4m3fn,
+    w: T.mf8e4m3fn,
+    scale_u: T.f32,
+    scale_v: T.f32,
+    bm=16,
+    bn=16,
+    bk=8,
+) -> Matrix[T.f32]:
     out = empty((c.shape[0], c.shape[1]), dtype=T.f32)
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
@@ -50,7 +59,7 @@ def main() -> None:
     log.info("%s C = 100, scales 0.5 and 2: [[81, 78], [57, 50]] as the sketch expects", level)
 
     rng = np.random.default_rng(0)
-    m, n, k = 37, 23, 50  # ragged in every dimension against the 16 and 8 tiles
+    m, n, k = 37, 23, 50
     u = rng.integers(-4, 5, (m, k)).astype(np.float32).astype(e4m3)
     v = rng.integers(-4, 5, (n, k)).astype(np.float32).astype(e4m3)
     c = rng.integers(-100, 101, (m, n)).astype(np.float32)

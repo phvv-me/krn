@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import field, fields, replace
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING
@@ -14,12 +14,12 @@ from .lanes import Layout, LayoutKind
 if TYPE_CHECKING:
     from ..exceptions import ProgramErrors, RaiseSite
 
-IR_GRAMMAR_VERSION = 29
-
 
 class Op(StrEnum):
-    """Integer `DIV` is floor division, as Python's `//`; on floats it is true division. Integer `+`, `-`, `*`, negation
-    and `<<` wrap modulo 2**bits, and a shift count at or past the width gives zero (the sign for a signed `>>`)."""
+    """Integer `DIV` is floor division, as Python's `//`, and on floats it is true division.
+
+    Integer `+`, `-`, `*`, negation and `<<` wrap modulo 2**bits, and a shift count at or past the width gives zero (the
+    sign for a signed `>>`)."""
 
     ADD = "+"
     SUB = "-"
@@ -49,8 +49,9 @@ class Op(StrEnum):
 
 
 class Fn(StrEnum):
-    """The elementwise functions the IR holds as one node: the libm-style functions that the printer computes, and the
-    complex functions of `COMPLEX_FUNCTIONS`. The activations and clip are operations of `krn.math`, written in krn."""
+    """The elementwise functions the IR holds as one node: libm-style ones and `COMPLEX_FUNCTIONS`.
+
+    The activations and clip are operations of `krn.math`, written in krn."""
 
     EXP = auto()
     LOG = auto()
@@ -74,7 +75,8 @@ class Fn(StrEnum):
 COMPLEX_FUNCTIONS = frozenset({Fn.COMPLEX, Fn.REAL, Fn.IMAG, Fn.CONJ})
 LIBM_PREFIX = "libm."
 TABLE_PREFIX = "table."
-LANEWISE = (LIBM_PREFIX, TABLE_PREFIX, "fast.", "header.")
+APPROXIMATE = ("amd.fast_", "apple.fast_", "nv.fast_")
+LANEWISE = (LIBM_PREFIX, TABLE_PREFIX, "header.", *APPROXIMATE)
 
 
 class Reduction(StrEnum):
@@ -86,15 +88,14 @@ class Reduction(StrEnum):
 
 
 class Serves(StrEnum):
-    """The operation a `count` is the denominator of, so a check over its empty rows names that operation."""
+    """The operation that a `count` divides, which a check over its empty rows names."""
 
     MEAN = auto()
 
 
 @node
 class TileType:
-    """A tile of `dtype` and `shape`, and `layout`, the lane distribution of its elements in a block: cyclic unless a
-    relayout or a fragment names another."""
+    """A tile of `dtype` and `shape`, its elements held in a block under `layout`, cyclic by default."""
 
     dtype: Dtype
     shape: tuple[int, ...]
@@ -112,6 +113,7 @@ class TensorType:
 
     dtype: Dtype
     rank: int
+    storage: str = "dense"
 
 
 @node
@@ -119,7 +121,8 @@ class StructType:
     """The runtime fields of a struct. Fields typed `Const[...]` are folded at capture and are not here."""
 
     name: str
-    fields: tuple[tuple[str, Dtype | TensorType], ...]
+    fields: tuple[tuple[str, ParamType], ...]
+    logical: TensorType | None = None
 
 
 type ValueType = Dtype | TileType | SliceType
@@ -214,8 +217,9 @@ class Intrinsic(Expr):
 
 @node
 class Part(Expr):
-    """Result `index` of the `count` that the instruction `call` returns at once (a lane's accumulator registers): part
-    0 runs the instruction, and the parts after it, read next in the same block, take its other results."""
+    """Result `index` of the `count` that the instruction `call` returns at once, as registers.
+
+    Part 0 runs the instruction, and the parts after it, read next in the same block, take its other results."""
 
     call: Intrinsic
     index: int
@@ -252,9 +256,7 @@ class Math(Expr):
 
 
 def is_elementwise(e: Expr) -> bool:
-    """Whether `e` computes each element from its own lane's values: an arithmetic node, a local, a math function, or a
-    named function of one value (an `Intrinsic` whose printed name is one of `LANEWISE`, which lanes evaluate as `Math`
-    does)."""
+    """Whether `e` computes each element from its own lane's values, as `Math` and `LANEWISE` do."""
     return isinstance(e, Unary | Binary | Truncate | Cast | Bitcast | Select | Local | Math) or (
         isinstance(e, Intrinsic) and e.name.startswith(LANEWISE)
     )
@@ -274,14 +276,16 @@ class Cast(Expr):
 
 @node
 class Truncate(Cast):
-    """The low bits of an integer in another integer type, which every integer conversion of the program makes. It is a
-    `Cast` for every pass that walks conversions, and differs only in that it never raises."""
+    """The low bits of an integer in another integer type, as every conversion of the program takes.
+
+    It is a `Cast` for every pass that walks conversions, and differs only in that it never raises."""
 
 
 @node
 class Bitcast(Expr):
-    """The bits of the operand read as another type of the same width: no value is converted, so a float32 becomes its
-    bit pattern in a uint32 and back. It is not a `Cast`, since a pass that walks conversions must not see it as one."""
+    """The bits of the operand read as another type of the same width, with no value converted.
+
+    It is not a `Cast`, since a pass that walks conversions must not see it as one."""
 
     operand: Expr
 
@@ -295,16 +299,17 @@ class Select(Expr):
 
 @node
 class Transpose(Expr):
-    """A matrix tile with its two axes swapped: element (i, j) of the result is element (j, i) of the operand."""
+    """A matrix tile with its axes swapped: element (i, j) is element (j, i) of the operand."""
 
     operand: Expr
 
 
 @node
 class ScaledTile(Expr):
-    """A matrix tile of narrow float codes with a scale for each run of its columns: element (i, j) is
-    `codes[i, j] * scales[i, j // block]`, where `block` is the codes' columns over the scales'. Only the operand of a
-    product the matrix unit multiplies in block-scaled form."""
+    """A matrix tile of narrow float codes with a scale for each run of its columns.
+
+    Element (i, j) is `codes[i, j] * scales[i, j // block]`, where `block` is the codes' columns over the scales'. Only
+    the operand of a product the matrix unit multiplies in block-scaled form."""
 
     codes: Expr
     scales: Expr
@@ -319,9 +324,9 @@ class ScanOp(StrEnum):
 
 @node
 class Scan(Expr):
-    """The running combination `op` of `operand` along `axis` of a rank-2 tile: element i of the result combines
-    elements 0 to i of the operand, and with `exclusive` elements 0 to i-1, starting from the identity of `op` (0 for
-    add, 1 for mul)."""
+    """The running combination `op` of `operand` along `axis` of a tile, from the identity of `op`.
+
+    Element i combines elements 0 to i of the operand, and with `exclusive` elements 0 to i-1."""
 
     operand: Expr
     axis: int
@@ -331,8 +336,7 @@ class Scan(Expr):
 
 @node
 class Reverse(Expr):
-    """A rank-2 tile with the order of its elements reversed along `axis`: element i of the result is element n-1-i of
-    the operand along that axis, and the other axis keeps its order."""
+    """A rank-2 tile with the order of its elements reversed along `axis`."""
 
     operand: Expr
     axis: int
@@ -340,17 +344,8 @@ class Reverse(Expr):
 
 
 @node
-class Call(Expr):
-    """A call of a `Function` of the same kernel: `args` bind to its parameters in order, and the call's value is the
-    function's result. Each argument is an expression of the caller's scope; the callee reads only its parameters."""
-
-    function: str
-    args: tuple[Expr, ...]
-
-
-@node
 class Arange(Expr):
-    """The integers along one axis of a tile: an element is `start` plus its index on `axis`, whatever the others."""
+    """The integers along one axis of a tile: an element is `start` plus its index on `axis`."""
 
     axis: int
     start: Expr
@@ -358,13 +353,16 @@ class Arange(Expr):
 
 @node
 class SliceExpr(Expr):
-    """The half-open range [start, start + extent) of one axis. A squeezed axis is one scalar index: it addresses the
-    tensor but is not an axis of the tile, so its extent is 1 and the tile type leaves it out."""
+    """The half-open range [start, start + extent) of one axis, read every `step`-th place from `start`.
+
+    A squeezed axis is one scalar index: it addresses the tensor but is not an axis of the tile, so its extent is 1 and
+    the tile type leaves it out. A `step` below 0 reads backward, and `stop` counts the lanes that are valid."""
 
     start: Expr
     squeeze: bool = False
     stop: Expr | None = None
     inside: bool = False
+    step: int = 1
 
     @property
     def extent(self) -> int:
@@ -381,24 +379,26 @@ class TileLoad(Expr):
 
 @node
 class HeldLoad(TileLoad):
-    """A tile read issued where it is written and kept by each thread in its registers, so the reads of several steps
-    are in flight together. A plain `TileLoad` may be read where its reader is."""
+    """A tile read where it is written and kept by each thread in its registers, unlike a `TileLoad`.
+
+    So the reads of several steps are in flight together."""
 
 
 @node
 class Fill(Expr):
-    """The tile whose every element is `value`. In registers each element is the constant where it is read; in shared
-    memory the block fills a buffer of it before a uniform barrier, so every thread reads a value that any thread
-    wrote."""
+    """The tile whose every element is `value`, in registers or in shared memory.
 
-    value: Const
+    The block fills a shared buffer before a uniform barrier, so every thread reads what any thread wrote."""
+
+    value: Expr
     space: Space = Space.REGISTERS
 
 
 @node
 class Reduce(Expr):
-    """A reduction of `operand` along `axis`, folded in `acc`, whose result has the node's type: the fold is rounded to
-    that dtype once. Capture types the operand in `acc`; `count` folds int32 and ignores the operand's type."""
+    """A reduction of `operand` along `axis`, folded in `acc` and rounded to the node's type once.
+
+    Capture types the operand in `acc`; `count` folds int32 and ignores the operand's type."""
 
     op: Reduction
     operand: Expr
@@ -414,33 +414,25 @@ class Reduce(Expr):
             raise ValueError(f"a {self.op} serves no operation: only a count is the denominator of a mean")
 
 
-@value
-class BlockBody:
-    """The function of a block map: `expr` reads the block as the tile `placeholder`. It is not an `Expr` field, so the
-    walkers that visit an operand do not enter the body, which is evaluated per block."""
-
-    placeholder: str
-    expr: Expr
-
-
 @node
 class Blocked(Expr):
-    """A block template (`frontend/blocks.py`) applied to each block of `operand`. `block`, `step` and `dilation` hold
-    one integer per axis. The type is one element per block for a reduction, and the operand's shape for a template that
-    keeps it."""
+    """A block template (`frontend/blocks.py`) applied to each block of `operand`.
+
+    `block`, `step` and `dilation` hold one integer per axis. The type is one element per block for a reduction, and the
+    operand's shape for a template that keeps it."""
 
     template: str
     operand: Expr
     block: tuple[int, ...]
     step: tuple[int, ...]
     dilation: tuple[int, ...]
-    body: BlockBody | None = None
 
 
 @node
 class Pad(Expr):
-    """`pad[before, after](fill)`: every axis grows by `before` and `after` lanes. A lane the operand does not hold, in
-    the new frame or where the operand has an invalid lane, holds `fill`, so the padded tile has no invalid lane."""
+    """`pad[before, after](fill)`: every axis grows by `before` and `after` lanes that hold `fill`.
+
+    So does a lane that is invalid in the operand, so the padded tile has no invalid lane."""
 
     operand: Expr
     before: int
@@ -450,34 +442,16 @@ class Pad(Expr):
 
 @node
 class Reshape(Expr):
-    """The operand's elements in row-major order under the new shape. The reshaped tile is valid only where every
-    operand lane is, since a partial tile no longer lines up with its tensor."""
+    """The operand's elements in row-major order under the new shape, valid only where all of them are."""
 
     operand: Expr
-
-
-@node
-class Unfold(Expr):
-    """`unfold[size](step=)`: the windows of the last axis, each `size` lanes long and `step` apart, as a new trailing
-    axis. A window with an invalid lane is invalid as a whole."""
-
-    operand: Expr
-    size: int
-    step: int
-
-
-@node
-class Repeat(Expr):
-    """Nearest-neighbor upsampling: element `i` of an axis is element `i // factor` of the operand."""
-
-    operand: Expr
-    factors: tuple[int, ...]
 
 
 @node
 class Conv(Expr):
-    """`conv[k0, k1](w)`: each valid window of the operand, `block` lanes large, summed against `weight` in float32. A
-    window with an invalid lane is invalid; a lane of `weight` outside its tensor adds zero."""
+    """`conv[k0, k1](w)`: each valid window of the operand summed against `weight` in float32.
+
+    A window of `block` lanes with an invalid lane is invalid; a lane of `weight` outside its tensor adds zero."""
 
     operand: Expr
     weight: Expr
@@ -486,8 +460,7 @@ class Conv(Expr):
 
 @node
 class FragmentRead(Expr):
-    """Register `register` of the fragment of `tile` under `layout`: each lane reads the element that `layout` places at
-    its own (lane, register)."""
+    """The element of `tile` that `layout` places at a lane's own (lane, `register`)."""
 
     tile: Expr
     register: int
@@ -496,8 +469,9 @@ class FragmentRead(Expr):
 
 @node
 class FromFragment(Expr):
-    """The tile of `layout.shape` whose element at each lane's (lane, register) is that lane's `values[register]`, the
-    inverse of `FragmentRead`. Each lane writes only its own elements, so it needs no barrier."""
+    """The tile whose element at each lane's (lane, register) of `layout` is `values[register]`.
+
+    It is the inverse of `FragmentRead`. Each lane writes only its own elements, so it needs no barrier."""
 
     values: tuple[Expr, ...]
     layout: Layout
@@ -505,8 +479,9 @@ class FromFragment(Expr):
 
 @node
 class Relayout(Expr):
-    """`operand`, held under the layout `source`, read under `layout`. An element that changes lane is exchanged through
-    shared memory between two barriers that this node carries, so no statement around it orders the exchange."""
+    """`operand`, held under the layout `source`, read under `layout`.
+
+    An element that changes lane is exchanged through shared memory between two barriers that this node carries."""
 
     operand: Expr
     source: Layout
@@ -515,8 +490,9 @@ class Relayout(Expr):
 
 @node
 class Local(Expr):
-    """A helper's tile argument used more than once, read as `Var(name)` in `body`. `value` is evaluated once for each
-    element, where the body reads it, so no buffer or barrier stages it."""
+    """A helper's tile argument used more than once, read as `Var(name)` in `body`.
+
+    `value` is evaluated once for each element, where the body reads it, so no buffer or barrier stages it."""
 
     name: str
     value: Expr
@@ -568,14 +544,13 @@ class For(Node):
     step: int
     body: tuple[Stmt, ...]
     pipelined: bool = False
-    stages: int = 0  # the steps a product's operand stages are filled ahead; `fit`: lowered to what shared memory holds
+    stages: int = 0
     fit: bool = False
 
 
 @node
 class While(Node):
-    """A loop with a condition tested before each pass. `items` names the index variable of a loop that `items(n)`
-    builds, the innermost one a raise reads as its record's item; a plain `while` has none."""
+    """A loop with a condition tested before each pass; `items` names the index of a loop over `items`."""
 
     cond: Expr
     body: tuple[Stmt, ...]
@@ -596,7 +571,7 @@ class Sync(Node):
 
 @node
 class Effect(Node):
-    """An intrinsic or an atomic called for its effect: a fence, a warp barrier, an update whose old value is unused."""
+    """An intrinsic or an atomic called for its effect: a fence, a barrier, an update read by nobody."""
 
     value: Expr
 
@@ -614,7 +589,7 @@ class Print(Node):
 
 
 class Chain(StrEnum):
-    """How a raised error links to the error its handler was handling: as its context, as its explicit cause, or not."""
+    """How a raised error links to the one its handler was handling: as context, as cause, or not."""
 
     CONTEXT = auto()
     CAUSE = auto()
@@ -623,7 +598,7 @@ class Chain(StrEnum):
 
 @node
 class Raise(Node):
-    """`raise C(args)` in the kernel body: the site it names, and one value per scalar slot of the site, in order."""
+    """`raise C(args)` in the kernel body: the site it names, and one value per scalar slot, in order."""
 
     site: RaiseSite
     values: tuple[Expr, ...]
@@ -663,7 +638,7 @@ class Handler(Node):
 
 @node
 class Try(Node):
-    """`try` with its handlers, `else` and `final`: `orelse` runs when the body raises nothing, `final` on all paths."""
+    """`try` with its handlers, `orelse`, which runs when the body raises nothing, and `final`, always."""
 
     body: tuple[Stmt, ...]
     handlers: tuple[Handler, ...]
@@ -673,7 +648,7 @@ class Try(Node):
 
 @node
 class Reraise(Node):
-    """A bare `raise`, or `raise e` of a handler's own name: the error of the handler `depth` levels out, unchanged."""
+    """A bare `raise`, or `raise e` of a handler: the error of the handler `depth` levels out."""
 
     depth: int | None
     empty: Raise | None = None
@@ -709,23 +684,23 @@ class Slot:
 
 @node
 class Axis:
-    """One axis of the work a kernel does, read from its body: `items(n)` loops and `block.tile(...)` slices."""
+    """One axis of the work of a kernel: its `items(n)` loops and `block.tile(...)` slices."""
 
     grid: str
     tile: int
     extents: tuple[Expr, ...]
     strided: bool = False
-    exact: bool = False
     counts: tuple[Expr, ...] = ()
     run: int = 1
-    carried: bool = False
+    apart: bool = False
     component_extents: tuple[tuple[Expr, ...], ...] = ()
 
 
 @value
 class Handle:
-    """A launch-planned global array that the kernel returns. The host allocates it once per launch and the body fills
-    it, so `name` and each alias in `aliases` name one storage: a read of any of them reads the output."""
+    """A launch-planned global array that the kernel returns, one storage for `name` and `aliases`.
+
+    The host allocates it once per launch and the body fills it."""
 
     name: str
     dtype: Dtype
@@ -767,8 +742,7 @@ class Access(StrEnum):
 
 @node
 class Capture:
-    """A tensor that a local function, lambda or struct method reaches without being passed it: a name of its enclosing
-    scope, or a tensor field of a struct it reads."""
+    """A tensor that a function reaches without being passed it, by a name of a scope or a struct field."""
 
     path: tuple[str, ...]
     type: TensorType
@@ -777,8 +751,7 @@ class Capture:
 
 @node
 class Step:
-    """A method of a fluent chain as written: `exp` in `x.exp()`, or `exp_` in its in-place twin. Its span names the
-    method, so each step points at its own column and not at the start of the chain."""
+    """A method of a fluent chain as written, `exp` or `exp_`, whose span names the method."""
 
     name: str
     span: Span
@@ -786,9 +759,10 @@ class Step:
 
 @node
 class Route:
-    """One operation call as the lowering table routes it on this target: `native` when a printed name is emitted,
-    `built` when a row builds IR for the printer to spell, `composed` when a body of krn code is expanded, and `widened`
-    when a half precision call is computed in f32 and rounded once."""
+    """One operation call as the lowering table routes it on this target.
+
+    `native` when a printed name is emitted, `built` when a row builds IR for the printer to spell, `composed` when a
+    body of krn code is expanded, and `widened` when a half precision call is computed in f32 and rounded once."""
 
     name: str
     kind: str
@@ -798,8 +772,10 @@ class Route:
 
 @node
 class WholeWarps:
-    """The warp width a block collective of the body reads its slots by: a block of threads that is not a multiple of
-    `lanes` on `target` ends in a partial warp, which the collective cannot read, so the launch refuses it."""
+    """The warp width a block collective of the body reads its slots by.
+
+    A block of threads that is not a multiple of `lanes` on `target` ends in a partial warp, which the collective cannot
+    read, so the launch refuses it."""
 
     target: str
     lanes: int
@@ -807,8 +783,9 @@ class WholeWarps:
 
 @node
 class SingleBlock:
-    """A whole-tensor reduction of the body: its threads fold every element of the tensor, so one block must cover it.
-    `size` is the element count, read at launch; a max or min of no elements has no value, so a launch refuses it."""
+    """A whole-tensor reduction of the body, whose elements one block must cover, all `size` of them.
+
+    A max or min of no elements has no value, so a launch refuses it."""
 
     reduction: str
     size: Expr
@@ -818,16 +795,30 @@ class SingleBlock:
 
 
 @node
-class Function:
-    """An operation body or `@kernel` helper, captured once for each route it is called with. It has its own scope: its
-    parameters and locals are its variables, so no caller's name reaches it."""
+class Facts:
+    """What the specialization key says of one launch tensor, which the passes may rely on.
+
+    unit: the axis it steps one element along, if any.
+    narrow: whether a 32-bit offset reaches every element.
+    filled: whether it holds an element.
+    extents: the axes whose extent a constant place of the kernel read, each with that extent."""
 
     name: str
-    params: tuple[Var, ...]
-    locals: tuple[Var, ...]
-    body: tuple[Stmt, ...]
-    result: Expr | None
-    span: Span
+    unit: int | None
+    narrow: bool
+    filled: bool = False
+    extents: tuple[tuple[int, int], ...] = ()
+
+
+@node
+class EntryCheck:
+    """A check at the start of a kernel of lengths and integer arguments alone, which the host makes.
+
+    cond: holds where the check fails. raised: what it then raises, one of the program's `errors`."""
+
+    cond: Expr
+    raised: Raise
+    errors: ProgramErrors
 
 
 @node
@@ -845,6 +836,8 @@ class Kernel:
     cooperative: bool = False
     contract: NumericContract = field(default_factory=NumericContract)
     outputs: tuple[Handle, ...] = ()
+    workspaces: tuple[tuple[str, ParamType], ...] = ()
+    returns: tuple[str, ...] = ()
     errors: ProgramErrors | None = None
     captures: tuple[Capture, ...] = field(default=(), compare=False)
     steps: tuple[Step, ...] = field(default=(), compare=False)
@@ -854,21 +847,28 @@ class Kernel:
     arch: str = "sm_89"
     dense: frozenset[str] = frozenset()
     adopted: tuple[tuple[str, Dtype], ...] = ()
-    functions: tuple[Function, ...] = ()
+    facts: tuple[Facts, ...] = ()
+    checks: tuple[EntryCheck, ...] = ()
 
     @property
     def abi(self) -> tuple[tuple[str, ParamType], ...]:
-        """The parameters the compiled function takes."""
-        return (*self.params, *((handle.name, TensorType(handle.dtype, len(handle.shape))) for handle in self.outputs))
+        """What the compiled function takes: the call's arguments, the returned arrays, a phase's workspaces."""
+        returned = ((handle.name, TensorType(handle.dtype, len(handle.shape))) for handle in self.outputs)
+        return (*self.params, *returned, *self.workspaces)
 
     @property
     def can_fail(self) -> bool:
         """Whether a lane can end in a failure, so that a launch of this kernel needs an error buffer."""
         return self.errors is not None
 
+    @property
+    def writes(self) -> tuple[int, ...]:
+        """The places in `abi` of what a launch writes: parameters stored to and returned arrays."""
+        names = {path[0] for path in self.written} | {handle.name for handle in self.outputs}
+        return tuple(index for index, (name, _) in enumerate(self.abi) if name in names)
+
     def __post_init__(self) -> None:
-        """A returned array owns a name of its own: shared and register scratch do not outlive the launch, so their
-        names cannot escape as outputs, and a parameter already names a caller's array."""
+        """Refuse a returned array under the name of scratch, which ends with the launch, or of a parameter."""
         scratch = {ref.path[-1]: "a block-shared array" for ref in self.shared}
         scratch |= {var.name: "a register tile" for var in self.tiles}
         scratch |= {var.name: "a register local" for var in self.locals}
@@ -892,24 +892,18 @@ def tile_shape(slices: tuple[SliceExpr, ...]) -> tuple[int, ...]:
     return tuple(s.extent for s in slices if not s.squeeze)
 
 
-def tile_axes(slices: tuple[SliceExpr, ...], idx: tuple[str, ...]) -> list[tuple[SliceExpr, str]]:
-    """Pair each tensor axis with its element index in the tile: a squeezed axis has none, so it pairs with 0."""
-    tail = iter(idx)
-    return [(sl, "0" if sl.squeeze else next(tail)) for sl in slices]
-
-
-def _mapped[N: Node](node: N, step: Callable[[Expr], Expr]) -> N:
-    """`node` with `step` applied to each expression it holds, and each node inside it mapped the same way."""
+def mapped[N: Node](node: N, step: Callable[[Expr], Expr]) -> N:
+    """`node` with `step` applied to each expression it holds, inside its other nodes too."""
     changes: dict[str, Node | tuple[Node | str, ...]] = {}
     for item in fields(node):
         value = getattr(node, item.name)
         if isinstance(value, Expr):
             changes[item.name] = step(value)
         elif isinstance(value, Node):
-            changes[item.name] = _mapped(value, step)
+            changes[item.name] = mapped(value, step)
         elif isinstance(value, tuple) and any(isinstance(v, Node) for v in value):
             changes[item.name] = tuple(
-                step(v) if isinstance(v, Expr) else _mapped(v, step) if isinstance(v, Node) else v for v in value
+                step(v) if isinstance(v, Expr) else mapped(v, step) if isinstance(v, Node) else v for v in value
             )
     return replace(node, **changes) if changes else node
 
@@ -931,9 +925,9 @@ def _operands(node: Node) -> Iterator[Expr]:
 
 
 def reads_elementwise(e: Expr, name: str) -> bool:
-    """Whether every read of the tile `name` in `e` happens at the element `e` is evaluated at. A reduction, a
-    transpose or any other step that reads its operand at other indices is not, so a per-element local cannot serve
-    those reads."""
+    """Whether every read of the tile `name` in `e` happens at the element `e` is evaluated at.
+
+    A reduction, a transpose or any other step that reads its operand at other indices is not."""
     match e:
         case Var():
             return True
@@ -943,9 +937,10 @@ def reads_elementwise(e: Expr, name: str) -> bool:
 
 
 def boundaries(e: Expr, lane_exchange: Callable[[Intrinsic], bool]) -> Iterator[Expr]:
-    """The steps of `e` in evaluation order that end an elementwise expression: a reduction, a transpose, an atomic, a
-    fragment or a relayout, or an intrinsic that `lane_exchange` names reads or writes elements other than the one it is
-    evaluated at, so it needs a region of its own."""
+    """The steps of `e` in evaluation order that end an elementwise expression.
+
+    Each reads or writes elements other than the one it is evaluated at, so it needs a region of its own, and
+    `lane_exchange` names the intrinsics that do."""
     if isinstance(e, Reduce | Transpose | Atomic | FragmentRead | FromFragment | Relayout) or (
         isinstance(e, Intrinsic) and lane_exchange(e)
     ):
@@ -959,70 +954,78 @@ def first_boundary(e: Expr, lane_exchange: Callable[[Intrinsic], bool]) -> Expr 
     return next(boundaries(e, lane_exchange), None)
 
 
+DESCRIPTIONS: Mapping[type[Node], str] = {
+    Accumulate: "the matrix product",
+    For: "a loop",
+    FragmentRead: "the fragment read",
+    FromFragment: "the fragment write",
+    Relayout: "the relayout",
+    Store: "a store",
+    Sync: "a barrier",
+    Transpose: "the transpose",
+    While: "a loop",
+}
+
+
 def describe(step: Stmt | Expr) -> str:
     """The step a refusal or a region row names, by what it does to the elements it reads or writes."""
     match step:
         case Reduce(op=op):
             return f"the reduction `{op}`"
-        case Transpose():
-            return "the transpose"
-        case FragmentRead():
-            return "the fragment read"
-        case FromFragment():
-            return "the fragment write"
-        case Relayout():
-            return "the relayout"
         case Atomic(op=op):
             return f"the atomic `{op}`"
         case Intrinsic(name=name):
             return f"the collective `{name}`"
-        case Accumulate():
-            return "the matrix product"
-        case Store():
-            return "a store"
-        case Sync():
-            return "a barrier"
-        case For() | While():
-            return "a loop"
-        case _:
-            return "a statement"
+    return DESCRIPTIONS.get(type(step), "a statement")
 
 
 def substitute(e: Expr, name: str, value: Expr) -> Expr:
-    """`e` with each read of the tile `name` replaced by `value`. A local of the same name shadows it in its body."""
+    """`e` with each read of the tile `name` replaced by `value`, but not of a local of that name."""
     match e:
         case Var(name=found) if found == name:
             return value
         case Local(name=found, value=bound) if found == name:
             return replace(e, value=substitute(bound, name, value))
-    return _mapped(e, lambda child: substitute(child, name, value))
+    return mapped(e, lambda child: substitute(child, name, value))
 
 
 def substitute_statements(body: Sequence[Stmt], name: str, value: Expr) -> list[Stmt]:
     """The statements `body` with each read of the tile `name` replaced by `value`, as `substitute` does."""
-    return [_mapped(s, lambda child: substitute(child, name, value)) for s in body]
+    return [mapped(s, lambda child: substitute(child, name, value)) for s in body]
 
 
 def swapped(body: Sequence[Stmt], swaps: Sequence[tuple[Expr, Expr]]) -> list[Stmt]:
     """The statements `body` with each expression equal to the first of a pair replaced by its second."""
 
     def step(e: Expr) -> Expr:
-        return next((new for old, new in swaps if e == old), None) or _mapped(e, step)
+        return next((new for old, new in swaps if e == old), None) or mapped(e, step)
 
-    return [_mapped(s, step) for s in body]
+    return [mapped(s, step) for s in body]
 
 
 def inlined(e: Expr) -> Expr:
-    """`e` with every local replaced by its value: the same lanes and bits, computed again where it is read."""
-    if isinstance(e, Local):
-        return inlined(substitute(e.body, e.name, inlined(e.value)))
-    return _mapped(e, inlined)
+    """`e` with every local replaced by its value, computed again where it is read.
+
+    A shared part stays shared."""
+    done: dict[int, tuple[Expr, Expr]] = {}
+
+    def step(each: Expr) -> Expr:
+        if id(each) not in done:
+            made = step(substitute(each.body, each.name, step(each.value))) if isinstance(each, Local) else None
+            done[id(each)] = each, made or mapped(each, step)
+        return done[id(each)][1]
+
+    return step(e)
 
 
 def qualified(path: tuple[str, ...]) -> str:
-    """The flat name of a parameter or a struct field: its path joined by dots, so `spans.starts` and `tiles.starts`
-    are two parameters of one kernel."""
+    """The flat name of a parameter or a struct field, its path joined by dots, as `spans.starts`."""
     return ".".join(path)
+
+
+def ascii_name(name: str) -> str:
+    """A name in compiled code, where a device reads ASCII alone: `Γ` is `_u0393`."""
+    return name.encode("ascii", "backslashreplace").decode().replace("\\", "_")
 
 
 def slots(name: str, type: ParamType) -> list[Slot]:

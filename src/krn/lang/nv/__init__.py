@@ -1,12 +1,15 @@
 import ctypes
 import threading
+from collections.abc import Callable
+from typing import TYPE_CHECKING, overload
 from typing import Literal as L
-from typing import overload
 
-from ..._internals.cuda.native_kernel import NativeKernel
-from ..._internals.nvvm import sparse_mma
-from ..._internals.nvvm.flags import libnvvm_flags
-from ...backends._cuda_python import CudaStream, core_stack
+from ..._internals.il.llvm import sparse_mma
+from ..._internals.il.llvm.flags import libnvvm_flags
+from ..._internals.il.llvm.tcgen05 import instruction as tcgen05_instruction
+from ..._internals.il.llvm.tcgen05 import scaled_instruction as tcgen05_scaled_instruction
+from ..._internals.nv.backend import core_stack
+from ..._internals.nv.runtime import CUDADevice, CUDAStream
 from ...compiler.dtypes import Dtype, from_sketch
 from ...errors import TargetError
 from ...facts.targets import NV, Feature, Target
@@ -15,11 +18,12 @@ from ...frontend.tensor import Tensor
 from ...la.sparse import N1M2, N2M4, NM, Pattern
 from ...runtime.api import Device
 from ...runtime.arguments import numpy_dtype
-from ...runtime.cuda_backend import CUDADevice
-from ...runtime.cuda_launch import LaunchTensor
-from ...types import f32, i8, i32, u8, u32, u64
+from ...runtime.launch_arguments import LaunchTensor
+from ...runtime.permission import check_write
+from ...types import bf16, e8m0, f16, f32, i8, i32, u8, u32, u64
 from ...types.numbers.floating import fp
 from ...types.numbers.scalar import Scalar
+from . import cusparselt as cusparselt
 from .instructions import (
     cp_async as cp_async,
 )
@@ -71,9 +75,8 @@ from .instructions import (
 from .instructions import (
     fast_exp as fast_exp,
 )
-from .instructions import (
-    fast_exp2 as fast_exp2,
-)
+from .instructions import fast_exp2 as fast_exp2
+from .instructions import fast_exp2_ftz as fast_exp2_ftz
 from .instructions import (
     fast_exp10 as fast_exp10,
 )
@@ -123,10 +126,22 @@ from .instructions import (
     mma_sync_m16n8k16_f16 as mma_sync_m16n8k16_f16,
 )
 from .instructions import (
+    mma_sync_m16n8k16_f16_f16 as mma_sync_m16n8k16_f16_f16,
+)
+from .instructions import (
+    mma_sync_m16n8k32_mxf8 as mma_sync_m16n8k32_mxf8,
+)
+from .instructions import (
     mma_sync_m16n8k32_s8 as mma_sync_m16n8k32_s8,
 )
 from .instructions import (
+    mma_sync_m16n8k64_mxf4 as mma_sync_m16n8k64_mxf4,
+)
+from .instructions import (
     mma_sync_m16n8k64_mxf4nvf4 as mma_sync_m16n8k64_mxf4nvf4,
+)
+from .instructions import (
+    movmatrix as movmatrix,
 )
 from .instructions import (
     redux_sync_add as redux_sync_add,
@@ -177,15 +192,26 @@ from .instructions import (
     vote_sync_uni as vote_sync_uni,
 )
 
+if TYPE_CHECKING:
+    from ..._internals.nv.core.kernel import CoreKernel
+
 MIN_SM = 80
 _LOCK = threading.Lock()
 _CUBINS: dict[tuple[str, str], bytes] = {}
-_KERNELS: dict[tuple[int, str], NativeKernel] = {}
+_KERNELS: dict[tuple[int, str], CoreKernel] = {}
 
 
 type DenseOperand[E: Scalar] = Matrix[E] | Tensor[E]
 
 
+@overload
+def nm_matmul(
+    a: NM[f16, N2M4], b: DenseOperand[f16], *, precision: L["exact"] = "exact", out: Matrix[f16]
+) -> Matrix[f16]: ...
+@overload
+def nm_matmul(
+    a: NM[bf16, N2M4], b: DenseOperand[bf16], *, precision: L["exact"] = "exact", out: Matrix[bf16]
+) -> Matrix[bf16]: ...
 @overload
 def nm_matmul[E: fp](
     a: NM[E, N2M4], b: DenseOperand[E], *, precision: L["exact"] = "exact", out: Matrix[f32] | None = None
@@ -207,12 +233,28 @@ def nm_matmul[E: Scalar](
     b: DenseOperand[E],
     *,
     precision: L["exact", "tf32"] = "exact",
-    out: Matrix[f32] | Matrix[i32] | None = None,
-) -> Matrix[f32] | Matrix[i32]:
-    """`a @ b` for a sparse `a` and a dense matrix `b` of its dtype, computed on the sparse tensor cores and returned in
-    the accumulator of the instruction: f32 for f16, bf16, e4m3 and e5m2 and for f32 at 1:2, i32 for s8 and u8."""
+    out: Matrix[f32] | Matrix[i32] | Matrix[f16] | Matrix[bf16] | None = None,
+) -> Matrix[f32] | Matrix[i32] | Matrix[f16] | Matrix[bf16]:
+    """Multiply packed operands on sparse tensor cores. Return f32 or i32 by default.
+
+    A matching f16 or bf16 output rounds the f32 accumulator once at the store.
+    """
+    result, _ = _nm_launch(a, b, out, precision, prepare=False)
+    return result
+
+
+def _nm_launch[E: Scalar, P: Pattern](
+    a: NM[E, P],
+    b: DenseOperand[E],
+    out: Matrix[f32] | Matrix[i32] | Matrix[f16] | Matrix[bf16] | None,
+    precision: str,
+    *,
+    prepare: bool,
+) -> tuple[Matrix[f32] | Matrix[i32] | Matrix[f16] | Matrix[bf16], Callable[[], None] | None]:
+    """Encode the product once, optionally retaining a fixed-stream launch."""
     device = a.values.device
-    instruction = _instruction(device, from_sketch(a.values.dtype), a.pattern)
+    narrow = out is not None and out.dtype is a.values.dtype and out.dtype in (f16, bf16)
+    instruction = _instruction(device, from_sketch(a.values.dtype), a.pattern, narrow=narrow)
     _refuse_target(device, a.pattern, instruction)
     _refuse_precision(device, instruction, precision)
     rows, columns = int(a.rows), int(a.columns)
@@ -226,33 +268,50 @@ def nm_matmul[E: Scalar](
         raise ValueError(f"a {rows} by {columns} sparse matrix does not multiply a {b.shape} operand")
     if b.shape[1] % 8:
         raise ValueError(f"the sparse product tiles the columns of b by 8, so {b.shape[1]} columns do not fit")
+    if b.device is not device or a.meta.device is not device or (out is not None and out.device is not device):
+        raise ValueError("the sparse product needs all buffers on one device")
+    if prepare and not _direct(b):
+        raise ValueError("a structured plan needs a contiguous right operand at offset zero")
     operand = _dense_operand(b)
     n = b.shape[1]
-    tile = sparse_mma.tiling(instruction, rows, n, columns)
+    selection = sparse_mma.select(instruction, rows, n, columns, arch=device.target.arch)
+    tile = selection.tile
     out = _output(device, instruction, rows, n, out)
     arguments = (a.values, a.meta, operand, out, columns, n)
     stream = device.launch_stream()
-    stream.admit(sparse_mma.kernel_name(instruction, tile), arguments)
-    kernel = _kernel(device, instruction, tile)
-    if not isinstance(stream, CudaStream):
+    check_write("out", out.permission, device.target.arch)
+    if not _direct(out):
+        raise ValueError("the sparse product needs a contiguous output at offset zero")
+    if _address(out) % (2 * out.view.itemsize):
+        raise ValueError("the sparse product writes pairs of elements and needs a pair-aligned output")
+    if prepare and any(_address(out) == _address(x) for x in (a.values, a.meta, operand)):
+        raise ValueError("a structured plan needs separate output storage")
+    name = selection.name
+    kernel = _kernel(device, instruction, selection)
+    if not isinstance(stream, CUDAStream):
         raise TypeError(f"the sparse product launches on a CUDA stream, not {type(stream).__name__}")
-    kernel.launch(
-        core_stack().stream(stream.__cuda_stream__()[1]),
-        ((rows // tile.block_m) * (n // tile.block_n), 1, 1),
-        tile.threads,
-        sparse_mma.dynamic_bytes(instruction, tile),
-        (
-            ctypes.c_uint64(_address(a.values)),
-            ctypes.c_uint64(_address(a.meta)),
-            ctypes.c_uint64(_address(operand)),
-            ctypes.c_uint64(_address(out)),
-            ctypes.c_int64(columns),
-            ctypes.c_int64(n),
-        ),
+    if not isinstance(device, CUDADevice):
+        raise TypeError("structured launches need a CUDA device")
+    device.activate()
+    core = core_stack().stream(stream.__cuda_stream__()[1])
+    grid = (selection.blocks, 1, 1)
+    shared = selection.shared
+    parameters = (
+        ctypes.c_uint64(_address(a.values)),
+        ctypes.c_uint64(_address(a.meta)),
+        ctypes.c_uint64(_address(operand)),
+        ctypes.c_uint64(_address(out)),
+        ctypes.c_int64(columns),
+        ctypes.c_int64(n),
     )
+    if prepare:
+        submit = kernel.pinned(core, (grid, tile.threads, shared), parameters)
+        return out, stream.bind_writer(name, arguments, submit, out)
+    stream.admit(name, arguments)
+    kernel.launch(core, grid, tile.threads, shared, parameters)
     stream.keep(a.values, a.meta, operand, out)
     stream.produced([out])
-    return out
+    return out, None
 
 
 def sparse_unit_refusal(target: Target, minimum_sm: int = MIN_SM) -> str | None:
@@ -263,15 +322,15 @@ def sparse_unit_refusal(target: Target, minimum_sm: int = MIN_SM) -> str | None:
     return f"2:4 structured sparse tensor cores need an NVIDIA sm_{minimum_sm} or newer device"
 
 
-def loaded[E: Scalar, P: Pattern](a: NM[E, P], columns: int) -> bool:
+def loaded[E: Scalar, P: Pattern](a: NM[E, P], columns: int, *, narrow: bool = False) -> bool:
     """Whether the kernel for `a` times a dense operand of `columns` columns is compiled and loaded on its device, so a
     launch loads nothing and a graph capture may record it."""
     device = a.values.device
     if not isinstance(device, CUDADevice):
         return False
-    instruction = _instruction(device, from_sketch(a.values.dtype), a.pattern)
-    tile = sparse_mma.tiling(instruction, int(a.rows), columns, int(a.columns))
-    return (device.ordinal, sparse_mma.kernel_name(instruction, tile)) in _KERNELS
+    instruction = _instruction(device, from_sketch(a.values.dtype), a.pattern, narrow=narrow)
+    selection = sparse_mma.select(instruction, int(a.rows), columns, int(a.columns), arch=device.target.arch)
+    return (device.ordinal, selection.name) in _KERNELS
 
 
 def _refuse_target(device: Device, pattern: type[Pattern], instruction: sparse_mma.Instruction) -> None:
@@ -304,31 +363,41 @@ def _refuse_precision(device: Device, instruction: sparse_mma.Instruction, preci
 
 
 def _output(
-    device: Device, instruction: sparse_mma.Instruction, rows: int, n: int, out: Matrix[f32] | Matrix[i32] | None
-) -> Matrix[f32] | Matrix[i32]:
-    """`out`, checked to be the accumulator's matrix of the product's shape, or a new one on `device`."""
+    device: Device,
+    instruction: sparse_mma.Instruction,
+    rows: int,
+    n: int,
+    out: Matrix[f32] | Matrix[i32] | Matrix[f16] | Matrix[bf16] | None,
+) -> Matrix[f32] | Matrix[i32] | Matrix[f16] | Matrix[bf16]:
+    """Check destination shape and dtype or allocate an accumulator output."""
     if out is None:
         return device._empty(i32, rows, n) if instruction.accumulator == "i32" else device._empty(f32, rows, n)
-    accumulator = i32 if instruction.accumulator == "i32" else f32
-    if out.dtype is not accumulator or tuple(out.shape) != (rows, n):
+    expected = i32 if instruction.accumulator == "i32" else f32
+    if instruction.store:
+        expected = f16 if instruction.store == "half" else bf16
+    if out.dtype is not expected or tuple(out.shape) != (rows, n):
         raise ValueError(
-            f"the sparse product writes a {instruction.accumulator} matrix of {rows} by {n}, not {out.dtype} "
-            f"{tuple(out.shape)}"
+            f"the sparse product writes a {instruction.store or instruction.accumulator} matrix of {rows} by {n}, "
+            f"not {out.dtype} {tuple(out.shape)}"
         )
     return out
 
 
-def _instruction(device: Device, dtype: Dtype, pattern: type[Pattern]) -> sparse_mma.Instruction:
+def _instruction(
+    device: Device, dtype: Dtype, pattern: type[Pattern], *, narrow: bool = False
+) -> sparse_mma.Instruction:
     """The sparse instruction of `dtype` operands under `pattern`, refused by name on the device when it has no row."""
-    return sparse_mma.instruction(dtype, pattern.n, pattern.m, device.target.arch)
+    return sparse_mma.instruction(dtype, pattern.n, pattern.m, device.target.arch, narrow=narrow)
+
+
+def _direct(x: Tensor) -> bool:
+    view = x.view
+    return not view.byte_offset and view.byte_strides == (x.shape[1] * view.itemsize, view.itemsize)
 
 
 def _dense_operand[E: Scalar](b: DenseOperand[E]) -> DenseOperand[E]:
     """`b` in row-major storage at offset zero, which the kernel reads; a strided view is copied once, on the device."""
-    view = b.view
-    if view.byte_offset or view.byte_strides != (b.shape[1] * view.itemsize, view.itemsize):
-        return b.copy()
-    return b
+    return b if _direct(b) else b.copy()
 
 
 def _address(tensor: Tensor) -> int:
@@ -338,17 +407,18 @@ def _address(tensor: Tensor) -> int:
     return tensor.pointer
 
 
-def _kernel(device: Device, instruction: sparse_mma.Instruction, tile: sparse_mma.Tiling) -> NativeKernel:
-    """The kernel of `instruction` under `tile` in the context of `device`: compiled once per architecture, and loaded
-    once per device with the dynamic shared memory its stages need."""
+def _kernel(device: Device, instruction: sparse_mma.Instruction, selection: sparse_mma.Selection) -> CoreKernel:
+    """The kernel of `instruction` under `tile` in the context of `device`.
+
+    Compiled once per architecture, and loaded once per device with the dynamic shared memory its stages need."""
     if not isinstance(device, CUDADevice):
         raise TypeError(f"the sparse product launches on a CUDA device, not {device.target.arch}")
-    name = sparse_mma.kernel_name(instruction, tile)
+    name, tile = selection.name, selection.tile
     with _LOCK:
         if (kernel := _KERNELS.get((device.ordinal, name))) is None:
             device.activate()
             kernel = core_stack().kernel(_cubin(device.target.arch, instruction, tile), name)
-            kernel.raise_dynamic_shared_limit(device.ordinal, sparse_mma.dynamic_bytes(instruction, tile))
+            kernel.raise_dynamic_shared_limit(device.ordinal, selection.shared)
             _KERNELS[(device.ordinal, name)] = kernel
         return kernel
 
@@ -356,8 +426,7 @@ def _kernel(device: Device, instruction: sparse_mma.Instruction, tile: sparse_mm
 def _cubin(arch: str, instruction: sparse_mma.Instruction, tile: sparse_mma.Tiling) -> bytes:
     name = sparse_mma.kernel_name(instruction, tile)
     if (cubin := _CUBINS.get((arch, name))) is None:
-        flags = libnvvm_flags(arch, fma=True, ftz=False, prec_div=True, prec_sqrt=True)
-        shared = sparse_mma.dynamic_bytes(instruction, tile)
+        flags, shared = libnvvm_flags(arch, fma=True), sparse_mma.dynamic_bytes(instruction, tile)
         module = sparse_mma.module(instruction, tile)
         build = core_stack().compiler(arch).build(module, flags, lineinfo=False, debug=False, shared=shared)
         cubin = _CUBINS[(arch, name)] = build.cubin
@@ -994,7 +1063,7 @@ class ClusterMemory(_Intrinsics):
 
 
 class TensorMemory(_Intrinsics):
-    """NVIDIA's fifth-generation tensor cores, `tcgen05` (sm_100a and sm_110a, `Feature.TENSOR_MEMORY`).
+    """NVIDIA tensor memory and MMA. Reductions require `Feature.TENSOR_MEMORY_REDUCTION`.
 
     A block owns tensor memory, 128 lanes of 32-bit columns that holds the accumulators. One thread starts a multiply
     of two tiles of shared memory, which it names by descriptors, and the multiply completes later: `commit` makes an
@@ -1033,13 +1102,21 @@ class TensorMemory(_Intrinsics):
         value of `instruction`, and `accumulate` zero overwrites `d` instead of adding to it. One thread calls it."""
         raise self._kernel_only()
 
-    def mma_scaled(self, d: u32, a: u64, b: u64, idesc: u32, scale_a: u32, scale_b: u32, accumulate: u32 | int) -> None:
-        """Start `d (+)= (a * scale_a) @ (b * scale_b)` of 32 along k over tiles of 8-bit floats (`kind::mxf8f6f4`).
+    def mma_scaled(
+        self, d: u32, a: u64, b: u64, idesc: u32, scale_a: u32, scale_b: u32, accumulate: u32 | int, scales: int
+    ) -> None:
+        """Start `d (+)= (a * scale_a) @ (b * scale_b)` over tiles of narrow floats, `scales` scales a row.
 
-        `idesc` is the value of `scaled_instruction`. `scale_a` and `scale_b` address one e8m0 byte for each row of
-        `a` and of `b` in tensor memory, put there by `store`: row `r` is lane `r % 32` of column `r // 32` from the
-        address, in all 4 lane partitions, and the byte of its word that the descriptor names holds the scale of this
-        multiply. The other arguments are those of `mma`. One thread calls it."""
+        `scales` is a constant and names the kind: 1 multiplies 32 of k of codes of 8, 6 or 4 bits, an e8m0 scale a
+        row (`kind::mxf8f6f4`); 2 multiplies 64 of k of e2m1 codes, an e8m0 for each 32 (`kind::mxf4`, MXFP4); 4
+        multiplies the same codes with an unsigned e4m3 for each 16 (`kind::mxf4nvf4`, NVFP4). A row's 16 bytes of a
+        core matrix hold its codes packed from the lowest bit at their own width, k ascending: 16 codes under
+        `kind::mxf8f6f4` (6-bit codes fill 12 of the bytes and 4-bit ones 8, the rest zero) and 32 under the other
+        two. `idesc` is the value of `scaled_instruction`. `scale_a` and `scale_b` address a
+        word for each row of `a` and of `b` in tensor memory, put there by `store`: row `r` is lane `r % 32` of column
+        `r // 32` from the address, in all 4 lane partitions, and the scales of this multiply are the bytes of that
+        word from the one the descriptor names, k ascending. The other arguments are those of `mma`. One thread calls
+        it."""
         raise self._kernel_only()
 
     def store(self, taddr: u32, word: u32) -> None:
@@ -1059,6 +1136,26 @@ class TensorMemory(_Intrinsics):
         whole warp passes the same address."""
         raise self._kernel_only()
 
+    def reduce_min(self, taddr: u32, columns: int) -> f32:
+        """Warp-wide load returning each lane's FP32 minimum over 2 to 128 columns, a power of two."""
+        raise self._kernel_only()
+
+    def reduce_max(self, taddr: u32, columns: int) -> f32:
+        """Warp-wide load returning each lane's FP32 maximum over 2 to 128 columns, a power of two."""
+        raise self._kernel_only()
+
+    def load_columns(self, taddr: u32, columns: int) -> tuple[f32, ...]:
+        """Read 2 through 128 consecutive FP32 columns per lane in one power-of-two load."""
+        raise self._kernel_only()
+
+    def load_min(self, taddr: u32, columns: int) -> tuple[f32, ...]:
+        """Return the lane minimum followed by the loaded FP32 columns in address order."""
+        raise self._kernel_only()
+
+    def load_max(self, taddr: u32, columns: int) -> tuple[f32, ...]:
+        """Return the lane maximum followed by the loaded FP32 columns in address order."""
+        raise self._kernel_only()
+
     def fence_before(self) -> None:
         """Order the thread's earlier tcgen05 operations before the synchronization that follows."""
         raise self._kernel_only()
@@ -1068,31 +1165,25 @@ class TensorMemory(_Intrinsics):
         raise self._kernel_only()
 
     @staticmethod
-    def instruction(m: int, n: int, dtype: type[Scalar]) -> int:
-        """The instruction descriptor of an `m` by `n` multiply of `dtype` (`T.f16` or `T.bf16`) into float32: the
-        argument `idesc` of `mma`. `m` is 64 or 128 and `n` a multiple of 8 up to 256, both tiles K-major."""
-        if m not in (64, 128) or n % 8 or not 8 <= n <= 256:
-            raise ValueError(f"tcgen05 multiplies 64 or 128 rows by 8 to 256 columns in steps of 8, not {m} by {n}")
-        kinds = {"f16": 0, "bf16": 1}
-        if (name := str(from_sketch(dtype))) not in kinds:
-            raise TypeError(f"tcgen05.mma kind::f16 multiplies f16 or bf16 tiles, not {name}")
-        float32 = 1
-        return float32 << 4 | kinds[name] << 7 | kinds[name] << 10 | n >> 3 << 17 | m >> 4 << 24
+    def instruction(m: int, n: int, dtype: type[Scalar], *, transpose_b: bool = False) -> int:
+        """Describe an FP16 or BF16 MMA into FP32. Both tiles are K-major unless B is marked N-major."""
+        return tcgen05_instruction(m, n, str(from_sketch(dtype)), transpose_b=transpose_b)
 
     @staticmethod
-    def scaled_instruction(m: int, n: int, dtype: type[Scalar], a_byte: int = 0, b_byte: int = 0) -> int:
-        """The instruction descriptor of a 128 by `n` multiply of `dtype` (`T.f8e4m3fn` or `T.f8e5m2`) tiles that each
-        32 of k an e8m0 scale multiplies, into float32: the argument `idesc` of `mma_scaled`. `a_byte` and `b_byte`
-        (0 to 3) name the byte of each scale word that holds the scale of this multiply."""
-        if m != 128 or n % 8 or not 8 <= n <= 256:
-            raise ValueError(f"tcgen05 scales 128 rows by 8 to 256 columns in steps of 8, not {m} by {n}")
-        kinds = {"f8e4m3fn": 0, "f8e5m2": 1}
-        if (name := str(from_sketch(dtype))) not in kinds:
-            raise TypeError(f"tcgen05.mma kind::mxf8f6f4 is spelled here for f8e4m3fn or f8e5m2 tiles, not {name}")
-        e8m0 = 1
-        return (
-            b_byte << 4 | kinds[name] << 7 | kinds[name] << 10 | n >> 3 << 17 | e8m0 << 23 | m >> 7 << 27 | a_byte << 29
-        )
+    def scaled_instruction(
+        m: int, n: int, dtype: type[Scalar], a_byte: int = 0, b_byte: int = 0, scale: type[Scalar] = e8m0
+    ) -> int:
+        """The `idesc` of `mma_scaled`: the descriptor of a 128 by `n` block-scaled multiply into float32.
+
+        `dtype` is the type of the codes of both tiles and `scale` that of their scales, which together are the kind:
+        16 codes to a row's 16 bytes (`T.f8e4m3fn`, `T.f8e5m2`, `T.f6e2m3`, `T.f6e3m2` or `T.f4e2m1`) with an e8m0
+        scale for each 32 of k are `kind::mxf8f6f4` (`scales` 1); 32 e2m1 codes to them (`T.f4e2m1x2`) are
+        `kind::mxf4` with an e8m0 for each 32 of k (2), and `kind::mxf4nvf4` with an unsigned e4m3 (`T.f8e4m3fn`) for
+        each 16 (4).
+        `a_byte` and `b_byte` name the byte of each scale word where the scales of this multiply start: 0 to 3 with 1
+        scale, 0 or 2 with 2, and 0 with 4."""
+        codes = str(from_sketch(dtype))
+        return tcgen05_scaled_instruction(m, n, codes, codes, str(from_sketch(scale)), a_byte, b_byte)
 
 
 atomic_block, atomic_system = ScopedAtomics("atomic_block"), ScopedAtomics("atomic_system")

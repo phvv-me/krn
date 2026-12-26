@@ -1,6 +1,6 @@
 from .. import math
 from ..frontend.kernel import kernel
-from ..types.numbers.floating import cfp
+from ..types.numbers.floating import cfp, fp
 
 
 @kernel
@@ -40,6 +40,6 @@ def conjugate[C: cfp](x: C) -> C:
 
 
 @kernel
-def modulus[C: cfp](x: C):
+def modulus[F: fp](x: cfp[F]) -> F:
     """|x|, a float of the type of the parts: the length of the 2 parts, rounded once."""
     return math.hypot(x.real, x.imag)

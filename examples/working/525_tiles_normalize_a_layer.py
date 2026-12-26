@@ -26,7 +26,7 @@ log = logging.getLogger("525_tiles_normalize_a_layer")
 
 
 @kernel
-def layer_norm(x, weight, bias, eps: T.f32) -> Matrix[T.f32]:
+def layer_norm(x: T.mf32, weight: T.vf32, bias: T.vf32, eps: T.f32) -> Matrix[T.f32]:
     y = empty_like(x)
     rows, cols = block.tile(1, 8)
     values = x[rows, cols]
@@ -53,7 +53,7 @@ def main() -> None:
     log.info("%s x=[[1, 3]], weight=[2, 2], bias=[1, 1], eps=3 -> %s", level, tiny.tolist())
 
     rng = np.random.default_rng(0)
-    x = (rng.standard_normal((13, 7)) * 2 + 1000).astype(np.float32)  # 7 columns, and a large common offset
+    x = (rng.standard_normal((13, 7)) * 2 + 1000).astype(np.float32)
     weight, bias = rng.standard_normal(7).astype(np.float32), rng.standard_normal(7).astype(np.float32)
     y = layer_norm(x, weight, bias, np.float32(1e-5)).numpy()
     np.testing.assert_allclose(y, reference(x, weight, bias, 1e-5), rtol=2**-10, atol=2**-10)

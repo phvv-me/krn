@@ -72,9 +72,7 @@ class SysmanProbe(Probe[ReadingAdapter]):
                         name=core.name.decode().rstrip("\0"),
                         source="pyzes",
                         pci_bus_id=bus,
-                        limit_facts=DeviceLimits(
-                            compute_units=core.numSlices * core.numSubslicesPerSlice * core.numEUsPerSubslice
-                        ),
+                        limit_facts=DeviceLimits(compute_units=core.numSlices * core.numSubslicesPerSlice),
                         telemetry_reader=partial(_reading, handle),
                     )
                 )

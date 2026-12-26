@@ -11,7 +11,7 @@ from tests.bench.common.py.block_operands import measure, place_inputs
 @kernel
 def sum_over_dim1[E: T.fp](x: Tensor[E, T.L[3]], y: Matrix[E]) -> None:
     for b, j in items(y):
-        y[b, j] = x[b, :, j].to(T.f32).sum().to(y.dtype)
+        y[b, j] = x[b, :, j].to(T.f32).sum()
 
 
 @setup

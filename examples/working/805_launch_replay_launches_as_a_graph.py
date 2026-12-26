@@ -21,14 +21,14 @@ from krn import Matrix, Vector, block, kernel, pipelined, zeros
 from krn import types as T
 from krn.errors import TargetError
 
-SIGMOID_SCALE = 1.702  # gelu(x) is close to x * sigmoid(1.702 x)
+SIGMOID_SCALE = 1.702
 
 log = logging.getLogger("805_launch_replay_launches_as_a_graph")
 REPLAYS = 3
 
 
 @kernel
-def gemm(a, b, c, bm=64, bn=64, bk=32) -> None:
+def gemm(a: T.mf16, b: T.mf16, c: T.mf32, bm=64, bn=64, bk=32) -> None:
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
     for ks in pipelined(a.shape[1], bk):
@@ -37,7 +37,7 @@ def gemm(a, b, c, bm=64, bn=64, bk=32) -> None:
 
 
 @kernel
-def bias_gelu(h, bias, y, bm=64, bn=64) -> None:
+def bias_gelu(h: T.mf32, bias: T.vf32, y: T.mf16, bm=64, bn=64) -> None:
     rows, cols = block.tile(bm, bn)
     v = h[rows, cols].add(bias[cols])
     y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
@@ -53,8 +53,8 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
     rng = np.random.default_rng(0)
-    x_host = rng.standard_normal((128, 96)).astype(np.float16)  # whole 64 by 64 tiles
-    w_host = (rng.standard_normal((96, 64)) / np.sqrt(96)).astype(np.float16)  # scaled so the logits are of order one
+    x_host = rng.standard_normal((128, 96)).astype(np.float16)
+    w_host = (rng.standard_normal((96, 64)) / np.sqrt(96)).astype(np.float16)
     bias_host = rng.standard_normal(64).astype(np.float32)
     x, w, bias = (
         krn.tensor(x_host),

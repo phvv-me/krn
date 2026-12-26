@@ -15,19 +15,19 @@ import logging
 import numpy as np
 
 import krn
-from krn import block, kernel
+from krn import T, block, kernel
 
 log = logging.getLogger("120_language_mutate_arrays_and_tiles_with_stores")
 
 
 @kernel
-def square_root(x, out) -> None:
+def square_root(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     out[rows, cols] = x[rows, cols].sqrt()
 
 
 @kernel
-def square_root_inplace(x) -> None:
+def square_root_inplace(x: T.mf32) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     tile = x[rows, cols]
     tile.sqrt_()

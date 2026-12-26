@@ -15,7 +15,7 @@ from ..builder import Builder, Rewriter
 from ..context import Context, Pass
 from ..host import launch_extents
 from ..ops import Axis, Index, IndexKind
-from ..regions import Decision, Kernel, Launch, Workspace, max_id, walk
+from ..regions import Decision, Kernel, Launch, Workspace, max_id
 from ..types import INDEX
 from ..values import Ids, Value
 
@@ -26,11 +26,12 @@ class GridPass(Pass):
     """Folds the grid onto x where the target cannot launch it as the kernel tiles it. `scalars` are the launch's entry
     scalars and tensor extents by ABI name, which the grid is evaluated from; without them the grid stays."""
 
-    def __init__(self, scalars: Mapping[str, int | float] | None) -> None:
+    def __init__(self, scalars: Mapping[str, int | float] | None, limits: tuple[int, int, int] | None = None) -> None:
         self.scalars = scalars
+        self.limits = limits
 
     def run(self, kernel: Kernel, context: Context) -> Kernel:
-        limits = context.target.grid_limits
+        limits = self.limits or context.target.grid_limits
         clustered = isinstance(context.geometry, Blocks) and context.geometry.cluster is not None
         if limits is None or self.scalars is None or clustered:
             return kernel
@@ -39,15 +40,12 @@ class GridPass(Pass):
         except ValueError:
             return kernel
         fits = all(blocks <= limit for blocks, limit in zip(grid, limits, strict=True))
-        reads = any(
-            isinstance(op, Index) and op.kind in READS for function in kernel.functions for op in walk(function.body)
-        )
-        if fits or prod(grid) > limits[0] or reads:
+        if fits or prod(grid) > limits[0]:
             return kernel
         folded = _Folder().run(kernel)
         why = (
-            f"the logical grid {' x '.join(map(str, grid))} exceeds the {limits[1]} blocks {context.target.arch} "
-            f"launches along y and z, so the launch is {prod(grid)} blocks along x and each block reads its "
+            f"the logical grid {' x '.join(map(str, grid))} exceeds the limit {limits} "
+            f"on {context.target.arch}, so the launch is {prod(grid)} blocks along x and each block reads its "
             "coordinates from its rank"
         )
         return replace(folded, decisions=(*folded.decisions, Decision("grid", GRID_FOLDED, why)))

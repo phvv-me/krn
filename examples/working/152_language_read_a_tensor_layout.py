@@ -23,7 +23,7 @@ log = logging.getLogger("152_language_read_a_tensor_layout")
 
 
 @kernel
-def copy_row_major(x: Annotated[T.mf32, RowMajor], out) -> None:
+def copy_row_major(x: Annotated[T.mf32, RowMajor], out: T.mf32) -> None:
     for i in items(out.shape[0]):
         for j in range(out.shape[1]):
             out[i, j] = x[i, j]

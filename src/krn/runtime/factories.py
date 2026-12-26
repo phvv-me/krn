@@ -12,7 +12,7 @@ from ..types.numbers.integer import i64, u1
 from ..types.numbers.scalar import Scalar
 from . import api
 from .api import Device
-from .arguments import card_dtype
+from .arguments import CARD_NUMPY, card_dtype, numpy_dtype
 from .interop import ArrayExport, Nested, Request, Source, host_array, read_export
 
 type ArrayLike = Tensor | np.ndarray | Nested
@@ -47,11 +47,11 @@ def _inferred(value: bool | int | float) -> type[Scalar]:
             return f32
 
 
-def _filled(shape: Shape, fill: bool | int | float, element: Element, target: Device) -> Tensor:
+def filled(shape: Shape, fill: bool | int | float, element: Element, target: Device) -> Tensor:
     """A tensor of `shape` holding `fill`, built on the host and copied to `target` once."""
     resolved = _resolve(element, target)
     value = from_sketch(resolved).literal(fill, "krn.full: the value")
-    held = target._numpy_dtype(resolved)
+    held = numpy_dtype(resolved, CARD_NUMPY)
     return target._upload(_paired(np.full(shape_dims(shape), value, dtype=_part(held)), held), route=Route.FACTORY)
 
 
@@ -151,7 +151,7 @@ def _from_host(
             _unshared_reason(array, target, view),
             "pass copy=None or copy=True to copy the array",
         )
-    wanted = array.dtype if dtype is None else target._numpy_dtype(dtype)
+    wanted = array.dtype if dtype is None else numpy_dtype(dtype, CARD_NUMPY)
     normalized = not array.flags.c_contiguous
     return target._upload(np.asarray(array, dtype=wanted, order="C"), route=route, normalized=normalized)
 
@@ -193,20 +193,20 @@ def asarray(obj: Source, dtype: type[Scalar] | None = None, device: DeviceArg = 
 def zeros(shape: Shape, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
     """Zeros of `shape` on `device`, float32 unless `dtype` names another type."""
     target = _target(device)
-    return _filled(shape, 0, f32 if dtype is None else dtype, target)
+    return filled(shape, 0, f32 if dtype is None else dtype, target)
 
 
 def ones(shape: Shape, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
     """Ones of `shape` on `device`, float32 unless `dtype` names another type."""
     target = _target(device)
-    return _filled(shape, 1, f32 if dtype is None else dtype, target)
+    return filled(shape, 1, f32 if dtype is None else dtype, target)
 
 
 def full(shape: Shape, fill: bool | int | float, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
     """A tensor of `shape` holding `fill`, whose type is that of the fill unless `dtype` names one, and which must
     fit."""
     target = _target(device)
-    return _filled(shape, fill, _inferred(fill) if dtype is None else dtype, target)
+    return filled(shape, fill, _inferred(fill) if dtype is None else dtype, target)
 
 
 def empty(shape: Shape, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
@@ -220,7 +220,7 @@ def eye(n: int, m: int | None = None, dtype: Element | None = None, device: Devi
     another type."""
     target = _target(device)
     resolved = _resolve(f32 if dtype is None else dtype, target)
-    held = target._numpy_dtype(resolved)
+    held = numpy_dtype(resolved, CARD_NUMPY)
     return target._upload(_paired(np.eye(n, m, dtype=_part(held)), held), route=Route.FACTORY)
 
 
@@ -238,7 +238,7 @@ def arange(
         start, stop = 0, start
     default = f32 if any(isinstance(value, float) for value in (start, stop, step)) else i64
     resolved = _resolve(default if dtype is None else dtype, target)
-    held = target._numpy_dtype(resolved)
+    held = numpy_dtype(resolved, CARD_NUMPY)
     return target._upload(_paired(np.arange(start, stop, step, dtype=_part(held)), held), route=Route.FACTORY)
 
 
@@ -246,14 +246,14 @@ def zeros_like(x: ArrayLike, dtype: Element | None = None, device: DeviceArg = N
     """Zeros with the shape of `x` and its dtype unless `dtype` names another, on `device`."""
     target = _target(device)
     shape, element = _like(x, dtype, target)
-    return _filled(shape, 0, element, target)
+    return filled(shape, 0, element, target)
 
 
 def ones_like(x: ArrayLike, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
     """Ones with the shape of `x` and its dtype unless `dtype` names another, on `device`."""
     target = _target(device)
     shape, element = _like(x, dtype, target)
-    return _filled(shape, 1, element, target)
+    return filled(shape, 1, element, target)
 
 
 def full_like(x: ArrayLike, fill: bool | int | float, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:
@@ -261,7 +261,7 @@ def full_like(x: ArrayLike, fill: bool | int | float, dtype: Element | None = No
     `device`."""
     target = _target(device)
     shape, element = _like(x, dtype, target)
-    return _filled(shape, fill, element, target)
+    return filled(shape, fill, element, target)
 
 
 def empty_like(x: ArrayLike, dtype: Element | None = None, device: DeviceArg = None) -> Tensor:

@@ -23,7 +23,7 @@ from krn.frontend.sort import BLOCK, bitonic_order
 try:
     import torch
 except ImportError:
-    torch = None  # the torch column is skipped where torch is not installed, as on the card environments
+    torch = None
 
 log = logging.getLogger("480_threads_sort_floats_with_a_total_order")
 N = 777

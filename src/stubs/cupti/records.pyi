@@ -1,6 +1,8 @@
-# The activity records cupti-python hands its buffer callback, typed by the fields krn reads. The callback passes them
-# untyped, and a record carries only its own kind's fields at runtime, so RawActivity is the superset that reaches a
-# kind-specific reader without a cast.
+"""The activity records cupti-python hands its buffer callback, typed by the fields krn reads.
+
+The callback passes them untyped, and a record carries only its own kind's fields at runtime, so RawActivity is the
+superset that reaches a kind-specific reader without a cast.
+"""
 
 class TimedActivity:
     """The fields every activity record carries: its CUPTI kind and device-clock window.
@@ -38,6 +40,9 @@ class MemsetActivity(TimedActivity):
     bytes: int
 
 class RawActivity(KernelActivity, MemcpyActivity, MemsetActivity):
-    """The opaque CUPTI record before kind dispatch; only the subset valid for its runtime `kind` is meaningful."""
+    """The opaque CUPTI record before kind dispatch; only the subset valid for its runtime `kind` is meaningful.
 
-    external_id: int  # the krn launch span an external correlation record names, on that record's kind only
+    `external_id` is the krn launch span an external correlation record names, on that record's kind only.
+    """
+
+    external_id: int

@@ -15,7 +15,7 @@ from krn import Blocks, Vector, block, kernel, shared_array, warp
 from krn import types as T
 from krn.errors import CaptureError
 
-COLUMNS = 5 * 97  # per width: the source read, 32 xor masks, 32 up deltas and 32 down deltas
+COLUMNS = 5 * 97
 
 
 @kernel
@@ -58,7 +58,7 @@ def check(data, bench, device):
         try:
             bench(exchange)(x, out, launch=Blocks(codes.size // 32, threads=32))
         except CaptureError as error:
-            if device.target.warp_size != 1 or "width" not in str(error):
+            if device.target.warp_size >= 32 or "width" not in str(error):
                 raise
             raise NamedRefusal(
                 f"unsupported on {device.target.arch}: krn refuses the segment width by name: {error}"

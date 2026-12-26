@@ -27,10 +27,6 @@ class Meter:
         """Highest total GPU memory in use across known samples, None when no sample was known."""
         return known_max(self.gpu_used_gb)
 
-    @property
-    def peak_host_gb(self) -> float:
-        return max(self.host_used_gb, default=0.0)
-
     def __enter__(self) -> Meter:
         self.start_ns = time.perf_counter_ns()
         self.sample()

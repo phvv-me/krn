@@ -25,7 +25,7 @@ log = logging.getLogger("135_language_fold_and_zip_with_python_vocabulary")
 
 
 @kernel
-def row_stats(x, stats, votes) -> None:
+def row_stats(x: T.mf32, stats: T.mf32, votes: T.mu32) -> None:
     """A row to a thread; each fold is a loop over the row that keeps what its name says."""
     for r in items(x.shape[0]):
         stats[r, 0] = max(abs(x[r, c]) for c in range(x.shape[1]))
@@ -36,14 +36,14 @@ def row_stats(x, stats, votes) -> None:
 
 
 @kernel
-def pair_products(x, out) -> None:
+def pair_products(x: T.vf32, out: T.vf32) -> None:
     """Two strided ranges step together: x[i] x[i + 1] + x[i + 2] x[i + 3] + ..., four pairs from a runtime start."""
     for i in items(out):
         out[i] = sum(x[a] * x[b] for a, b in zip(range(i, i + 8, 2), range(i + 1, i + 9, 2), strict=False))
 
 
 @kernel
-def horner(coeff, x, up, down) -> None:
+def horner(coeff: T.vf32, x: T.vf32, up: T.vf32, down: T.vf32) -> None:
     """Horner's rule from the highest coefficient down, written both ways: `reversed(range(n))` and a negative step."""
     for i in items(x):
         high = 0.0
@@ -57,7 +57,7 @@ def horner(coeff, x, up, down) -> None:
 
 
 @kernel
-def taps(x, smooth, spread, scaled) -> None:
+def taps(x: T.vf32, smooth: T.vf32, spread: T.vf32, scaled: T.mf32) -> None:
     """Four neighbors in registers: `zip` with a tuple of weights, unpacking, a comprehension and an enumerate."""
     for i in items(smooth):
         around = [x[i], x[i + 1], x[i + 2], x[i + 3]]
@@ -76,7 +76,7 @@ def main() -> None:
 
     rows, columns = 300, 9
     a = (rng.standard_normal((rows, columns)) * 2).astype(np.float32)
-    a[:3] = np.abs(a[:3]) + 0.25  # three all-positive rows: a fold that answers a constant fails here
+    a[:3] = np.abs(a[:3]) + 0.25
     stats, votes = np.zeros((rows, 3), np.float32), np.zeros((rows, 2), np.uint32)
     row_stats(a, stats, votes)
     expected = np.stack([np.abs(a).max(1), a.min(1), np.where(a > 0, a, 0).sum(1)], 1)

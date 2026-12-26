@@ -26,35 +26,35 @@ log = logging.getLogger("400_threads_update_memory_with_atomics")
 
 
 @kernel
-def histogram(values, bins) -> None:
+def histogram(values: T.vi32, bins: T.vi32) -> None:
     i = grid.thread_rank()
     if i < values.shape[0]:
         atomic.add(bins, values[i], 1)
 
 
 @kernel
-def histogram64(values, bins) -> None:
+def histogram64(values: T.vi64, bins: T.vi64) -> None:
     i = grid.thread_rank()
     if i < values.shape[0]:
         atomic.add(bins, values[i], 1)
 
 
 @kernel
-def running_max(x, best) -> None:
+def running_max(x: T.vf32, best: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         atomic.max(best, 0, x[i])
 
 
 @kernel
-def tickets(limit: T.u32, counter, mine) -> None:
+def tickets(limit: T.u32, counter: T.vu32, mine: T.vu32) -> None:
     i = grid.thread_rank()
     if i < mine.shape[0]:
         mine[i] = atomic.inc(counter, 0, limit)
 
 
 @kernel
-def take_lock(lock, winners) -> None:
+def take_lock(lock: T.vi32, winners: T.vi32) -> None:
     i = grid.thread_rank()
     if i < winners.shape[0]:
         old = atomic.cas(lock, 0, 0, 1)

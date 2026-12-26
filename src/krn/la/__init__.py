@@ -1,10 +1,17 @@
+from ..frontend.kernel import kernel
 from ..frontend.memory import Tile, arange
+from ..ops.candidates import Compute, Epilogue, ProductOptions
+from ..ops.product.call import explain_matmul, matmul, spmm
+from ..ops.product.plan import MatmulPlan, plan_matmul
+from ..ops.product.scaled_rows import ScaledRows
+from ..ops.product.scaled_rows import ScaledRows as FP4Rows
+from ..ops.product.sparse import spmv
+from ..ops.product.syrk import syrk
 from ..types.numbers.floating import f32, fp
 from ..types.numbers.scalar import L
-
-# isort: split
-from ..frontend.kernel import kernel
-from .lines import Statistic, log_softmax, norm, normalize, normalize_rows, origin, softmax, unit
+from .lines import Statistic, normalize_rows, origin, unit
+from .lines.functions import log_softmax, normalize, softmax
+from .lines.vector_norm import norm
 from .sparse import N2M4, NM, Coo, Rows
 
 
@@ -17,7 +24,7 @@ def tril_half_diagonal(a: Tile[f32, L[2]]) -> Tile[f32, L[2]]:
 
 
 @kernel
-def matmul(a: Tile[f32, L[2]], b: Tile[f32, L[2]]) -> Tile[f32, L[2]]:
+def tile_matmul(a: Tile[f32, L[2]], b: Tile[f32, L[2]]) -> Tile[f32, L[2]]:
     """a @ b for two float32 matrix tiles, NumPy's matmul on matrices."""
     return a @ b
 
@@ -43,9 +50,16 @@ def vecdot[F: fp](a: Tile[F, L[2]], b: Tile[F, L[2]]) -> Tile[F, L[1]]:
 __all__ = [
     "N2M4",
     "NM",
+    "Compute",
     "Coo",
+    "Epilogue",
+    "FP4Rows",
+    "MatmulPlan",
+    "ProductOptions",
     "Rows",
+    "ScaledRows",
     "Statistic",
+    "explain_matmul",
     "log_softmax",
     "matmul",
     "matvec",
@@ -53,7 +67,12 @@ __all__ = [
     "normalize",
     "normalize_rows",
     "origin",
+    "plan_matmul",
     "softmax",
+    "spmm",
+    "spmv",
+    "syrk",
+    "tile_matmul",
     "tril_half_diagonal",
     "unit",
     "vecdot",

@@ -2,14 +2,14 @@ import math
 import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
-from functools import cache, lru_cache
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ._internals.annotations import annotated, parts, signature
-from ._internals.budget import SPECIALIZATIONS
 from ._internals.dataclass import Record, value
+from .constants import KERNELS, SPECIALIZATIONS
 from .errors import LayoutError
 from .frontend.memory import Tensor
 from .runtime.permission import check_write
@@ -40,9 +40,10 @@ def _is_contiguous(order: Sequence[int], shape: Sequence[int], byte_strides: Seq
 
 def _is_narrow(shape: Sequence[int], byte_strides: Sequence[int], itemsize: int, byte_offset: int) -> bool:
     """Whether every element lies fewer than 2**31 elements past the pointer a launch passes, which may move down by up
-    to `ALIGNMENT` bytes, so a 32-bit element offset reaches each one. torch.compile keys the same bound."""
+    to `ALIGNMENT` bytes, so a 32-bit element offset reaches each one, and there are fewer than that many of them.
+    torch.compile keys the same bound."""
     reach = byte_offset + ALIGNMENT + sum(max(n - 1, 0) * abs(s) for n, s in zip(shape, byte_strides, strict=True))
-    return reach // itemsize < NARROW_ELEMENTS
+    return max(reach // itemsize, math.prod(max(n, 1) for n in shape)) < NARROW_ELEMENTS
 
 
 @value
@@ -156,7 +157,11 @@ def layout_of(argument: np.ndarray | Tensor) -> Layout:
         return _classify(argument.shape, argument.strides, argument.itemsize, math.gcd(address, ALIGNMENT), 0)
     view = argument.view
     return _classify(
-        view.shape, view.byte_strides, view.itemsize, math.gcd(view.byte_offset, ALIGNMENT), view.byte_offset
+        view.shape,
+        view.byte_strides,
+        view.itemsize,
+        math.gcd(view.base_mod_16 + view.byte_offset, ALIGNMENT),
+        view.byte_offset,
     )
 
 
@@ -239,10 +244,11 @@ ColMajor = ColMajorAssertion()
 Aligned = _Aligned()
 
 
-@cache
+@lru_cache(maxsize=KERNELS)
 def assertions_of[**P, R](function: Callable[P, R]) -> Mapping[str, tuple[Assertion, ...]]:
-    """The layout assertions each parameter of `function` declares in its `Annotated` metadata, by name. A parameter
-    that declares none is absent."""
+    """The layout assertions each parameter of `function` declares in its `Annotated` metadata, by name.
+
+    A parameter that declares none is absent."""
     module = sys.modules[function.__module__]
     declared: dict[str, tuple[Assertion, ...]] = {}
     for name, parameter in signature(function).parameters.items():

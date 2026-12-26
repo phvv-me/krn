@@ -19,7 +19,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, grid, kernel
+from krn import Items, T, grid, kernel
 from krn.compiler.dtypes import F32
 from krn.errors import TargetError
 from krn.facts.portability import PORTABLE
@@ -29,7 +29,7 @@ log = logging.getLogger("267_numerics_written_order_and_the_portable_table")
 
 
 @kernel
-def written_orders(a, b, c, out) -> None:
+def written_orders(a: T.vf64, b: T.vf64, c: T.vf64, out: T.vf64) -> None:
     if grid.thread_rank() == 0:
         out[0] = (a[0] + b[0]) + c[0]
         out[1] = a[0] + (b[0] + c[0])
@@ -46,7 +46,7 @@ def check_order(device: krn.host.Device) -> None:
         level = f"[device {device.target.arch}]"
         a, b, c = (np.array([value], np.float64) for value in (1e16, -1e16, 1.0))
         out = np.zeros(2, np.float64)
-        if device.target.arch == "apple_m4":
+        if device.target.vendor == "apple":
             try:
                 written_orders(a, b, c, out, launch=Items(1))
             except TargetError as error:
@@ -65,7 +65,7 @@ def check_table() -> None:
         level = f"[device {device.target.arch}]"
         covered = PORTABLE["add"].covers(F32, device.target)
         log.info("%s the portable table covers add on f32: %s", level, covered)
-        assert covered is (device.target.arch != "apple_m4"), device.target.arch
+        assert covered is (device.target.vendor != "apple"), device.target.arch
     assert PORTABLE["add"].covers(F32, Target.of("avx512")), "avx512 has measured denormal data and no flush"
     assert not PORTABLE["add"].covers(F32, Target.of("gfx942")), "AMD flush data is unmeasured"
     assert "exp" not in PORTABLE and "log" not in PORTABLE, "transcendental functions are not portable"

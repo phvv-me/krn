@@ -1,20 +1,25 @@
 import inspect
 import os
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import is_dataclass, replace
-from functools import cache, partial
+from functools import lru_cache, partial
 from pathlib import Path
 from types import FunctionType
 from typing import get_args, get_origin
 
 import numpy as np
 
-from ...compiler.capture import NeedsConstant, roles
+from ...compiler.capture import NeedsConstant, definition_of, roles
 from ...compiler.composition import Composition, composed
 from ...compiler.dtypes import Arithmetic, Dtype, Sketch, as_dtype
+from ...compiler.ir import Facts, TensorType
 from ...compiler.ir import Kernel as IrKernel
+from ...compiler.program.constants import WRITTEN
+from ...compiler.program.parts import Program
+from ...compiler.program.splitter import split
 from ...compiler.source import Module, Role, location_of
+from ...constants import KERNELS
 from ...errors import CaptureError, UnknownName
 from ...facts.targets import Target
 from ...frontend.kernel import Kernel
@@ -33,15 +38,15 @@ from ...runtime.arguments import (
 )
 from ...runtime.settings import current_settings
 from .. import operation
-from ..annotations import evaluated, signature
+from ..annotations import Annotation, evaluated, signature
 from ..dataclass import value
-from ..forms import Form
-from .callables import callee, is_callable, operand_arguments
+from ..forms import passed_operation
+from .callables import callee, is_callable, operand_arguments, operands
 
 
-@cache
+@lru_cache(maxsize=KERNELS)
 def constant_parameters[**P, R](function: Kernel[P, R]) -> Mapping[str, type]:
-    """The compile-time parameters of a kernel by name: each `type[X]` parameter, which takes a number type."""
+    """Compile-time parameters of a kernel by name: each `type[X]` parameter, which takes a number type."""
     return {name: type for name, a in _annotations(function).items() if get_origin(a) is type}
 
 
@@ -54,7 +59,7 @@ def _type_parameters[**P, R](function: Kernel[P, R]) -> Mapping[str, str]:
     }
 
 
-def _annotations[**P, R](function: Kernel[P, R]) -> dict[str, object]:
+def _annotations[**P, R](function: Kernel[P, R]) -> dict[str, Annotation]:
     module = sys.modules[function.fn.__module__]
     return {name: evaluated(p.annotation, module) for name, p in signature(function.fn).parameters.items()}
 
@@ -91,6 +96,7 @@ def capture_kernel[R](
     capture folds it, so a launch, `explain` and `krn.debug.capture` all take their IR from here and what an explanation
     or an emission shows is what runs."""
     supplied = dict(keyed or {})
+    named = dict(zip(signature(function.fn).parameters, arguments, strict=True))
     while True:
         try:
             captured = _captured(function, arguments, target, type_arguments or {}, supplied)
@@ -98,7 +104,7 @@ def capture_kernel[R](
             fresh = {
                 name: found
                 for name in needs.entries
-                if name not in supplied and (found := entry_value(function, arguments, name)) is not None
+                if name not in supplied and (found := entry_value(named, name)) is not None
             }
             if not fresh:
                 raise
@@ -107,19 +113,23 @@ def capture_kernel[R](
             return Captured(kernel=captured, keyed=tuple(sorted(supplied.items())))
 
 
-def entry_value[R](function: Kernel[..., R], arguments: tuple[HostArgument, ...], path: str) -> int | None:
-    """The plain int that the entry `path` names (an argument, a field of a struct argument as `cfg.step`, or an extent
-    of an array as `x.shape.1`), or None when it is not one: a bool, a float and a typed number are not rescued."""
+def entry_value(arguments: Mapping[str, HostArgument], path: str) -> int | None:
+    """The plain int that the entry `path` names, or None when it is not one.
+
+    A path is an argument, a field of a struct argument as `cfg.step`, or an extent of an array as `x.shape.1`. A bool,
+    a float and a typed number are not rescued."""
     head, *fields = path.split(".")
-    found = dict(zip(signature(function.fn).parameters, arguments, strict=True)).get(head)
+    found = arguments.get(head)
     for field in fields:
         found = _step(found, field)
     return found if isinstance(found, int) and not isinstance(found, bool) else None
 
 
-def _step(found: object, field: str) -> object:
-    """One step of an entry path. A digit indexes a tuple (a shape) or the positionals a `partial` binds, a name reads a
-    field of a struct or a keyword a `partial` binds; anything else has nothing under that name."""
+def _step(found: HostArgument | tuple[int, ...] | None, field: str) -> HostArgument | tuple[int, ...] | None:
+    """One step of an entry path.
+
+    A digit indexes a tuple (a shape) or the positionals a `partial` binds, a name reads a field of a struct or a
+    keyword a `partial` binds; anything else has nothing under that name."""
     match found:
         case partial() if field.isdigit():
             return found.args[int(field)] if int(field) < len(found.args) else None
@@ -138,6 +148,28 @@ def _captured[R](
     keyed: Mapping[str, int],
 ) -> IrKernel:
     """One capture of `function` with the entry ints `keyed` folded in."""
+    function, composition = _routed(function, arguments, target, type_arguments, keyed)
+    try:
+        captured = composed(composition)
+    except UnknownName as unknown:
+        raise _explained(unknown, function) from None
+    names = signature(function.fn).parameters
+    inputs = dict(zip(names, arguments, strict=True))
+    return replace(
+        captured,
+        dense=frozenset(name for name, each in inputs.items() if _is_dense(each)),
+        facts=_facts(captured, operands(captured, inputs), keyed),
+    )
+
+
+def _routed[R](
+    function: Kernel[..., R],
+    arguments: tuple[HostArgument, ...],
+    target: Target,
+    type_arguments: Mapping[str, Dtype | Sketch],
+    keyed: Mapping[str, int],
+) -> tuple[Kernel[..., R], Composition]:
+    """The kernel whose body runs these arguments, `function` or one registered for it, and its capture."""
     composition = _composition(function, arguments, target, type_arguments, keyed)
     body = operation.kernel_route(
         operation.function_of(function.fn),
@@ -146,16 +178,43 @@ def _captured[R](
         current_settings().numerics.reproducibility,
         composition.ranks,
     )
-    if body is not None:
-        function = function.routed(body)
-        composition = _composition(function, arguments, target, type_arguments, keyed)
-    try:
-        captured = composed(composition)
-    except UnknownName as unknown:
-        raise _explained(unknown, function) from None
-    names = signature(function.fn).parameters
-    return replace(
-        captured, dense=frozenset(name for name, each in zip(names, arguments, strict=True) if _is_dense(each))
+    if body is None:
+        return function, composition
+    function = function.routed(body)
+    return function, _composition(function, arguments, target, type_arguments, keyed)
+
+
+def steps_of[R](
+    function: Kernel[..., R],
+    arguments: tuple[HostArgument, ...],
+    target: Target,
+    type_arguments: Mapping[str, Dtype | Sketch],
+) -> tuple[Program, Module, FunctionType] | None:
+    """The steps of a kernel on these arguments, its module and its function, None for a kernel of one."""
+    if not isinstance(function.fn, FunctionType) or function.fn.__qualname__ in WRITTEN:
+        return None
+    function, composition = _routed(function, arguments, target, type_arguments, {})
+    module, own = Module.read(composition.path), operation.function_of(function.fn)
+    kinds = {name: TensorType(composition.dtypes[name], rank) for name, rank in composition.ranks.items()}
+    program = split(definition_of(module, composition.name, composition.site), module, kinds)
+    return None if program is None else (program, module, own)
+
+
+def _facts(ir: IrKernel, values: Mapping[str, HostArgument], keyed: Mapping[str, int]) -> tuple[Facts, ...]:
+    """The facts of each tensor of a call, which the IL may rely on because the specialization is keyed by them.
+
+    They are its layout class, whether it is empty, and the extents among the entry ints `keyed` (`x.shape.1`)."""
+    return tuple(
+        Facts(
+            name,
+            layout.unit_axis,
+            layout.narrow,
+            0 not in argument.shape,
+            tuple((axis, n) for axis in range(kind.rank) if (n := keyed.get(f"{name}.shape.{axis}")) is not None),
+        )
+        for name, kind in ir.params
+        if isinstance(kind, TensorType) and isinstance(argument := values[name], np.ndarray | Tensor)
+        for layout in (layout_of(argument),)
     )
 
 
@@ -193,6 +252,7 @@ def capture_roles(
             callees=composition.callees,
             operations=composition.operations,
             type_arguments=composition.type_arguments,
+            methods=composition.methods,
         )
     except UnknownName as unknown:
         raise _explained(unknown, function) from None
@@ -230,6 +290,7 @@ def _composition[R](
     typed = _type_parameters(function)
     passed = {typed[name]: arg for name, arg in zip(names, arguments, strict=True) if name in typed}
     operands = operand_arguments(dict(zip(names, arguments, strict=True)))
+    structs = tuple(structs_of(names, arguments))
     path = Path(inspect.getsourcefile(function.fn) or inspect.getfile(function.fn))
     Module.read(path).bind(function.fn.__globals__ if isinstance(function.fn, FunctionType) else {})
     return Composition(
@@ -238,11 +299,7 @@ def _composition[R](
         target=target,
         arithmetic=Arithmetic.STRICT,
         settings=current_settings(),
-        consts={
-            name: consts_of(arg)
-            for name, arg in zip(names, arguments, strict=True)
-            if is_dataclass(arg) and not isinstance(arg, type)
-        },
+        consts={path: consts_of(struct) for path, struct in structs},
         dtypes={
             **dtypes_of(names, arguments, target.arch),
             **scalars_of(names, arguments),
@@ -250,7 +307,7 @@ def _composition[R](
         },
         ranks={**ranks_of(names, arguments), **ranks_of(tuple(operands), tuple(operands.values()))},
         numbers=numbers_of(names, arguments, target.arch),
-        structs=structs_of(names, arguments),
+        structs={path: type(struct).__name__ for path, struct in structs},
         values={
             **{
                 name: bool(arg) if isinstance(arg, np.bool_) else arg
@@ -261,12 +318,20 @@ def _composition[R](
         },
         classes=module_classes(function.fn),
         callees={name: callee(name, arg) for name, arg in zip(names, arguments, strict=True) if is_callable(arg)},
-        operations={name: arg.function for name, arg in zip(names, arguments, strict=True) if isinstance(arg, Form)},
+        operations=_operations(names, arguments),
         breakpoints=os.environ.get("PYTHONBREAKPOINT"),
         site=location_of(operation.function_of(function.fn)),
         type_arguments={name: as_dtype(element) for name, element in {**type_arguments, **passed}.items()},
         filled=frozenset(path for name, arg in zip(names, arguments, strict=True) for path in _filled(name, arg)),
+        absent=frozenset(name for name, arg in zip(names, arguments, strict=True) if arg is None),
+        methods={name: arg for name, arg in zip(names, arguments, strict=True) if isinstance(arg, str)},
     )
+
+
+def _operations(names: Sequence[str], arguments: Sequence[HostArgument]) -> dict[str, FunctionType]:
+    """The operations a launch passes, by parameter."""
+    found = {name: passed_operation(argument) for name, argument in zip(names, arguments, strict=True)}
+    return {name: function for name, function in found.items() if function is not None}
 
 
 def _filled(path: str, argument: HostArgument) -> Iterator[str]:
@@ -281,6 +346,6 @@ def _filled(path: str, argument: HostArgument) -> Iterator[str]:
         case np.ndarray() | Tensor() if 0 not in argument.shape:
             yield path
         case _ if is_dataclass(argument) and not isinstance(argument, type):
-            for name, folded in struct_fields(type(argument)):
-                if not folded:
-                    yield from _filled(f"{path}.{name}", getattr(argument, name))
+            fields = (name for name, folded in struct_fields(type(argument)) if not folded)
+            for name in fields:
+                yield from _filled(f"{path}.{name}", getattr(argument, name))

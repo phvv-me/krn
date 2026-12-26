@@ -4,7 +4,14 @@ from ._bessel_zero import _bessel_zero
 
 
 @kernel
-def _bessel_zeros_pair_nodes[F: fp](index: Vector[F], order: F, family: F, pair_order: F, pair_family: F, tol: F):
+def _bessel_zeros_pair_nodes[F: fp](
+    index: Vector[F],
+    order: F,
+    family: F,
+    pair_order: F,
+    pair_family: F,
+    tol: F,
+) -> tuple[Vector[F], Vector[F]]:
     z_out = empty_like(index)
     v_out = empty_like(index)
     for i in items(index):

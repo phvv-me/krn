@@ -13,10 +13,16 @@ from .host_values import SPECIAL
 from .ir import TABLE_PREFIX
 
 TABLED: dict[Dtype, FloatFormat] = {
-    fp(4, 3): E4M3FN, fp(5, 2): E5M2, fp(2, 3): E2M3, fp(3, 2): E3M2, fp(2, 1): E2M1,
-    fp(4, 3, fnuz=True): E4M3FNUZ, fp(5, 2, fnuz=True): E5M2FNUZ, fp(8, 0, signed=False): E8M0,
+    fp(4, 3): E4M3FN,
+    fp(5, 2): E5M2,
+    fp(2, 3): E2M3,
+    fp(3, 2): E3M2,
+    fp(2, 1): E2M1,
+    fp(4, 3, fnuz=True): E4M3FNUZ,
+    fp(5, 2, fnuz=True): E5M2FNUZ,
+    fp(8, 0, signed=False): E8M0,
     fp(3, 4): FloatFormat(3, 4),
-}  # fmt: skip
+}
 
 
 def _expit(x: float) -> float:
@@ -47,25 +53,69 @@ def _sign(x: float) -> float:
 
 
 UNARY: dict[str, Callable[[float], float]] = {
-    "sqrt": np.sqrt, "cbrt": np.cbrt,
-    "square": np.square, "recip": np.reciprocal, "rsqrt": lambda x: 1.0 / np.sqrt(x), "sign": _sign,
-    "exp": np.exp, "exp2": np.exp2, "exp10": lambda x: np.power(10.0, x), "expm1": np.expm1,
-    "log": np.log, "log2": np.log2, "log10": np.log10, "log1p": np.log1p,
-    "sin": np.sin, "cos": np.cos, "tan": np.tan, "asin": np.arcsin, "acos": np.arccos, "atan": np.arctan,
-    "sinh": np.sinh, "cosh": np.cosh, "tanh": np.tanh, "asinh": np.arcsinh, "acosh": np.arccosh, "atanh": np.arctanh,
-    "floor": np.floor, "ceil": np.ceil, "trunc": np.trunc, "rint": np.rint, "nearbyint": np.rint, "round": np.rint,
-    "erf": _erf, "erfc": _erfc, "expit": _expit, "sigmoid": _expit, "relu": lambda x: np.maximum(x, 0.0),
-    "softplus": lambda x: np.logaddexp(0.0, x), "silu": lambda x: x * _expit(x), "gelu": _gelu,
-    "deg2rad": np.deg2rad, "rad2deg": np.rad2deg, "radians": np.deg2rad, "degrees": np.rad2deg,
+    "sqrt": np.sqrt,
+    "cbrt": np.cbrt,
+    "square": np.square,
+    "recip": np.reciprocal,
+    "rsqrt": lambda x: 1.0 / np.sqrt(x),
+    "sign": _sign,
+    "exp": np.exp,
+    "exp2": np.exp2,
+    "exp10": lambda x: np.power(10.0, x),
+    "expm1": np.expm1,
+    "log": np.log,
+    "log2": np.log2,
+    "log10": np.log10,
+    "log1p": np.log1p,
+    "sin": np.sin,
+    "cos": np.cos,
+    "tan": np.tan,
+    "asin": np.arcsin,
+    "acos": np.arccos,
+    "atan": np.arctan,
+    "sinh": np.sinh,
+    "cosh": np.cosh,
+    "tanh": np.tanh,
+    "asinh": np.arcsinh,
+    "acosh": np.arccosh,
+    "atanh": np.arctanh,
+    "floor": np.floor,
+    "ceil": np.ceil,
+    "trunc": np.trunc,
+    "rint": np.rint,
+    "nearbyint": np.rint,
+    "round": np.rint,
+    "erf": _erf,
+    "erfc": _erfc,
+    "expit": _expit,
+    "sigmoid": _expit,
+    "relu": lambda x: np.maximum(x, 0.0),
+    "softplus": lambda x: np.logaddexp(0.0, x),
+    "silu": lambda x: x * _expit(x),
+    "gelu": _gelu,
+    "deg2rad": np.deg2rad,
+    "rad2deg": np.rad2deg,
+    "radians": np.deg2rad,
+    "degrees": np.rad2deg,
     **SPECIAL,
-}  # fmt: skip
+}
 BINARY: dict[str, Callable[[float, float], float]] = {
-    "add": np.add, "sub": np.subtract, "mul": np.multiply, "div": np.divide, "pow": np.power,
-    "float_power": np.power, "atan2": np.arctan2, "hypot": np.hypot,
-    "fmax": np.fmax, "fmin": np.fmin, "fmod": np.fmod, "remainder": _remainder,
+    "add": np.add,
+    "sub": np.subtract,
+    "mul": np.multiply,
+    "div": np.divide,
+    "pow": np.power,
+    "float_power": np.power,
+    "atan2": np.arctan2,
+    "hypot": np.hypot,
+    "fmax": np.fmax,
+    "fmin": np.fmin,
+    "fmod": np.fmod,
+    "remainder": _remainder,
     "fdim": lambda x, y: np.maximum(x - y, 0.0) if x == x and y == y else math.nan,
-    "logaddexp": np.logaddexp, "logaddexp2": np.logaddexp2,
-}  # fmt: skip
+    "logaddexp": np.logaddexp,
+    "logaddexp2": np.logaddexp2,
+}
 TERNARY: dict[str, Callable[[float, float, float], float]] = {"fma": lambda x, y, z: x * y + z}
 TERNARY_BITS = 6
 SELECTING = frozenset(

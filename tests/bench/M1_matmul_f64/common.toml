@@ -68,7 +68,7 @@ source = "KernelBench level1/1_Square_matrix_multiplication_.py, Model.forward: 
 adapted = "torch.matmul on float64 CUDA tensors, one call, timed with its synchronization"
 
 [provenance.krn]
-source = "lib.plan_matmul on float64 device tensors, the timed call its plan, using the target's fixed-point emulation capability or native FP64. Targets with neither capability report the hardware reason."
+source = "la.plan_matmul on float64 device tensors, the timed call its plan, using the target's fixed-point emulation capability or native FP64. Targets with neither capability report the hardware reason."
 
 [provenance.nvmath]
 source = "https://github.com/NVIDIA/nvmath-python, tag v1.0.0; docs: https://docs.nvidia.com/cuda/nvmath-python/"
@@ -92,5 +92,6 @@ adapted = "the output tiling of matmul with the dot written as a float64 multipl
 strictness = "float64 throughout; _triton_config_enable_fp_fusion True through hl.register_tunable and the Config, so each multiply-add is one FMA rounding, as in cuBLAS DGEMM"
 
 [unsupported]
+tlx = "unsupported: TLX 3.7.4 has no float64 tl.dot: its accumulator fails the type check of semantic.py, and so does a tile under 16 along K"
 mojo = "unsupported: the Apple GPU has no float64 in Mojo, since the Metal backend rejects every double instruction (LLVM IR for Metal fails on a float64 load), and kbench stages the float64 operands as float32, which rounds each by up to 2^-24 and cannot meet the 1e-12 bound, so no Mojo version can return this product here"
 julia = "unsupported: the Apple GPU has no float64, and Metal.jl refuses every Float64 array on it, so a float64 product cannot be computed in Julia on this Mac"

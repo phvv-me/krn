@@ -1,6 +1,6 @@
 import threading
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from functools import cache, partial
 from math import prod
 from types import ModuleType
@@ -8,28 +8,27 @@ from types import ModuleType
 import numpy as np
 
 from ..._internals import operation
-from ..._internals.budget import BoundedMap
-from ..._internals.cuda import libraries
-from ...backends.pinned import Pinned
+from ..._internals.nv import libraries
+from ...backends.addressed import Addressed
 from ...facts.targets import NV
 from ...frontend.memory import Tensor
 from ...layout import layout_of
 from ...runtime.api import HostArgument, Stream
 from ...runtime.arguments import numpy_dtype
+from ...runtime.held import HeldMap
 from ...runtime.launcher import HeldLaunch, located
 from ...types.numbers.floating import f32, f64
 from ...types.numbers.integer import i32, i64, u32, u64
 
 TYPES = (f32, f64, i32, i64, u32, u64)
-NAME = "cccl.cumsum"  # the launch's name in the stream's records
+NAME = "cccl.cumsum"
 
-# `cuda.compute` keeps one scan object for each element type and kind, whose iterators a call binds before it scans
 _binding = threading.Lock()
 
 
 def library() -> ModuleType | None:
     """The parallel algorithms of CUDA-Python (`cuda.compute`, from the `cuda-cccl` wheel), None where it is absent."""
-    return libraries._binding("cuda.compute")
+    return libraries.binding("cuda.compute")
 
 
 def takes(x: Tensor) -> bool:
@@ -73,10 +72,10 @@ def _zero(dtype: np.dtype) -> np.ndarray:
     return np.zeros(1, dtype)
 
 
-type Bind = Callable[[int, None], None]  # an iterator's `bind_pointer_state`: an address, and no owner to keep
+type Bind = Callable[[int, None], None]
 
 
-class PinnedScan(Pinned):
+class PinnedScan(Addressed):
     """The device scan of one element type, kind and length on one stream, with its temporary storage (`scratch`). A
     call binds its operands' addresses to the scan object's iterators (`inputs`, `outputs`) and calls its compiled
     function (`run`, bound to all else), where the object's own call first resolves the device's build, the operator,
@@ -85,18 +84,6 @@ class PinnedScan(Pinned):
     its own. The stream keeps the operands and the storage until the scan completes, and makes the output its own."""
 
     __slots__ = ("_initial", "_inputs", "_outputs", "_run", "_scratch", "_stream")
-
-    def __init__(
-        self,
-        inputs: Bind,
-        outputs: Bind,
-        initial: Callable[[], None],
-        run: Callable[[], int],
-        stream: Stream,
-        scratch: Tensor,
-    ) -> None:
-        self._inputs, self._outputs, self._initial, self._run = inputs, outputs, initial, run
-        self._stream, self._scratch = stream, scratch
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
         x, out = arguments
@@ -110,17 +97,17 @@ class PinnedScan(Pinned):
         self._stream.produced((out,))
         self._stream.keep_launch(NAME, (x, out, self._scratch))
 
-    @property
-    def addressed(self) -> bool:
-        """True: a call reads each operand's buffer address and where its view starts (`located`)."""
-        return True
-
-    def hold(self, arguments: Sequence[HostArgument]) -> None:
-        """Nothing: a call reads its operands' addresses itself."""
-
-    def takes(self, arguments: Sequence[HostArgument]) -> bool:
-        """Always: the scan reads dense memory of its element type at any address."""
-        return True
+    def __init__(
+        self,
+        inputs: Bind,
+        outputs: Bind,
+        initial: Callable[[], None],
+        run: Callable[[], int],
+        stream: Stream,
+        scratch: Tensor,
+    ) -> None:
+        self._inputs, self._outputs, self._initial, self._run = inputs, outputs, initial, run
+        self._stream, self._scratch = stream, scratch
 
 
 class Session:
@@ -128,7 +115,7 @@ class Session:
     again, and the scratch buffer of each stream, which its scans share in the stream's order."""
 
     def __init__(self) -> None:
-        self.launches: BoundedMap[tuple[Stream, type, bool, int], HeldLaunch] = BoundedMap()
+        self.launches: HeldMap[tuple[Stream, type, bool, int], HeldLaunch] = HeldMap()
         self.scratch: weakref.WeakKeyDictionary[Stream, libraries.Scratch] = weakref.WeakKeyDictionary()
 
     def launch(self, x: Tensor, out: Tensor, stream: Stream, exclusive: bool) -> HeldLaunch:
@@ -172,5 +159,5 @@ _sessions = libraries.PerThread(Session)
 
 def cumsum(x: Tensor, out: Tensor, stream: Stream, *, exclusive: bool) -> None:
     """Queue the running sum of the vector `x` into `out` on `stream`: the device scan in one pass over the elements,
-    the sum of those before each one when `exclusive`. A held call replays it (`krn.lib.held`)."""
+    the sum of those before each one when `exclusive`. A held call replays it (`krn.ops.held`)."""
     _sessions().launch(x, out, stream, exclusive)((x, out))

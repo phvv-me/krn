@@ -1,12 +1,12 @@
 from functools import partial
 
 import krn
-from krn import T, items, kernel, la, math
+from krn import Kernel, Matrix, T, items, kernel, la, math
 from tests.bench.common.py.block_operands import decode
 
 
 @kernel
-def row_norm(x, out, *, norm):
+def row_norm(x: Matrix[T.fp], out: T.vf32, *, norm: Kernel) -> None:
     for row in items(out):
         out[row] = norm(x[row, :].to(T.f32))
 

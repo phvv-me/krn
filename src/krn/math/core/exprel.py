@@ -1,5 +1,5 @@
 from ._base import Unary, fp, operation
-from ._exprel import _exprel
+from .functions import _exprel
 
 
 @Unary

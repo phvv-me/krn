@@ -1,11 +1,10 @@
 from ._base import Tensor, Vector, empty_like, fp, items, kernel
 from ._bessel_zero import _bessel_zero
-from ._settle_tolerance import _settle_tolerance
-from .launch_rule import launch_rule
+from .functions import _settle_tolerance, launch_rule
 
 
 @kernel
-def _bessel_zeros_nodes[F: fp](index: Vector[F], order: F, family: F, tol: F):
+def _bessel_zeros_nodes[F: fp](index: Vector[F], order: F, family: F, tol: F) -> Vector[F]:
     z_out = empty_like(index)
     for i in items(index):
         z_out[i] = _bessel_zero(index[i] + 1.0, order, family, tol)

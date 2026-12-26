@@ -18,32 +18,32 @@ import math
 import numpy as np
 
 import krn
-from krn import items, kernel
+from krn import items, kernel, testing
 from krn import math as kmath
 from krn import types as T
 
 log = logging.getLogger("221_numerics_hyperbolic_and_pi_scaled_at_closed_forms")
 
-BOUND = 4.0  # float32 spacings
-ABSOLUTE = 1e-7  # the floor for references near zero
+BOUND = 4.0
+ABSOLUTE = 1e-7
 
 
 @kernel
 def closed_form_functions(
-    x,
-    y,
-    z,
-    t,
-    sinh_out,
-    cosh_out,
-    asinh_out,
-    acosh_out,
-    atanh_out,
-    sinpi_out,
-    cospi_out,
-    tanpi_out,
-    sin_out,
-    cos_out,
+    x: T.vf32,
+    y: T.vf32,
+    z: T.vf32,
+    t: T.vf32,
+    sinh_out: T.vf32,
+    cosh_out: T.vf32,
+    asinh_out: T.vf32,
+    acosh_out: T.vf32,
+    atanh_out: T.vf32,
+    sinpi_out: T.vf32,
+    cospi_out: T.vf32,
+    tanpi_out: T.vf32,
+    sin_out: T.vf32,
+    cos_out: T.vf32,
 ) -> None:
     for i in items(x):
         sinh_out[i] = kmath.sinh(x[i])
@@ -67,12 +67,8 @@ def close(actual: np.ndarray, exact: list[float]) -> None:
     assert np.all((error <= BOUND * spacing) | (error <= ABSOLUTE)), (actual.tolist(), exact)
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         x = np.array([0.5, 1.0, 0.5, 0.25], np.float32)
         y = np.array([1.0, 2.0, 1.0, 1.0], np.float32)
@@ -114,5 +110,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

@@ -2,15 +2,15 @@
 
 The device does not check array indices, so a read past the end of a tensor returns whatever memory lies there, and no
 Python exception names the line. compute-sanitizer's memcheck does check, and on an Apple GPU Metal's shader validation
-layer does the same. Each launch runs as a child process under the tool, with a timeout, and the report is read back
-and counted, so nothing here is only printed. The clean launch must exit 0, print its three values and report no errors.
-The launch that reads elements 3 to 5 of its three-element input (shift 3) must report at least one invalid read. On
-NVIDIA the device then fails that launch with a sticky error, so the child exits non-zero and its report says why; on
-an Apple GPU the validation layer zero-fills the read, so the child exits 0 and the report alone names the read.
-Memcheck reports a read in the gap between tensors, which catches this
-overrun. An overrun that lands inside a neighbouring live tensor is invisible with any allocator, so memcheck cannot
-name it. The barrier check that synccheck would make is planned in 925, since krn refuses the divergent barrier before
-the device sees it.
+layer does the same. Each launch runs as a child process under the tool, with a timeout, and the report is read back and
+counted, so nothing here is only printed. The clean launch must exit 0, print its three values and report no errors. The
+launch that reads elements 3 to 5 of its three-element input (shift 3) must report at least one invalid read. On NVIDIA
+the device then fails that launch with a sticky error, so the child exits non-zero and its report says why; on an Apple
+GPU the validation layer zero-fills the read, so the child exits 0 and the report alone names the read. Memcheck reports
+a read in the gap between tensors, which catches this overrun. An overrun that lands inside a neighbouring live tensor
+is invisible with any allocator, so memcheck cannot name it. Nor does it check the host's own memory, which some devices
+read in place, so the input is a tensor of the device here. The barrier check that synccheck would make is planned in
+925, since krn refuses the divergent barrier before the device sees it.
 
 Milestone: 5
 Topics: native debuggers, sanitizers, memcheck, device index errors
@@ -34,7 +34,7 @@ CLEAN, OVERRUN = 0, 3
 
 
 @kernel
-def read_shifted(x, out, shift: T.u64) -> None:
+def read_shifted(x: T.vf32, out: T.vf32, shift: T.u64) -> None:
     i = grid.thread_rank()
     if i < out.shape[0]:
         out[i] = x[i + shift]
@@ -42,7 +42,7 @@ def read_shifted(x, out, shift: T.u64) -> None:
 
 def launch(shift: int) -> np.ndarray:
     out = np.zeros(3, np.float32)
-    read_shifted(np.arange(1, 4, dtype=np.float32), out, shift, launch=Items(3))
+    read_shifted(krn.tensor(np.arange(1, 4, dtype=np.float32)), out, shift, launch=Items(3))
     return out
 
 

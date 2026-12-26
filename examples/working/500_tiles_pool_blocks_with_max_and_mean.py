@@ -19,28 +19,28 @@ import logging
 import numpy as np
 
 import krn
-from krn import Tiles, block, kernel
+from krn import T, Tensor, Tiles, block, kernel
 from krn.errors import CaptureError
 
 log = logging.getLogger("500_tiles_pool_blocks_with_max_and_mean")
 
 
 @kernel
-def max_pool(x, out, height=8, width=256) -> None:
+def max_pool(x: T.mf32, out: T.mf32, height=8, width=256) -> None:
     rows, cols = block.tile(height // 2, width // 2)
     in_rows, in_cols = block.tile(height, width)
     out[rows, cols] = x[in_rows, in_cols].max[2, 2]()
 
 
 @kernel
-def mean_halves(x, out, height=8, width=256) -> None:
+def mean_halves(x: T.mf32, out: T.mf32, height=8, width=256) -> None:
     rows, cols = block.tile(2, 2)
     in_rows, in_cols = block.tile(height, width)
     out[rows, cols] = x[in_rows, in_cols].mean[0.5, 0.5]()
 
 
 @kernel
-def pool_rank3(x, out, depth=4, height=8, width=256) -> None:
+def pool_rank3(x: Tensor[T.f32, T.L[3]], out: Tensor[T.f32, T.L[3]], depth=4, height=8, width=256) -> None:
     rows, cols = block.tile(height // 2, width // 2)
     in_rows, in_cols = block.tile(height, width)
     out[0 : depth // 2, rows, cols] = x[0:depth, in_rows, in_cols].max[2, 2, 2]()
@@ -53,11 +53,11 @@ def main() -> None:
     small = np.array([[1, 5, 2, 0], [3, 4, 7, 8], [9, 1, 0, 2], [6, 2, 5, 3]], np.float32)
     out = np.zeros((2, 2), np.float32)
     max_pool(small, out, height=4, width=4, launch=Tiles(small.shape, (4, 4)))
-    np.testing.assert_array_equal(out, [[5, 8], [9, 5]])  # the four 2 by 2 blocks, read off by hand
+    np.testing.assert_array_equal(out, [[5, 8], [9, 5]])
     log.info("%s 4x4 input, 2x2 maxima: %s", level, out.tolist())
 
     rng = np.random.default_rng(0)
-    source = rng.standard_normal((32, 512)).astype(np.float32)  # seed 0; 8 blocks of 8 by 256
+    source = rng.standard_normal((32, 512)).astype(np.float32)
     out = np.zeros((16, 256), np.float32)
     max_pool(source, out, launch=Tiles(source.shape, (8, 256)))
     np.testing.assert_array_equal(out, source.reshape(16, 2, 256, 2).max(axis=(1, 3)))
@@ -65,14 +65,14 @@ def main() -> None:
 
     out = np.zeros((2, 2), np.float32)
     mean_halves(small, out, height=4, width=4, launch=Tiles(small.shape, (4, 4)))
-    np.testing.assert_array_equal(out, [[3.25, 4.25], [4.5, 2.5]])  # four quadrants, summed by hand
+    np.testing.assert_array_equal(out, [[3.25, 4.25], [4.5, 2.5]])
     log.info("%s 4x4 input, quadrant means: %s", level, out.tolist())
 
-    source = rng.standard_normal((32, 512)).astype(np.float32)  # seed 0; 8 blocks of 8 by 256, each giving 2 by 2
+    source = rng.standard_normal((32, 512)).astype(np.float32)
     out = np.zeros((8, 4), np.float32)
     mean_halves(source, out, launch=Tiles(source.shape, (8, 256)))
     want = source.astype(np.float64).reshape(8, 4, 4, 128).mean(axis=(1, 3))
-    tolerance = 512 * np.finfo(np.float32).eps * np.abs(source).max()  # 512 terms per mean, each rounded once
+    tolerance = 512 * np.finfo(np.float32).eps * np.abs(source).max()
     error = np.abs(out - want).max()
     assert error <= tolerance, f"max abs error {error:.3g} > {tolerance:.3g}"
     log.info("%s 32x512 input, 8x4 means: max abs error %.3g <= %.3g", level, error, tolerance)
@@ -80,11 +80,10 @@ def main() -> None:
     small3 = np.arange(32, dtype=np.float32).reshape(2, 4, 4)
     out = np.zeros((1, 2, 2), np.float32)
     pool_rank3(small3, out, depth=2, height=4, width=4, launch=Tiles(small3.shape, (2, 4, 4)))
-    # the largest entry of the window at (r, c) is its far corner (1, 2r+1, 2c+1), which holds 21 + 8r + 2c
     np.testing.assert_array_equal(out, [[[21, 23], [29, 31]]])
     log.info("%s 2x4x4 input, 1x2x2 maxima: %s", level, out.tolist())
 
-    source3 = rng.standard_normal((4, 16, 16)).astype(np.float32)  # seed 0; 4 blocks of 4 by 8 by 8
+    source3 = rng.standard_normal((4, 16, 16)).astype(np.float32)
     out = np.zeros((2, 8, 8), np.float32)
     pool_rank3(source3, out, height=8, width=8, launch=Tiles(source3.shape, (4, 8, 8)))
     np.testing.assert_array_equal(out, source3.reshape(2, 2, 8, 2, 8, 2).max(axis=(1, 3, 5)))

@@ -1,4 +1,3 @@
-import math
 from collections.abc import Iterable
 from enum import StrEnum, auto
 
@@ -24,54 +23,6 @@ class AtomicOp(StrEnum):
     MIN = auto()
     CAS = auto()
 
-    def apply(self, old: int | float, value: int | float) -> int | float:
-        """The new value of the element for every operation except `CAS`, which needs the expected value."""
-        match self:
-            case AtomicOp.ADD:
-                return old + value
-            case AtomicOp.SUB:
-                return old - value
-            case AtomicOp.AND:
-                return int(old) & int(value)
-            case AtomicOp.OR:
-                return int(old) | int(value)
-            case AtomicOp.XOR:
-                return int(old) ^ int(value)
-            case AtomicOp.EXCH:
-                return value
-            case AtomicOp.INC:
-                return 0 if old >= value else old + 1
-            case AtomicOp.DEC:
-                return value if old == 0 or old > value else old - 1
-            case AtomicOp.MAX:
-                return _maximum(old, value)
-            case AtomicOp.MIN:
-                return _minimum(old, value)
-            case AtomicOp.CAS:
-                raise TypeError("compare-and-swap takes the expected value; use `reference`")
-
-
-def _maximum(old: int | float, value: int | float) -> int | float:
-    """IEEE maxNum: a NaN operand loses to a number, and +0.0 is above -0.0. Integers take the plain maximum."""
-    if isinstance(old, int) and isinstance(value, int):
-        return max(old, value)
-    if math.isnan(old) or math.isnan(value):
-        return value if math.isnan(old) else old
-    if old == value:
-        return old if math.copysign(1.0, old) > 0 else value
-    return max(old, value)
-
-
-def _minimum(old: int | float, value: int | float) -> int | float:
-    """IEEE minNum: a NaN operand loses to a number, and -0.0 is below +0.0. Integers take the plain minimum."""
-    if isinstance(old, int) and isinstance(value, int):
-        return min(old, value)
-    if math.isnan(old) or math.isnan(value):
-        return value if math.isnan(old) else old
-    if old == value:
-        return old if math.copysign(1.0, old) < 0 else value
-    return min(old, value)
-
 
 class Strategy(StrEnum):
     NATIVE = auto()
@@ -82,8 +33,7 @@ class Strategy(StrEnum):
 @node
 class Plan:
     strategy: Strategy
-    reason: str = ""
-    flushes: bool = False
+    reason: str = "the device has an instruction for it"
 
 
 _INTS = frozenset({"i32", "u32", "i64", "u64"})
@@ -132,8 +82,7 @@ def default_scope(space: Space) -> MemoryScope:
 
 
 def plan(op: AtomicOp, dtype: str, target: Target) -> Plan:
-    """How `op` on elements of `dtype` is lowered for `target`; `dtype` is the name of a number type: `f32`, `u64`.
-    A float32 add or subtract on NVIDIA is a loop at every scope, see the module docstring."""
+    """How `op` on elements of `dtype` is lowered for `target`; `dtype` is the name of a number type: `f32`, `u64`."""
     if dtype not in OPERANDS[op]:
         return Plan(
             Strategy.REFUSED,
@@ -147,15 +96,9 @@ def plan(op: AtomicOp, dtype: str, target: Target) -> Plan:
         )
     if dtype == "f64" and not target.has(Feature.FLOAT64):
         return Plan(Strategy.REFUSED, f"{target.arch} has no float64")
-    if dtype in target.atomic_flushing.get(op, frozenset()):
-        return Plan(
-            Strategy.CAS_LOOP,
-            f"{target.arch}'s native {op} for {dtype} flushes subnormal inputs and results to zero",
-            flushes=True,
-        )
-    if dtype in target.atomic_native.get(op, frozenset()):
-        return Plan(Strategy.NATIVE)
-    return Plan(Strategy.CAS_LOOP, f"{target.arch} has no {op} instruction for {dtype}")
+    if dtype not in target.atomic_native.get(op, frozenset()):
+        return Plan(Strategy.CAS_LOOP, f"{target.arch} has no {op} instruction for {dtype}")
+    return Plan(Strategy.NATIVE)
 
 
 def check_atomic(op: AtomicOp, space: Space, scope: MemoryScope) -> None:
@@ -176,7 +119,11 @@ type Index = Integer | int | tuple[Integer | int, ...]
 
 
 class AtomicScope:
-    """The eleven operations, called as `atomic.add(...)`. Each returns the element as it was before the update."""
+    """The eleven operations, called as `atomic.add(...)`. Each returns the element as it was before the update.
+
+    A device's own instruction does the update where it has one, and a compare-and-swap loop elsewhere: `explain()` says
+    which. The f32 `add` and `sub` of a GPU read and write subnormals of device memory as zero.
+    """
 
     AtomicOp = AtomicOp
     Strategy = Strategy

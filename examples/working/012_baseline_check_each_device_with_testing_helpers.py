@@ -14,7 +14,6 @@ Needs: 003_baseline_identify_devices_by_alias_and_token
 """
 
 import logging
-import re
 
 import numpy as np
 
@@ -35,7 +34,7 @@ def check_helpers_on_the_host() -> None:
     testing.assert_close(np.array([1.0, 2.0, 3.0], np.float32), np.array([1.0, 2.0, 3.0]), dtype=T.f32)
     log.info("[inspect] three float32 values match their float64 reference at float32 precision")
 
-    values = np.arange(300, dtype=np.float32) / 7  # 300 values, each a float32 with a rounding error
+    values = np.arange(300, dtype=np.float32) / 7
     testing.assert_close(
         np.sum(values, dtype=np.float32), values.astype(np.float64).sum(), dtype=T.f32, accumulation=300
     )
@@ -45,17 +44,16 @@ def check_helpers_on_the_host() -> None:
     testing.assert_close(one + np.spacing(one), one, dtype=T.f32, ulp=1)
     log.info("[inspect] one float32 spacing above 1.0 is within 1 ulp of 1.0")
 
-    with testing.refuses(AssertionError, match=re.escape("first mismatch at index (1,)")):
+    with testing.refuses(AssertionError, "first mismatch at index (1,)"):
         testing.assert_close(np.array([1.0, 2.0], np.float32), np.array([1.0, 2.5], np.float32), dtype=T.f32)
     log.info("[inspect] values that differ by 0.5 fail at index (1,) with the value and the tolerance")
 
-    with testing.refuses(AssertionError, match=re.escape("first mismatch at index (2,)")):
+    with testing.refuses(AssertionError, "first mismatch at index (2,)"):
         testing.assert_close(np.array([1, 2, 3], np.int32), np.array([1, 2, 4], np.int32))
-    with testing.refuses(AssertionError, match="shape"):
+    with testing.refuses(AssertionError, "shape"):
         testing.assert_close(np.zeros(2), np.zeros(3))
-    log.info("[inspect] an integer mismatch and a shape mismatch are refused by name")
 
-    with testing.refuses(AssertionError, match="nothing was raised"), testing.refuses(ValueError):
+    with testing.refuses(AssertionError, "nothing was raised"), testing.refuses(ValueError):
         pass
     log.info("[inspect] refuses fails when the block raises nothing")
 
@@ -77,15 +75,14 @@ def main(device: host.Device) -> None:
         testing.assert_close(out, tiny.astype(np.float64) * 3 + 1, dtype=T.f32)
         log.info("%s 3x + 1 on [0, 1, 2] is %s", level, out.numpy().tolist())
 
-        source = np.random.default_rng(7).standard_normal(300).astype(np.float32)  # seed 7
+        source = np.random.default_rng(7).standard_normal(300).astype(np.float32)
         out = krn.empty((300,), dtype=T.f32)
         scale_and_shift(krn.tensor(source), out)
         testing.assert_close(out, source.astype(np.float64) * 3 + 1, dtype=T.f32)
         log.info("%s 300 normal floats (seed 7) agree with float64 at float32 precision", level)
 
-        with testing.refuses(TypeError, match=re.escape("its argument is f64")):
+        with testing.refuses(TypeError, "its argument is f64"):
             scale_and_shift(source.astype(np.float64), out)
-        log.info("%s a float64 array passed to the float32 parameter is refused before launch", level)
 
 
 if __name__ == "__main__":

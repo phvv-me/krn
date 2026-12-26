@@ -1,0 +1,670 @@
+about = "data analysis, finance, games and images"
+prelude = '''
+from numpy.lib.stride_tricks import sliding_window_view
+
+def life_step(board):
+    padded = np.pad(board, 1)
+    n, m = board.shape
+    counts = sum((padded[1 + di:1 + di + n, 1 + dj:1 + dj + m] for di in (-1, 0, 1) for dj in (-1, 0, 1))) - board
+    return ((counts == 3) | (board == 1) & (counts == 2)).astype('int32')
+'''
+
+[[computation]]
+title = "returns of prices"
+operands = { p = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+make = "[100.0 * rng.uniform(0.5, 1.5, (n, m))]"
+reference = "p[:, 1:] / p[:, :-1] - 1.0"
+
+[computation.programs]
+"method" = '''
+for i, j in items(out):
+    out[i, j] = p[i, j + 1] / p[i, j] - 1.0
+'''
+"loop" = '''
+for i in range(out.shape[0]):
+    for j in range(out.shape[1]):
+        out[i, j] = p[i, j + 1] / p[i, j] - 1.0
+'''
+"whole" = '''
+out[:] = p[:, 1:] / p[:, :-1] - 1.0
+'''
+"carry" = '''
+for i in items(out.shape[0]):
+    prev = p[i, 0]
+    for j in range(out.shape[1]):
+        out[i, j] = p[i, j + 1] / prev - 1.0
+        prev = p[i, j + 1]
+'''
+
+[[computation]]
+title = "volatility of a row"
+operands = { r = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+reference = "r.std(1)"
+
+[computation.programs]
+"method" = '''
+for i in items(out):
+    out[i] = r[i].std()
+'''
+"loop" = '''
+for i in items(out):
+    total = 0.0
+    for j in range(r.shape[1]):
+        total += r[i, j]
+    mean = total / r.shape[1]
+    sq = 0.0
+    for j in range(r.shape[1]):
+        d = r[i, j] - mean
+        sq += d * d
+    out[i] = (sq / r.shape[1]) ** 0.5
+'''
+"whole" = '''
+centred = r - r.mean(1, keepdims=True)
+out[:] = (centred * centred).mean(1) ** 0.5
+'''
+"gen" = '''
+for i in items(out):
+    mean = sum(r[i, j] for j in range(r.shape[1])) / r.shape[1]
+    out[i] = (sum((r[i, j] - mean) ** 2 for j in range(r.shape[1])) / r.shape[1]) ** 0.5
+'''
+
+[[computation]]
+title = "weighted portfolio"
+operands = { r = "n, m", w = "m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+reference = "r @ w"
+
+[computation.programs]
+"method" = '''
+for i in items(out):
+    out[i] = (r[i] * w).sum()
+'''
+"loop" = '''
+for i in items(out):
+    total = 0.0
+    for j in range(w.shape[0]):
+        total += r[i, j] * w[j]
+    out[i] = total
+'''
+"whole" = '''
+out[:] = r @ w
+'''
+"gen" = '''
+for i in items(out):
+    out[i] = sum(r[i, j] * w[j] for j in range(w.shape[0]))
+'''
+
+[[computation]]
+title = "drawdown"
+operands = { v = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+make = "[rng.uniform(0.9, 1.1, (n, m)).cumprod(axis=1) * 100.0]"
+reference = "v / np.maximum.accumulate(v, axis=1) - 1.0"
+
+[computation.programs]
+"running" = '''
+for i in items(v.shape[0]):
+    peak = v[i, 0]
+    for j in range(v.shape[1]):
+        if v[i, j] > peak:
+            peak = v[i, j]
+        out[i, j] = v[i, j] / peak - 1.0
+'''
+"if_else" = '''
+for i in items(v.shape[0]):
+    peak = v[i, 0]
+    for j in range(v.shape[1]):
+        if v[i, j] < peak:
+            out[i, j] = v[i, j] / peak - 1.0
+        else:
+            peak = v[i, j]
+            out[i, j] = 0.0
+'''
+"two_steps" = '''
+peak = v * 1.0
+for i in items(v.shape[0]):
+    for j in range(1, v.shape[1]):
+        peak[i, j] = max(peak[i, j - 1], v[i, j])
+out[:] = v / peak - 1.0
+'''
+"pull" = '''
+for i in items(v.shape[0]):
+    peak = 0.0
+    for j in range(v.shape[1]):
+        peak = max(peak, v[i, j])
+        out[i, j] = v[i, j] / peak - 1.0
+'''
+
+[[computation]]
+title = "moving average crossovers"
+refused = ["whole"]
+operands = { x = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 20000, m = 20 }]
+make = "[rng.standard_normal((n, m)).cumsum(axis=1)]"
+result = "i32"
+reference = "(sliding_window_view(x, 5, axis=1).mean(2)[:, 15:] > sliding_window_view(x, 20, axis=1).mean(2)).astype('int32')"
+
+[computation.programs]
+"method" = '''
+for i, j in items(out):
+    t = j + 19
+    short = sum(x[i, t - s] for s in range(5))
+    long_ = sum(x[i, t - s] for s in range(20))
+    out[i, j] = 1 if short / 5 > long_ / 20 else 0
+'''
+"loop" = '''
+for i in items(out.shape[0]):
+    for j in range(out.shape[1]):
+        t = j + 19
+        short = 0.0
+        long_ = 0.0
+        for s in range(20):
+            long_ += x[i, t - s]
+            if s < 5:
+                short += x[i, t - s]
+        out[i, j] = 1 if short / 5 > long_ / 20 else 0
+'''
+"rolling" = '''
+for i in items(out.shape[0]):
+    long_ = 0.0
+    for s in range(19):
+        long_ += x[i, s]
+    short = 0.0
+    for s in range(15, 19):
+        short += x[i, s]
+    for j in range(out.shape[1]):
+        t = j + 19
+        long_ += x[i, t]
+        short += x[i, t]
+        if short / 5 > long_ / 20:
+            out[i, j] = 1
+        else:
+            out[i, j] = 0
+        long_ -= x[i, t - 19]
+        short -= x[i, t - 4]
+'''
+"whole" = '''
+short = out * 0.0
+long_ = out * 0.0
+for s in range(20):
+    part = x[:, 19 - s : x.shape[1] - s]
+    long_ += part
+    if s < 5:
+        short += part
+out[:] = short / 5 > long_ / 20
+'''
+
+[[computation]]
+title = "z-scores of columns"
+operands = { x = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+reference = "(x - x.mean(0)) / x.std(0)"
+
+[computation.programs]
+"two_steps" = '''
+mean = x.mean(0)
+std = x.std(0)
+for i, j in items(out):
+    out[i, j] = (x[i, j] - mean[j]) / std[j]
+'''
+"loop" = '''
+for j in range(x.shape[1]):
+    total = 0.0
+    for i in range(x.shape[0]):
+        total += x[i, j]
+    mu = total / x.shape[0]
+    sq = 0.0
+    for i in range(x.shape[0]):
+        sq += (x[i, j] - mu) ** 2
+    sd = (sq / x.shape[0]) ** 0.5
+    for i in range(x.shape[0]):
+        out[i, j] = (x[i, j] - mu) / sd
+'''
+"whole" = '''
+out[:] = (x - x.mean(0)) / x.std(0)
+'''
+"gen" = '''
+for j in range(x.shape[1]):
+    mu = sum(x[i, j] for i in range(x.shape[0])) / x.shape[0]
+    sd = (sum((x[i, j] - mu) ** 2 for i in range(x.shape[0])) / x.shape[0]) ** 0.5
+    for i in range(x.shape[0]):
+        out[i, j] = (x[i, j] - mu) / sd
+'''
+
+[[computation]]
+title = "group sums by key"
+operands = { keys = "n", x = "n" }
+sizes = [{ n = 1000 }, { n = 300000 }, { n = 60000 }]
+make = "[rng.integers(0, 16, n).astype('int32'), rng.standard_normal(n)]"
+reference = "np.bincount(keys, x, 16)"
+
+[computation.programs]
+"add" = '''
+for i in items(x):
+    out[keys[i]] += x[i]
+'''
+"scan" = '''
+for g in range(out.shape[0]):
+    total = 0.0
+    for i in range(x.shape[0]):
+        if keys[i] == g:
+            total += x[i]
+    out[g] = total
+'''
+"gen" = '''
+for g in range(out.shape[0]):
+    out[g] = sum(x[i] for i in range(x.shape[0]) if keys[i] == g)
+'''
+"guard" = '''
+for i in items(x):
+    if keys[i] >= 0:
+        out[keys[i]] += x[i]
+'''
+
+[[computation]]
+title = "group means by key"
+operands = { keys = "n", x = "n" }
+sizes = [{ n = 1000 }, { n = 300000 }, { n = 60000 }]
+make = "[rng.integers(0, 16, n).astype('int32'), rng.standard_normal(n)]"
+reference = "np.divide(np.bincount(keys, x, 16), np.bincount(keys, minlength=16), out=np.zeros(16), where=np.bincount(keys, minlength=16) > 0)"
+
+[computation.programs]
+"two_arrays" = '''
+counts = out * 0.0
+for i in items(x):
+    counts[keys[i]] += 1.0
+    out[keys[i]] += x[i]
+for g in items(out):
+    if counts[g] > 0:
+        out[g] = out[g] / counts[g]
+'''
+"scan" = '''
+for g in range(out.shape[0]):
+    total = 0.0
+    count = 0.0
+    for i in range(x.shape[0]):
+        if keys[i] == g:
+            total += x[i]
+            count += 1.0
+    if count > 0:
+        out[g] = total / count
+'''
+"gen" = '''
+for g in range(out.shape[0]):
+    count = sum(1.0 for i in range(x.shape[0]) if keys[i] == g)
+    if count > 0:
+        out[g] = sum(x[i] for i in range(x.shape[0]) if keys[i] == g) / count
+'''
+"paired" = '''
+sums = out * 0.0
+counts = out * 0.0
+for i in items(x):
+    sums[keys[i]] += x[i]
+    counts[keys[i]] += 1.0
+for g in items(out):
+    if counts[g] > 0:
+        out[g] = sums[g] / counts[g]
+'''
+
+[[computation]]
+title = "joins by integer index"
+operands = { idx = "m", table = "n" }
+sizes = [{ n = 1000, m = 300000 }, { n = 500, m = 500 }, { n = 300000, m = 1000 }]
+make = "[rng.integers(0, n, m).astype('int32'), rng.standard_normal(n)]"
+reference = "table[idx]"
+
+[computation.programs]
+"gather" = '''
+for j in items(out):
+    out[j] = table[idx[j]]
+'''
+"whole" = '''
+out[:] = table[idx]
+'''
+"guard" = '''
+for j in items(out):
+    k = idx[j]
+    if k < 0:
+        out[j] = 0.0
+    else:
+        out[j] = table[k]
+'''
+"two_step" = '''
+for j in items(out):
+    row = idx[j]
+    value = table[row]
+    out[j] = value
+'''
+
+[[computation]]
+title = "histogram with bin edges by arithmetic"
+operands = { x = "n" }
+sizes = [{ n = 1000 }, { n = 300000 }, { n = 60000 }]
+make = "[rng.uniform(0.0, 1.0, n)]"
+result = "i32"
+reference = "np.histogram(x, bins=16, range=(0.0, 1.0))[0]"
+
+[computation.programs]
+"method" = '''
+for i in items(x):
+    b = min(int(x[i] * 16), 15)
+    out[b] += 1
+'''
+"edges" = '''
+for b in range(out.shape[0]):
+    lo = b / 16
+    hi = (b + 1) / 16
+    for i in range(x.shape[0]):
+        if x[i] >= lo and (x[i] < hi or b == 15):
+            out[b] += 1
+'''
+"scaled" = '''
+for i in items(x):
+    scaled = x[i] * 16
+    if scaled < 15:
+        out[int(scaled)] += 1
+    else:
+        out[15] += 1
+'''
+"search" = '''
+for i in items(x):
+    b = 0
+    for e in range(1, out.shape[0]):
+        if x[i] >= e / 16:
+            b = e
+    out[b] += 1
+'''
+
+[[computation]]
+title = "contrast stretching"
+operands = { img = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+make = "[rng.uniform(40.0, 200.0, (n, m))]"
+reference = "(img - img.min()) / (img.max() - img.min())"
+
+[computation.programs]
+"two_steps" = '''
+lo = img.min()
+hi = img.max()
+out[:] = (img - lo) / (hi - lo)
+'''
+"scan" = '''
+lo = img[0, 0]
+hi = img[0, 0]
+for i, j in items(img):
+    lo = min(lo, img[i, j])
+    hi = max(hi, img[i, j])
+for i, j in items(out):
+    out[i, j] = (img[i, j] - lo) / (hi - lo)
+'''
+"nested" = '''
+lo = img[0, 0]
+hi = lo
+for i in range(img.shape[0]):
+    for j in range(img.shape[1]):
+        if img[i, j] < lo:
+            lo = img[i, j]
+        if img[i, j] > hi:
+            hi = img[i, j]
+for i, j in items(out):
+    out[i, j] = (img[i, j] - lo) / (hi - lo)
+'''
+"gen" = '''
+lo = min(img[i, j] for i in range(img.shape[0]) for j in range(img.shape[1]))
+hi = max(img[i, j] for i in range(img.shape[0]) for j in range(img.shape[1]))
+out[:] = (img - lo) / (hi - lo)
+'''
+
+[[computation]]
+title = "sharpening filter"
+operands = { img = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+reference = "5.0 * img[1:-1, 1:-1] - img[:-2, 1:-1] - img[2:, 1:-1] - img[1:-1, :-2] - img[1:-1, 2:]"
+
+[computation.programs]
+"method" = '''
+for i, j in items(out):
+    out[i, j] = 5.0 * img[i + 1, j + 1] - img[i, j + 1] - img[i + 2, j + 1] - img[i + 1, j] - img[i + 1, j + 2]
+'''
+"loop" = '''
+for i in range(out.shape[0]):
+    for j in range(out.shape[1]):
+        center = 5.0 * img[i + 1, j + 1]
+        out[i, j] = center - img[i, j + 1] - img[i + 2, j + 1] - img[i + 1, j] - img[i + 1, j + 2]
+'''
+"whole" = '''
+out[:] = 5.0 * img[1:-1, 1:-1] - img[:-2, 1:-1] - img[2:, 1:-1] - img[1:-1, :-2] - img[1:-1, 2:]
+'''
+"augmented" = '''
+for i, j in items(out):
+    out[i, j] = 5.0 * img[i + 1, j + 1]
+    out[i, j] -= img[i, j + 1]
+    out[i, j] -= img[i + 2, j + 1]
+    out[i, j] -= img[i + 1, j]
+    out[i, j] -= img[i + 1, j + 2]
+'''
+
+[[computation]]
+title = "downsampling by two"
+refused = ["blocks"]
+operands = { img = "n, m" }
+sizes = [{ n = 4, m = 200000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+reference = "img.reshape(img.shape[0] // 2, 2, img.shape[1] // 2, 2).mean((1, 3))"
+
+[computation.programs]
+"method" = '''
+for i, j in items(out):
+    out[i, j] = (img[2 * i, 2 * j] + img[2 * i, 2 * j + 1] + img[2 * i + 1, 2 * j] + img[2 * i + 1, 2 * j + 1]) / 4.0
+'''
+"loop" = '''
+for i in range(out.shape[0]):
+    for j in range(out.shape[1]):
+        total = 0.0
+        for di in range(2):
+            for dj in range(2):
+                total += img[2 * i + di, 2 * j + dj]
+        out[i, j] = total / 4.0
+'''
+"whole" = '''
+out[:] = img[0::2, 0::2] / 4.0 + img[1::2, 0::2] / 4.0 + img[0::2, 1::2] / 4.0 + img[1::2, 1::2] / 4.0
+'''
+"blocks" = '''
+for i, j in items(out):
+    block = img[2 * i : 2 * i + 2, 2 * j : 2 * j + 2]
+    out[i, j] = block.sum() / 4.0
+'''
+
+[[computation]]
+title = "flipping and rotating"
+operands = { img = "n, m" }
+sizes = [{ n = 4, m = 200000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+reference = "np.rot90(img, -1)"
+
+[computation.programs]
+"method" = '''
+for i, j in items(out):
+    out[i, j] = img[img.shape[0] - 1 - j, i]
+'''
+"loop" = '''
+for r in range(out.shape[0]):
+    for c in range(out.shape[1]):
+        out[r, c] = img[img.shape[0] - 1 - c, r]
+'''
+"whole" = '''
+out[:] = img[::-1, :].T
+'''
+"scatter" = '''
+for i in items(img.shape[0]):
+    for j in range(img.shape[1]):
+        out[j, img.shape[0] - 1 - i] = img[i, j]
+'''
+
+[[computation]]
+title = "blending two images with a mask"
+operands = { a = "n, m", b = "n, m", mask = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 30000, m = 8 }]
+make = "[rng.uniform(0.0, 255.0, (n, m)), rng.uniform(0.0, 255.0, (n, m)), rng.uniform(0.0, 1.0, (n, m))]"
+reference = "mask * a + (1.0 - mask) * b"
+
+[computation.programs]
+"method" = '''
+for i, j in items(out):
+    out[i, j] = mask[i, j] * a[i, j] + (1.0 - mask[i, j]) * b[i, j]
+'''
+"loop" = '''
+for i in range(out.shape[0]):
+    for j in range(out.shape[1]):
+        m = mask[i, j]
+        out[i, j] = m * a[i, j] + (1.0 - m) * b[i, j]
+'''
+"whole" = '''
+out[:] = b + mask * (a - b)
+'''
+"carry" = '''
+for i, j in items(out):
+    keep = mask[i, j]
+    out[i, j] = b[i, j]
+    out[i, j] += keep * (a[i, j] - b[i, j])
+'''
+
+[[computation]]
+title = "game of life"
+operands = { board = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+make = "[rng.integers(0, 2, (n, m)).astype('int32')]"
+result = "i32"
+reference = "life_step(board)"
+
+[computation.programs]
+"method" = '''
+for i, j in items(out):
+    alive = 0
+    for di in range(-1, 2):
+        for dj in range(-1, 2):
+            if di != 0 or dj != 0:
+                r = i + di
+                c = j + dj
+                if r >= 0 and r < board.shape[0] and c >= 0 and c < board.shape[1]:
+                    alive += board[r, c]
+    out[i, j] = 1 if alive == 3 or (alive == 2 and board[i, j] == 1) else 0
+'''
+"two_steps" = '''
+counts = out * 0
+for i, j in items(out):
+    for di in range(-1, 2):
+        for dj in range(-1, 2):
+            if di != 0 or dj != 0:
+                r = i + di
+                c = j + dj
+                if r >= 0 and r < board.shape[0] and c >= 0 and c < board.shape[1]:
+                    counts[i, j] += board[r, c]
+for i, j in items(out):
+    out[i, j] = 1 if counts[i, j] == 3 or (counts[i, j] == 2 and board[i, j] == 1) else 0
+'''
+"flat" = '''
+for i, j in items(out):
+    alive = 0
+    for k in range(9):
+        r = i + k // 3 - 1
+        c = j + k % 3 - 1
+        if (r != i or c != j) and r >= 0 and r < board.shape[0] and c >= 0 and c < board.shape[1]:
+            alive += board[r, c]
+    out[i, j] = 1 if alive == 3 or (alive == 2 and board[i, j] == 1) else 0
+'''
+"rows" = '''
+for i in items(out.shape[0]):
+    for j in range(out.shape[1]):
+        alive = 0
+        for r in range(i - 1, i + 2):
+            for c in range(j - 1, j + 2):
+                if r >= 0 and r < board.shape[0] and c >= 0 and c < board.shape[1]:
+                    alive += board[r, c]
+        alive -= board[i, j]
+        out[i, j] = 1 if alive == 3 or (alive == 2 and board[i, j] == 1) else 0
+'''
+
+[[computation]]
+title = "scores with bonuses and penalties"
+operands = { events = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 500, m = 500 }, { n = 50000, m = 8 }]
+make = "[rng.integers(-5, 6, (n, m)).astype('float32')]"
+reference = "(2 * np.maximum(events, 0) + np.minimum(events, 0)).sum(1)"
+
+[computation.programs]
+"method" = '''
+for i in items(out):
+    out[i] = sum(2 * events[i, j] if events[i, j] > 0 else events[i, j] for j in range(events.shape[1]))
+'''
+"loop" = '''
+for i in items(out):
+    score = 0.0
+    for j in range(events.shape[1]):
+        if events[i, j] > 0:
+            score += 2 * events[i, j]
+        else:
+            score += events[i, j]
+    out[i] = score
+'''
+"whole" = '''
+bonus = events * (events > 0) * 2
+penalty = events * (events <= 0)
+out[:] = (bonus + penalty).sum(1)
+'''
+"two_steps" = '''
+scored = events * 1.0
+for i, j in items(scored):
+    if scored[i, j] > 0:
+        scored[i, j] = 2 * scored[i, j]
+for i in items(out):
+    out[i] = sum(scored[i, j] for j in range(events.shape[1]))
+'''
+
+[[computation]]
+title = "nearest centroid assignment"
+operands = { P = "n, d", C = "k, d" }
+sizes = [{ n = 2000, k = 16, d = 8 }, { n = 300, k = 300, d = 8 }, { n = 60000, k = 4, d = 2 }]
+result = "i32"
+reference = "((P[:, None, :] - C[None, :, :]) ** 2).sum(2).argmin(1).astype('int32')"
+
+[computation.programs]
+"method" = '''
+for i in items(out):
+    best = 0
+    best_d = 1e30
+    for c in range(C.shape[0]):
+        dist = 0.0
+        for k in range(P.shape[1]):
+            diff = P[i, k] - C[c, k]
+            dist += diff * diff
+        if dist < best_d:
+            best_d = dist
+            best = c
+    out[i] = best
+'''
+"whole" = '''
+for i in items(out):
+    d2 = ((C - P[i]) ** 2).sum(1)
+    out[i] = d2.argmin()
+'''
+"gen" = '''
+for i in items(out):
+    best_d = min(sum((P[i, k] - C[c, k]) ** 2 for k in range(P.shape[1])) for c in range(C.shape[0]))
+    for c in range(C.shape[0]):
+        if sum((P[i, k] - C[c, k]) ** 2 for k in range(P.shape[1])) == best_d:
+            out[i] = c
+            break
+'''
+"per_centroid" = '''
+best_d = out * 0.0 + 1e30
+for c in range(C.shape[0]):
+    for i in items(out):
+        dist = 0.0
+        for k in range(P.shape[1]):
+            diff = P[i, k] - C[c, k]
+            dist += diff * diff
+        if dist < best_d[i]:
+            best_d[i] = dist
+            out[i] = c
+'''

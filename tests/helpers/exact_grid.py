@@ -1,10 +1,6 @@
-from collections.abc import Sequence
 from fractions import Fraction
 
-import ml_dtypes
 import numpy as np
-
-from krn.runtime.host import Device
 
 type Grid = type[np.floating]
 
@@ -76,15 +72,3 @@ def nearest(exact: Fraction, grid: Grid) -> np.floating:
         return low if twice < middle else high
     even = int(np.array(low).view(f"u{np.dtype(grid).itemsize}")) & 1 == 0
     return low if even else high
-
-
-def matches(got: np.floating, want: np.floating) -> bool:
-    """Whether two values are one, with the sign of a zero; any NaN stands for any NaN."""
-    return bool((np.isnan(got) and np.isnan(want)) or (got == want and np.signbit(got) == np.signbit(want)))
-
-
-def mismatches(device: Device, got: np.ndarray, wants: Sequence[np.floating], count: int = 3) -> list[int]:
-    """The first `count` indices where a device's results differ from the wanted values."""
-    tiny = float(ml_dtypes.finfo(got.dtype).tiny) if device.target.denormal_flushes else 0.0
-    asked = [not (0 < abs(float(want)) < tiny) for want in wants]
-    return [i for i, want in enumerate(wants) if asked[i] and not matches(got[i], want)][:count]

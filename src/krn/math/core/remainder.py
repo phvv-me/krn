@@ -1,5 +1,5 @@
 from ._base import fp, math, operation
-from .partial_remainder import partial_remainder
+from .functions import partial_remainder
 
 
 @operation

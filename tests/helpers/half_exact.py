@@ -68,20 +68,6 @@ def pairs(grid: Grid, seed: int, count: int) -> tuple[np.ndarray, np.ndarray]:
     return first.view(grid), second.view(grid)
 
 
-def triples(grid: Grid, seed: int, count: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Triples of values of a half type: every triple of 6 edge values, seeded triples, and seeded triples whose
-    third value is near minus the product of the others. 3 arrays of the dtype `grid` and one shape (n,)."""
-    edges = codes(grid, seed, 0).view(np.uint16)[[0, 3, 5, 7, 8, 15]]
-    mesh = np.array(np.meshgrid(edges, edges, edges)).reshape(3, -1)
-    drawn = np.random.default_rng(seed).integers(0, 65536, (4, count)).astype(np.uint16)
-    with np.errstate(all="ignore"):
-        product = drawn[0].view(grid).astype(np.float64) * drawn[1].view(grid).astype(np.float64)
-        near = (-product).astype(grid).view(np.uint16) ^ (drawn[3] & 3)
-    last = np.concatenate([mesh[2], drawn[2], near])
-    first, second = (np.concatenate([mesh[k], drawn[k], drawn[k]]) for k in range(2))
-    return first.view(grid), second.view(grid), last.view(grid)
-
-
 def asked(device: Device, *values: np.ndarray) -> np.ndarray:
     """Which elements a device is asked for: all of them, but for a subnormal value on a target that flushes them."""
     tiny = float(ml_dtypes.finfo(values[0].dtype).tiny) if device.target.denormal_flushes else 0.0
@@ -133,43 +119,6 @@ def function(grid: Grid, name: str, operands: np.ndarray) -> list[np.floating]:
                 continue
             value = _fraction(exact(mpmath.mpf(float(operand))))
             wants.append(toward(value, grid, SIDES[side]) if side else nearest(value, grid))
-    return wants
-
-
-def _zero(grid: Grid, negative: bool) -> np.floating:
-    return grid(-0.0) if negative else grid(0.0)
-
-
-def directed(grid: Grid, name: str, first: np.ndarray, second: np.ndarray) -> list[np.floating]:
-    """The operation of `name`, such as `mul_ru`, on each pair of halves: the exact result rounded toward its side."""
-    operation, side = name.split("_")
-    wants = []
-    for x, y in zip(first.astype(np.float64), second.astype(np.float64), strict=True):
-        if not (np.isfinite(x) and np.isfinite(y)) or (operation == "div" and y == 0):
-            with np.errstate(all="ignore"):
-                wants.append(grid({"add": x + y, "sub": x - y, "mul": x * y, "div": np.divide(x, y)}[operation]))
-            continue
-        exact = EXACT[operation](Fraction(float(x)), Fraction(float(y)))
-        term = -y if operation == "sub" else y
-        both = np.signbit(x) and np.signbit(term) if side != "rd" else np.signbit(x) or np.signbit(term)
-        signed = np.signbit(x) != np.signbit(y) if operation in ("mul", "div") else both
-        wants.append(toward(exact, grid, SIDES[side]) if exact else _zero(grid, bool(signed)))
-    return wants
-
-
-def fused(grid: Grid, side: str, operands: tuple[np.ndarray, np.ndarray, np.ndarray]) -> list[np.floating]:
-    """a * b + c of each triple of halves with one rounding: to nearest for an empty `side`, else toward it."""
-    wants = []
-    for x, y, z in zip(*(operand.astype(np.float64) for operand in operands), strict=True):
-        if not (np.isfinite(x) and np.isfinite(y) and np.isfinite(z)):
-            with np.errstate(all="ignore"):
-                wants.append(grid(z if np.isfinite(x) and np.isfinite(y) else x * y + z))
-            continue
-        exact = Fraction(float(x)) * Fraction(float(y)) + Fraction(float(z))
-        crossed, under = bool(np.signbit(x) != np.signbit(y)), bool(np.signbit(z))
-        negative = (crossed and under) or (side == "rd" and crossed != under)
-        placed = toward(exact, grid, SIDES[side]) if side else nearest(exact, grid)
-        wants.append(placed if exact else _zero(grid, negative))
     return wants
 
 

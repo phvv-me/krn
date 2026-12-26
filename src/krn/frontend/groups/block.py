@@ -1,6 +1,6 @@
 from typing import overload
 
-from ...types.numbers.integer import u1, u32
+from ...types.numbers.integer import i32, u1, u32
 from ...types.numbers.scalar import Scalar
 from ..declarations import intercepted_by_capture
 from ..scopes import Dim3
@@ -45,16 +45,20 @@ def count(predicate: u1 | bool) -> u32:
     intercepted_by_capture("block.count")
 
 
-def all(predicate: u1 | bool) -> u1:
+def all(predicate: u1 | bool) -> bool:
     """A barrier that returns whether `predicate` is true for every thread of the block."""
     intercepted_by_capture("block.all")
 
 
-def any(predicate: u1 | bool) -> u1:
+def any(predicate: u1 | bool) -> bool:
     """A barrier that returns whether `predicate` is true for at least one thread of the block."""
     intercepted_by_capture("block.any")
 
 
-def sum[T: Scalar](x: T) -> T:
-    """Block-wide reduction, written once as warp reductions plus shared memory."""
+@overload
+def sum(x: u1 | bool) -> i32: ...
+@overload
+def sum[T: Scalar](x: T) -> T: ...
+def sum[T: Scalar](x: T | u1 | bool) -> T | i32:
+    """Block-wide reduction, written once as warp reductions plus shared memory. A sum of flags counts them, in i32."""
     intercepted_by_capture("block.sum")

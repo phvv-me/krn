@@ -17,3 +17,4 @@ class SpanFrame:
     device_start_ns: int
     finish_marker: Callable[[], None] | None
     samples: BoundedSamples = field(default_factory=lambda: BoundedSamples(_MAXLEN))
+    call_id: int | None = None

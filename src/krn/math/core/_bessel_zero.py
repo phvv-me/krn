@@ -1,6 +1,6 @@
-from ._airy_zero import _airy_zero
 from ._base import fp, math, operation
 from ._bessel_value import _bessel_value
+from .functions import _airy_zero
 
 
 @operation

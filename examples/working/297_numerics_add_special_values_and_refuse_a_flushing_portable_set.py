@@ -14,23 +14,22 @@ Needs: 215_numerics_request_reproducible_sums
 """
 
 import logging
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import Portable, Reproducibility, configure, items, kernel
+from krn import Portable, Reproducibility, configure, items, kernel, testing
 from krn import types as T
 from krn.errors import TargetError
 
 log = logging.getLogger("297_numerics_add_special_values_and_refuse_a_flushing_portable_set")
 A = np.array([-0.0, 1e-40, np.inf, np.nan, 1.0, 3e-45], np.float32)
 B = np.array([-0.0, 0.0, 1.0, 1.0, -1.0, 0.0], np.float32)
-SUBNORMAL = [1, 5]  # the lanes whose operands or result are subnormal
+SUBNORMAL = [1, 5]
 
 
 @kernel
-def add(a, b, out) -> None:
+def add(a: T.vf32, b: T.vf32, out: T.vf32) -> None:
     for i in items(a):
         out[i] = a[i] + b[i]
 
@@ -42,17 +41,6 @@ def same_bits(actual: np.ndarray, expected: np.ndarray, lanes: list[int]) -> Non
             assert np.isnan(actual[lane]), f"lane {lane}: {actual[lane]!r} is not NaN"
         else:
             assert actual[lane].view(np.uint32) == expected[lane].view(np.uint32), (lane, actual[lane], expected[lane])
-
-
-def refused(level: str, fragment: str, launch: Callable[[], None]) -> None:
-    """The launch must raise TargetError whose message holds `fragment`."""
-    try:
-        launch()
-    except TargetError as error:
-        assert fragment in str(error), str(error)
-        log.info("%s refused before the launch: %s", level, fragment)
-    else:
-        raise AssertionError(f"expected TargetError containing {fragment!r}")
 
 
 def main() -> None:
@@ -83,8 +71,11 @@ def check_portable(device: krn.host.Device, apple_too: Portable, neon_only: Port
     with device:
         level = f"[device {device.target.arch}]"
         out = np.zeros(A.size, np.float32)
-        with configure(reproducibility=Reproducibility.PORTABLE, portable=apple_too):
-            refused(level, "apple_m4", lambda: add(A, B, out))
+        with (
+            configure(reproducibility=Reproducibility.PORTABLE, portable=apple_too),
+            testing.refuses(TargetError, "apple_m4"),
+        ):
+            add(A, B, out)
         assert not out.any(), "a refused add wrote its output"
         with configure(reproducibility=Reproducibility.PORTABLE, portable=neon_only):
             if device.target.arch == "neon":

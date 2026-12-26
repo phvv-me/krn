@@ -26,6 +26,12 @@ def min[S: Ordered | Packed, D: Rank](a: Tile[S, D], b: S | float, *more: S | fl
 def min[S: Ordered | Packed, D: Rank](a: S | float, b: Tile[S, D], *more: Tile[S, D]) -> Tile[S, D]: ...
 
 
+@overload
+def min[S: Ordered | Packed](
+    a: S | Tile[S] | float, b: S | Tile[S] | float, *more: S | Tile[S] | float
+) -> S | Tile[S]: ...
+
+
 @compose(_extremum("min"), Target, operands=NUMBERS | HALF)
 @operation
 def min[S: Ordered | Packed](a: S | Tile[S] | float, b: S | Tile[S] | float, *more: S | Tile[S] | float) -> S | Tile[S]:

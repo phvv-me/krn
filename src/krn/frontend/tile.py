@@ -5,7 +5,7 @@ from typing import Literal as L
 from .._internals.dataclass import node
 from ..types.classes import Class
 from ..types.method import Method
-from ..types.numbers.floating import FloatingPoint, Selector, bf16, cfp, e8m0, f8e4m3fn, f8e5m2, f16, f32, f64, fp
+from ..types.numbers.floating import FloatingPoint, Selector, bf16, cfp, f8e4m3fn, f8e5m2, f16, f32, f64, fp
 from ..types.numbers.integer import Integer, i32, u1
 from ..types.numbers.scalar import Ordered, Scalar
 from ..types.rounding import Rounding
@@ -43,6 +43,9 @@ class Tile[E: Scalar, R: Rank = Rank]:
     shape: tuple[int, ...]
 
     dtype: type[E]
+
+    def __abs__(self) -> Tile[E, R]:
+        intercepted_by_capture("Tile.__abs__")
 
     @overload
     def __ge__(self, other: E | float) -> Tile[u1, R]: ...
@@ -166,7 +169,7 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def __matmul__(self: Tile[f64, L[2]], other: Tile[f64, L[2]]) -> Tile[f64, L[2]]: ...
 
     @overload
-    def __matmul__[I: Integer](self: Tile[I, L[2]], other: Tile[I, L[2]]) -> Tile[I, L[2]]: ...
+    def __matmul__[I: Integer, J: Integer](self: Tile[I, L[2]], other: Tile[J, L[2]]) -> Tile[i32, L[2]]: ...
 
     @overload
     def __matmul__[F: fp](self: Tile[F, L[2]], other: Tile[F, L[2]]) -> Tile[fp, L[2]]: ...
@@ -174,7 +177,12 @@ class Tile[E: Scalar, R: Rank = Rank]:
     @overload
     def __matmul__[F: fp](self: Tile[F], other: Tile[F]) -> Tile[fp, L[2]]: ...
 
-    def __matmul__(self, other: Tile[E]) -> Tile:
+    @overload
+    def __matmul__[P: FloatingPoint, Q: FloatingPoint](
+        self: Tile[P, L[2]], other: Tile[Q, L[2]]
+    ) -> Tile[f32, L[2]]: ...
+
+    def __matmul__[Q: Scalar](self, other: Tile[Q]) -> Tile:
         """Product with the default accumulator: float32 for fp8, f16, bf16 and f32, and float64 for f64."""
         intercepted_by_capture("Tile.__matmul__")
 
@@ -206,6 +214,9 @@ class Tile[E: Scalar, R: Rank = Rank]:
         return math.abs(self)
 
     @overload
+    def add[Q: Rank](self: Tile[u1, Q], other: Tile[u1, Q]) -> Tile[i32, Q]: ...
+
+    @overload
     def add(self, other: E | float) -> Tile[E, R]: ...
 
     @overload
@@ -218,9 +229,11 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def add[Q: Rank](self: Tile[E, Q], other: Tile[E, Q]) -> Tile[E, Q]: ...
 
     @overload
-    def add[D: Rank](self, other: Tile[E, D] | Tensor[E, D]) -> Tile[E]: ...
+    def add[D: Rank](self, other: Tile[E, D] | Tensor[E, D] | Tile[u1, D] | Tensor[u1, D]) -> Tile[E]: ...
 
-    def add[T: Scalar, D: Rank](self, other: Tile[E, D] | Tensor[E, D] | E | float) -> Tile[T, Rank]:
+    def add[T: Scalar, D: Rank](
+        self, other: Tile[E, D] | Tensor[E, D] | Tile[u1, D] | Tensor[u1, D] | E | float
+    ) -> Tile[T, Rank]:
         """X + other."""
         intercepted_by_capture("Tile.add")
 
@@ -228,9 +241,9 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: x + other."""
         intercepted_by_capture("Tile.add_")
 
-    def cbrt[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Cube root."""
-        return math.cbrt(self)
+    def cbrt[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Cube root, in the version `method` names, as `math.cbrt`."""
+        return math.cbrt(self, method=method)
 
     @property
     def argmax(self) -> ArgExtremum[E, R]:
@@ -244,8 +257,8 @@ class Tile[E: Scalar, R: Rank = Rank]:
         smallest value."""
         return ArgExtremum(self)
 
-    def cbrt_(self) -> Tile[E, R]:
-        """In place: cube root."""
+    def cbrt_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: cube root, in the version `method` names."""
         intercepted_by_capture("Tile.cbrt_")
 
     def ceil[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
@@ -285,9 +298,11 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def div[Q: Rank](self: Tile[E, Q], other: Tile[E, Q]) -> Tile[E, Q]: ...
 
     @overload
-    def div[D: Rank](self, other: Tile[E, D] | Tensor[E, D]) -> Tile[E]: ...
+    def div[D: Rank](self, other: Tile[E, D] | Tensor[E, D] | Tile[u1, D] | Tensor[u1, D]) -> Tile[E]: ...
 
-    def div[T: Scalar, D: Rank](self, other: Tile[E, D] | Tensor[E, D] | E | float) -> Tile[T, Rank]:
+    def div[T: Scalar, D: Rank](
+        self, other: Tile[E, D] | Tensor[E, D] | Tile[u1, D] | Tensor[u1, D] | E | float
+    ) -> Tile[T, Rank]:
         """X / other."""
         intercepted_by_capture("Tile.div")
 
@@ -314,12 +329,12 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """E^x, in the version `method` names, as `math.exp`."""
         return math.exp(self, method=method)
 
-    def exp10[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """10^x."""
-        return math.exp10(self)
+    def exp10[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """10^x, in the version `method` names, as `math.exp10`."""
+        return math.exp10(self, method=method)
 
-    def exp10_(self) -> Tile[E, R]:
-        """In place: 10^x."""
+    def exp10_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: 10^x, in the version `method` names."""
         intercepted_by_capture("Tile.exp10_")
 
     def exp2[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
@@ -358,13 +373,13 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: x * b + c with one rounding."""
         intercepted_by_capture("Tile.fma_")
 
-    def gelu[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """X * Phi(x), the exact Gaussian form."""
-        return math.gelu(self)
+    def gelu[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """X * Phi(x), the exact Gaussian form, in the version `method` names, as `math.gelu`."""
+        return math.gelu(self, method=method)
 
-    def gelu_[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """In place: x * Phi(x), the exact Gaussian form."""
-        return math.gelu(self)
+    def gelu_[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """In place: x * Phi(x), the exact Gaussian form, in the version `method` names."""
+        return math.gelu(self, method=method)
 
     def log[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
         """Natural logarithm, in the version `method` names, as `math.log`."""
@@ -423,14 +438,12 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     @property
     def map(self) -> Mapper[E, R]:
-        """Apply a device function to the whole tile, as `fn(self)`: a `@kernel` function, a lambda or `@intrinsic`.
-        Subscripted with block sizes, `x.map[2, 2](f)` applies it to each block instead."""
+        """Apply a device function to the whole tile, as `fn(self)`: a `@kernel` function, a lambda or `@intrinsic`."""
         intercepted_by_capture("Tile.map")
 
     @property
     def map_(self) -> InPlaceMapper[E, R]:
-        """In place: apply a device function to the whole tile, as `self = fn(self)`; the dtype and shape are kept.
-        Subscripted with block sizes, `x.map_[2, 2](f)` writes each block over the block it read."""
+        """In place: apply a device function to the whole tile, as `self = fn(self)`; the dtype and shape are kept."""
         intercepted_by_capture("Tile.map_")
 
     @property
@@ -449,9 +462,9 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """Smallest over an axis."""
         return Extremum(self)
 
-    def mma(
+    def mma[Q: Scalar](
         self: Tile[E, L[2]],
-        other: Tile[E, L[2]],
+        other: Tile[Q, L[2]],
         acc: Tile[f32, L[2]],
         *,
         promote_every: int | None = None,
@@ -472,9 +485,11 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def mul[Q: Rank](self: Tile[E, Q], other: Tile[E, Q]) -> Tile[E, Q]: ...
 
     @overload
-    def mul[D: Rank](self, other: Tile[E, D] | Tensor[E, D]) -> Tile[E]: ...
+    def mul[D: Rank](self, other: Tile[E, D] | Tensor[E, D] | Tile[u1, D] | Tensor[u1, D]) -> Tile[E]: ...
 
-    def mul[T: Scalar, D: Rank](self, other: Tile[E, D] | Tensor[E, D] | E | float) -> Tile[T, Rank]:
+    def mul[T: Scalar, D: Rank](
+        self, other: Tile[E, D] | Tensor[E, D] | Tile[u1, D] | Tensor[u1, D] | E | float
+    ) -> Tile[T, Rank]:
         """X * other."""
         intercepted_by_capture("Tile.mul")
 
@@ -514,21 +529,27 @@ class Tile[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("Tile.from_fragment")
 
     @overload
-    def pow[F: fp, Q: Rank](self: Tile[F, Q], other: F | float) -> Tile[F, Q]: ...
+    def pow[F: fp, Q: Rank](self: Tile[F, Q], other: F | float, *, method: Method | None = None) -> Tile[F, Q]: ...
 
     @overload
-    def pow[F: fp, Q: Rank](self: Tile[F, Q], other: Tile[F, Q]) -> Tile[F, Q]: ...
+    def pow[F: fp, Q: Rank](self: Tile[F, Q], other: Tile[F, Q], *, method: Method | None = None) -> Tile[F, Q]: ...
 
     @overload
-    def pow[F: fp, D: Rank](self: Tile[F, R], other: Tile[F, D] | Tensor[F, D]) -> Tile[F]: ...
+    def pow[F: fp, D: Rank](
+        self: Tile[F, R], other: Tile[F, D] | Tensor[F, D], *, method: Method | None = None
+    ) -> Tile[F]: ...
 
-    def pow[F: fp, D: Rank, U: Rank](self: Tile[F, D], other: Tile[F, U] | Tensor[F, U] | F | float) -> Tile[F, Rank]:
-        """X ** other."""
-        return math.pow(self, other)
+    def pow[F: fp, D: Rank, U: Rank](
+        self: Tile[F, D], other: Tile[F, U] | Tensor[F, U] | F | float, *, method: Method | None = None
+    ) -> Tile[F, Rank]:
+        """X ** other, in the version `method` names, as `math.pow`."""
+        return math.pow(self, other, method=method)
 
-    def pow_[F: fp, D: Rank](self: Tile[F, D], other: Tile[F, D] | F | float) -> Tile[F, D]:
-        """In place: x ** other."""
-        return math.pow(self, other)
+    def pow_[F: fp, D: Rank](
+        self: Tile[F, D], other: Tile[F, D] | F | float, *, method: Method | None = None
+    ) -> Tile[F, D]:
+        """In place: x ** other, in the version `method` names."""
+        return math.pow(self, other, method=method)
 
     @property
     def prod(self) -> ArithmeticReduction[E, R]:
@@ -536,12 +557,12 @@ class Tile[E: Scalar, R: Rank = Rank]:
         in f64 and integers in their own type. `Acc=` and `D=` change the accumulator and the result independently."""
         return ArithmeticReduction(self)
 
-    def recip[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """1 / x."""
-        return math.recip(self)
+    def recip[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """1 / x, in the version `method` names, as `math.recip`."""
+        return math.recip(self, method=method)
 
-    def recip_(self) -> Tile[E, R]:
-        """In place: 1 / x."""
+    def recip_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: 1 / x, in the version `method` names."""
         intercepted_by_capture("Tile.recip_")
 
     def relu[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
@@ -656,21 +677,21 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: reciprocal square root, in the version `method` names."""
         intercepted_by_capture("Tile.rsqrt_")
 
-    def sigmoid[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """1 / (1 + e^-x)."""
-        return math.sigmoid(self)
+    def sigmoid[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """1 / (1 + e^-x), in the version `method` names, as `math.sigmoid`."""
+        return math.sigmoid(self, method=method)
 
-    def sigmoid_[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """In place: 1 / (1 + e^-x)."""
-        return math.sigmoid(self)
+    def sigmoid_[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """In place: 1 / (1 + e^-x), in the version `method` names."""
+        return math.sigmoid(self, method=method)
 
-    def silu[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """X * sigmoid(x)."""
-        return math.silu(self)
+    def silu[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """X * sigmoid(x), in the version `method` names, as `math.silu`."""
+        return math.silu(self, method=method)
 
-    def silu_[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """In place: x * sigmoid(x)."""
-        return math.silu(self)
+    def silu_[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """In place: x * sigmoid(x), in the version `method` names."""
+        return math.silu(self, method=method)
 
     def sin[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
         """Sine, in the version `method` names, as `math.sin`."""
@@ -691,24 +712,24 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: `softmax` over each block, as `x.softmax_[1, 8]()`; the axis form has no in-place form."""
         intercepted_by_capture("Tile.softmax_")
 
-    def softplus[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Log(1 + e^x)."""
-        return math.softplus(self)
+    def softplus[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Log(1 + e^x), in the version `method` names, as `math.softplus`."""
+        return math.softplus(self, method=method)
 
-    def softplus_[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """In place: log(1 + e^x)."""
-        return math.softplus(self)
+    def softplus_[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """In place: log(1 + e^x), in the version `method` names."""
+        return math.softplus(self, method=method)
 
     def is_[S: Scalar, D: Rank](self: Tile[S, D], classes: Class) -> Tile[u1, D]:
         """Whether each element is in one of the IEEE 754 classes `classes` names: `x.is_(T.nan | T.inf)`."""
         return math.is_(self, classes)
 
-    def sqrt[F: fp, D: Rank](self: Tile[F, D]) -> Tile[F, D]:
-        """Square root."""
-        return math.sqrt(self)
+    def sqrt[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
+        """Square root, in the version `method` names, as `math.sqrt`."""
+        return math.sqrt(self, method=method)
 
-    def sqrt_(self) -> Tile[E, R]:
-        """In place: square root."""
+    def sqrt_(self, *, method: Method | None = None) -> Tile[E, R]:
+        """In place: square root, in the version `method` names."""
         intercepted_by_capture("Tile.sqrt_")
 
     @overload
@@ -724,9 +745,11 @@ class Tile[E: Scalar, R: Rank = Rank]:
     def sub[Q: Rank](self: Tile[E, Q], other: Tile[E, Q]) -> Tile[E, Q]: ...
 
     @overload
-    def sub[D: Rank](self, other: Tile[E, D] | Tensor[E, D]) -> Tile[E]: ...
+    def sub[D: Rank](self, other: Tile[E, D] | Tensor[E, D] | Tile[u1, D] | Tensor[u1, D]) -> Tile[E]: ...
 
-    def sub[T: Scalar, D: Rank](self, other: Tile[E, D] | Tensor[E, D] | E | float) -> Tile[T, Rank]:
+    def sub[T: Scalar, D: Rank](
+        self, other: Tile[E, D] | Tensor[E, D] | Tile[u1, D] | Tensor[u1, D] | E | float
+    ) -> Tile[T, Rank]:
         """X - other."""
         intercepted_by_capture("Tile.sub")
 
@@ -736,8 +759,9 @@ class Tile[E: Scalar, R: Rank = Rank]:
 
     @property
     def sum(self) -> ArithmeticReduction[E, R]:
-        """sum over an axis. The result is the tile's type. Floats of at most 32 bits accumulate in f32, a float64 in
-        f64 and integers in their own type. `Acc=` and `D=` change the accumulator and the result independently."""
+        """sum over an axis. The result is the tile's type, or i32 for flags, which it counts. Floats of at most 32
+        bits accumulate in f32, a float64 in f64 and integers in their own type. `Acc=` and `D=` change the accumulator
+        and the result independently."""
         return ArithmeticReduction(self)
 
     def tanh[F: fp, D: Rank](self: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]:
@@ -782,15 +806,26 @@ class Tile[E: Scalar, R: Rank = Rank]:
         """In place: a tile keeps its element type, so only its own dtype is admitted; `to` converts into a new tile."""
         intercepted_by_capture("Tile.to_")
 
-    def cumsum(self: Tile[E, L[2]], axis: int = -1, *, exclusive: bool = False) -> Tile[E, L[2]]:
-        """The running sum along `axis` (1 for each row, 0 for each column) of a rank-2 tile, inclusive unless
-        `exclusive=True`, which starts each row at zero."""
+    @overload
+    def cumsum(self: Tile[u1, R], axis: int = -1, *, exclusive: bool = False) -> Tile[i32, R]: ...
+
+    @overload
+    def cumsum(self: Tile[E, R], axis: int = -1, *, exclusive: bool = False) -> Tile[E, R]: ...
+
+    def cumsum[A: Scalar, B: Scalar](self: Tile[A, R], axis: int = -1, *, exclusive: bool = False) -> Tile[B, R]:
+        """The running sum along `axis` of a row or a matrix. `exclusive=True` starts each line at zero."""
         intercepted_by_capture("Tile.cumsum")
 
-    def cumprod(self: Tile[E, L[2]], axis: int = -1, *, exclusive: bool = False) -> Tile[E, L[2]]:
-        """The running product along `axis` (1 for each row, 0 for each column) of a rank-2 tile, inclusive unless
-        `exclusive=True`, which starts each row at one. Floats of at most 32 bits accumulate in f32, and an integer
-        wraps in its own type."""
+    @overload
+    def cumprod(self: Tile[u1, R], axis: int = -1, *, exclusive: bool = False) -> Tile[i32, R]: ...
+
+    @overload
+    def cumprod(self: Tile[E, R], axis: int = -1, *, exclusive: bool = False) -> Tile[E, R]: ...
+
+    def cumprod[A: Scalar, B: Scalar](self: Tile[A, R], axis: int = -1, *, exclusive: bool = False) -> Tile[B, R]:
+        """The running product along `axis` of a row or a matrix. `exclusive=True` starts each line at one.
+
+        Floats of at most 32 bits accumulate in f32, and an integer wraps in its own type."""
         intercepted_by_capture("Tile.cumprod")
 
     def flip(self: Tile[E, L[2]], axis: int) -> Tile[E, L[2]]:
@@ -812,14 +847,15 @@ class Tile[E: Scalar, R: Rank = Rank]:
         and `a.ein("a [b] -> a", op="sum")` reduces the bracketed axis with sum, mean, max or min."""
         intercepted_by_capture("Tile.ein")
 
-    def scaled(self: Tile[E, L[2]], scales: Tile[e8m0, L[2]] | Tile[f8e4m3fn, L[2]]) -> Tile[E, L[2]]:
-        """The tile of fp8, fp6 or fp4 codes with a scale for each run of its columns, one row of scales for each row
-        of codes: element (i, j) is `self[i, j] * abs(scales[i, j // run])`, where `run` is the columns of `self` over
-        the columns of `scales`. A scale is an e8m0, a power of two (the MX formats, a run of 32), or an e4m3 read as
-        its magnitude, since a matrix unit takes scales without a sign (NVFP4, e2m1 codes and a run of 16). It is the
-        operand of a block-scaled product, `acc += a.scaled(sa) @ w.scaled(sw).transpose()`, which a matrix unit with
-        block scaling multiplies as it stands; a target without one, or with none for that scale type and run, refuses
-        it by name. A kernel construct, read by capture."""
+    def scaled[S: Scalar](self: Tile[E, L[2]], scales: Tile[S, L[2]]) -> Tile[E, L[2]]:
+        """The tile of fp8, fp6 or fp4 codes with a scale for each run of its columns.
+        There is one row of scales for each row of codes: element (i, j) is `self[i, j] * abs(scales[i, j // run])`,
+        where `run` is the columns of `self` over the columns of `scales`. A scale is an e8m0, a power of two (the MX
+        formats, a run of 32), or an e4m3 read as its magnitude, since a matrix unit takes scales without a sign
+        (NVFP4, e2m1 codes and a run of 16). It is the operand of a block-scaled product,
+        `acc += a.scaled(sa) @ w.scaled(sw).transpose()`, which a matrix unit with block scaling multiplies as it
+        stands; a target without one, or with none for that scale type and run, refuses it by name. A kernel
+        construct, read by capture."""
         intercepted_by_capture("Tile.scaled")
 
     def transpose(self: Tile[E, L[2]]) -> Tile[E, L[2]]:
@@ -930,6 +966,15 @@ class ArithmeticReduction[E: Scalar, R: Rank = Rank]:
     tile: Tile[E]
 
     @overload
+    def __call__(self: ArithmeticReduction[u1, R], axis: int = -1, *, keepdims: L[True]) -> Tile[i32, R]: ...
+
+    @overload
+    def __call__(self: ArithmeticReduction[u1, L[1]], axis: int = -1, *, keepdims: L[False] = False) -> i32: ...
+
+    @overload
+    def __call__(self: ArithmeticReduction[u1, R], axis: int = -1, *, keepdims: bool = False) -> Tile[i32]: ...
+
+    @overload
     def __call__[F: fp](self: ArithmeticReduction[F, R], axis: int = -1, *, keepdims: L[True]) -> Tile[F, R]: ...
 
     @overload
@@ -1030,6 +1075,9 @@ class ArithmeticReduction[E: Scalar, R: Rank = Rank]:
         Acc: type[A],
         D: type[D],
     ) -> Tile[D]: ...
+
+    @overload
+    def __call__[F: Scalar](self: ArithmeticReduction[F, R], axis: int = -1, *, keepdims: bool) -> Tile[F] | F: ...
 
     def __call__[T: Scalar, A: Scalar](
         self,
@@ -1142,6 +1190,9 @@ class FloatReduction[E: Scalar, R: Rank = Rank]:
         D: type[D],
     ) -> Tile[D]: ...
 
+    @overload
+    def __call__[F: fp](self: FloatReduction[F, R], axis: int = -1, *, keepdims: bool) -> Tile[F] | F: ...
+
     def __call__[T: Scalar, A: Scalar](
         self,
         axis: int = -1,
@@ -1174,6 +1225,9 @@ class Extremum[E: Scalar, R: Rank = Rank]:
     @overload
     def __call__(self, axis: int = -1, *, keepdims: L[False] = False) -> Tile[E]: ...
 
+    @overload
+    def __call__(self, axis: int = -1, *, keepdims: bool) -> Tile[E] | E: ...
+
     def __call__(self, axis: int = -1, *, keepdims: bool = False) -> Tile[E] | E:
         intercepted_by_capture("Extremum.__call__")
 
@@ -1204,7 +1258,7 @@ class Normalizing[E: Scalar, R: Rank = Rank]:
     """The object `softmax` and `log_softmax` return: called for the axis form, subscripted for the block form, which
     keeps the shape."""
 
-    def __call__(self, axis: int = -1) -> Tile[E, R]:
+    def __call__(self, axis: int = -1, *, method: Method | None = None) -> Tile[E, R]:
         intercepted_by_capture("Normalizing.__call__")
 
     def __getitem__(self, blocks: _Blocks) -> BlockCall[E, R]:
@@ -1228,36 +1282,14 @@ class BlockCall[E: Scalar, R: Rank = Rank]:
 
 
 class Mapper[E: Scalar, R: Rank = Rank]:
-    """The object `map` returns: called with a device function it maps the whole tile, and subscripted with block sizes
-    it maps each block, a tile of the block's shape, which keeps the operand's shape."""
+    """The object `map` returns: called with a device function, it maps the whole tile."""
 
     def __call__[U: Scalar, Q: Rank](self: Mapper[E, Q], fn: Callable[[Tile[E, Q]], Tile[U, Q]]) -> Tile[U, Q]:
         intercepted_by_capture("Mapper.__call__")
 
-    def __getitem__(self, blocks: _Blocks) -> BlockMapper[E, R]:
-        intercepted_by_capture("Mapper.__getitem__")
-
-
-class BlockMapper[E: Scalar, R: Rank = Rank]:
-    """The call of a block map: `f` takes each block as a tile of the block's shape and returns a tile of that shape."""
-
-    def __call__[U: Scalar, Q: Rank](self: BlockMapper[E, Q], fn: Callable[[Tile[E, Q]], Tile[U, Q]]) -> Tile[U, Q]:
-        intercepted_by_capture("BlockMapper.__call__")
-
 
 class InPlaceMapper[E: Scalar, R: Rank = Rank]:
-    """The object `map_` returns: called with a device function it maps the whole tile in place, and subscripted with
-    block sizes it maps each block in place, each written over the block it read."""
+    """The object `map_` returns: called with a device function, it maps the whole tile in place."""
 
     def __call__[Q: Rank](self: InPlaceMapper[E, Q], fn: Callable[[Tile[E, Q]], Tile[E, Q]]) -> Tile[E, Q]:
         intercepted_by_capture("InPlaceMapper.__call__")
-
-    def __getitem__(self, blocks: _Blocks) -> InPlaceBlockMapper[E, R]:
-        intercepted_by_capture("InPlaceMapper.__getitem__")
-
-
-class InPlaceBlockMapper[E: Scalar, R: Rank = Rank]:
-    """The call of an in-place block map: `f` returns each block at its shape, written back over the block it read."""
-
-    def __call__[Q: Rank](self: InPlaceBlockMapper[E, Q], fn: Callable[[Tile[E, Q]], Tile[E, Q]]) -> Tile[E, Q]:
-        intercepted_by_capture("InPlaceBlockMapper.__call__")

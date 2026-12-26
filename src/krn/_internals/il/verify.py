@@ -1,16 +1,18 @@
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache, partial
+from math import prod
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from ...compiler.dtypes import Dtype
-from ...compiler.ir import Fn
+from ...compiler.dtypes import Dtype, Kind
+from ...compiler.ir import LANEWISE, Fn
 from ...compiler.ir import Op as Arith
 from ...errors import Span
 from ...frontend.atomic import AtomicOp
 from . import ops
-from .ops import COMPARISONS, PREDICATES, UNARY, BarrierScope, Op
-from .regions import Dispatches, Function, Kernel, Region, kernel_ops, walk
+from .ops import PREDICATES, UNARY, BarrierScope, Op
+from .regions import Dispatches, Kernel, Region, walk
 from .types import (
     FactType,
     FragRole,
@@ -31,9 +33,13 @@ from .values import ProvenanceKind, Value
 if TYPE_CHECKING:
     from ...facts.targets import Target
 
-_FRAG_OPS = (ops.FragZero, ops.FragLoad, ops.FragStore, ops.Mma)
+PRINTABLE = frozenset({Kind.UINT, Kind.SINT, Kind.FLOAT, Kind.PY_INT, Kind.PY_FLOAT})
+_FRAG_OPS = (ops.FragZero, ops.FragLoad, ops.FragScale, ops.FragStore, ops.Mma)
 _SHARED_ALIGN = 16
 _MATH_ARITY = {Fn.FMA: 3, Fn.MAXIMUM: 2, Fn.MINIMUM: 2, Fn.COMPLEX: 2}
+_CLOSING: Mapping[str, type[ops.Yield | ops.Condition]] = MappingProxyType(
+    {"yield": ops.Yield, "condition": ops.Condition}
+)
 
 
 @dataclass(frozen=True)
@@ -119,17 +125,11 @@ def _is_bool(type_: Type) -> bool:
     return dtype is not None and dtype.one_per_byte
 
 
-_PURE_PREFIXES = ("libm.", "fast.", "table.", "header.")
 _PER_THREAD = (ops.IndexKind.THREAD_ID, ops.IndexKind.LANE_ID, ops.IndexKind.THREAD_RANK)
 
 
 def _has_barrier(op: Op) -> bool:
     return any(isinstance(inner, ops.Barrier) for region in op.regions() for inner in walk(region))
-
-
-def _yielded(region: Region) -> tuple[Value, ...]:
-    end = region.ops[-1] if region.ops else None
-    return end.values if isinstance(end, ops.Yield) else ()
 
 
 def divergent_values(
@@ -213,9 +213,9 @@ class _Divergence:
                 target = op.ptr
             case ops.TileStore():
                 target = op.view
-            case ops.Intrinsic() if op.name.startswith(_PURE_PREFIXES):
+            case ops.Intrinsic() if op.name.startswith(LANEWISE):
                 return frozenset()
-            case ops.Intrinsic() | ops.Call() | ops.VendorOp():
+            case ops.Intrinsic() | ops.VendorOp():
                 return self.device
             case _:
                 return frozenset()
@@ -280,10 +280,14 @@ class _Divergence:
             case ops.Index():
                 if op.kind in _PER_THREAD or (self.block and op.kind is ops.IndexKind.GROUP_ID):
                     found.update(results)
+            case ops.VendorOp(block_uniform=True):
+                pass
             case ops.Reduce() | ops.Vote() | ops.Ballot():
                 if op.scope is not ops.CollectiveScope.BLOCK and self.block:
                     found.update(results)
-            case ops.TileReduce() | ops.TileOnline() | ops.TileFold():
+            case ops.TileReduce():
+                pass
+            case ops.Shuffle(mode=ops.ShuffleMode.IDX, mask=None) if not self.block and not self.differs(op.lane):
                 pass
             case ops.Load():
                 if not self.loads_alike(op):
@@ -293,7 +297,7 @@ class _Divergence:
                 if table is not None and (under or self.differs(op.value, op.index)):
                     self.untrusted.add(table)
                 self.untrusted.update(self.touched(op) - {table})
-            case ops.Scan() | ops.Shuffle() | ops.Match() | ops.Atomic() | ops.Call():
+            case ops.Scan() | ops.Shuffle() | ops.Match() | ops.Atomic():
                 found.update(results)
                 self.untrusted.update(self.touched(op))
             case ops.LocalGet():
@@ -303,7 +307,7 @@ class _Divergence:
                 if under or self.differs(op.value):
                     self.locals.add(op.name)
             case ops.Intrinsic():
-                if not op.name.startswith(_PURE_PREFIXES) or self.differs(*op.operands()):
+                if not op.name.startswith(LANEWISE) or self.differs(*op.operands()):
                     found.update(results)
             case ops.For():
                 self.loop(op, under)
@@ -331,7 +335,7 @@ class _Divergence:
     def loop(self, op: ops.For, under: bool) -> None:
         bounds = self.differs(op.start, op.stop, op.step)
         args = op.body.args
-        yields = _yielded(op.body)
+        yields = ops.yielded(op.body)
         if args and (bounds or op.level in (Level.BLOCK, Level.GROUP)):
             self.found.add(args[0])
         for k, (init, result) in enumerate(zip(op.inits, op.results, strict=False)):
@@ -343,7 +347,7 @@ class _Divergence:
         self.region(op.body, under=under or bounds or op.level in (Level.BLOCK, Level.GROUP))
 
     def branch(self, op: ops.If, under: bool) -> None:
-        then, other = _yielded(op.then), _yielded(op.orelse)
+        then, other = ops.yielded(op.then), ops.yielded(op.orelse)
         differing = self.differs(op.cond)
         for k, result in enumerate(op.results):
             if differing or (k < len(then) and self.differs(then[k])) or (k < len(other) and self.differs(other[k])):
@@ -354,7 +358,7 @@ class _Divergence:
     def until(self, op: ops.While, under: bool) -> None:
         end = op.cond.ops[-1] if op.cond.ops else None
         pred_differs = isinstance(end, ops.Condition) and self.differs(end.pred)
-        yields = _yielded(op.body)
+        yields = ops.yielded(op.body)
         for k, init in enumerate(op.inits):
             if self.differs(init) or pred_differs or (k < len(yields) and self.differs(yields[k])):
                 self.found.update(
@@ -377,10 +381,9 @@ class _Checker:
         self.levels: list[Level] = []
         self.guards: list[tuple[Value, ...]] = []
         self.loops: list[bool] = []
-        self.functions = {f.name: f for f in kernel.functions}
         self.top = False
         self.frags_ok = any(cls in direct for cls in _FRAG_OPS)
-        self.barriers = [at for at, op in enumerate(kernel_ops(kernel)) if isinstance(op, ops.Barrier)]
+        self.barriers = [at for at, op in enumerate(walk(kernel.body)) if isinstance(op, ops.Barrier)]
         self.counter = 0
         self.position = 0
 
@@ -388,12 +391,10 @@ class _Checker:
         kernel = self.kernel
         if kernel.stage is not self.stage:
             self.problem(kernel.name, f"the kernel says stage {kernel.stage} but is checked as {self.stage}")
-        self.check_body(kernel.name, kernel.params, kernel.body, (), is_kernel=True)
+        self._check_body()
         self.check_launch()
         self.check_argument_constants()
         self.check_shared()
-        for function in kernel.functions:
-            self.check_body(function.name, function.params, function.body, function.results, is_kernel=False)
         return self.found
 
     def check_shared(self) -> None:
@@ -406,12 +407,11 @@ class _Checker:
             for op in walk(self.kernel.body)
             if isinstance(op, ops.AllocShared)
         ]
-        total = sum(arrays) + self.kernel.dynamic_shared
-        if total > self.target.shared_bytes:
+        if (total := sum(arrays)) > self.target.shared_bytes:
             self.problem(
                 self.kernel.name,
-                f"needs {total} bytes of block-shared memory ({len(arrays)} `alloc_shared` arrays of {sum(arrays)} "
-                f"bytes, each rounded up to {_SHARED_ALIGN}, plus {self.kernel.dynamic_shared} dynamic) but "
+                f"needs {total} bytes of block-shared memory ({len(arrays)} `alloc_shared` arrays, each rounded up to "
+                f"{_SHARED_ALIGN}) but "
                 f"{self.target.arch} gives a block {self.target.shared_bytes} bytes: the staged tiles or the stages "
                 "of a copy ring do not fit. Use a smaller tile or fewer stages",
             )
@@ -482,26 +482,25 @@ class _Checker:
                 span,
             )
 
-    def check_body(
-        self, name: str, params: tuple[Value, ...], body: Region, results: tuple[Type, ...], *, is_kernel: bool
-    ) -> None:
-        self.top = is_kernel
-        self.scopes = [set()]
-        self.levels = []
-        self.guards = []
-        self.loops = []
-        seeds = () if is_kernel else params
-        workspaces = [w.ptr for w in self.kernel.workspaces] if is_kernel else []
-        self.divergent = cache(partial(divergent_values, body, seeds, workspaces=workspaces))
-        for parameter in params:
-            self.define(name, parameter)
-        for workspace in self.kernel.workspaces if is_kernel else ():
-            self.define(name, workspace.ptr)
-            if not (isinstance(workspace.ptr.type, PtrType) and workspace.ptr.type.space is Space.GLOBAL):
-                self.problem(name, f"the workspace {workspace.ptr} has type {workspace.ptr.type}, not a global pointer")
-        if body.args:
-            self.problem(name, "the entry region takes no region arguments")
-        self.check_region(name, body, "return", results, scope_open=False)
+    def _check_body(self) -> None:
+        kernel, workspaces = self.kernel, [workspace.ptr for workspace in self.kernel.workspaces]
+        self.top, self.scopes = True, [set()]
+        self.divergent = cache(partial(divergent_values, kernel.body, (), workspaces=workspaces))
+        for value in (*kernel.params, *workspaces):
+            self.define(kernel.name, value)
+        for pointer in workspaces:
+            if not (isinstance(pointer.type, PtrType) and pointer.type.space is Space.GLOBAL):
+                self.problem(kernel.name, f"the workspace {pointer} has type {pointer.type}, not a global pointer")
+        if kernel.body.args:
+            self.problem(kernel.name, "the entry region takes no region arguments")
+        self.check_region(kernel.name, kernel.body, "kernel", (), scope_open=False)
+
+    def _holds_one_group(self) -> bool:
+        """Whether the launch gives a block no more threads than the target has lanes in a group."""
+        numbers = {op.results[0]: op.value for op in self.kernel.body.ops if isinstance(op, ops.Const)}
+        extents = [numbers.get(extent) for extent in self.kernel.launch.block]
+        threads = prod(extent if isinstance(extent, int) else 1 << 32 for extent in extents)
+        return self.target is not None and threads <= self.target.group_width
 
     def check_launch(self) -> None:
         launch = self.kernel.launch
@@ -529,7 +528,9 @@ class _Checker:
     def check_region(
         self, where: str, region: Region, role: str, expect: tuple[Type, ...], *, scope_open: bool = True
     ) -> None:
-        """`role` is the terminator the region ends in: return, yield or condition; `expect` the types it passes."""
+        """`role` is the terminator the region ends in, yield or condition, and `expect` the types it passes.
+
+        The kernel's own body ends in none."""
         if scope_open:
             self.scopes.append(set())
             for argument in region.args:
@@ -547,28 +548,21 @@ class _Checker:
 
     def check_end(self, where: str, region: Region, role: str, expect: tuple[Type, ...]) -> None:
         end = region.ops[-1] if region.ops else None
-        wanted = {"return": ops.Return, "yield": ops.Yield, "condition": ops.Condition}[role]
         if isinstance(end, ops.Raise) and not end.deferred:
             return
-        if not isinstance(end, wanted):
-            if expect or role == "condition":
-                self.problem(
-                    where,
-                    f"the region must end in `{wanted.mnemonic}` of {len(expect)} value(s)",
-                    end.span if end else None,
-                )
-            elif isinstance(end, Op) and end.ends_region:
-                self.problem(
-                    end.head,
-                    f"this region ends in `{end.mnemonic}`, but its operation expects `{wanted.mnemonic}`",
-                    end.span,
-                )
-            return
-        types = tuple(v.type for v in end.values)
-        if types != expect:
-            self.problem(
-                end.head, f"passes {[str(t) for t in types]} where {[str(t) for t in expect]} is expected", end.span
-            )
+        wanted = _CLOSING.get(role)
+        if wanted is not None and isinstance(end, wanted):
+            types = tuple(value.type for value in end.values)
+            if types != expect:
+                passed, awaited = [str(t) for t in types], [str(t) for t in expect]
+                self.problem(end.head, f"passes {passed} where {awaited} is expected", end.span)
+        elif wanted is not None and (expect or role == "condition"):
+            message = f"the region must end in `{wanted.mnemonic}` of {len(expect)} value(s)"
+            self.problem(where, message, end.span if end else None)
+        elif end is not None and end.ends_region:
+            awaited = "no terminator" if wanted is None else f"`{wanted.mnemonic}`"
+            message = f"this region ends in `{end.mnemonic}`, but its operation expects {awaited}"
+            self.problem(end.head, message, end.span)
 
     def check_op(self, op: Op) -> None:
         head = op.head
@@ -585,13 +579,20 @@ class _Checker:
                     "an enclosing region)",
                     op.span,
                 )
-        checker = getattr(self, f"op_{cls.__name__}", None)
-        if checker is not None:
-            checker(op)
-        elif cls not in _UNCHECKED and not issubclass(cls, ops.VendorOp):
-            self.problem(head, f"the verifier has no rule for {cls.__name__}", op.span)
+        self._check_rule(op)
         for result in op.results:
             self.define(head, result, op.span)
+
+    def _check_rule(self, op: Op) -> None:
+        """Check `op` by the rule its class shares with others, else by the method `op_<class>`."""
+        if isinstance(op, (ops.Repeat, ops.Pad, ops.Windows)):
+            self.tile(op, op.x)
+        elif isinstance(op, (ops.Match, ops.LocalGet, ops.Fill)):
+            self.one_result(op)
+        elif (checker := getattr(self, f"op_{type(op).__name__}", None)) is not None:
+            checker(op)
+        elif not isinstance(op, ops.VendorOp):
+            self.problem(op.head, f"the verifier has no rule for {type(op).__name__}", op.span)
 
     def misplaced(self, op: Op) -> str:
         allowed = ", ".join(sorted(s for s in Stage if s in type(op).stages))
@@ -736,8 +737,8 @@ class _Checker:
     def op_Insert(self, op: ops.Insert) -> None:
         if not isinstance(op.x.type, VecType) or not 0 <= op.lane < op.x.type.n or op.value.type != op.x.type.dtype:
             self.problem(op.head, f"lane {op.lane} of {op.x.type} takes {op.value.type}", op.span)
-        elif self.one_result(op) and op.results[0].type != op.x.type:
-            self.problem(op.head, f"yields {op.results[0].type} from {op.x.type}", op.span)
+        else:
+            self.unchanged(op)
 
     def pointer(self, op: Op, ptr: Value) -> PtrType | None:
         if isinstance(ptr.type, PtrType):
@@ -835,10 +836,10 @@ class _Checker:
 
     def divergent_guard(self, group: bool) -> Value | None:
         """The first value among the enclosing conditions and loop bounds that may differ between the threads of a
-        block (or, with `group`, of a group)."""
+        block (or, with `group` or in a block of one group, of a group)."""
         if not any(self.guards):
             return None
-        divergent = self.divergent(block=not group)
+        divergent = self.divergent(block=not group and not self._holds_one_group())
         return next((v for guard in self.guards for v in guard if v in divergent), None)
 
     def op_Atomic(self, op: ops.Atomic) -> None:
@@ -851,48 +852,16 @@ class _Checker:
             self.problem(op.head, "compare-and-swap takes the expected value, and no other atomic does", op.span)
         self.one_result(op)
 
-    def op_Reduce(self, op: ops.Reduce) -> None:
-        wanted = sum(kind.inputs for kind in op.kinds)
-        if not op.kinds or wanted != len(op.xs):
-            self.problem(
-                op.head,
-                f"{[str(k) for k in op.kinds]} merge {wanted} value(s), and the reduce has {len(op.xs)}",
-                op.span,
-            )
-            return
-        if tuple(r.type for r in op.results) != tuple(x.type for x in op.xs):
-            self.problem(
-                op.head,
-                f"yields {[str(r.type) for r in op.results]} from {[str(x.type) for x in op.xs]}: the merged states "
-                "have the types of the states",
-                op.span,
-            )
-        at = 0
-        for kind in op.kinds:
-            self.state(op, kind, op.xs[at : at + kind.inputs])
-            at += kind.inputs
+    def op_Reduce(self, op: ops.Reduce | ops.Scan) -> None:
+        self.combine(op, op.op)
+        self.unchanged(op)
 
-    def state(self, op: Op, kind: ops.FoldKind, values: Sequence[Value]) -> None:
-        """The values of one kind's state: a pair of floats of one dtype for SOFTMAX, a count then two floats for
-        MOMENTS, a value then an integer index for the argmax kinds."""
-        types = [element_of(v.type) for v in values]
-        first = types[0]
-        match kind:
-            case ops.FoldKind.SOFTMAX | ops.FoldKind.MOMENTS:
-                floats = types[-2:]
-                if not all(t is not None and t.is_float for t in floats) or floats[0] != floats[1]:
-                    self.problem(op.head, f"{kind} takes floats of one dtype, not {[str(t) for t in floats]}", op.span)
-            case ops.FoldKind.ARGMAX | ops.FoldKind.ARGMIN:
-                index = types[1]
-                if first is None or index is None or not index.is_int:
-                    self.problem(
-                        op.head, f"{kind} is a value and an integer index, not {[str(t) for t in types]}", op.span
-                    )
-            case ops.FoldKind.COUNT:
-                if first is None or not first.is_int:
-                    self.problem(op.head, f"counts merge as integers, not {first}", op.span)
-            case _:
-                pass
+    op_Scan = op_Reduce
+
+    def unchanged(self, op: ops.Insert | ops.Reduce | ops.Scan | ops.Shuffle) -> None:
+        """The one result has the type of `x`."""
+        if self.one_result(op) and op.results[0].type != op.x.type:
+            self.problem(op.head, f"yields {op.results[0].type} from {op.x.type}", op.span)
 
     def combine(self, op: Op, combine: ops.CombineOp) -> None:
         if combine is ops.CombineOp.COUNT:
@@ -900,18 +869,12 @@ class _Checker:
                 op.head, "`count` only counts the valid elements of a tile reduce; it combines no values", op.span
             )
 
-    def op_Scan(self, op: ops.Scan) -> None:
-        self.combine(op, op.op)
-        if self.one_result(op) and op.results[0].type != op.x.type:
-            self.problem(op.head, f"yields {op.results[0].type} from {op.x.type}", op.span)
-
     def op_Shuffle(self, op: ops.Shuffle) -> None:
         if not _is_int(op.lane.type):
             self.problem(op.head, f"the lane {op.lane} has type {op.lane.type}, not an integer", op.span)
         if op.mask is not None and not _is_int(op.mask.type):
             self.problem(op.head, f"the member mask {op.mask} has type {op.mask.type}, not an integer", op.span)
-        if self.one_result(op) and op.results[0].type != op.x.type:
-            self.problem(op.head, f"yields {op.results[0].type} from {op.x.type}", op.span)
+        self.unchanged(op)
 
     def op_Ballot(self, op: ops.Ballot) -> None:
         if not _is_bool(op.pred.type):
@@ -921,9 +884,6 @@ class _Checker:
     def op_Vote(self, op: ops.Vote) -> None:
         if not _is_bool(op.pred.type) and op.kind is not ops.VoteKind.EQ:
             self.problem(op.head, f"the predicate {op.pred} is {op.pred.type}, not booleans", op.span)
-        self.one_result(op)
-
-    def op_Match(self, op: ops.Match) -> None:
         self.one_result(op)
 
     def fragment(self, type_: Type) -> bool:
@@ -942,6 +902,15 @@ class _Checker:
             if not self.fragment(result) or (isinstance(result, FragType) and result.dtype != pointer.dtype):
                 self.problem(op.head, f"yields {result} from {pointer}", op.span)
 
+    def op_FragScale(self, op: ops.FragScale) -> None:
+        pointer = self.pointer(op, op.ptr)
+        if pointer and isinstance(op.frag.type, FragType) and op.frag.type.dtype != pointer.dtype:
+            self.problem(op.head, f"scales {op.frag.type} by factors from {pointer}", op.span)
+        if not self.fragment(op.frag.type):
+            self.problem(op.head, f"{op.frag} has type {op.frag.type}, not a fragment", op.span)
+        if self.one_result(op) and op.results[0].type != op.frag.type:
+            self.problem(op.head, f"yields {op.results[0].type}, the fragment's {op.frag.type}", op.span)
+
     def op_FragStore(self, op: ops.FragStore) -> None:
         self.pointer(op, op.ptr)
         if not self.fragment(op.frag.type):
@@ -954,7 +923,8 @@ class _Checker:
             return
         if not (isinstance(a, FragType) and isinstance(b, FragType) and isinstance(c, FragType)):
             return
-        if (a.role, c.role) != (FragRole.A, FragRole.C) or b.role not in (FragRole.B, FragRole.BT):
+        left, right = (FragRole.A, FragRole.AT), (FragRole.B, FragRole.BT)
+        if a.role not in left or b.role not in right or c.role is not FragRole.C:
             self.problem(op.head, f"operand roles are {a.role}, {b.role}, {c.role}; expected a, b, c", op.span)
         for scales, role in ((op.sa, FragRole.SA), (op.sb, FragRole.SB)):
             if scales is not None and not (isinstance(scales.type, FragType) and scales.type.role is role):
@@ -967,28 +937,6 @@ class _Checker:
             )
         if self.one_result(op) and op.results[0].type != c:
             self.problem(op.head, f"yields {op.results[0].type}, the accumulator's {c}", op.span)
-
-    def op_Call(self, op: ops.Call) -> None:
-        function = self.functions.get(op.callee)
-        if function is None:
-            self.problem(
-                op.head,
-                f"calls {op.callee!r}, which is not an IL function of this kernel ({sorted(self.functions)}); a named "
-                "primitive is an `intrinsic`",
-                op.span,
-            )
-            return
-        want = tuple(p.type for p in function.params)
-        if tuple(a.type for a in op.args) != want:
-            self.problem(
-                op.head, f"{op.callee} takes {[str(t) for t in want]}, not {[str(a.type) for a in op.args]}", op.span
-            )
-        if tuple(r.type for r in op.results) != function.results:
-            self.problem(
-                op.head,
-                f"{op.callee} returns {[str(t) for t in function.results]}, not {[str(r.type) for r in op.results]}",
-                op.span,
-            )
 
     def op_Intrinsic(self, op: ops.Intrinsic) -> None:
         if not op.name:
@@ -1004,7 +952,6 @@ class _Checker:
                 f"start, stop and step are {op.start.type}, {op.stop.type}, {op.step.type}: one integer type",
                 op.span,
             )
-        carried = tuple(v.type for v in op.inits)
         if op.level.distributed and self.stage is Stage.LEGAL:
             self.problem(
                 op.head,
@@ -1018,13 +965,7 @@ class _Checker:
                 f"a `{op.level}` loop distributes its iterations and carries no values; reduce with a collective",
                 op.span,
             )
-        if tuple(r.type for r in op.results) != carried:
-            self.problem(
-                op.head,
-                f"results are {[str(r.type) for r in op.results]}, the carried values' {[str(t) for t in carried]}",
-                op.span,
-            )
-        body = op.body
+        body, carried = op.body, self.carried(op)
         if tuple(a.type for a in body.args) != (index, *carried):
             self.problem(
                 op.head,
@@ -1040,6 +981,17 @@ class _Checker:
         self.guards.pop()
         self.levels.pop()
 
+    def carried(self, op: ops.For | ops.While) -> tuple[Type, ...]:
+        """The types of the values that a loop carries, which its results have too."""
+        carried = tuple(v.type for v in op.inits)
+        if tuple(r.type for r in op.results) != carried:
+            self.problem(
+                op.head,
+                f"results are {[str(r.type) for r in op.results]}, the carried values' {[str(t) for t in carried]}",
+                op.span,
+            )
+        return carried
+
     def op_If(self, op: ops.If) -> None:
         if not _is_bool(op.cond.type):
             self.problem(op.head, f"the condition {op.cond} is {op.cond.type}, not booleans", op.span)
@@ -1052,13 +1004,7 @@ class _Checker:
         self.guards.pop()
 
     def op_While(self, op: ops.While) -> None:
-        carried = tuple(v.type for v in op.inits)
-        if tuple(r.type for r in op.results) != carried:
-            self.problem(
-                op.head,
-                f"results are {[str(r.type) for r in op.results]}, the carried values' {[str(t) for t in carried]}",
-                op.span,
-            )
+        carried = self.carried(op)
         end = op.cond.ops[-1] if op.cond.ops else None
         self.loops.append(_has_barrier(op))
         self.guards.append(op.inits + ((end.pred,) if isinstance(end, ops.Condition) else ()))
@@ -1082,9 +1028,6 @@ class _Checker:
     def op_Condition(self, op: ops.Condition) -> None:
         pass
 
-    def op_Return(self, op: ops.Return) -> None:
-        pass
-
     def op_Raise(self, op: ops.Raise) -> None:
         if self.one_result(op, 0) and not isinstance(op.site, int):
             self.problem(op.head, f"the failure site is a number, not {op.site!r}", op.span)
@@ -1098,8 +1041,17 @@ class _Checker:
                 op.span,
             )
 
-    def op_LocalGet(self, op: ops.LocalGet) -> None:
-        self.one_result(op)
+    def op_Print(self, op: ops.Print) -> None:
+        self.one_result(op, 0)
+        holes = sum(piece is None for piece in op.pieces)
+        if holes != len(op.values):
+            self.problem(op.head, f"has {holes} places for {len(op.values)} values", op.span)
+        for value in op.values:
+            if not isinstance(value.type, Dtype) or value.type.kind not in PRINTABLE:
+                self.problem(op.head, f"prints {value} of {value.type}, which is no scalar number or bool", op.span)
+
+    def op_Breakpoint(self, op: ops.Breakpoint) -> None:
+        self.one_result(op, 0)
 
     def op_LocalSet(self, op: ops.LocalSet) -> None:
         pass
@@ -1171,9 +1123,6 @@ class _Checker:
         self.problem(op.head, f"{value} has type {value.type}, not a tile", op.span)
         return None
 
-    def op_Fill(self, op: ops.Fill) -> None:
-        self.one_result(op)
-
     def op_Arange(self, op: ops.Arange) -> None:
         if (
             self.one_result(op)
@@ -1222,22 +1171,15 @@ class _Checker:
             if before != after:
                 self.problem(op.head, f"{before} elements reshaped to {after}", op.span)
 
-    def op_Repeat(self, op: ops.Repeat) -> None:
-        self.tile(op, op.x)
-
-    def op_Pad(self, op: ops.Pad) -> None:
-        self.tile(op, op.x)
-
-    def op_Unfold(self, op: ops.Unfold) -> None:
-        self.tile(op, op.x)
-
-    def op_Windows(self, op: ops.Windows) -> None:
-        self.tile(op, op.x)
-
     def op_TileReduce(self, op: ops.TileReduce) -> None:
         tile = self.tile(op, op.x)
-        if tile and not 0 <= op.axis < len(tile.shape):
-            self.problem(op.head, f"axis {op.axis} of {tile}", op.span)
+        if tile and (len({*op.axes}) != len(op.axes) or not {*op.axes} <= {*range(len(tile.shape))}):
+            self.problem(op.head, f"axes {list(op.axes)} are not distinct axes of {tile}", op.span)
+        elif tile and self.one_result(op):
+            folded, extents = op.results[0].type, enumerate(tile.shape)
+            shape = [1 if a in op.axes else e for a, e in extents if op.keepdims or a not in op.axes]
+            if shape != list(folded.shape if isinstance(folded, TileType) else ()):
+                self.problem(op.head, f"yields {folded}, and {tile} folds into {shape}", op.span)
         if op.op is ops.CombineOp.COUNT and self.one_result(op):
             counted = op.results[0].type
             if not _is_int(counted) or (op.acc is not None and not _is_int(op.acc.type)):
@@ -1253,88 +1195,6 @@ class _Checker:
         tile = self.tile(op, op.x)
         if tile and not 0 <= op.axis < len(tile.shape):
             self.problem(op.head, f"axis {op.axis} of {tile}", op.span)
-
-    def op_TileOnline(self, op: ops.TileOnline) -> None:
-        tile = self.tile(op, op.x)
-        if not tile:
-            return
-        if not 0 <= op.axis < len(tile.shape):
-            self.problem(op.head, f"axis {op.axis} of {tile}", op.span)
-            return
-        if not self.one_result(op, 2):
-            return
-        dropped = tuple(e for a, e in enumerate(tile.shape) if a != op.axis)
-        kept = tuple(1 if a == op.axis else e for a, e in enumerate(tile.shape))
-        allowed = {tile.dtype if not dropped else TileType(tile.dtype, dropped), TileType(tile.dtype, kept)}
-        first, second = (r.type for r in op.results)
-        if first != second or first not in allowed:
-            self.problem(
-                op.head,
-                f"yields {first} and {second}: the pair is two equal results, a scalar or a tile of {tile.dtype} with "
-                f"the axis dropped {list(dropped)} or kept at extent 1 {list(kept)}",
-                op.span,
-            )
-
-    def op_TileFold(self, op: ops.TileFold) -> None:
-        if len(op.kinds) != len(op.xs):
-            self.problem(op.head, f"{len(op.kinds)} kinds over {len(op.xs)} operands: one operand a kind", op.span)
-            return
-        tiles = [t for x in op.xs if (t := self.tile(op, x)) is not None]
-        if len(tiles) != len(op.xs):
-            return
-        shape = tiles[0].shape
-        if any(t.shape != shape for t in tiles) or not 1 <= len(shape) <= 3:
-            self.problem(
-                op.head, f"the operands share one shape of rank 1 to 3, not {[list(t.shape) for t in tiles]}", op.span
-            )
-            return
-        if not op.axes or len(set(op.axes)) != len(op.axes) or not all(0 <= a < len(shape) for a in op.axes):
-            self.problem(op.head, f"axes {list(op.axes)} are not distinct axes of {list(shape)}", op.span)
-            return
-        if len({*zip(op.kinds, op.xs, strict=True)}) != len(op.kinds):
-            self.problem(
-                op.head, "one statistic of one operand is computed once: a kind repeats for an operand", op.span
-            )
-        if len(op.results) != sum(kind.outputs for kind in op.kinds):
-            self.problem(
-                op.head,
-                f"{[str(k) for k in op.kinds]} give {sum(k.outputs for k in op.kinds)} result(s), not "
-                f"{len(op.results)}",
-                op.span,
-            )
-            return
-        at = 0
-        for kind, tile in zip(op.kinds, tiles, strict=True):
-            for position, result in enumerate(op.results[at : at + kind.outputs]):
-                self.fold_result(op, kind, position, tile.dtype, result.type, shape)
-            at += kind.outputs
-        shaped = {isinstance(r.type, TileType) and len(r.type.shape) == len(shape) for r in op.results}
-        if len(shaped) > 1:
-            self.problem(op.head, "results mix dropped and kept axes: take one choice for the whole fold", op.span)
-
-    def fold_result(
-        self, op: ops.TileFold, kind: ops.FoldKind, position: int, dtype: Dtype, result: Type, shape: tuple[int, ...]
-    ) -> None:
-        """One result: the operand's dtype (an i32-like integer for a count and for an index), shaped by dropping the
-        reduced axes (a scalar when none remain) or keeping them at extent 1."""
-        indexed = kind in (ops.FoldKind.ARGMAX, ops.FoldKind.ARGMIN) and position == 1
-        counted = kind is ops.FoldKind.COUNT
-        got = element_of(result)
-        dropped = tuple(e for a, e in enumerate(shape) if a not in op.axes)
-        kept = tuple(1 if a in op.axes else e for a, e in enumerate(shape))
-        right_shape = (isinstance(result, Dtype) and not dropped) or (
-            isinstance(result, TileType) and result.shape in (dropped, kept) and result.shape != ()
-        )
-        right_dtype = got is not None and (got.is_int if indexed or counted else got == dtype)
-        if kind in (ops.FoldKind.SOFTMAX, ops.FoldKind.MOMENTS) and not dtype.is_float:
-            self.problem(op.head, f"{kind} folds floats, not {dtype}", op.span)
-        if not (right_shape and right_dtype):
-            self.problem(
-                op.head,
-                f"{kind} result {position} is {result}: {'an integer' if indexed or counted else str(dtype)} with the "
-                f"axes {list(op.axes)} dropped {list(dropped)} or kept at extent 1 {list(kept)}",
-                op.span,
-            )
 
     def op_Dot(self, op: ops.Dot) -> None:
         acc, lhs, rhs = (self.tile(op, v) for v in (op.acc, op.lhs, op.rhs))
@@ -1354,18 +1214,3 @@ class _Checker:
                 op.span,
             )
         self.one_result(op)
-
-
-_UNCHECKED: frozenset[type[Op]] = frozenset()
-
-__all__ = [
-    "COMPARISONS",
-    "Function",
-    "Problem",
-    "VerifyError",
-    "dispatches",
-    "legal",
-    "planned",
-    "portable",
-    "problems",
-]

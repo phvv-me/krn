@@ -45,8 +45,13 @@ nvidia = [
   "nvidia-cuda-nvdisasm>=13.5,<14; sys_platform == 'linux'",
 ]
 nvidia-libs = [
+  "nvidia-cusparselt-cu13>=0.8.1,<1; sys_platform == 'linux'",
   "nvmath-python[cu13]>=1.0,<2; sys_platform == 'linux'",
   "nvidia-cudnn-cu13>=9.28.1.4,<9.29; sys_platform == 'linux'",
+]
+cute-refs = [
+  "quack-kernels[cu13]==0.6.5; sys_platform == 'linux'",
+  "flash-attn-4[cu13]>=4.0.0b37,<5; sys_platform == 'linux'",
 ]
 nvidia-dx = [
   "nvmath-python[cu13-dx]>=1.0,<2; sys_platform == 'linux'",
@@ -64,19 +69,24 @@ refs = [
   "flashinfer-python>=0.7.2.post1,<1; sys_platform == 'linux'",
   "nvidia-cudnn-frontend>=1.32.1,<2; sys_platform == 'linux'",
 ]
+# llvmlite compiles the loop that encodes launches on Apple, and the kernels themselves on AMD and Intel.
 apple = [
+  "llvmlite>=0.50,<1; sys_platform == 'darwin'",
   "pyobjc-framework-Metal>=13,<14; sys_platform == 'darwin'",
   "pyobjc-framework-MetalPerformanceShaders>=13,<14; sys_platform == 'darwin'",
   "pyobjc-framework-MetalPerformanceShadersGraph>=13,<14; sys_platform == 'darwin'",
 ]
 # hip-python itself is a py3 wheel, but its rocm-bindings dependencies are CPython abi3 manylinux wheels for x86_64 only.
 # amdsmi is AMD's own Python wrapper; it loads libamd_smi from the ROCm install.
+# The math functions come from ocml.bc in rocm-device-libs, which conda-forge and ROCm carry and PyPI does not.
 amd = [
   "hip-python>=10,<11; sys_platform == 'linux' and platform_machine == 'x86_64'",
   "amdsmi>=7.0,<8; sys_platform == 'linux'",
+  "llvmlite>=0.50,<1; sys_platform == 'linux'",
 ]
 # Intel: Sysman live readings through pyzes, static properties of the CPU, iGPU and NPU through OpenVINO.
 intel = [
+  "llvmlite>=0.50,<1; sys_platform == 'linux'",
   "pyzes>=0.1.4,<1; sys_platform == 'linux'",
   "openvino>=2025,<2027; sys_platform != 'linux' or platform_machine == 'x86_64'",
 ]
@@ -95,12 +105,6 @@ perf = [
 # Torch interop (DLPack and the CUDA Array Interface with torch tensors). Never a core import, and kept apart from `perf`:
 # torch 2.15 pins a CUPTI that cupti-python 13.4 rejects, so `krn-interop` installs torch without it.
 torch = ["torch>=2.15,<3"]
-# Tile backends (route.md): cuTile first, CuTe DSL next, in the `krn-tile` environment (apart from torch, whose
-# CUDA 13.2 toolkit pins clash with tileiras at krn's libNVVM 13.5); never a core import.
-tile = [
-  "cuda-tile[tileiras]>=1.8,<2; sys_platform == 'linux'",
-  "nvidia-cutlass-dsl>=4.8.1,<5; sys_platform == 'linux'",
-]
 # The benchmark suite (research/backend-study): pytest-benchmark's pedantic mode times each version, Hypothesis draws its
 # correctness cases, and krn's own timers and thermal guard supply the GPU clock.
 bench = [
@@ -156,12 +160,7 @@ target-version = "py314"
 extend-exclude = [".mb"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "T20", "ANN401", "PGH", "BLE", "RUF", "TID"]
-ignore = [
-  "PLC2401", # Unicode math names, owner 2026-11-09
-  "PLC2403", # Unicode math names, owner 2026-11-09
-  "TID252", # relative imports are the house style (CLAUDE.md: prefer relative imports), so TID selects only the bans
-]
+select = ["E", "F", "I", "UP", "B", "SIM", "T20", "ANN401", "PGH", "BLE", "RUF", "TID251"]
 
 # Typing is PEP 695 only (owner, 2026-11-11): UP046 and UP047 come with the UP selection, and these bans keep the old
 # spellings out, so a new Generic or TypeVar fails the gate.
@@ -194,12 +193,12 @@ ignore = [
 
 [tool.pyrefly]
 project-includes = ["src", "tests", "examples"]
-search-path = ["src", ".", "src/stubs", "tests/bench/harness/src"]
+search-path = ["src", ".", "src/stubs", "tests/bench/harness/src", "tests/bench/common/py"]
 # torch (an extra) and kbench (the private harness; PyPI's kbench is another project): checked where installed
 ignore-missing-imports = ["torch", "torch.*", "kbench", "kbench.*"]
 project-excludes = [
   "tests/kernels/**",
-  "src/krn/lib/lib_kernels.py",
+  "src/krn/ops/product/kernels.py",
   "tests/typing/*_bad.py",
   # the leaderboard's harness is a package of its own with its own checker settings (tests/bench/harness/pyproject.toml)
   "tests/bench/harness/**",
@@ -231,705 +230,19 @@ project-excludes = [
 ]
 python-version = "3.14"
 
-# Scoped exceptions (2026-11-16): each file below relaxes only the rules it trips; the comment above a block says why.
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/121_language_refuse_mixed_literals_and_dtype_pairs.py"
-
-[tool.pyrefly.sub-config.errors]
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/127_language_promote_literals_and_refuse_mixed_types.py"
-
-[tool.pyrefly.sub-config.errors]
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/131_language_return_only_as_the_last_statement.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-return = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/136_language_refuse_raise_forms_and_handler_classes.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-bad-raise = false
-missing-argument = false
-unexpected-keyword = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/137_language_resolve_annotations_at_capture.py"
-
-[tool.pyrefly.sub-config.errors]
-unbound-name = false
-unknown-name = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/142_language_return_forms_in_kernels.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-return = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/146_language_match_forms_and_refused_vocabulary.py"
-
-[tool.pyrefly.sub-config.errors]
-no-matching-overload = false
-not-callable = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/151_language_refuse_partial_slices_reshapes_and_runtime_lists.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-index = false
-missing-attribute = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/156_language_forward_references_and_type_aliases.py"
-
-[tool.pyrefly.sub-config.errors]
-unknown-name = false
-
-# a full reduction is returned as its scalar, and the view arguments are refused on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/157_language_refuse_view_arguments_with_the_fix.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-bad-return = false
-
-# a Python float binds a typed scalar parameter through functools.partial
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/158_language_cap_specializations_under_inflight_launches.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# a scalar kernel is passed as an argument, and one such call is refused on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/162_language_callable_arguments_are_checked.py"
-
-[tool.pyrefly.sub-config.errors]
-no-matching-overload = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/167_language_tile_conditionals_and_replace_helpers.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-specialization = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/169_language_return_whole_array_expressions.py"
-
-[tool.pyrefly.sub-config.errors]
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/170_language_walk_an_axis_in_chunks.py"
-
-[tool.pyrefly.sub-config.errors]
-unexpected-keyword = false
-
-# a comprehension is returned as the array it fills
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/175_language_return_a_comprehension.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-return = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/183_language_refuse_a_scratch_array_that_escapes.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-return = false
-
-# a NumPy float fills the typed field of a @struct
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/199_language_define_kernels_across_cells.ipynb"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/207_numerics_number_protocols_on_the_host_and_in_kernels.py"
-
-[tool.pyrefly.sub-config.errors]
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/252_numerics_accumulator_keywords_on_sums_means_and_integers.py"
-
-[tool.pyrefly.sub-config.errors]
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/460_threads_compute_lanes_of_packed_words.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-specialization = false
-
-# a block template registered at run time is read as a Tile attribute
-[[tool.pyrefly.sub-config]]
-matches = "examples/planned/530_tiles_user_block_templates.py"
-
-[tool.pyrefly.sub-config.errors]
-missing-attribute = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/628_dense_build_identity_tiles_with_eye.py"
-
-[tool.pyrefly.sub-config.errors]
-no-matching-overload = false
-
-# Python floats fill the typed fields of a @struct
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/668_dense_call_a_kernel_method_on_a_struct.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/813_launch_read_objects_through_the_interop_registry.py"
-
-[tool.pyrefly.sub-config.errors]
-no-matching-overload = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/825_launch_create_tensors_like_torch.py"
-
-[tool.pyrefly.sub-config.errors]
-no-matching-overload = false
-
-# a Python float binds a typed scalar parameter through functools.partial
-[[tool.pyrefly.sub-config]]
-matches = "examples/working/851_launch_evict_builds_under_inflight_launches.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_capture_effects.py"
-
-[tool.pyrefly.sub-config.errors]
-read-only = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_capture_names.py"
-
-[tool.pyrefly.sub-config.errors]
-invalid-type-alias = false
-unknown-name = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_directed_sum.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_ein.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_exception_regions.py"
-
-[tool.pyrefly.sub-config.errors]
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_hash_published_vectors.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_host_annotations.py"
-
-[tool.pyrefly.sub-config.errors]
-unknown-name = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_launch_limits.py"
-
-[tool.pyrefly.sub-config.errors]
-no-matching-overload = false
-
-# the body reproduces a miscompile as it was found, with `U | Tile[U]` parameters rebound to u32 values
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_loop_carried_operation.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-bad-assignment = false
-bad-return = false
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_match_forms.py"
-
-[tool.pyrefly.sub-config.errors]
-not-callable = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_math.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_mixed_inputs.py"
-
-[tool.pyrefly.sub-config.errors]
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_number_protocols.py"
-
-[tool.pyrefly.sub-config.errors]
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_packed_refusals.py"
-
-[tool.pyrefly.sub-config.errors]
-no-matching-overload = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_philox_words.py"
-
-[tool.pyrefly.sub-config.errors]
-no-matching-overload = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_refusal_set.py"
-
-[tool.pyrefly.sub-config.errors]
-unknown-name = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_tile_cumsum.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_tile_method_table.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-bad-index = false
-unsupported-operation = false
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.pyrefly.sub-config]]
-matches = "tests/integration/test_tile_transpose.py"
-
-[tool.pyrefly.sub-config.errors]
-bad-argument-type = false
-
 [tool.ty.environment]
 python-version = "3.14"
-extra-paths = ["src/stubs", ".", "src", "tests/bench/harness/src"]
+extra-paths = ["src/stubs", ".", "src", "tests/bench/harness/src", "tests/bench/common/py"]
 
 # torch and kbench, as for pyrefly above: checked where installed, skipped by the public CI.
 [tool.ty.analysis]
 allowed-unresolved-imports = ["torch", "torch.**", "kbench", "kbench.**"]
 
-# The typed `krn.math` overloads are stubs whose bodies raise NotImplementedError (the compiler lowers the call, the body never runs).
-[tool.ty.rules]
-useless-overload-body = "ignore"
-
-# the refusal set's unknown-name case calls an undefined function on purpose, so capture refuses it by name
-[[tool.ty.overrides]]
-include = ["tests/integration/test_refusal_set.py"]
-
-[tool.ty.overrides.rules]
-unresolved-reference = "ignore"
-
-# untyped mpmath builds `mpf` at run time, a value to ty under mpmath 1.4: the tests that annotate with it (2026-11-27)
-[[tool.ty.overrides]]
-include = [
-  "tests/helpers/elementary.py",
-  "tests/helpers/half_exact.py",
-  "tests/helpers/narrow_grid.py",
-  "tests/helpers/quad.py",
-  "tests/integration/test_float128.py",
-  "tests/integration/test_math_cte.py",
-  "tests/integration/test_math_fractions.py",
-  "tests/integration/test_math_series.py",
-]
-
-[tool.ty.overrides.rules]
-invalid-type-form = "ignore"
-
-# Scoped exceptions (2026-11-16): each file below relaxes only the rules it trips; the comment above a block says why.
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/121_language_refuse_mixed_literals_and_dtype_pairs.py"]
-
-[tool.ty.overrides.rules]
-unsupported-operator = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/127_language_promote_literals_and_refuse_mixed_types.py"]
-
-[tool.ty.overrides.rules]
-invalid-assignment = "ignore"
-unsupported-operator = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/131_language_return_only_as_the_last_statement.py"]
-
-[tool.ty.overrides.rules]
-invalid-explicit-return = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/136_language_refuse_raise_forms_and_handler_classes.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-invalid-raise = "ignore"
-missing-argument = "ignore"
-unknown-argument = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/137_language_resolve_annotations_at_capture.py"]
-
-[tool.ty.overrides.rules]
-unresolved-reference = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/142_language_return_forms_in_kernels.py"]
-
-[tool.ty.overrides.rules]
-invalid-explicit-return = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/146_language_match_forms_and_refused_vocabulary.py"]
-
-[tool.ty.overrides.rules]
-no-matching-overload = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/151_language_refuse_partial_slices_reshapes_and_runtime_lists.py"]
-
-[tool.ty.overrides.rules]
-missing-attribute = "ignore"
-not-subscriptable = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/156_language_forward_references_and_type_aliases.py"]
-
-[tool.ty.overrides.rules]
-unresolved-reference = "ignore"
-
-# a full reduction is returned as its scalar, and the view arguments are refused on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/157_language_refuse_view_arguments_with_the_fix.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-invalid-explicit-return = "ignore"
-
-# a Python float binds a typed scalar parameter through functools.partial
-[[tool.ty.overrides]]
-include = ["examples/working/158_language_cap_specializations_under_inflight_launches.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# a scalar kernel is passed as an argument, and one such call is refused on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/162_language_callable_arguments_are_checked.py"]
-
-[tool.ty.overrides.rules]
-no-matching-overload = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/167_language_tile_conditionals_and_replace_helpers.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/169_language_return_whole_array_expressions.py"]
-
-[tool.ty.overrides.rules]
-unsupported-operator = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/170_language_walk_an_axis_in_chunks.py"]
-
-[tool.ty.overrides.rules]
-unknown-argument = "ignore"
-
-# a comprehension is returned as the array it fills
-[[tool.ty.overrides]]
-include = ["examples/working/175_language_return_a_comprehension.py"]
-
-[tool.ty.overrides.rules]
-invalid-explicit-return = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/183_language_refuse_a_scratch_array_that_escapes.py"]
-
-[tool.ty.overrides.rules]
-invalid-explicit-return = "ignore"
-
-# a NumPy float fills the typed field of a @struct
-[[tool.ty.overrides]]
-include = ["examples/working/199_language_define_kernels_across_cells.ipynb"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/207_numerics_number_protocols_on_the_host_and_in_kernels.py"]
-
-[tool.ty.overrides.rules]
-invalid-assignment = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/252_numerics_accumulator_keywords_on_sums_means_and_integers.py"]
-
-[tool.ty.overrides.rules]
-invalid-assignment = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/460_threads_compute_lanes_of_packed_words.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# a block template registered at run time is read as a Tile attribute
-[[tool.ty.overrides]]
-include = ["examples/planned/530_tiles_user_block_templates.py"]
-
-[tool.ty.overrides.rules]
-missing-attribute = "ignore"
-
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/628_dense_build_identity_tiles_with_eye.py"]
-
-[tool.ty.overrides.rules]
-no-matching-overload = "ignore"
-
-# Python floats fill the typed fields of a @struct
-[[tool.ty.overrides]]
-include = ["examples/working/668_dense_call_a_kernel_method_on_a_struct.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/813_launch_read_objects_through_the_interop_registry.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["examples/working/825_launch_create_tensors_like_torch.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# a Python float binds a typed scalar parameter through functools.partial
-[[tool.ty.overrides]]
-include = ["examples/working/851_launch_evict_builds_under_inflight_launches.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_capture_effects.py"]
-
-[tool.ty.overrides.rules]
-invalid-assignment = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_capture_names.py"]
-
-[tool.ty.overrides.rules]
-cyclic-type-alias-definition = "ignore"
-unresolved-reference = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_directed_sum.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_ein.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_exception_regions.py"]
-
-[tool.ty.overrides.rules]
-invalid-assignment = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_hash_published_vectors.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_host_annotations.py"]
-
-[tool.ty.overrides.rules]
-unresolved-reference = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_launch_limits.py"]
-
-[tool.ty.overrides.rules]
-no-matching-overload = "ignore"
-
-# the body reproduces a miscompile as it was found, with `U | Tile[U]` parameters rebound to u32 values
-[[tool.ty.overrides]]
-include = ["tests/integration/test_loop_carried_operation.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-invalid-assignment = "ignore"
-invalid-explicit-return = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_math.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_mixed_inputs.py"]
-
-[tool.ty.overrides.rules]
-unsupported-operator = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_number_protocols.py"]
-
-[tool.ty.overrides.rules]
-invalid-assignment = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_packed_refusals.py"]
-
-[tool.ty.overrides.rules]
-no-matching-overload = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_philox_words.py"]
-
-[tool.ty.overrides.rules]
-no-matching-overload = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_tile_cumsum.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_tile_method_table.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-invalid-assignment = "ignore"
-not-subscriptable = "ignore"
-
-# the file shows code that krn refuses, written wrong on purpose
-[[tool.ty.overrides]]
-include = ["tests/integration/test_tile_transpose.py"]
-
-[tool.ty.overrides.rules]
-invalid-argument-type = "ignore"
-
 [tool.ty.src]
 include = ["src", "tests", "examples"]
 exclude = [
   "tests/kernels",
-  "src/krn/lib/lib_kernels.py",
+  "src/krn/ops/product/kernels.py",
   "tests/typing/*_bad.py",
   "tests/bench/harness",
   # each hardware probe runs on the patch chain its job spec applies to a copy, as for pyrefly above
@@ -965,31 +278,11 @@ pythonpath = ["src", ".", "tests/bench/harness/src"]
 timeout = 300
 markers = [
   "hardware: needs a card or a host probe, so it runs with --hardware; every test in tests/integration and tests/properties is one",
+  "bench: identifies benchmark functions imported by integration tests",
   "cuda: executes on an NVIDIA CUDA device",
   "requires(backend, feature, dtype, memory, isa, arch): what the test needs from the machine, checked at setup; see tests/helpers/marks.py",
   "release: builds, installs or runs the release artifacts; requires --release or --release-index VERSION",
 ]
-
-
-[tool.ruff.lint.per-file-ignores]
-# One aligned row per intrinsic, as in the research source.
-"src/krn/facts/catalog.py" = ["E501"]
-# An Objective-C selector is one Python name, and MPSGraph's run past the line: they cannot be wrapped.
-"src/krn/lang/apple/mpsgraph.py" = ["E501"]
-"src/stubs/MetalPerformanceShadersGraph.pyi" = ["E501"]
-# Parsed kernel fixtures deliberately contain unused variables, device print statements, lambdas bound to names, and
-# a raise in a handler without `from`, whose implicit context the rethrow tests check.
-"tests/kernels/**/*.py" = ["B007", "B904", "E731", "F841", "RUF059", "SIM108", "UP037", "T201"]
-# Worker-thread boundaries must retain and report exceptions to their caller.
-"src/krn/runtime/runtime.py" = ["BLE001"]
-# The drain worker retains a failed snapshot or handler and goes on; a bare worker loop cannot let one record kill the log.
-"src/krn/log/drain.py" = ["BLE001"]
-"tests/runtime/test_cuda_backend.py" = ["BLE001"]
-
-# Deliberate device printf is a language example.
-"examples/planned/900_debugging_print_and_assert_on_the_device.ipynb" = ["T201"]
-"tests/integration/test_device_print.py" = ["T201"]
-"tests/examples/test_tune_replay_contract.py" = ["T201"]
 
 # Off (owner, 2026-11-06): fluent and arithmetic signatures take same-typed values positionally, as numpy and torch do.
 [tool.mcmr.rules."ALL-PARA0001"]
@@ -1007,3 +300,9 @@ enabled = false
 # krn is a standalone library with no mainboard dependency, so `mb.logger` is not its logger: its code and examples log through
 # the standard library's named loggers (manager, 2026-11-08).
 enabled = false
+
+[tool.mcmr.rules."ALL-CEIL0001".module_members]
+# krn.math.core's functions were folded from one file each into one module (owner, 2026-12-21: files may get very long).
+exclude = [
+  "src/krn/math/core/functions.py",
+]

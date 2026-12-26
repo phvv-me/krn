@@ -19,9 +19,9 @@ def convert(
     brain_wide: Vector[T.f32],
 ) -> None:
     for i in items(half):
-        widened[i] = half[i].to(T.f32)
-        narrowed[i] = half[i].to(T.bf16).to(T.f32)
-        brain_wide[i] = brain[i].to(T.f32)
+        widened[i] = half[i]
+        narrowed[i] = half[i].to(T.bf16)
+        brain_wide[i] = brain[i]
 
 
 @setup

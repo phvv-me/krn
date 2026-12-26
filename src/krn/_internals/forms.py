@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping
-from types import FunctionType, UnionType
-from typing import TYPE_CHECKING, overload
+from types import FunctionType, MappingProxyType, UnionType
+from typing import TYPE_CHECKING, ClassVar, overload
 
 from ..compiler.dtypes import as_dtype
 from ..facts.targets import Condition, Level, Vendor
@@ -18,10 +18,10 @@ if TYPE_CHECKING:
     from ..types.numbers.scalar import Scalar
 
 NEAREST = Rounding.NEAREST
+UNSTATED: Mapping[type[Target], float] = MappingProxyType({})
 
-type Operand = ℝ | Tile[ℝ] | Tensor[ℝ]
-type Via = type[FloatingPoint] | type[cfp]
 type Field = ℂ | Tile[ℂ] | Tensor[ℂ]
+type Operand = ℝ | Tile[ℝ] | Tensor[ℝ]
 
 
 class Form:
@@ -45,7 +45,6 @@ class Form:
         /,
         *,
         scalar: bool = False,
-        tile: bool | None = None,
         method: Method | None = None,
     ) -> Callable[[Callable[..., S]], Callable[..., S]]: ...
 
@@ -55,14 +54,12 @@ class Form:
         /,
         *,
         scalar: bool = False,
-        tile: bool | None = None,
         method: Method | None = None,
     ) -> Callable[..., S] | Callable[[Callable[..., S]], Callable[..., S]]:
         """Register a body as the form of this operation for the types its parameters are annotated with.
 
         condition: the targets it is for, every target when None.
         scalar: for scalar operands alone.
-        tile: True for tile operands alone, False for scalars and whole tensors, None for every operand.
         method: the version it is, of an operation that has versions.
         """
         if not (condition is None or isinstance(condition, Level | Condition | UnionType | Vendor)):
@@ -71,14 +68,7 @@ class Form:
 
         def register(body: Callable[..., S]) -> Callable[..., S]:
             for targets, minimum in rows:
-                operation.overload(
-                    self.function,
-                    *targets,
-                    minimum=minimum,
-                    scalar=scalar,
-                    tile=tile,
-                    method=method,
-                )(body)
+                operation.overload(self.function, *targets, minimum=minimum, scalar=scalar, method=method)(body)
             return body
 
         return register
@@ -89,6 +79,12 @@ def underlying[T](value: T) -> FunctionType | None:
     if isinstance(value, Form):
         return value.function
     return value if isinstance(value, FunctionType) else None
+
+
+def passed_operation[T](value: T) -> FunctionType | None:
+    """The operation a launch passes to a kernel, such as `math.softmax`, or None for another value."""
+    function = underlying(value)
+    return function if function is not None and operation.registered(function) else None
 
 
 class Unary(Form):
@@ -108,38 +104,26 @@ class Unary(Form):
         return self.function(x)
 
 
-class Analytic(Form):
-    """An operation of one operand that is closed over the complex numbers too: a real or a complex scalar, or a Tile
-    or a Tensor of one, gives a value of the same type. Its table holds a row over the parts for a complex operand."""
-
-    @overload
-    def __call__[X: ℂ](self, x: X, *, approx: bool = False, via: Via | None = None) -> X: ...
-
-    @overload
-    def __call__[X: ℂ, D: Rank](self, x: Tile[X, D], *, approx: bool = False, via: Via | None = None) -> Tile[X, D]: ...
-
-    @overload
-    def __call__[X: ℂ, D: Rank](
-        self, x: Tensor[X, D], *, approx: bool = False, via: Via | None = None
-    ) -> Tensor[X, D]: ...
-
-    def __call__(self, x: Field, *, approx: bool = False, via: Via | None = None) -> Field:
-        return self.function(x)
-
-
 class _Versions(Form):
-    """An operation with up to 3 versions that `method=` picks."""
+    """An operation with up to 3 versions that `method=` picks. A call that names none takes `default`."""
+
+    default: ClassVar[Method] = "approx"
+    shared: ClassVar[bool] = False
 
     def __init__(self, function: FunctionType) -> None:
         super().__init__(function)
-        operation.versions(function, "approx")
+        operation.versions(function, self.default, shared=self.shared)
 
-    def bound(self, target: Target, dtype: type[Scalar], method: Method = "approx") -> float | None:
-        """The largest error the version `method` states on `target` for `dtype`, in units of the type."""
-        return operation.stated(self.function, target, as_dtype(dtype), method)
+    def bound(self, target: Target, dtype: type[Scalar], method: Method | None = None) -> float | None:
+        """The largest error a version states on `target` for `dtype`, in units, by default `default`'s."""
+        return operation.stated(self.function, target, as_dtype(dtype), method or self.default)
 
     def within(
-        self, dtype: type[Scalar], *, approx: Mapping[type[Target], float], precise: Mapping[type[Target], float]
+        self,
+        dtype: type[Scalar],
+        *,
+        approx: Mapping[type[Target], float] = UNSTATED,
+        precise: Mapping[type[Target], float] = UNSTATED,
     ) -> None:
         """State the largest error of each version for `dtype`, by family of devices, in units of the type."""
         operation.state(self.function, as_dtype(dtype), "approx", approx)
@@ -183,6 +167,23 @@ class RealVersioned(_Versions):
 
     def __call__(self, x: Operand | float, *, method: Method | None = None) -> Operand | float:
         return self.function(x)
+
+
+class Normalized(_Versions):
+    """An operation on each line of a tile along `axis`, as `softmax` is. One body serves every version: the functions
+    it calls take the one that `method=` picks."""
+
+    shared = True
+
+    def __call__[E: fp, D: Rank](self, x: Tile[E, D], axis: int = -1, *, method: Method | None = None) -> Tile[E, D]:
+        return self.function(x, axis)
+
+
+class Periodic(Versioned):
+    """A `Versioned` operation that is precise unless a call names the approximate version, which holds for a small
+    operand alone (`sin`)."""
+
+    default = "precise"
 
 
 class Folded(Form):
@@ -281,43 +282,55 @@ class Scaled(Form):
         return self.function(x)
 
 
-class Power(Form):
+class Power(_Versions):
     """x to the power y: a float base with a float or a literal exponent, in every pairing of scalar, Tile and Tensor
     that broadcasts, and a complex base with a complex or a literal exponent."""
 
     @overload
-    def __call__[F: fp](self, x: F, y: F | float) -> F: ...
+    def __call__[F: fp](self, x: F, y: F | float, *, method: Method | None = None) -> F: ...
 
     @overload
-    def __call__[C: cfp](self, x: C, y: C | complex) -> C: ...
+    def __call__[C: cfp](self, x: C, y: C | complex, *, method: Method | None = None) -> C: ...
 
     @overload
-    def __call__[F: fp, D: Rank](self, x: Tile[F, D], y: Tile[F, D] | F | float) -> Tile[F, D]: ...
+    def __call__[F: fp, D: Rank](
+        self, x: Tile[F, D], y: Tile[F, D] | F | float, *, method: Method | None = None
+    ) -> Tile[F, D]: ...
 
     @overload
-    def __call__[F: fp, D: Rank](self, x: Tensor[F, D], y: Tensor[F, D] | F | float) -> Tensor[F, D]: ...
+    def __call__[F: fp, D: Rank](
+        self, x: Tensor[F, D], y: Tensor[F, D] | F | float, *, method: Method | None = None
+    ) -> Tensor[F, D]: ...
 
     @overload
-    def __call__[F: fp, D: Rank](self, x: F, y: Tile[F, D]) -> Tile[F, D]: ...
+    def __call__[F: fp, D: Rank](self, x: F, y: Tile[F, D], *, method: Method | None = None) -> Tile[F, D]: ...
 
     @overload
-    def __call__[F: fp, D: Rank](self, x: F, y: Tensor[F, D]) -> Tensor[F, D]: ...
-
-    @overload
-    def __call__[F: fp, D: Rank, U: Rank](self, x: Tile[F, D], y: Tile[F, U]) -> Tile[F]: ...
-
-    @overload
-    def __call__[F: fp, D: Rank, U: Rank](self, x: Tensor[F, D], y: Tensor[F, U]) -> Tensor[F]: ...
-
-    @overload
-    def __call__[F: fp, D: Rank, U: Rank](self, x: Tile[F, D], y: Tile[F, U] | Tensor[F, U] | F | float) -> Tile[F]: ...
+    def __call__[F: fp, D: Rank](self, x: F, y: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]: ...
 
     @overload
     def __call__[F: fp, D: Rank, U: Rank](
-        self, x: Tensor[F, D], y: Tile[F, U] | Tensor[F, U] | F | float
+        self, x: Tile[F, D], y: Tile[F, U], *, method: Method | None = None
+    ) -> Tile[F]: ...
+
+    @overload
+    def __call__[F: fp, D: Rank, U: Rank](
+        self, x: Tensor[F, D], y: Tensor[F, U], *, method: Method | None = None
     ) -> Tensor[F]: ...
 
-    def __call__(self, x: ℂ | Tile | Tensor, y: ℂ | Tile | Tensor | complex) -> ℂ | Tile | Tensor:
+    @overload
+    def __call__[F: fp, D: Rank, U: Rank](
+        self, x: Tile[F, D], y: Tile[F, U] | Tensor[F, U] | F | float, *, method: Method | None = None
+    ) -> Tile[F]: ...
+
+    @overload
+    def __call__[F: fp, D: Rank, U: Rank](
+        self, x: Tensor[F, D], y: Tile[F, U] | Tensor[F, U] | F | float, *, method: Method | None = None
+    ) -> Tensor[F]: ...
+
+    def __call__(
+        self, x: ℂ | Tile | Tensor, y: ℂ | Tile | Tensor | complex, *, method: Method | None = None
+    ) -> ℂ | Tile | Tensor:
         return self.function(x, y)
 
 
@@ -339,7 +352,8 @@ class Quotient(Form):
 
 class Binary(Form):
     """A real operation of two operands. A scalar takes a scalar or a literal second, a literal first takes a scalar,
-    a Tile or a Tensor second, and a Tile or a Tensor first takes its own kind, a scalar or a literal second."""
+    a Tile or a Tensor second, and a Tile or a Tensor first takes its own kind, a scalar or a literal second. The
+    last form is the kernel written once for a scalar and a tile, whose operands are `X | Tile[X]`."""
 
     @overload
     def __call__[X: ℝ](self, x: X, y: X | float) -> X: ...
@@ -358,6 +372,9 @@ class Binary(Form):
 
     @overload
     def __call__[X: ℝ, D: Rank](self, x: Tensor[X, D], y: Tensor[X] | X | float) -> Tensor[X]: ...
+
+    @overload
+    def __call__[X: ℝ](self, x: X | Tile[X], y: X | Tile[X] | float) -> X | Tile[X]: ...
 
     def __call__(self, x: Operand | float, y: Operand | float) -> Operand:
         return self.function(x, y)
@@ -382,38 +399,58 @@ class Classified(Form):
         return self.function(x)
 
 
-class Rounded(Form):
-    """An operation of one operand, closed over the complex numbers, whose result goes to the side `rounding` names."""
+class Rounded(_Versions):
+    """An operation of one operand, closed over the complex numbers, whose result goes to the side `rounding` names. It
+    is correctly rounded unless a call names the approximate version."""
+
+    default = "precise"
+
+    @overload
+    def __call__[X: ℂ](self, x: X, rounding: Rounding = NEAREST, *, method: Method | None = None) -> X: ...
+
+    @overload
+    def __call__[X: ℂ, D: Rank](
+        self, x: Tile[X, D], rounding: Rounding = NEAREST, *, method: Method | None = None
+    ) -> Tile[X, D]: ...
+
+    @overload
+    def __call__[X: ℂ, D: Rank](
+        self, x: Tensor[X, D], rounding: Rounding = NEAREST, *, method: Method | None = None
+    ) -> Tensor[X, D]: ...
+
+    def __call__(self, x: Field, rounding: Rounding = NEAREST, *, method: Method | None = None) -> Field:
+        return self.function(x)
+
+
+class VersionedQuotient(_Versions):
+    """A `RoundedQuotient` with versions, which is correctly rounded unless a call names the approximate one (`div`)."""
+
+    default = "precise"
 
     @overload
     def __call__[X: ℂ](
-        self, x: X, rounding: Rounding = NEAREST, *, approx: bool = False, via: Via | None = None
+        self, x: X, y: X | complex, rounding: Rounding = NEAREST, *, method: Method | None = None
     ) -> X: ...
 
     @overload
     def __call__[X: ℂ, D: Rank](
-        self,
-        x: Tile[X, D],
-        rounding: Rounding = NEAREST,
-        *,
-        approx: bool = False,
-        via: Via | None = None,
+        self, x: Tile[X, D], y: Tile[X, D] | X | complex, rounding: Rounding = NEAREST, *, method: Method | None = None
     ) -> Tile[X, D]: ...
 
     @overload
     def __call__[X: ℂ, D: Rank](
         self,
         x: Tensor[X, D],
+        y: Tensor[X, D] | X | complex,
         rounding: Rounding = NEAREST,
         *,
-        approx: bool = False,
-        via: Via | None = None,
+        method: Method | None = None,
     ) -> Tensor[X, D]: ...
 
     def __call__(
-        self, x: Field, rounding: Rounding = NEAREST, *, approx: bool = False, via: Via | None = None
+        self, x: Field, y: Field | complex, rounding: Rounding = NEAREST, *, method: Method | None = None
     ) -> Field:
-        return self.function(x)
+        return self.function(x, y)
 
 
 class RoundedQuotient(Form):

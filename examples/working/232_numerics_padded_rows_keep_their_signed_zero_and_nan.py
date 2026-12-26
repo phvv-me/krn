@@ -18,14 +18,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import block, kernel, zeros
+from krn import block, kernel, testing, zeros
 from krn import types as T
 
 log = logging.getLogger("232_numerics_padded_rows_keep_their_signed_zero_and_nan")
 
 
 @kernel
-def row_sum(x, out) -> None:
+def row_sum(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -33,7 +33,7 @@ def row_sum(x, out) -> None:
 
 
 @kernel
-def row_sum_from_negative_zero(x, out) -> None:
+def row_sum_from_negative_zero(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1) * -1.0
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -41,19 +41,15 @@ def row_sum_from_negative_zero(x, out) -> None:
 
 
 @kernel
-def row_max(x, out) -> None:
+def row_max(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].max(axis=1, keepdims=True)
     out[rows, slice(0, 1)] = total
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         negative_zeros = np.full((2, 3), -0.0, np.float32)
@@ -77,5 +73,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

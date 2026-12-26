@@ -1,0 +1,622 @@
+about = "the pieces of neural networks and language models"
+
+[[computation]]
+title = "a dense layer with a bias"
+refused = ["rows"]
+operands = { x = "n, d", w = "d, h", b = "h" }
+sizes = [{ n = 3, d = 30000, h = 8 }, { n = 200, d = 200, h = 200 }, { n = 30000, d = 8, h = 4 }]
+reference = "x @ w + b"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    total = b[j]
+    for k in range(x.shape[1]):
+        total += x[i, k] * w[k, j]
+    out[i, j] = total
+'''
+"augmented" = '''
+for i, j in items(out):
+    out[i, j] = b[j]
+    for k in range(x.shape[1]):
+        out[i, j] += x[i, k] * w[k, j]
+'''
+"rows" = '''
+for i in items(out):
+    out[i] = b + x[i] @ w
+'''
+"whole" = '''
+out[:] = x @ w + b
+'''
+
+[[computation]]
+title = "a ReLU activation"
+operands = { x = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+reference = "x * (x > 0)"
+
+[computation.programs]
+"if-else" = '''
+for i, j in items(out):
+    if x[i, j] > 0:
+        out[i, j] = x[i, j]
+    else:
+        out[i, j] = 0.0
+'''
+"max" = '''
+for i, j in items(out):
+    out[i, j] = max(x[i, j], 0.0)
+'''
+"early exit" = '''
+for i, j in items(out):
+    out[i, j] = 0.0
+    if x[i, j] <= 0:
+        continue
+    out[i, j] = x[i, j]
+'''
+"whole" = '''
+out[:] = x * (x > 0)
+'''
+
+[[computation]]
+title = "a softmax over each row"
+operands = { x = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+reference = "(lambda e: e / e.sum(1, keepdims=True))(np.exp(x - x.max(1, keepdims=True)))"
+
+[computation.programs]
+"two passes" = '''
+for i in items(out):
+    top = x[i].max()
+    total = 0.0
+    for j in range(x.shape[1]):
+        total += math.exp(x[i, j] - top)
+    for j in range(x.shape[1]):
+        out[i, j] = math.exp(x[i, j] - top) / total
+'''
+"generator" = '''
+for i in items(out):
+    top = x[i].max()
+    total = sum(math.exp(v - top) for v in x[i])
+    for j in range(x.shape[1]):
+        out[i, j] = math.exp(x[i, j] - top) / total
+'''
+"in place" = '''
+for i in items(out):
+    out[i] = x[i] - x[i].max()
+    total = 0.0
+    for j in range(x.shape[1]):
+        out[i, j] = math.exp(out[i, j])
+        total += out[i, j]
+    out[i] /= total
+'''
+"max loop" = '''
+for i in items(out):
+    top = x[i, 0]
+    for j in range(1, x.shape[1]):
+        if x[i, j] > top:
+            top = x[i, j]
+    total = 0.0
+    for j in range(x.shape[1]):
+        out[i, j] = math.exp(x[i, j] - top)
+        total += out[i, j]
+    for j in range(x.shape[1]):
+        out[i, j] /= total
+'''
+
+[[computation]]
+title = "a log softmax over each row"
+operands = { x = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+reference = "(lambda z: z - np.log(np.exp(z).sum(1, keepdims=True)))(x - x.max(1, keepdims=True))"
+
+[computation.programs]
+"two passes" = '''
+for i in items(out):
+    top = x[i].max()
+    total = 0.0
+    for j in range(x.shape[1]):
+        total += math.exp(x[i, j] - top)
+    for j in range(x.shape[1]):
+        out[i, j] = x[i, j] - top - math.log(total)
+'''
+"generator" = '''
+for i in items(out):
+    top = x[i].max()
+    shift = top + math.log(sum(math.exp(v - top) for v in x[i]))
+    out[i] = x[i] - shift
+'''
+"augmented" = '''
+for i in items(out):
+    out[i] = x[i] - x[i].max()
+    total = 0.0
+    for j in range(x.shape[1]):
+        total += math.exp(out[i, j])
+    out[i] -= math.log(total)
+'''
+"shift" = '''
+for i in items(out):
+    top = x[i].max()
+    total = 0.0
+    for j in range(x.shape[1]):
+        total += math.exp(x[i, j] - top)
+    shift = top + math.log(total)
+    for j in range(x.shape[1]):
+        out[i, j] = x[i, j] - shift
+'''
+
+[[computation]]
+title = "a cross entropy from integer labels"
+operands = { x = "n, m", y = "n" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+make = "[rng.standard_normal((n, m)).astype('float32'), rng.integers(0, m, n).astype('int32')]"
+reference = "(lambda np, z: np.log(np.exp(z).sum(1)) - z[np.arange(len(y)), y])(np, x - x.max(1, keepdims=True))"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    top = x[i].max()
+    total = 0.0
+    for j in range(x.shape[1]):
+        total += math.exp(x[i, j] - top)
+    out[i] = math.log(total) + top - x[i, y[i]]
+'''
+"generator" = '''
+for i in items(out):
+    top = x[i].max()
+    out[i] = math.log(sum(math.exp(v - top) for v in x[i])) + top - x[i, y[i]]
+'''
+"gather" = '''
+for i in items(out):
+    out[i] = -math.log(math.exp(x[i, y[i]]) / sum(math.exp(v) for v in x[i]))
+'''
+"augmented" = '''
+for i in items(out):
+    out[i] = 0.0
+    for j in range(x.shape[1]):
+        out[i] += math.exp(x[i, j])
+    out[i] = math.log(out[i]) - x[i, y[i]]
+'''
+
+[[computation]]
+title = "a layer normalization"
+operands = { x = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+reference = "(x - x.mean(1, keepdims=True)) / np.sqrt(x.var(1, keepdims=True) + 1e-05)"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    mean = 0.0
+    for j in range(x.shape[1]):
+        mean += x[i, j]
+    mean = mean / x.shape[1]
+    var = 0.0
+    for j in range(x.shape[1]):
+        var += (x[i, j] - mean) ** 2
+    var = var / x.shape[1]
+    for j in range(x.shape[1]):
+        out[i, j] = (x[i, j] - mean) / math.sqrt(var + 1e-5)
+'''
+"rows" = '''
+for i in items(out):
+    mean = x[i].mean()
+    var = ((x[i] - mean) ** 2).mean()
+    out[i] = (x[i] - mean) / math.sqrt(var + 1e-5)
+'''
+"whole" = '''
+mean = x.mean(1, keepdims=True)
+var = x.var(1, keepdims=True)
+out[:] = (x - mean) / (var + 1e-5) ** 0.5
+'''
+"augmented" = '''
+for i in items(out):
+    out[i] = x[i] - x[i].mean()
+    var = 0.0
+    for j in range(x.shape[1]):
+        var += out[i, j] * out[i, j]
+    out[i] /= math.sqrt(var / x.shape[1] + 1e-5)
+'''
+
+[[computation]]
+title = "an RMS normalization"
+operands = { x = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+reference = "x / ((x * x).mean(1, keepdims=True) + 1e-06) ** 0.5"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    ss = 0.0
+    for j in range(x.shape[1]):
+        ss += x[i, j] * x[i, j]
+    scale = math.sqrt(ss / x.shape[1] + 1e-6)
+    for j in range(x.shape[1]):
+        out[i, j] = x[i, j] / scale
+'''
+"method" = '''
+for i in items(out):
+    out[i] = x[i] / math.sqrt((x[i] * x[i]).mean() + 1e-6)
+'''
+"whole" = '''
+out[:] = x / ((x * x).mean(1, keepdims=True) + 1e-6) ** 0.5
+'''
+"augmented" = '''
+for i in items(out):
+    ss = 0.0
+    for j in range(x.shape[1]):
+        ss += x[i, j] ** 2
+    out[i] = x[i]
+    out[i] /= math.sqrt(ss / x.shape[1] + 1e-6)
+'''
+
+[[computation]]
+title = "a dropout with a given mask"
+operands = { x = "n, m", mask = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+make = "[rng.standard_normal((n, m)).astype('float32'), (rng.random((n, m)) < 0.8).astype('float32')]"
+reference = "x * mask / 0.8"
+
+[computation.programs]
+"if-else" = '''
+for i, j in items(out):
+    if mask[i, j] > 0.5:
+        out[i, j] = x[i, j] / 0.8
+    else:
+        out[i, j] = 0.0
+'''
+"multiply" = '''
+for i, j in items(out):
+    out[i, j] = x[i, j] * mask[i, j] / 0.8
+'''
+"early exit" = '''
+for i, j in items(out):
+    out[i, j] = 0.0
+    if mask[i, j] < 0.5:
+        continue
+    out[i, j] = x[i, j] / 0.8
+'''
+"rows" = '''
+for i in items(out):
+    out[i] = x[i] * mask[i] / 0.8
+'''
+
+[[computation]]
+title = "an embedding lookup by integer tokens"
+operands = { table = "v, d", tokens = "n" }
+sizes = [{ n = 3000, v = 100, d = 100 }, { n = 550, v = 550, d = 550 }, { n = 100000, v = 4, d = 3 }]
+make = "[rng.standard_normal((v, d)).astype('float32'), rng.integers(0, v, n).astype('int32')]"
+reference = "table[tokens]"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    out[i, j] = table[tokens[i], j]
+'''
+"rows" = '''
+for i in items(out):
+    out[i] = table[tokens[i]]
+'''
+"whole" = '''
+out[:] = table[tokens]
+'''
+"augmented" = '''
+for i in items(out):
+    row = tokens[i]
+    for j in range(table.shape[1]):
+        out[i, j] += table[row, j]
+'''
+
+[[computation]]
+title = "a sinusoidal positional encoding added to embeddings"
+# One rounding of an angle near 2800 moves its sine by 1e-4.
+within = 1e-3
+operands = { x = "n, d" }
+sizes = [{ n = 3, d = 100000 }, { n = 550, d = 550 }, { n = 60000, d = 6 }]
+reference = "x + (lambda np, p, k: np.where(k % 2 == 0, np.sin(p / 10000.0 ** ((k - k % 2) / x.shape[1])), np.cos(p / 10000.0 ** ((k - k % 2) / x.shape[1]))))(np, np.arange(x.shape[0])[:, None], np.arange(x.shape[1])[None, :])"
+
+[computation.programs]
+"branch" = '''
+for p, k in items(out):
+    angle = p / 10000.0 ** ((k - k % 2) / x.shape[1])
+    if k % 2 == 0:
+        out[p, k] = x[p, k] + math.sin(angle)
+    else:
+        out[p, k] = x[p, k] + math.cos(angle)
+'''
+"conditional" = '''
+for p, k in items(out):
+    angle = p / 10000.0 ** ((k - k % 2) / x.shape[1])
+    out[p, k] = x[p, k] + (math.sin(angle) if k % 2 == 0 else math.cos(angle))
+'''
+"rows" = '''
+for p in items(out):
+    for k in range(x.shape[1]):
+        angle = p / 10000.0 ** ((k - k % 2) / x.shape[1])
+        out[p, k] = x[p, k] + math.sin(angle) * (k % 2 == 0) + math.cos(angle) * (k % 2 == 1)
+'''
+"augmented" = '''
+for p, k in items(out):
+    out[p, k] = x[p, k]
+    angle = p / 10000.0 ** ((k - k % 2) / x.shape[1])
+    out[p, k] += math.sin(angle) if k % 2 == 0 else math.cos(angle)
+'''
+
+[[computation]]
+title = "attention scores with a causal mask"
+operands = { q = "t, d", k = "t, d" }
+sizes = [{ t = 3, d = 50000 }, { t = 200, d = 200 }, { t = 700, d = 8 }]
+reference = "(lambda np, s: np.where(np.tril(np.ones(s.shape, bool)), s, -1000000000.0))(np, q @ k.T / q.shape[1] ** 0.5)"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    total = 0.0
+    for c in range(q.shape[1]):
+        total += q[i, c] * k[j, c]
+    total = total / math.sqrt(q.shape[1])
+    if j > i:
+        out[i, j] = -1e9
+    else:
+        out[i, j] = total
+'''
+"row dot" = '''
+for i in items(out):
+    for j in range(i + 1):
+        out[i, j] = q[i] @ k[j] / math.sqrt(q.shape[1])
+    for j in range(i + 1, out.shape[1]):
+        out[i, j] = -1e9
+'''
+"row vector" = '''
+for i in items(out):
+    scores = q[i] @ k.T / math.sqrt(q.shape[1])
+    for j in range(out.shape[1]):
+        out[i, j] = scores[j] if j <= i else -1e9
+'''
+"augmented" = '''
+for i, j in items(out):
+    out[i, j] = -1e9
+    if j <= i:
+        out[i, j] = 0.0
+        for c in range(q.shape[1]):
+            out[i, j] += q[i, c] * k[j, c] / math.sqrt(q.shape[1])
+'''
+
+[[computation]]
+title = "top one accuracy"
+operands = { x = "n, m", y = "n" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+make = "[rng.standard_normal((n, m)).astype('float32'), rng.integers(0, m, n).astype('int32')]"
+result = "i32"
+reference = "(x.argmax(1) == y).astype('int32')"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    best = 0
+    for j in range(x.shape[1]):
+        if x[i, j] > x[i, best]:
+            best = j
+    out[i] = 0
+    if best == y[i]:
+        out[i] = 1
+'''
+"count" = '''
+for i in items(out):
+    out[i] = 0
+    if x[i].argmax() == y[i]:
+        out[i] = 1
+'''
+"early exit" = '''
+for i in items(out):
+    out[i] = 1
+    for j in range(x.shape[1]):
+        if x[i, j] > x[i, y[i]]:
+            out[i] = 0
+            break
+'''
+"all" = '''
+for i in items(out):
+    out[i] = 1 if all(x[i, y[i]] >= x[i, j] for j in range(x.shape[1])) else 0
+'''
+
+[[computation]]
+title = "a loss averaged over a batch"
+operands = { p = "n, m", t = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+reference = "np.array([((p - t) ** 2).mean()])"
+
+[computation.programs]
+"loop" = '''
+total = 0.0
+for r in range(p.shape[0]):
+    for c in range(p.shape[1]):
+        total += (p[r, c] - t[r, c]) ** 2
+out[0] = total / (p.shape[0] * p.shape[1])
+'''
+"accumulate" = '''
+for i, j in items(p):
+    out[0] += (p[i, j] - t[i, j]) ** 2 / (p.shape[0] * p.shape[1])
+'''
+"rows" = '''
+for i in items(p):
+    out[0] += ((p[i] - t[i]) ** 2).sum() / (p.shape[0] * p.shape[1])
+'''
+"whole" = '''
+out[:] = ((p - t) ** 2).mean()
+'''
+
+[[computation]]
+title = "a gradient step with momentum"
+operands = { w = "n", g = "n", v = "n" }
+sizes = [{ n = 150000 }, { n = 1000 }, { n = 20000 }]
+reference = "np.stack([w - 0.01 * (0.9 * v + g), 0.9 * v + g])"
+
+[computation.programs]
+"loop" = '''
+for i in items(w):
+    v_new = 0.9 * v[i] + g[i]
+    out[0, i] = w[i] - 0.01 * v_new
+    out[1, i] = v_new
+'''
+"readback" = '''
+for i in items(w):
+    out[1, i] = 0.9 * v[i] + g[i]
+    out[0, i] = w[i] - 0.01 * out[1, i]
+'''
+"whole" = '''
+v_new = 0.9 * v + g
+out[0] = w - 0.01 * v_new
+out[1] = v_new
+'''
+"augmented" = '''
+out[1] = v
+out[1] *= 0.9
+out[1] += g
+out[0] = w - 0.01 * out[1]
+'''
+
+[[computation]]
+title = "clipping by the global norm"
+operands = { g = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+reference = "g * min(1.0, 1.0 / (g * g).sum() ** 0.5)"
+
+[computation.programs]
+"two passes" = '''
+total = 0.0
+for i in range(g.shape[0]):
+    for j in range(g.shape[1]):
+        total += g[i, j] * g[i, j]
+norm = math.sqrt(total)
+scale = 1.0
+if norm > 1.0:
+    scale = 1.0 / norm
+for i, j in items(out):
+    out[i, j] = g[i, j] * scale
+'''
+"whole" = '''
+norm = (g * g).sum() ** 0.5
+out[:] = g * min(1.0, 1.0 / norm)
+'''
+"generator" = '''
+norm = math.sqrt(sum(g[i, j] * g[i, j] for i in range(g.shape[0]) for j in range(g.shape[1])))
+scale = min(1.0, 1.0 / norm)
+for i, j in items(out):
+    out[i, j] = g[i, j] * scale
+'''
+"if-augmented" = '''
+norm = (g * g).sum() ** 0.5
+out[:] = g
+if norm > 1.0:
+    out[:] /= norm
+'''
+
+[[computation]]
+title = "an average over tokens that are not padding"
+operands = { v = "n, m", mask = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+make = "[rng.standard_normal((n, m)).astype('float32'), (rng.random((n, m)) < 0.7).astype('float32')]"
+reference = "np.array([(v * mask).sum() / mask.sum()])"
+
+[computation.programs]
+"loop" = '''
+total = 0.0
+count = 0.0
+for i in range(v.shape[0]):
+    for j in range(v.shape[1]):
+        if mask[i, j] > 0.5:
+            total += v[i, j]
+            count += 1.0
+out[0] = total / count
+'''
+"product" = '''
+out[0] = (v * mask).sum() / mask.sum()
+'''
+"generator" = '''
+out[0] = sum(v[i, j] * mask[i, j] for i in range(v.shape[0]) for j in range(v.shape[1])) / sum(mask[i, j] for i in range(v.shape[0]) for j in range(v.shape[1]))
+'''
+"rows" = '''
+total = 0.0
+count = 0.0
+for i in range(v.shape[0]):
+    total += (v[i] * mask[i]).sum()
+    count += mask[i].sum()
+out[0] = total / count
+'''
+
+[[computation]]
+title = "rotary position rotation of pairs"
+# One rounding of an angle near 2800 moves its sine by 1e-4.
+within = 1e-3
+operands = { x = "n, d" }
+sizes = [{ n = 3, d = 100000 }, { n = 550, d = 550 }, { n = 60000, d = 6 }]
+reference = "(lambda np: (lambda pos, freq: (lambda a, b, c, s: np.stack([a * c - b * s, a * s + b * c], axis=-1).reshape(x.shape))(x[:, 0::2], x[:, 1::2], np.cos(pos * freq), np.sin(pos * freq)))(np.arange(x.shape[0])[:, None], 10000.0 ** (-2 * np.arange(x.shape[1] // 2) / x.shape[1])[None, :]))(np)"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    p = j // 2
+    angle = i * 10000.0 ** (-2.0 * p / x.shape[1])
+    if j % 2 == 0:
+        out[i, j] = x[i, j] * math.cos(angle) - x[i, j + 1] * math.sin(angle)
+    else:
+        out[i, j] = x[i, j - 1] * math.sin(angle) + x[i, j] * math.cos(angle)
+'''
+"pairs" = '''
+for i in items(out):
+    for p in range(x.shape[1] // 2):
+        angle = i * 10000.0 ** (-2.0 * p / x.shape[1])
+        a = x[i, 2 * p]
+        b = x[i, 2 * p + 1]
+        out[i, 2 * p] = a * math.cos(angle) - b * math.sin(angle)
+        out[i, 2 * p + 1] = a * math.sin(angle) + b * math.cos(angle)
+'''
+"augmented" = '''
+for i, j in items(out):
+    p = j // 2
+    angle = i * 10000.0 ** (-2.0 * p / x.shape[1])
+    out[i, j] = x[i, j] * math.cos(angle)
+    if j % 2 == 0:
+        out[i, j] -= x[i, j + 1] * math.sin(angle)
+    else:
+        out[i, j] += x[i, j - 1] * math.sin(angle)
+'''
+"stride" = '''
+for i in items(out):
+    for j in range(0, x.shape[1], 2):
+        angle = i * 10000.0 ** (-j / x.shape[1])
+        a = x[i, j]
+        b = x[i, j + 1]
+        out[i, j] = a * math.cos(angle) - b * math.sin(angle)
+        out[i, j + 1] = a * math.sin(angle) + b * math.cos(angle)
+'''
+
+[[computation]]
+title = "a one-hot encoding"
+operands = { labels = "n", like = "n, m" }
+sizes = [{ n = 3, m = 100000 }, { n = 550, m = 550 }, { n = 60000, m = 5 }]
+make = "[rng.integers(0, m, n).astype('int32'), rng.standard_normal((n, m)).astype('float32')]"
+reference = "np.eye(like.shape[1], dtype='float32')[labels]"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    out[i, j] = 0.0
+    if labels[i] == j:
+        out[i, j] = 1.0
+'''
+"rows" = '''
+for i in items(out):
+    out[i, labels[i]] = 1.0
+'''
+"conditional" = '''
+for i, j in items(out):
+    out[i, j] = 1.0 if labels[i] == j else 0.0
+'''
+"early" = '''
+for i in items(out):
+    for j in range(out.shape[1]):
+        if j == labels[i]:
+            out[i, j] = 1.0
+'''

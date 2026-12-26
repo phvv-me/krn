@@ -22,9 +22,9 @@ log = logging.getLogger("198_language_name_axes_with_ein")
 
 def main() -> None:
     rng = np.random.default_rng(198)
-    x = rng.standard_normal((2, 3, 4, 5)).astype(np.float32)  # b h w c
-    left = rng.standard_normal((4, 6)).astype(np.float32)  # k m
-    right = rng.standard_normal((4, 5)).astype(np.float32)  # k n
+    x = rng.standard_normal((2, 3, 4, 5)).astype(np.float32)
+    left = rng.standard_normal((4, 6)).astype(np.float32)
+    right = rng.standard_normal((4, 5)).astype(np.float32)
     rows = rng.standard_normal((8, 15)).astype(np.float32)
 
     for device in krn.devices():

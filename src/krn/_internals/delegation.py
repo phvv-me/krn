@@ -43,11 +43,12 @@ def is_operation(dotted: str) -> bool:
 @cache
 def delegate_target(owner: type, name: str) -> str | None:
     """The dotted name of the operation the method `name` of `owner` lowers as, or None when it is not a delegate: a
-    property named as a reduction, or a method whose body is `return math.<name>(self, ...)`."""
+    property named as a reduction or as a function of `krn.math`, or a method whose body is
+    `return math.<name>(self, ...)`."""
     if isinstance(inspect.getattr_static(owner, name, None), property):
-        target = f"krn.frontend.reductions.{name}"
+        targets = (f"krn.frontend.reductions.{name}", f"krn.math.{name}")
     elif (definition := _functions(owner).get(name)) is not None and _returned_operation(definition) == name:
-        target = f"krn.math.{name}"
+        targets = (f"krn.math.{name}",)
     else:
         return None
-    return target if is_operation(target) else None
+    return next(filter(is_operation, targets), None)

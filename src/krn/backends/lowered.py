@@ -32,9 +32,9 @@ class Lowered:
     threads: int = 0
     digest: str = ""
     dynamic_shared: int = 0
-    decisions: tuple[tuple[str, str, str], ...] = ()
     phases: tuple[Phase, ...] = ()
     launch: IlKernel | None = None
+    shared_bytes: int | None = None
 
     @cached_property
     def key(self) -> str:

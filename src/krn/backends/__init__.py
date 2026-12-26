@@ -1,7 +1,6 @@
 import threading
 from collections.abc import Iterator
 from importlib import import_module
-from typing import TYPE_CHECKING
 
 from .._internals.dataclass import value
 from ..errors import SettingError, TargetError
@@ -9,26 +8,19 @@ from ..facts.targets import Target
 from .backend import Backend
 from .lowered import Lowered
 
-if TYPE_CHECKING:
-    from ._cpu import cpu
-    from ._cuda_python import cuda_python
-    from ._cute import cute
-    from ._cutile import cutile
-    from ._metal import metal
-
-BUILTINS = ("cuda_python", "metal", "cpu", "cutile", "cute")
+BUILTINS = ("nv", "apple", "cpu", "amd", "intel")
 __all__ = [
     "BUILTINS",
     "Backend",
     "Choice",
     "Lowered",
     "Route",
+    "amd",
+    "apple",
     "choose",
     "cpu",
-    "cuda_python",
-    "cute",
-    "cutile",
-    "metal",
+    "intel",
+    "nv",
     "register",
     "resolve",
     "routes",
@@ -128,8 +120,7 @@ def serving(target: Target) -> Backend:
     raise TargetError(
         "emitting or inspecting a kernel",
         target.arch,
-        f"no backend builds it: {reasons}, and the AMD (hip-python or FlyDSL) and Intel (llvmlite SPIR-V) backends are "
-        "not built yet",
+        f"no backend builds it: {reasons}",
         "emit or inspect a kernel for an NVIDIA target such as sm_90a, or capture it, which needs no backend",
     )
 
@@ -140,5 +131,5 @@ def _builtins() -> Iterator[Backend]:
         yield _instance(attribute)
 
 
-def _instance(attribute: str) -> Backend:
-    return getattr(import_module(f"{__name__}._{attribute}"), attribute)
+def _instance(vendor: str) -> Backend:
+    return import_module(f"krn._internals.{vendor}.backend").backend

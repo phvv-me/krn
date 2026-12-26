@@ -14,6 +14,8 @@ from .enums import Activity, SpanKind
 if TYPE_CHECKING:
     from cupti.records import KernelActivity, MemcpyActivity, MemsetActivity
 
+    from ..tracing import PathLabels
+
 _NANOSECONDS_PER_MICROSECOND = 1000.0
 
 
@@ -158,6 +160,18 @@ class KernelTrace(DeviceTrace):
     def duration_us(self) -> float:
         return self.duration_ns / _NANOSECONDS_PER_MICROSECOND
 
+    def resources(self) -> dict[str, int]:
+        """Return recorded launch dimensions and shared storage for a complete grid."""
+        if not all(part.isdigit() and int(part) > 0 for dim in (self.grid, self.block) for part in dim.split("x")):
+            return {}
+        dimensions = tuple(map(int, self.grid.split("x")))
+        return {
+            **{f"grid_{axis}": extent for axis, extent in zip("xyz", dimensions, strict=False)},
+            "grid_blocks": math.prod(dimensions),
+            "threads_per_block": self.threads_per_block,
+            "shared_bytes": self.static_shared_mem + self.dynamic_shared_mem,
+        }
+
     @property
     def block_fill_pct(self) -> float:
         """Threads per block over the 1024-thread block cap, a launch-shape ratio rather than occupancy."""
@@ -252,6 +266,10 @@ class LaunchSpan(TimedRecord):
 
     name: str = ""
     target: str = ""
+    schedule_id: str | None = None
+    call_id: int | None = None
+    invocation_path: tuple[int, ...] = ()
+    call_path: PathLabels = ()
     stream: int = 0
     kind: SpanKind = SpanKind.KERNEL
     nbytes: int = 0
@@ -262,6 +280,10 @@ class LaunchSpan(TimedRecord):
     local_bytes: int | None = None
     occupancy_pct: float | None = None
     resident_blocks: int | None = None
+
+    @property
+    def invocation_id(self) -> int | None:
+        return self.invocation_path[-1] if self.invocation_path else None
 
 
 @value

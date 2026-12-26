@@ -1,11 +1,14 @@
 import json
+import platform
 import sys
 from pathlib import Path
+from statistics import median
 
 import pytest
 
 import kbench
 from kbench.data import SETS
+from kbench.profile import launch_threads
 
 pytest_plugins = ["pytester"]
 
@@ -92,13 +95,52 @@ def check(data, bench):
 """
 
 
-def session(pytester: pytest.Pytester, version: str, *options: str) -> tuple[pytest.RunResult, list[dict]]:
-    root = pytester.mkdir(f"session{len(list(pytester.path.glob('session*')))}")
+BORROWED = """
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+from kbench.host import default
+from kbench.plugin import DEVICES, Place
+
+
+class Borrowed(type(default())):
+    @property
+    def machine(self):
+        return replace(super().machine, vendor="another")
+
+
+@pytest.fixture
+def device(cell):
+    return cell.place.device
+
+
+def pytest_configure(config):
+    host = Borrowed.__new__(Borrowed)
+    host.__dict__.update(default().__dict__)
+    config.stash[DEVICES] = (Place(index=0, label="card", device=SimpleNamespace(kind="gpu"), host=host),)
+"""
+
+ON_ITS_OWN_CARD = """
+from kbench.tensors import best_device, hold, to_numpy
+
+
+@setup
+def check(data, bench, device):
+    (x,) = data.inputs
+    data.check(to_numpy(bench(lambda v: v + v)(hold(x, best_device()))))
+"""
+
+
+def session(
+    pytester: pytest.Pytester, version: str, *options: str, language: str = "numpy", root: Path | None = None
+) -> tuple[pytest.RunResult, list[dict]]:
+    root = root or pytester.mkdir(f"session{len(list(pytester.path.glob('session*')))}")
     folder = root / "X_001_twice"
     folder.mkdir()
     (folder / "common.toml").write_text(COMMON)
     (folder / "common.py").write_text(REFERENCE)
-    (folder / "_numpy.py").write_text(f"import numpy as np\nfrom kbench import setup\n{version}")
+    (folder / f"_{language}.py").write_text(f"import numpy as np\nfrom kbench import setup\n{version}")
     rows = root / "rows.json"
     result = pytester.run(
         *("env", f"PYTHONPATH={Path(kbench.__file__).parents[1]}", sys.executable, "-m", "pytest", folder),
@@ -112,6 +154,22 @@ def session(pytester: pytest.Pytester, version: str, *options: str) -> tuple[pyt
 def test_an_honest_version_is_timed_over_every_input_set(pytester: pytest.Pytester, version: str):
     result, rows = session(pytester, version)
     result.assert_outcomes(passed=1)
+    (row,) = rows
+    assert row["cyclomatic_implementation"] == row["cyclomatic_kernel"] == 1
+    assert row["harness"]["protocol"]["batch_seconds"] == 0.020
+    for name in ("warm", "post_batch"):
+        calls = row[name + "_samples_ns"]
+        assert len(calls) == row["harness"]["protocol"]["warm_calls"]
+        assert min(calls) > 0 and median(calls) == row[name + "_ns"]
+    assert row["clock_mode"] is None
+    assert row["post_batch_clock_mhz"] is None
+    assert row["system"] == f"{platform.system()} {platform.release()}"
+    assert row["package_sha256"] is None
+    batches = row["steady_batch_ns"]
+    assert len(batches) == row["harness"]["protocol"]["batches"]
+    assert row["steady_calls_per_second"] == pytest.approx(
+        1e9 * len(batches) * row["steady_batch_calls"] / sum(batches)
+    )
     assert [(row["status"], row["input_sets"], row["harness"]["sets"]) for row in rows] == [("correct", SETS, SETS)]
 
 
@@ -130,3 +188,23 @@ def test_each_session_draws_its_own_seed_unless_a_campaign_or_one_is_named(pytes
     seeds = [session(pytester, HONEST, *options)[1][0]["seed"] for options in named]
     assert seeds[0] != seeds[1] and 7 not in seeds and seeds[2] == 11
     assert seeds[3] == seeds[4] != seeds[5]
+
+
+def test_a_run_on_the_card_of_another_vendor_fails(pytester: pytest.Pytester):
+    torch = pytest.importorskip("torch")
+    if not (torch.cuda.is_available() or torch.mps.is_available()):
+        pytest.skip("needs a GPU that torch runs on")
+    root = pytester.mkdir("placed")
+    (root / "conftest.py").write_text(BORROWED)
+    _, rows = session(pytester, ON_ITS_OWN_CARD, "--bench-languages=torch", language="torch", root=root)
+    ran_on = "nv" if torch.cuda.is_available() else "apple"
+    assert [(row["status"], row["error"]) for row in rows] == [
+        ("failed", f"ran on a GPU of {ran_on}, expected one of another")
+    ]
+
+
+def test_launch_threads_requires_complete_dimensions():
+    assert launch_threads("1024x2x3", "32x4x1") == 1024 * 6 * 128
+    assert launch_threads("", "32x4x1") is None
+    assert launch_threads("1x1x1", "128x?x1") is None
+    assert launch_threads("1x1x0", "32x4x1") is None

@@ -40,7 +40,7 @@ class MetalTimer(Timer, HostMetalTimer):
         self._device = device
 
     def device_ns(self, work: Callable[[], None]) -> int | None:
-        return window_busy_ns(work, activities=self.activities, device_index=0)
+        return window_busy_ns(work, activities=self.activities, device=self._device)
 
     def synchronize(self) -> None:
         self._device.sync()

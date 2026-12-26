@@ -1,13 +1,14 @@
 from ....compiler.dtypes import Dtype, Kind
 from ....errors import Span
 from ...dataclass import node
-from ...nvvm.dialect import Dialect
-from ...nvvm.llvm_type import ScalarType
-from ...nvvm.memory import GLOBAL_SPACE, SHARED_SPACE
 from ..context import Refusal
+from ..llvm.dialect import Dialect
+from ..llvm.llvm_type import ScalarType
+from ..llvm.pointer import GLOBAL_SPACE, SHARED_SPACE
 from ..types import PtrType, Space, Type, VecType, VendorType
 
 SIMDGROUP_BLOCK = "apple.simdgroup_matrix"
+TILE = "apple.tile"
 BLOCK_ELEMENTS = 64
 
 
@@ -45,6 +46,8 @@ class Types:
                 return self.dialect.pointer(self.space(space))
             case VendorType(dtype=dtype) if type_.name == SIMDGROUP_BLOCK:
                 return f"<{BLOCK_ELEMENTS} x {ScalarType.of(dtype, span)}>"
+            case VendorType() if type_.name == TILE:
+                return self.dialect.pointer(self.dialect.local_space)
         raise Refusal(
             str(type_), "the printer has no LLVM type for it: a tile, a view or a fragment is lowered first", span
         )

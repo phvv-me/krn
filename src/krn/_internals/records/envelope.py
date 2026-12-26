@@ -1,9 +1,10 @@
 from enum import IntEnum, auto
-from functools import cache
+from functools import lru_cache
 from typing import Self
 
 import numpy as np
 
+from ...constants import SPECIALIZATIONS
 from ..dataclass import value
 
 VERSION = 2
@@ -27,7 +28,7 @@ class RecordFormatError(ValueError):
     """The bytes are not a record this krn reads: another version, an unknown kind, or the wrong kind for the reader."""
 
 
-@cache
+@lru_cache(maxsize=SPECIALIZATIONS)
 def envelope_dtype(slots: int) -> np.dtype:
     """The aligned layout of one record with `slots` 64-bit argument words."""
     return np.dtype(

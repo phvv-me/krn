@@ -26,7 +26,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import items, kernel
+from krn import Matrix, T, items, kernel
 from krn.hashlib import combine, md5, sha, splitmix64
 
 MESSAGES = [b"", b"a", b"x" * 55, b"y" * 56, bytes(range(64)), "krn \N{SNAKE} hashes".encode(), bytes(1000)]
@@ -42,26 +42,26 @@ def splitmix64_oracle(key: int) -> int:
 
 
 @kernel
-def mix(keys, out) -> None:
+def mix(keys: T.vu64, out: T.vu64) -> None:
     for i in items(keys):
         out[i] = splitmix64(keys[i])
 
 
 @kernel
-def chain(keys, fields, out) -> None:
+def chain(keys: T.vu64, fields: T.vu64, out: T.vu64) -> None:
     for i in items(keys):
         out[i] = combine(combine(0, splitmix64(keys[i])), splitmix64(fields[i]))
 
 
 @kernel
-def sha_each(data, offsets, out, bits=256) -> None:
+def sha_each[W: T.uint](data: T.vu8, offsets: T.vi64, out: Matrix[W], bits=256) -> None:
     for m in items(out.shape[0]):
         for k, word in enumerate(sha(data, offsets[m], offsets[m + 1], bits)):
             out[m, k] = word
 
 
 @kernel
-def md5_each(data, offsets, out) -> None:
+def md5_each(data: T.vu8, offsets: T.vi64, out: T.mu32) -> None:
     for m in items(out.shape[0]):
         for k, word in enumerate(md5(data, offsets[m], offsets[m + 1])):
             out[m, k] = word

@@ -8,43 +8,52 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, is_dataclass, replace
 from fractions import Fraction
+from functools import lru_cache, partial
 from hashlib import sha256
-from math import prod
 from operator import attrgetter, itemgetter
-from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard, cast
 
 import numpy as np
 
+from .. import tracing
 from .._devices.access import require_argument_access
 from .._internals import operation
 from .._internals.annotations import signature
-from .._internals.budget import BoundedMap
-from .._internals.floats import float_if_exact
-from .._internals.forms import Form
-from .._internals.il import Facts
+from .._internals.forms import passed_operation
 from .._internals.launch import callables, il_path
 from .._internals.launch.bulk_views import bulk_tensors, check_bulk_views
 from .._internals.launch.callables import admit, operand_places, operands
-from .._internals.launch.capture import capture_kernel, capture_roles, constant_parameters, entry_value
+from .._internals.launch.capture import capture_kernel, capture_roles, constant_parameters, entry_value, steps_of
 from .._internals.launch.repeat import Place, Repeat, layout_key, matches_kept, placed
 from .._internals.launch.staging import Uploads
-from ..backends.lanes import value_of
-from ..backends.phased import Phased
+from ..backends.phased import Phased, taking
 from ..compiler import space
 from ..compiler.allocation import OutputPlan
 from ..compiler.artifacts import keep_launch, refuse_unadmitted
 from ..compiler.depth import passes
-from ..compiler.dtypes import F4E2M1X2, Dtype, Kind, denominator_of, is_sketch_type, part_of, to_sketch
+from ..compiler.dtypes import F4E2M1X2, Dtype, Kind, denominator_of, part_of, to_sketch
+from ..compiler.entry_checks import checked
 from ..compiler.heuristics import contract_row, region_rows, relayout_rows, route_rows, space_text, step_rows
 from ..compiler.heuristics import threads as default_threads
 from ..compiler.ir import ParamType, SingleBlock, StructType, TensorType, slots
+from ..compiler.performance import warn_once
 from ..compiler.plan import Plan, plan
-from ..compiler.returns import plan_output, refuse_unallocated, refuse_unawaited, refuse_unbound
+from ..compiler.program.errors import StepError
+from ..compiler.returns import plan_output, refuse_unawaited, refuse_unbound
+from ..compiler.timing import BuildTime, measure
 from ..compiler.touched import note as note_touched
 from ..compiler.validity import EmptyMean, empty_mean_extents
+from ..constants import AS_WRITTEN
 from ..debug import Explanation
-from ..errors import INFERRED, LaunchOrigin, TargetError
+from ..enums import Hold, Match
+from ..errors import (
+    INFERRED,
+    CaptureError,
+    FormNotImplemented,
+    LaunchOrigin,
+    PerformanceWarning,
+    TargetError,
+)
 from ..exceptions.group import origin_at
 from ..facts.targets import REDUCTION_WARP
 from ..frontend.geometry import Blocks, Items
@@ -52,16 +61,14 @@ from ..frontend.kernel import (
     Binding,
     Kernel,
     Keyword,
-    Match,
     View,
+    hold_of,
     holds_device_values,
-    numbers_partial,
     sharing,
     tensors_partial,
     view_key,
 )
 from ..frontend.memory import Tensor
-from ..frontend.records import holds_numbers_only
 from ..layout import assertions_of, check_layouts, layout_of
 from ..profile.spans import span
 from ..trees import pinned
@@ -79,14 +86,17 @@ from .api import (
     holds_host_array,
 )
 from .arguments import dtypes_of, number_type, struct_fields, tensor_extents
+from .budget import BoundedMap
 from .completion import Joined
-from .cuda_launch import flatten
+from .constants import FEW_THREADS
+from .factories import filled
 from .held_calls import active as held_call
+from .launch_arguments import flatten, value_of
+from .program import Steps
 from .settings import Settings, current_settings, snapshot_scope
 from .validate import check_aliases, check_extents, refuse_host_fields, stores_as
 
 if TYPE_CHECKING:
-    from .._internals.il import Kernel as IlKernel
     from .._internals.layout import ViewDescriptor
     from ..backends.backend import Backend
     from ..backends.lowered import Lowered
@@ -97,6 +107,7 @@ if TYPE_CHECKING:
     from ..frontend.geometry import Geometry
     from .api import Stream
 
+KEPT_SHAPES = 1024
 RECENT = 4
 type Recorder = Callable[[Bound], Event]
 _recorder: ContextVar[Recorder | None] = ContextVar("krn_launch_recorder", default=None)
@@ -185,6 +196,8 @@ def _spelled(kind: ParamType) -> str:
     match kind:
         case TensorType(dtype=dtype, rank=rank):
             return f"{dtype}, rank {rank}"
+        case StructType(logical=TensorType(dtype=dtype, rank=rank, storage=storage)):
+            return f"{dtype}, rank {rank}, storage {storage}"
         case StructType(name=name):
             return f"struct {name}"
     return str(kind)
@@ -205,7 +218,6 @@ type Origin = Callable[[], LaunchOrigin]
 type Built = tuple[IrKernel, Lowered, tuple[EmptyMean, ...], tuple[str, ...], operation.Stamp]
 _origin: ContextVar[Origin | None] = ContextVar("krn_launch_origin", default=None)
 SHAPED = 16
-PACKAGE = f"{Path(__file__).resolve().parents[1]}/"
 
 
 def _caller_origin(kernel: str, target: str, geometry: str, known: int = 0) -> Origin:
@@ -213,7 +225,7 @@ def _caller_origin(kernel: str, target: str, geometry: str, known: int = 0) -> O
     the caller that are krn's by construction, which the walk then never builds. Its line is read only when a failure
     needs it, so a launch that succeeds pays for the frame walk alone."""
     frame = sys._getframe(1 + known)
-    while frame is not None and frame.f_code.co_filename.startswith(PACKAGE):
+    while frame is not None and frame.f_code.co_filename.startswith(tracing.PACKAGE):
         frame = frame.f_back
     if frame is None:
         return lambda: LaunchOrigin(kernel=kernel, target=target, file=None, line=None, geometry=geometry)
@@ -245,10 +257,7 @@ class Replay:
 
 
 type Call = tuple[tuple[HostArgument, ...], Launch | None, Mapping[str, Keyword]]
-# a held tensor's place among a call's values, its weak reference (`_gone` once a held call replayed it), view and view
 type HeldTensor = tuple[int, Callable[[], Tensor | None], tuple[View, Device], ViewDescriptor]
-# a tensor's buffer address and its view's offset in bytes, whose sum is its first element's: what a vendor library's
-# held launch reads of each operand, a tensor of the view it was made for, so without a check of its type
 located = attrgetter("pointer", "view.byte_offset")
 
 
@@ -257,7 +266,7 @@ class Context:
     """The context a held call's body ran in, which its replay asks of a later call: the launch stream, device scope and
     settings, the discovery generation and the generation of the operation tables. Each launch the body held was current
     in the context the body made of it, whatever scope or stream the body opened, so a later call in the same context
-    queues them as the body would (`krn.lib.held`)."""
+    queues them as the body would (`krn.ops.held`)."""
 
     stream: Stream | None
     scope: Device | None
@@ -286,7 +295,7 @@ class Context:
 class HeldLaunch:
     """A pinned launch kept with the context it was made in: the same launch stream, device scope and settings, the
     same discovery generation and operation tables, and no graph recording. A held call's recording keeps it and queues
-    it again on the tensors of each later call (`replay`, `krn.lib.held`).
+    it again on the tensors of each later call (`replay`, `krn.ops.held`).
 
     It is a kernel's (`Hot`, which also takes the kernel's own calls that repeat it) or a vendor library's call of one
     problem on one stream (`krn.lang.nv.cccl`), whose pinned call reads its operands' addresses at each call. A failure
@@ -297,6 +306,7 @@ class HeldLaunch:
         "_device",
         "_failing",
         "_generation",
+        "_invoke",
         "_lock",
         "_name",
         "_operations",
@@ -333,8 +343,17 @@ class HeldLaunch:
         """`operations` is the generation of the operation tables the launch was made under, -1 for none it can match;
         `failing` names a kernel that can fail, its target and its geometry (`_caller_origin`)."""
         self._pinned, self._stream, self._device, self._name, self._failing = pinned, stream, device, name, failing
+        self._invoke = pinned.__call__
         self._context = (current_stream.get(), current_device.get(), current_settings())
         self._generation, self._operations, self._lock = device.generation, operations, threading.Lock()
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def target(self) -> str:
+        return self._device.target.arch
 
     def _queue(self, operands: tuple[HostArgument, ...], known: int) -> None:
         """Queue the pinned launch of `operands` on the held stream.
@@ -343,15 +362,15 @@ class HeldLaunch:
         """
         self._device.require_open()
         self._stream.admit(self._name, operands)
-        mine = _launched.mine  # `record_launch_device`, without its frame
+        mine = _launched.mine
         mine.device = self._device
         mine.count += 1
         if self._failing is None:
-            self._pinned(operands)
+            self._invoke(operands)
             return
         token = _origin.set(_caller_origin(*self._failing, known=known))
         try:
-            self._pinned(operands)
+            self._invoke(operands)
         finally:
             _origin.reset(token)
 
@@ -368,15 +387,22 @@ class HeldLaunch:
         )
 
     def replay(self, operands: tuple[HostArgument, ...]) -> None:
-        """Queue the pinned launch held to `operands`, as a held library call does (`krn.lib.held`): tensors of the
+        """Queue the pinned launch held to `operands`, as a held library call does (`krn.ops.held`): tensors of the
         views of the launch's own, in the order its operands take them."""
         with self._lock:
             self._pinned.hold(operands)
-            self._queue(operands, known=2)  # this method and the held call's
+            self._queue(operands, known=2)
 
     def takes(self, operands: tuple[HostArgument, ...]) -> bool:
         """Whether the pinned launch takes `operands`, tensors of the views of its own (`Pinned.takes`)."""
         return self._pinned.takes(operands)
+
+    def try_replay(self, operands: tuple[HostArgument, ...]) -> bool:
+        """Check and submit one independent launch."""
+        if not self.takes(operands):
+            return False
+        self.replay(operands)
+        return True
 
 
 class Hot(HeldLaunch):
@@ -405,11 +431,10 @@ class Hot(HeldLaunch):
 
     @property
     def replayable(self) -> bool:
-        """Whether a held call may replay the launch from its operands: no struct or partial holds a tensor."""
-        return not self._structs and not self._bound
+        """The recording checks frozen structs by identity. Bound tensors still prevent replay."""
+        return not self._bound
 
     def __init__(self, pinned: Pinned, stream: Stream, launcher: Launcher, replay: Replay, call: Call) -> None:
-        # every table change counts once, so one number stands for the stamp's versions; a stale stamp never matches
         operations = operation.generation() if operation.current(replay.stamp) else -1
         name = launcher.kernel.name
         failing = (name, launcher.device.target.arch, launcher.geometry) if replay.prepared.fails else None
@@ -428,12 +453,10 @@ class Hot(HeldLaunch):
         self._held = self._referred()
         self._spent = (
             tuple((at, _gone, view, seen) for at, _, view, seen in self._tensors),
-            tuple((at, _gone) for at, *_ in self._tensors),
+            (*((at, _gone) for at, *_ in self._tensors), *self._structs),
         )
         self._count, self._launch, self._keys, self._sharing = len(values), launch, tuple(kwargs), sharing(values)
         self._replay = None if not kwargs and replay.order == tuple(range(len(args))) else replay
-        # the operands, where each is a value of the call, picked in C: a number type at a place is the same type at
-        # every call this launch takes, so it is no operand there either (`Replay.operands`)
         plain = [place for place in replay.order if isinstance(place, int)] if not replay.defaults else []
         picks = [at for at in plain if not isinstance(values[at], type)]
         self._picks = (
@@ -524,7 +547,7 @@ class Hot(HeldLaunch):
         with self._lock:
             self._pinned.hold(operands)
             self._tensors, self._held = self._spent
-            self._queue(operands, known=2)  # this method and the held call's
+            self._queue(operands, known=2)
 
     def take(
         self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: Mapping[str, Keyword]
@@ -534,6 +557,10 @@ class Hot(HeldLaunch):
         None for a call it does not take: other keywords, geometry or context, or values the held call's do not match.
         SIMILAR is a call of other tensors, which it holds from then on."""
         values = (*args, *kwargs.values()) if kwargs else args
+        if self._structs:
+            at, struct = self._structs[0]
+            if at >= len(values) or struct() is not values[at]:
+                return None
         if (
             len(values) != self._count
             or (launch is not self._launch and launch != self._launch)
@@ -541,19 +568,30 @@ class Hot(HeldLaunch):
             or not self.current()
         ):
             return None
+        started = tracing.perf_counter_ns() if tracing.active() else None
         with self._lock:
             if (match := self._match(values)) is None:
                 return None
-            operands = self._operands(args, values)
+            operands = args if self._replay is None else self._operands(args, values)
             if match is Match.SIMILAR:
-                if not self._pinned.takes(operands):
+                if not self._pinned.rebind(operands):
                     return None
-                self._pinned.hold(operands)
                 self._hold(values)
-            self._queue(operands, known=3)  # this method, `take` and the kernel's call
+            self._queue(operands, known=3)
         if (recording := held_call.get()) is not None:
             recording.launched(self, operands)
+        if started is not None:
+            tracing.finish(started, "replay", self._name, self._device.target.arch, "pinned")
         return match
+
+    def try_replay(self, operands: tuple[HostArgument, ...]) -> bool:
+        """Bind and submit atomically, invalidating exact tensor matches only on success."""
+        with self._lock:
+            if not self._pinned.rebind(operands):
+                return False
+            self._tensors, self._held = self._spent
+            self._queue(operands, known=2)
+            return True
 
 
 def same_view(value: Keyword, held: tuple[View, Device], seen: ViewDescriptor) -> TypeGuard[Tensor]:
@@ -584,6 +622,8 @@ def launched_from(origin: Origin) -> Generator[None]:
 class Launcher[**P]:
     """A kernel run by a backend on one device."""
 
+    _finalizing = staticmethod(sys.is_finalizing)
+
     def __init__[R](
         self,
         backend: Backend,
@@ -604,27 +644,98 @@ class Launcher[**P]:
         self._plans: BoundedMap[Hashable, Built] = BoundedMap()
         self._traces: BoundedMap[Hashable, il_path.Trace] = BoundedMap()
         self._keyed: dict[Hashable, tuple[str, ...]] = {}
+        self._sized: set[Hashable] = set()
         self._buffers: dict[Hashable, Tensor] = {}
         self._constants = constant_parameters(kernel)
+        self._size_classes = lru_cache(maxsize=KEPT_SHAPES)(partial(il_path.size_classes, device.target))
         self._assertions = assertions_of(kernel.fn)
-        self._lock = threading.RLock()
+        self._lock, self._turn = threading.RLock(), threading.RLock()
+        self._stepped: dict[tuple[int, ...], Steps | None] = {}
         self._recent: tuple[Repeat, ...] = ()
         self._shaped: dict[Hashable, Repeat] = {}
+        self._returns: tuple[str, ...] = ()
 
     def __call__(self, *args: HostArgument, **kwargs: HostArgument) -> Returned:
         arguments = self.arguments(*args, **kwargs)
-        if (last := self._repeated(arguments)) is not None:
+        if (last := self._repeated(arguments) or self._similar(arguments)) is not None:
             self.restart(last[0].staged, last[1])
-            return None
-        if (similar := self._similar(arguments)) is not None:
-            self.restart(similar[0].staged, similar[1])
-            return None
-        bound = Bound(self, arguments)
+            return self._handed(arguments, {})
+        bound = self._encoded(arguments)
+        if isinstance(bound, Steps):
+            return self._awaited(bound, arguments)
+        self._returns = bound.ir.returns
+        self.kernel.returns = tuple((self._names.index(n), n) for n in self._returns if n in self._names)
         if not bound.ir.outputs:
             self._dispatch(bound)
             self._remember(arguments, bound)
+            return self._handed(arguments, {})
+        outputs = self._returned(bound)
+        if not self._returns:
+            return outputs[0] if len(outputs) == 1 else outputs
+        return self._handed(arguments, dict(zip((handle.name for handle in bound.ir.outputs), outputs, strict=True)))
+
+    def _encoded(self, arguments: dict[str, HostArgument]) -> Bound[P] | Steps:
+        """The launch of a call, or the steps of a kernel that needs several.
+
+        A kernel takes steps where it reduces a whole array between its loops, which one launch would do again in every
+        block, and where no single launch holds it. One launch keeps every other kernel."""
+        ranks = tuple(len(each.shape) if isinstance(each, np.ndarray | Tensor) else -1 for each in arguments.values())
+        if ranks not in self._stepped:
+            self._stepped[ranks] = self._split(arguments, folding=True)
+        if (steps := self._stepped[ranks]) is not None:
+            return steps
+        try:
+            return Bound(self, arguments)
+        except CaptureError as refusal:
+            self._stepped[ranks] = steps = self._stepwise(arguments, refusal)
+            return steps
+
+    def _split(self, arguments: Mapping[str, HostArgument], *, folding: bool = False) -> Steps | None:
+        """The steps that Python would take through the kernel, None where it has none.
+
+        folding: whether only those count that reduce arrays between the loops of the kernel."""
+        if self.launch is not None:
             return None
-        return self._returned(bound)
+        try:
+            found = steps_of(self.kernel, tuple(arguments.values()), self.device.target, self.type_arguments)
+        except StepError as refusal:
+            if folding and not refusal.folds:
+                return None
+            raise
+        except CaptureError:
+            return None
+        return None if found is None or (folding and not found[0].folds) else Steps(self, *found)
+
+    def _stepwise(self, arguments: Mapping[str, HostArgument], refusal: CaptureError) -> Steps:
+        """The steps of a kernel that no single launch holds; `refusal` where no steps hold it either."""
+        if (steps := self._split(arguments)) is None or not steps.holds(arguments):
+            raise refusal from None
+        return steps
+
+    def _awaited(self, steps: Steps, arguments: Mapping[str, HostArgument]) -> Returned:
+        """Run a kernel of several steps, waiting for the arrays that it returns."""
+        if _recorder.get() is not None:
+            raise self._unrecorded(steps, "a graph records")
+        event, returned = steps.submit(arguments)
+        if returned is not None:
+            event.wait()
+        return returned
+
+    def _unrecorded(self, steps: Steps, what: str) -> CaptureError:
+        """The refusal of a kernel of several steps where one launch is asked for."""
+        return CaptureError(
+            steps.module.span(steps.program.fn),
+            f"`{self.kernel.name}` runs in several launches, and {what} one launch at a time. Instead: call it by "
+            "itself, or write each step as a kernel of its own",
+        )
+
+    def _handed(self, arguments: Mapping[str, HostArgument], allocated: Mapping[str, Tensor]) -> Returned:
+        """What a kernel that ends `return out` gives back, in the order of the `return`.
+        That is each returned parameter as the call passed it, beside the arrays the launch allocated."""
+        if not self._returns:
+            return None
+        found = tuple(allocated.get(name) or cast("Tensor", arguments[name]) for name in self._returns)
+        return found[0] if len(found) == 1 else found
 
     def check(self, arguments: Mapping[str, HostArgument]) -> None:
         """The checks every launch runs: the device is current, every tensor argument is memory this device owns or a
@@ -644,12 +755,38 @@ class Launcher[**P]:
         check_extents(self.kernel.name, self.kernel.extents(), arguments)
         check_layouts(self.kernel.name, self._assertions, arguments)
 
+    @staticmethod
+    def _resources(
+        lowered: Lowered, scalars: Mapping[str, int | float], launch: Geometry, planned: Plan
+    ) -> tuple[tuple[Blocks, ...], tuple[int | None, ...]]:
+        grids = tuple(il_path.planned_blocks(phase.il, scalars) for phase in lowered.phases)
+        if not grids:
+            grids = (
+                launch
+                if isinstance(launch, Blocks) and launch.threads is not None
+                else Blocks(*planned.grid, threads=planned.threads),
+            )
+        return grids, tuple(phase.lowered.shared_bytes for phase in lowered.phases) or (lowered.shared_bytes,)
+
+    def launch_resources(self, *args: HostArgument, **kwargs: HostArgument) -> tuple[Blocks, int | None]:
+        """Read one launch from the compiled plan without recapturing roles or formatting the IR."""
+        arguments = self.arguments(*args, **kwargs)
+        ir, lowered = self.plan(arguments)
+        values = operands(ir, arguments)
+        geometry = self._geometry(ir, values)
+        scalars = _entry_scalars(ir, values)
+        launch = geometry if lowered.launch is None else il_path.planned_blocks(lowered.launch, scalars)
+        (grid,), (shared,) = self._resources(lowered, scalars, launch, plan(ir, geometry, self.device.target))
+        return grid, shared
+
     def explain(self, *args: HostArgument, **kwargs: HostArgument) -> Explanation:
         """The capture roles, steps, regions, contract, relayouts, backend decisions and geometry of the call on this
         backend, without launching it."""
         arguments = self.arguments(*args, **kwargs)
+        if isinstance(steps := self._encoded(arguments), Steps):
+            return steps.explain(arguments)
         ir, lowered = self.plan(arguments)
-        key = self._current_key(arguments)
+        key = self._current_key(arguments, self._key(arguments))
         trace = self._traces[key]
         explicit = self.launch is not None
         values = operands(ir, arguments)
@@ -665,9 +802,16 @@ class Launcher[**P]:
         x, y, z = planned.grid
         threads = x * y * z * planned.threads
         depth = passes(ir, values, threads)
-        launch = geometry if lowered.launch is None else _planned_geometry(lowered.launch, _entry_scalars(ir, values))
+        scalars = _entry_scalars(ir, values)
+        launch = geometry if lowered.launch is None else il_path.planned_blocks(lowered.launch, scalars)
+        sizes = il_path.workspace_sizes(lowered.phases, scalars)
+        grids, shared = self._resources(lowered, scalars, launch, planned)
         return Explanation(
             kernel=ir.name,
+            bodies=tuple(phase.lowered.kernel.name for phase in lowered.phases) or (ir.name,),
+            grids=grids,
+            shared_bytes=shared,
+            workspace_bytes=sum((dtype.bits * count + 7) // 8 for dtype, count in sizes.values()),
             cache=sha256(repr(key).encode()).hexdigest()[:16],
             target=self.device.target.arch,
             space=tuple(map(space_text, ir.space)),
@@ -693,9 +837,10 @@ class Launcher[**P]:
             threads=threads,
             passes=depth.count,
             parallelism=depth.rows(threads),
-            path=trace.path,
-            refusal=trace.reason,
             planned=trace.planned_text,
+            source_map=trace.source_map,
+            compiler_choices=trace.compiler_choices,
+            build_id=lowered.key,
             trees=trace.trees,
             reads=tuple(sorted(".".join(path) for path in space.reads(ir))),
             writes=tuple(sorted(".".join(path) for path in ir.written)),
@@ -705,7 +850,11 @@ class Launcher[**P]:
         arguments = self.arguments(*args, **kwargs)
         if (last := self._repeated(arguments)) is not None:
             return self.resubmit(last[0].staged, last[1])
-        bound = Bound(self, arguments)
+        bound = self._encoded(arguments)
+        if isinstance(bound, Steps):
+            if _recorder.get() is not None or bound.returns:
+                raise self._unrecorded(bound, "an event waits for")
+            return bound.submit(arguments)[0]
         refuse_unawaited(bound.ir)
         event = self._dispatch(bound)
         self._remember(arguments, bound)
@@ -725,7 +874,14 @@ class Launcher[**P]:
         return staged.submit(self._stream(values), values)
 
     def _forget(self, repeat: Repeat) -> None:
+        """Drop `repeat` from the recent launches once a tensor it was encoded from is gone.
+
+        The launch kept for its layouts then holds none of their storage (`Staged.released`). A process that is
+        exiting forgets nothing: its modules' names are gone by then."""
+        if self._finalizing():
+            return
         self._recent = tuple(kept for kept in self._recent if kept is not repeat)
+        repeat.staged = repeat.staged.released()
 
     def _remember(self, arguments: Mapping[str, HostArgument], bound: Bound[P]) -> None:
         """Keep the launch `bound` just encoded, so the same call submits it again (`_repeated`)."""
@@ -733,7 +889,13 @@ class Launcher[**P]:
             return
         names, bindings = tuple(arguments), operand_places(arguments)
         places = tuple(names.index(name) if name in names else bindings[name] for name, _ in bound.ir.params)
-        repeat = Repeat(staged, tuple(arguments.values()), places, bound.stamp, self._forget)
+        self.keep(arguments, staged, places, bound.stamp)
+
+    def keep(
+        self, arguments: Mapping[str, HostArgument], staged: Staged, places: tuple[Place, ...], stamp: operation.Stamp
+    ) -> None:
+        """Keep an encoded launch of `arguments`, which takes those at `places`."""
+        repeat = Repeat(staged, tuple(arguments.values()), places, stamp, self._forget)
         self._recent = (repeat, *self._recent[: RECENT - 1])
         if (key := layout_key(tuple(arguments.values()))) is not None:
             self._shaped.pop(key, None)
@@ -792,14 +954,17 @@ class Launcher[**P]:
         """Queue `replay` on `operands`, taken by its `order` from a call that matched its own."""
         if _recorder.get() is not None or not operation.current(replay.stamp):
             return False
+        started = tracing.perf_counter_ns() if tracing.active() else None
         if not replay.prepared.fails:
             replay.prepared.start(self._stream(operands), operands)
-            return True
-        token = _origin.set(_caller_origin(self.kernel.name, self.device.target.arch, self.geometry))
-        try:
-            replay.prepared.start(self._stream(operands), operands)
-        finally:
-            _origin.reset(token)
+        else:
+            token = _origin.set(_caller_origin(self.kernel.name, self.device.target.arch, self.geometry))
+            try:
+                replay.prepared.start(self._stream(operands), operands)
+            finally:
+                _origin.reset(token)
+        if started is not None:
+            tracing.finish(started, "replay", self.kernel.name, self.device.target.arch, "encoded")
         return True
 
     def hot(self, replay: Replay, call: Call) -> Hot | None:
@@ -828,7 +993,12 @@ class Launcher[**P]:
         return bound
 
     def _bound(self, *args: HostArgument, **kwargs: HostArgument) -> Bound[P]:
-        return Bound(self, self.arguments(*args, **kwargs))
+        arguments = self.arguments(*args, **kwargs)
+        try:
+            return Bound(self, arguments)
+        except CaptureError as refusal:
+            steps = self._stepwise(arguments, refusal)
+            raise self._unrecorded(steps, "a bound launch encodes") from None
 
     def _dispatch(self, bound: Bound[P]) -> Event:
         """Record the launch into the graph that is being recorded, else submit it."""
@@ -836,9 +1006,10 @@ class Launcher[**P]:
             return record(bound)
         return bound.submit(planned=True)
 
-    def _returned(self, bound: Bound[P]) -> Tensor | tuple[Tensor, ...]:
-        """Launch a kernel that returns arrays and wait for it, so the arrays are complete when they are handed back. A
-        graph that records the call cannot wait, and a pool worker would wait on the lane that its own thread drains."""
+    def _returned(self, bound: Bound[P]) -> tuple[Tensor, ...]:
+        """Launch a kernel that returns arrays and wait for it, so the arrays are complete when handed back.
+        A graph that records the call cannot wait, and a pool worker would wait on the lane that its own thread
+        drains."""
         name = bound.ir.outputs[0].name
         if _recorder.get() is not None:
             raise RuntimeError(
@@ -852,7 +1023,7 @@ class Launcher[**P]:
             )
         event, outputs = self.run(bound.ir, bound.lowered, bound.arguments, planned=True)
         event.wait()
-        return outputs[0] if len(outputs) == 1 else outputs
+        return outputs
 
     def arguments(self, *args: HostArgument, **kwargs: HostArgument) -> dict[str, HostArgument]:
         """The call's arguments by parameter name, with the defaults filled in. A call that does not bind is refused
@@ -882,18 +1053,41 @@ class Launcher[**P]:
         y) takes a plan built for it, where the grid pass folds the grid onto x. A folded plan holds the grid of the
         call it was built for, so it serves the calls of those exact extents alone."""
         self.check(arguments)
+        started, times = tracing.specialization_start() if tracing.active() else (None, None)
         with self._lock:
-            key = self._plan_key(arguments)
+            general = self._key(arguments)
+            key = self._current_key(arguments, general)
+            hit = key is not None
+            exact = hit and key != general
+            if key is None:
+                key = self._build_under(arguments, times, exact=False)
+                exact = il_path.holds_grid(self._plans[key][1].launch)
             found = self._plans[key]
+            trace = self._traces[key] if started is not None else None
         note_touched(found[0])
         if found[2]:
             space.check_empty_means(found[0], found[2], tuple(operands(found[0], arguments).values()))
         check_bulk_views(found[3], arguments)
         _refuse_adopted(found[0], arguments)
-        if key != self._key(arguments) or self._launches(found, arguments):
-            return found
-        with self._lock:
-            return self._plans[self._build_under(arguments, exact=True)]
+        if not exact and not self._launches(found, arguments):
+            with self._lock:
+                key = self._build_under(arguments, times, exact=True)
+                found = self._plans[key]
+                hit = False
+                trace = self._traces[key] if started is not None else None
+        if started is not None and trace is not None:
+            tracing.finish(
+                started,
+                "specialization",
+                self.kernel.name,
+                self.device.target.arch,
+                "cached" if hit else "built",
+                source_map=trace.source_map,
+                compiler_choices=trace.compiler_choices,
+                build_times=tuple(times or ()),
+                build_id=found[1].key,
+            )
+        return found
 
     def adopt(self, ir: IrKernel, arguments: Mapping[str, HostArgument]) -> dict[str, HostArgument]:
         """The arguments with each Python number on a scalar parameter converted to that parameter's type by the
@@ -903,12 +1097,15 @@ class Launcher[**P]:
         return {name: _adopted(self.kernel.name, name, declared.get(name), value) for name, value in arguments.items()}
 
     def _key(self, arguments: Mapping[str, HostArgument]) -> Hashable:
-        """The specialization key of a call: its signature (`_base`) and the value of each entry int that an earlier
-        capture of that signature folded, so a plan built for n=1024 serves n=2048 only where n was not folded."""
-        base = self._base(arguments)
-        return base, tuple(self._keyed_values(base, arguments).items())
+        """The specialization key of a call: its signature (`_base`), the value of each entry int that an earlier
+        capture of that signature folded, and its size classes where that capture works on whole rows.
 
-    def _exact_key(self, arguments: Mapping[str, HostArgument]) -> Hashable:
+        A plan built for n=1024 so serves n=2048 where n was not folded, and a plain loop has one plan for all sizes."""
+        base = self._base(arguments)
+        sizes = self._sizes(arguments) if base in self._sized else ()
+        return base, tuple(self._keyed_values(base, arguments).items()), sizes
+
+    def _exact_key(self, arguments: Mapping[str, HostArgument], general: Hashable) -> Hashable:
         """The key of a plan that serves these arguments' extents and numbers alone.
 
         A plan with a folded grid is one."""
@@ -917,67 +1114,63 @@ class Launcher[**P]:
             for value in arguments.values()
             if isinstance(value, np.ndarray | Tensor | int | float)
         )
-        return self._key(arguments), exact
+        return general, exact
 
-    def _plan_key(self, arguments: Mapping[str, HostArgument]) -> Hashable:
-        """The key of the plan these arguments take first, built where there is none.
-
-        It is the plan of their exact extents where there is one, else the plan of their specialization key. The caller
-        holds the lock."""
-        current = self._current_key(arguments)
-        return self._build_under(arguments, exact=False) if current is None else current
-
-    def _current_key(self, arguments: Mapping[str, HostArgument]) -> Hashable | None:
-        """The key of the current plan of these arguments' exact extents, else of their key, if any."""
-        for key in (self._exact_key(arguments), self._key(arguments)):
+    def _current_key(self, arguments: Mapping[str, HostArgument], general: Hashable) -> Hashable | None:
+        """Prefer a current plan for these exact extents over a general one."""
+        for key in (self._exact_key(arguments, general), general):
             if key in self._plans and operation.current(self._plans[key][4]):
                 return key
         return None
 
-    def _build_under(self, arguments: Mapping[str, HostArgument], *, exact: bool) -> Hashable:
+    def _build_under(
+        self, arguments: Mapping[str, HostArgument], times: list[BuildTime] | None, *, exact: bool
+    ) -> Hashable:
         """Build the plan of these arguments, keep it and return its key.
 
-        The key is the one of their exact extents where `exact`, or where the grid pass folded the plan's grid, which
-        then holds the grid of this call; else their specialization key. The caller holds the lock."""
+        The key is the one of their exact extents where `exact`, where the grid pass folded the plan's grid, which
+        then holds the grid of this call, or where the launch has more than `FEW_THREADS`; else their specialization
+        key. The caller holds the lock."""
         base = self._base(arguments)
         with operation.recording() as consulted:
-            ir, lowered, trace, keyed = self._build(arguments, self._keyed_values(base, arguments))
+            ir, lowered, trace, keyed = self._build(arguments, self._keyed_values(base, arguments), times)
         stamp = operation.stamp_of(consulted)
         self._keyed[base] = tuple(name for name, _ in keyed)
-        folded = exact or il_path.holds_grid(lowered.launch)
-        key = self._exact_key(arguments) if folded else self._key(arguments)
+        if trace.sized:
+            self._sized.add(base)
+        folded = exact or il_path.holds_grid(lowered.launch) or not trace.most_threads
+        general = self._key(arguments)
+        key = self._exact_key(arguments, general) if folded else general
         self._plans[key] = (ir, lowered, empty_mean_extents(ir), bulk_tensors(ir), stamp)
         self._traces[key] = trace
         return key
 
     def _launches(self, built: Built, arguments: Mapping[str, HostArgument]) -> bool:
-        """Whether the device launches the grid of the plan `built` at these arguments' extents."""
+        """Whether the device launches the grid of the plan `built` at these arguments' extents, in the few threads
+        that the plan was made for."""
         ir, lowered = built[0], built[1]
         values = operands(ir, arguments)
+        launched = self._launched(ir, lowered, self._geometry(ir, values), values)[1]
         try:
-            self.device.require_grid(ir.name, self._launched(ir, lowered, self._geometry(ir, values), values)[1])
+            self.device.require_grid(ir.name, (launched.x, launched.y, launched.z))
         except TargetError:
             return False
-        return True
+        return _threads(launched) <= FEW_THREADS
 
     def _sizes(self, arguments: Mapping[str, HostArgument]) -> tuple[Hashable, ...]:
-        """The size class and chunk count of each extent of each array argument (SPEC ruling 11), never the extent: the
-        IL path plans a long row as chunks, so a plan serves another size only in the same class."""
-        threads = (
-            (self.launch.threads,) if isinstance(self.launch, Blocks) and self.launch.threads else (128, 256, 1024)
-        )
+        """The size classes of each array argument (`il_path.size_classes`), never its extents.
+
+        A row's threads and chunks follow from its length and from how many rows there are, so a plan serves another
+        size only in the same class."""
         return tuple(
-            (name, width, il_path.size_classes(self.device.target, shape, prod(shape[:-1]), width))
+            (name, self._size_classes(tuple(value.shape)))
             for name, value in arguments.items()
             if isinstance(value, np.ndarray | Tensor)
-            for shape in [tuple(value.shape)]
-            for width in threads
         )
 
     def _keyed_values(self, base: Hashable, arguments: Mapping[str, HostArgument]) -> dict[str, int]:
         """The entry ints that captures of the signature `base` folded, with the values this call gives them."""
-        values = tuple(arguments.values())
-        found = {name: entry_value(self.kernel, values, name) for name in self._keyed.get(base, ())}
+        found = {name: entry_value(arguments, name) for name in self._keyed.get(base, ())}
         return {name: value for name, value in found.items() if value is not None}
 
     def _base(self, arguments: Mapping[str, HostArgument]) -> Hashable:
@@ -989,7 +1182,6 @@ class Launcher[**P]:
             tuple((what, where, str(tree)) for what, where, tree in pinned()),
             os.environ.get("PYTHONBREAKPOINT"),
             repr(self.launch),
-            self._sizes(arguments),
             repr(sorted(self.type_arguments.items())),
             *(
                 callables.key(name, value)
@@ -1020,36 +1212,52 @@ class Launcher[**P]:
         """The launch of `run`: its event, the arrays the kernel returns, and the encoded launch of `staged`."""
         if not planned:
             self.check(arguments)
-        record_launch_device(self.device)
         plans = [plan_output(handle, arguments, target=self.device.target.arch) for handle in ir.outputs]
         with span(f"allocate {ir.name} outputs") if plans else nullcontext():
             outputs = {plan.name: self._allocate(plan) for plan in plans}
-        values = operands(ir, arguments)
-        stream = self.device.launch_stream()
-        stream.keep_launch(ir.name, (*values.values(), *outputs.values()))
-        if plans and all(plan.zero_work for plan in plans):
+        if plans and all(plan.zero_work for plan in plans) and ir.written <= {(plan.name,) for plan in plans}:
+            record_launch_device(self.device)
+            stream = self.device.launch_stream()
             event = Joined(()) if stream.capturing else stream.record()
             return event, tuple(outputs.values()), None
-        event, staged = self._started(ir, lowered, arguments, values, outputs)
+        event, staged = self.into(ir, lowered, arguments, outputs, fixed=not outputs)
         return event, tuple(outputs.values()), staged
+
+    def into(
+        self,
+        ir: IrKernel,
+        lowered: Lowered,
+        arguments: Mapping[str, HostArgument],
+        outputs: Mapping[str, Tensor],
+        *,
+        fixed: bool = True,
+    ) -> tuple[Event, Staged | None]:
+        """Launch the kernel with the arrays that it fills given.
+
+        fixed: whether a later launch fills the same arrays, so that this one is encoded to be submitted again."""
+        record_launch_device(self.device)
+        values = checked(ir, operands(ir, arguments))
+        self.device.launch_stream().keep_launch(ir.name, (*values.values(), *outputs.values()))
+        fixed = fixed and Hold.HOST not in map(hold_of, arguments.values())
+        return self._started(ir, lowered, values, outputs, fixed=fixed)
 
     def _started(
         self,
         ir: IrKernel,
         lowered: Lowered,
-        arguments: Mapping[str, HostArgument],
         values: Mapping[str, HostArgument],
         outputs: Mapping[str, Tensor],
+        *,
+        fixed: bool,
     ) -> tuple[Event, Staged | None]:
         """Upload the host arrays, launch the kernel and settle the copies back."""
         geometry = self._geometry(ir, values)
         self._admit(ir, lowered, geometry, values)
         uploads = Uploads(self.device, {**values, **outputs}, ir)
-        fixed = not outputs and all(map(_read_the_same, arguments.values()))
         passed = tuple(uploads.arguments.values())
         launched, staged = self._launch(lowered, passed, self.device.launch_stream(), geometry, fixed=fixed)
         event = uploads.settle(launched)
-        if any(holds_host_array(argument) for argument in arguments.values()):
+        if any(holds_host_array(argument) for argument in values.values()):
             event.wait()
         return event, staged
 
@@ -1059,19 +1267,18 @@ class Launcher[**P]:
         The grid is the one the plan launches where it sets its own, as a folded grid does, and the reduction is a
         whole-tensor one."""
         planned, launched = self._launched(ir, lowered, geometry, values)
-        self.device.require_grid(ir.name, launched)
+        self.device.require_grid(ir.name, (launched.x, launched.y, launched.z))
         self._refuse_single_block(ir, planned, values)
 
     def _launched(
         self, ir: IrKernel, lowered: Lowered, geometry: Geometry, values: Mapping[str, HostArgument]
-    ) -> tuple[Plan, tuple[int, int, int]]:
-        """The plan of a launch at `geometry` and the grid it launches, the lowering's own where it sets one."""
+    ) -> tuple[Plan, Blocks]:
+        """The plan of a launch at `geometry` and the blocks it launches, the lowering's own where it sets them."""
         with snapshot_scope(self.snapshot):
             planned = plan(ir, geometry, self.device.target)
         if lowered.launch is None:
-            return planned, planned.grid
-        own = _planned_geometry(lowered.launch, _entry_scalars(ir, values))
-        return planned, (own.x, own.y, own.z)
+            return planned, Blocks(*planned.grid, threads=planned.threads)
+        return planned, il_path.planned_blocks(lowered.launch, _entry_scalars(ir, values))
 
     def _refuse_single_block(self, ir: IrKernel, planned: Plan, values: Mapping[str, HostArgument]) -> None:
         """Refuse a whole-tensor reduction this launch runs in more than one block, and one with no value."""
@@ -1107,7 +1314,7 @@ class Launcher[**P]:
         dtype = to_sketch(plan.allocation.dtype)
         if plan.fill is None:
             return self.device._empty(dtype, *plan.allocation.shape)
-        return self.device._full(dtype, plan.allocation.shape, plan.fill)
+        return filled(plan.allocation.shape, plan.fill, dtype, self.device)
 
     def _geometry(self, ir: IrKernel, values: Mapping[str, HostArgument]) -> Geometry:
         """The launch of one call: the geometry the caller names, else one thread per element of the longest SIMT
@@ -1119,36 +1326,65 @@ class Launcher[**P]:
         if simt := [handle for handle in ir.outputs if handle.simt]:
             space.check_item_extents(ir, values)
             return Items(max(space.evaluate(handle.shape[0], values) for handle in simt))
-        return space.geometry(ir, tuple(values.values()), default_threads(ir, current_settings()))
+        if space.runs_once(ir):
+            message = "it has no loop over `items`, so one thread runs it: write `for i in items(n)` for passes at once"
+            warn_once(ir.name, self.device.target.arch, "sequential", message, PerformanceWarning, ir.span)
+        return space.geometry(ir, tuple(values.values()), default_threads(ir, current_settings(), self.device.target))
 
     def _build(
-        self, arguments: Mapping[str, HostArgument], keyed: Mapping[str, int]
+        self, arguments: Mapping[str, HostArgument], keyed: Mapping[str, int], times: list[BuildTime] | None
+    ) -> tuple[IrKernel, Lowered, il_path.Trace, tuple[tuple[str, int], ...]]:
+        """The kernel compiled for `arguments`, with its loops over rows as written where nothing builds them."""
+        try:
+            return self._build_form(arguments, keyed, times)
+        except FormNotImplemented:
+            if AS_WRITTEN in keyed:
+                raise
+        return self._build_form(arguments, {**keyed, AS_WRITTEN: 1}, times)
+
+    def _build_form(
+        self, arguments: Mapping[str, HostArgument], keyed: Mapping[str, int], times: list[BuildTime] | None
     ) -> tuple[IrKernel, Lowered, il_path.Trace, tuple[tuple[str, int], ...]]:
         """Capture, admit, lower and compile the kernel, with the entry ints `keyed` folded at capture."""
         values = tuple(arguments.values())
         target = self.device.target
         refuse_unadmitted(self.backend, target)
         with snapshot_scope(self.snapshot):
-            captured = capture_kernel(self.kernel, values, target, self.type_arguments, keyed)
+            captured = measure(
+                times, "capture", capture_kernel, self.kernel, values, target, self.type_arguments, keyed
+            )
             ir = captured.kernel
+            named = checked(ir, operands(ir, arguments))
             found = dtypes_of(tuple(self.signature.parameters), values, target.arch)
             hosted = {name for name, value in arguments.items() if isinstance(value, np.ndarray)}
             _refuse_dtype_mismatch(self.kernel.name, ir, found, hosted)
-            if not self.backend.allocates_returns:
-                refuse_unallocated(ir, target.arch)
-            geometry = self._geometry(ir, operands(ir, arguments))
+            geometry = self._geometry(ir, named)
             threads = plan(ir, geometry, target).threads
             self.device.require_block_threads(self.kernel.name, threads)
-            self.backend.admit(ir, target, geometry)
+            measure(times, "admit", self.backend.admit, ir, target, geometry)
             pins = frozenset(name for name, kind in self._constants.items() if kind is not type)
             numbers = {name: v for name in pins if isinstance(v := arguments[name], int | float)}
             folded = {**dict(captured.keyed), **numbers}
-            named = operands(ir, arguments)
             extents = _entry_scalars(ir, named)
-            facts = _facts(ir, named)
-            lowered, trace = il_path.lowered(ir, self.backend, target, geometry, threads, folded, pins, extents, facts)
+            for most_threads in (FEW_THREADS, 0):
+                lowered, trace = il_path.lowered(
+                    ir,
+                    self.backend,
+                    target,
+                    geometry,
+                    threads,
+                    folded,
+                    pins,
+                    extents,
+                    grid_limits=self.device.adapter.limits.max_grid,
+                    most_threads=most_threads,
+                    named=self.launch is not None,
+                    times=times,
+                )
+                if _threads(self._launched(ir, lowered, geometry, named)[1]) <= FEW_THREADS:
+                    break
             keep_launch(self.backend, lowered)
-            return lowered.kernel, self._compiled(lowered), trace, captured.keyed
+            return lowered.kernel, measure(times, "compile", self._compiled, lowered), trace, captured.keyed
 
     def _compiled(self, lowered: Lowered) -> Lowered:
         """`lowered` compiled by the backend. A plan of several launches compiles each of its phases, and not itself:
@@ -1176,26 +1412,26 @@ class Launcher[**P]:
         scalars = _entry_values(lowered, values)
         sizes = il_path.workspace_sizes(lowered.phases, scalars)
 
-        def workspaces(on: Stream) -> tuple[tuple[HostArgument, ...], ...]:
-            held = {name: self._workspace(on, lowered, name, dtype, count) for name, (dtype, count) in sizes.items()}
-            return tuple(
-                tuple(held[il_path.buffer_name(workspace)] for workspace in phase.il.workspaces)
-                for phase in lowered.phases
-            )
+        def workspaces(on: Stream) -> tuple[HostArgument, ...]:
+            return tuple(self._workspace(on, lowered, name, dtype, count) for name, (dtype, count) in sizes.items())
 
-        passed = [(*values, *buffers) for buffers in workspaces(stream)]
-        geometries = [_planned_geometry(phase.il, scalars) for phase in lowered.phases]
-        launches = list(zip(lowered.phases, passed, geometries, strict=True))
-        staged = (
-            [self.backend.stage(phase.lowered, given, geometry, stream) for phase, given, geometry in launches]
-            if fixed
-            else [None]
-        )
-        if None not in staged:
+        shared, order = (*values, *workspaces(stream)), {name: at for at, name in enumerate(sizes, len(values))}
+        takes = [
+            taking([*range(len(values)), *(order[il_path.buffer_name(each)] for each in phase.il.workspaces)])
+            for phase in lowered.phases
+        ]
+        launches = [
+            (phase.lowered, take(shared), il_path.planned_blocks(phase.il, scalars), stream)
+            for phase, take in zip(lowered.phases, takes, strict=True)
+        ]
+        staged = [self.backend.stage(*each) for each in launches] if fixed else []
+        if staged and None not in staged:
             stream.admit(lowered.kernel.name, values)
-            phased = Phased(tuple(filter(None, staged)), workspaces, stream)
+            encoded = tuple((each, take) for each, take in zip(staged, takes, strict=True) if each is not None)
+            phased = Phased(encoded, workspaces, stream, self._turn)
             return phased.submit(stream, values), phased
-        events = [self.backend.launch(phase.lowered, given, geometry, stream) for phase, given, geometry in launches]
+        with self._turn:
+            events = [self.backend.launch(*each) for each in launches]
         return events[-1], None
 
     def _launch(
@@ -1214,7 +1450,7 @@ class Launcher[**P]:
             if lowered.phases:
                 return self._launch_phases(lowered, values, stream, fixed=fixed)
             if lowered.launch is not None:
-                geometry = _planned_geometry(lowered.launch, _entry_values(lowered, values))
+                geometry = il_path.planned_blocks(lowered.launch, _entry_values(lowered, values))
             staged = self.backend.stage(lowered, values, geometry, stream) if fixed else None
             if staged is None:
                 return self.backend.launch(lowered, values, geometry, stream), None
@@ -1227,14 +1463,18 @@ class Bound[**P]:
 
     def __init__(self, launcher: Launcher[P], arguments: dict[str, HostArgument]) -> None:
         self.launcher = launcher
+        self.prefix: tuple[HostArgument, ...] = ()
         self.kept: dict[str, HostArgument] = {}
         self._prepare(arguments)
 
     def __call__(self) -> None:
+        started = tracing.perf_counter_ns() if tracing.active() else None
         if (staged := self.staged) is not None:
             self.launcher.restart(staged, self._operands)
         else:
             self.submit()
+        if started is not None:
+            tracing.finish(started, "bound", self.launcher.kernel.name, self.launcher.device.target.arch)
 
     def refuse_aliases(self) -> None:
         """Refuse two arrays of this launch whose bytes overlap when one is written."""
@@ -1251,13 +1491,13 @@ class Bound[**P]:
     def rebind(self, *args: HostArgument, **kwargs: HostArgument) -> None:
         """Overwrite the encoded pointers and scalars for the next batch, and plan the launch again for them.
 
-        The tile sizes the bind's brackets named stay."""
+        The bound receiver and bracketed tile sizes stay."""
         if twice := self.kept.keys() & kwargs.keys():
             raise TypeError(
                 f"{self.launcher.kernel.name}: {', '.join(sorted(twice))} is named in the brackets and in the call; "
                 "name it once"
             )
-        self._prepare(self.launcher.arguments(*args, **self.kept, **kwargs))
+        self._prepare(self.launcher.arguments(*self.prefix, *args, **self.kept, **kwargs))
 
     def _prepare(self, arguments: dict[str, HostArgument]) -> None:
         """Plan the launch for these arguments, then hold them as the kernel's parameters take them."""
@@ -1318,42 +1558,23 @@ def _ml_dtypes_note(declared: Dtype, actual: Dtype) -> str:
     return f" (a host {named[0]} array needs ml_dtypes)" if named else ""
 
 
-def _read_the_same(value: HostArgument) -> bool:
-    """Whether a later launch of `value` reads it as this one did, so the launch can be kept encoded: a device tensor,
-    a number, a number type, a kernel the specialization compiled in, a partial of one that binds numbers or device
-    tensors, or a struct of numbers or of device tensors and numbers."""
-    if is_dataclass(value) and not isinstance(value, type):
-        return holds_numbers_only(value) or holds_device_values(value)
-    return (
-        isinstance(value, Tensor | Scalar | np.generic | int | float | Kernel | Form)
-        or is_sketch_type(value)
-        or numbers_partial(value)
-        or tensors_partial(value)
-    )
-
-
 def _entry_scalars(ir: IrKernel, operands_: Mapping[str, HostArgument]) -> dict[str, int | float]:
     """The entry scalars of a call and the extents of its arrays, by the names the IL entry signature gives them: a
     number by its parameter name and an array's axis as `x_n0`, from which the IL evaluates the launch."""
     found: dict[str, int | float] = {}
-    for name, kind in ir.params:
-        argument = operands_[name]
-        if isinstance(kind, TensorType) and isinstance(argument, np.ndarray | Tensor):
+    pending = [(name, kind, operands_[name]) for name, kind in ir.params]
+    for name, kind, argument in pending:
+        if isinstance(kind, StructType):
+            pending += [
+                (f"{name}.{part}", each, argument[part] if isinstance(argument, Mapping) else getattr(argument, part))
+                for part, each in kind.fields
+            ]
+        elif isinstance(kind, TensorType) and isinstance(argument, np.ndarray | Tensor):
             found |= {f"{name}_n{axis}": extent for axis, extent in enumerate(argument.shape)}
-        elif isinstance(argument, int | float):
-            found[name] = argument
+        elif isinstance(argument, int | float | np.generic | Scalar):
+            number = value_of(argument, name)
+            found |= {name: number} if isinstance(number, int | float) else {}
     return found
-
-
-def _facts(ir: IrKernel, operands_: Mapping[str, HostArgument]) -> tuple[Facts, ...]:
-    """The facts of each tensor of a call: the layout class the specialization is keyed by says them, so the IL may
-    rely on them."""
-    return tuple(
-        Facts(name, layout.unit_axis, layout.narrow)
-        for name, kind in ir.params
-        if isinstance(kind, TensorType) and isinstance(argument := operands_[name], np.ndarray | Tensor)
-        for layout in (layout_of(argument),)
-    )
 
 
 def _entry_values(lowered: Lowered, values: tuple[HostArgument, ...]) -> dict[str, int | float]:
@@ -1362,32 +1583,33 @@ def _entry_values(lowered: Lowered, values: tuple[HostArgument, ...]) -> dict[st
     return {
         slot.name: number
         for (name, kind), argument in zip(lowered.kernel.abi, values, strict=True)
-        for slot, number in zip(slots(name, kind), flatten(name, kind, value_of(argument)), strict=True)
+        for slot, number in zip(slots(name, kind), flatten(name, kind, value_of(argument, name)), strict=True)
         if slot.role != "ptr"
     }
 
 
-def _planned_geometry(launch: IlKernel, scalars: Mapping[str, int | float]) -> Blocks:
-    """The grid and the threads a block takes that the legal IL kernel `launch` evaluates to for these arguments."""
-    grid, block = il_path.extents(launch, scalars)
-    return Blocks(*grid, threads=prod(block))
+def _threads(launched: Blocks) -> int:
+    """The threads of a whole launch."""
+    return launched.x * launched.y * launched.z * (launched.threads or 1)
 
 
 def _signature(argument: HostArgument, constant: bool, declared: type | None = None) -> Hashable:
     """What compiling depends on in one argument.
 
     That is an array's or a tensor's element type, rank, layout class and whether an axis is empty, a struct's fields
-    by name, a bool by its value, since the capture folds every bool, and a runtime number by its dtype, since the
-    kernel reads it as data at launch, with a plain int's sign: a count of 1 or more, as an extent of an array with no
-    empty axis is, needs no check where it divides (`Guarded`)."""
+    by name, a bool and the name of a version by value, since the capture folds both, and a runtime number by its
+    dtype, since the kernel reads it as data at launch, with a plain int's sign: a count of 1 or more, as an extent of
+    an array with no empty axis is, needs no check where it divides (`Guarded`)."""
     if isinstance(argument, bool | np.bool_):
         return bool, bool(argument)
+    if isinstance(argument, str):
+        return str, argument
     if isinstance(argument, np.ndarray):
         return argument.dtype, argument.ndim, layout_of(argument).specialization, 0 in argument.shape
     if isinstance(argument, Tensor):
         return argument.dtype, len(argument.shape), layout_of(argument).specialization, 0 in argument.shape
-    if isinstance(argument, Form):
-        return Form, argument.function.__module__, argument.function.__qualname__
+    if (function := passed_operation(argument)) is not None:
+        return passed_operation, function.__module__, function.__qualname__
     if is_dataclass(argument) and not isinstance(argument, type):
         return type(argument), tuple(
             (name, _signature(getattr(argument, name), is_const)) for name, is_const in struct_fields(type(argument))
@@ -1399,6 +1621,15 @@ def _signature(argument: HostArgument, constant: bool, declared: type | None = N
     return argument.dtype if isinstance(argument, Scalar) else type(argument)
 
 
+def _float_if_exact(value: int | float) -> float | None:
+    """The float that `value` folds to, or None when an int is not exact as one or overflows a float."""
+    try:
+        folded = float(value)
+    except OverflowError:
+        return None
+    return None if isinstance(value, int) and folded != value else folded
+
+
 def _constant(argument: HostArgument, declared: type | None) -> Hashable:
     """A folded argument by value. A `float` takes an int it holds exactly as that float, so 2 and 2.0 are one
     plan. The repr keeps -0.0 and NaN apart, and any other value keys by its own type."""
@@ -1406,7 +1637,7 @@ def _constant(argument: HostArgument, declared: type | None) -> Hashable:
         declared is float
         and isinstance(argument, int | float)
         and not isinstance(argument, bool)
-        and (folded := float_if_exact(argument)) is not None
+        and (folded := _float_if_exact(argument)) is not None
     ):
         return float, repr(folded)
     if isinstance(argument, Scalar):

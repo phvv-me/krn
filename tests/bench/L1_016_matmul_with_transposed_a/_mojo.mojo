@@ -21,7 +21,7 @@ comptime FRAG_T = SIMD[DType.float32, 64]
 
 
 def fragment_t(src: Pointer[Float32, MutAnyOrigin], ld: Int, x: Int, y: Int) -> FRAG_T:
-    var device = src.address_space_cast[AddressSpace.GLOBAL]()
+    var device = src.unsafe_address_space_cast[AddressSpace.global]()
     return external_call["air.simdgroup_matrix_8x8_load.v64f32.p1f32", FRAG_T](
         device, SIMD[DType.int64, 2](Int64(ld), Int64(FRAG)), SIMD[DType.int64, 2](Int64(1), Int64(ld)),
         SIMD[DType.int64, 2](Int64(x), Int64(y))
@@ -97,7 +97,7 @@ def simd_matmul(
 
 
 struct Job:
-    var ctx: DeviceContext
+    var ctx: DeviceContext[]
     var m: Int
     var n: Int
     var k: Int
@@ -110,7 +110,7 @@ struct Job:
     var dev_c: DeviceBuffer[DType.float32]
 
     def __init__(out self, work: String, constants: Dict[String, String]) raises:
-        self.ctx = DeviceContext()
+        self.ctx = DeviceContext[]()
         self.m = Int(String(constants["m"]))
         self.n = Int(String(constants["n"]))
         self.k = Int(String(constants["k"]))

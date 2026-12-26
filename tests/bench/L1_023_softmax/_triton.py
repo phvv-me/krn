@@ -69,9 +69,9 @@ def _store(ptr, value, mask, FP4: tl.constexpr):
 
 @triton.jit
 def softmax_kernel(y_ptr, x_ptr, n_cols, BLOCK: tl.constexpr, FP4: tl.constexpr):
-    row = tl.program_id(0).to(tl.int64) * n_cols  # 2**31 elements and more fit in int64
+    row = tl.program_id(0).to(tl.int64) * n_cols
     cols = tl.arange(0, BLOCK)
-    if n_cols <= BLOCK:  # uniform across the program, and one constexpr fewer to bind per launch
+    if n_cols <= BLOCK:
         mask = cols < n_cols
         x = _load(x_ptr + row + cols, mask, float("-inf"), FP4)
         e = tl.exp(x - tl.max(x, 0))

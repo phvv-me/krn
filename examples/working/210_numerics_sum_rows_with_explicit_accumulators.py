@@ -22,14 +22,12 @@ from krn import Feature, block, kernel, zeros
 from krn import types as T
 
 log = logging.getLogger("210_numerics_sum_rows_with_explicit_accumulators")
-UNIT = 2.0**-24  # unit roundoff of f32 with round to nearest
+UNIT = 2.0**-24
 SEED = 0
 
 
-# The type of a reduction keeps only its rank, which a store does not accept, so each kernel adds the result to a zero
-# tile of the output's type before storing it. 0 + s is s, except that -0.0 becomes +0.0; no row here sums to -0.0.
 @kernel
-def row_sum(x, out) -> None:
+def row_sum(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -37,7 +35,7 @@ def row_sum(x, out) -> None:
 
 
 @kernel
-def row_mean(x, out) -> None:
+def row_mean(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].mean(axis=1, keepdims=True)
@@ -45,7 +43,7 @@ def row_mean(x, out) -> None:
 
 
 @kernel
-def row_sum_f16(x, out) -> None:
+def row_sum_f16(x: T.mf16, out: T.mf16) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f16, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, D=T.f16)
@@ -53,7 +51,7 @@ def row_sum_f16(x, out) -> None:
 
 
 @kernel
-def row_sum_f32_wide(x, out) -> None:
+def row_sum_f32_wide(x: T.mf32, out: T.mf64) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f64, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, Acc=T.f64, D=T.f64)
@@ -61,7 +59,7 @@ def row_sum_f32_wide(x, out) -> None:
 
 
 @kernel
-def row_sum_f32_explicit(x, out) -> None:
+def row_sum_f32_explicit(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, Acc=T.f32, D=T.f32)
@@ -69,7 +67,7 @@ def row_sum_f32_explicit(x, out) -> None:
 
 
 @kernel
-def row_sum_u8(x, out) -> None:
+def row_sum_u8(x: T.mu8, out: T.mu32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.u32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, Acc=T.u32, D=T.u32)

@@ -1,10 +1,10 @@
 from ..frontend.bits import bitselect, majority, rotl, rotr
 from ..frontend.kernel import kernel
 from ..frontend.memory import Vector
-from ..types import u8, u32, u64
+from ..types import i64, u8, u32, u64, uint
 from .merkle import Message, merkle_damgard
 
-SHA1_K = (0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6)  # one a stage of twenty rounds
+SHA1_K = (0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6)
 SHA1_IV = (0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0)
 SHA_BITS = (160, 224, 256, 384, 512)
 SHA256_K = (
@@ -155,8 +155,6 @@ SHA512_K = (
     0x5FCB6FAB3AD6FAEC,
     0x6C44198C4A475817,
 )
-# SHA-224's, SHA-256's, SHA-384's and SHA-512's starting states, eight words each: the one of a digest of `bits` starts
-# at 8 * (bits // 128 - 1)
 SHA2_IV = (
     0xC1059ED8,
     0x367CD507,
@@ -191,13 +189,12 @@ SHA2_IV = (
     0x1F83D9ABFB41BD6B,
     0x5BE0CD19137E2179,
 )
-# The rotations of Sigma0 and Sigma1, then the two rotations and the shift of sigma0 and of sigma1, three each
 SHA256_TURNS = (2, 13, 22, 6, 11, 25, 7, 18, 3, 17, 19, 10)
 SHA512_TURNS = (28, 34, 39, 14, 18, 41, 1, 8, 7, 19, 61, 6)
 
 
 @kernel
-def sha1_block(words, state):
+def sha1_block(words: list[u32], state: list[u32]) -> list[u32]:
     """SHA-1's compression of one block of sixteen words into the state: four stages of twenty rounds."""
     a, b, c, d, e = state
     words = [*words]
@@ -210,7 +207,7 @@ def sha1_block(words, state):
 
 
 @kernel
-def sha2_block(words, state):
+def sha2_block[U: uint](words: list[U], state: list[U]) -> list[U]:
     """SHA-2's compression of a block of sixteen words into the state, by the rounds of its word width.
 
     SHA-512's rounds take 64-bit words and SHA-256's 32-bit ones."""
@@ -221,7 +218,12 @@ def sha2_block(words, state):
 
 
 @kernel
-def _rounds(words, state, constants, turns):
+def _rounds[U: uint](
+    words: list[U],
+    state: list[U],
+    constants: tuple[int, ...],
+    turns: tuple[int, ...],
+) -> list[U]:
     big0, big1, small0, small1 = turns[0:3], turns[3:6], turns[6:9], turns[9:12]
     a, b, c, d, e, f, g, h = state
     for k in constants:
@@ -233,19 +235,19 @@ def _rounds(words, state, constants, turns):
 
 
 @kernel
-def _sigma(x, turns):
+def _sigma[U: uint](x: U, turns: tuple[int, ...]) -> U:
     """The XOR of `x` rotated right by each of three amounts."""
     return rotr(x, turns[0]) ^ rotr(x, turns[1]) ^ rotr(x, turns[2])
 
 
 @kernel
-def _spread(x, turns):
+def _spread[U: uint](x: U, turns: tuple[int, ...]) -> U:
     """The XOR of `x` rotated right by two amounts and shifted right by the third."""
     return rotr(x, turns[0]) ^ rotr(x, turns[1]) ^ (x >> turns[2])
 
 
 @kernel
-def sha(data: Vector[u8], start, stop, bits):
+def sha(data: Vector[u8], start: i64, stop: i64, bits: i64) -> list[u32] | list[u64]:
     """The SHA digest of `bits` bits of data[start:stop], as words whose big-endian bytes are the digest.
 
     160 is SHA-1; 224 and 256 are SHA-2 on 32-bit words and 384 and 512 on 64-bit words, each from its own starting
@@ -255,7 +257,7 @@ def sha(data: Vector[u8], start, stop, bits):
     message = Message(data, start, stop)
     if bits == 160:
         return merkle_damgard(message, [u32(v) for v in SHA1_IV], sha1_block, big=True)
-    kind = u64 if bits > 256 else u32
-    at = 8 * (bits // 128 - 1)
-    state = [kind(v) for v in SHA2_IV[at : at + 8]]
-    return merkle_damgard(message, state, sha2_block, big=True)[: bits // kind.bits]
+    start_state = SHA2_IV[8 * (bits // 128 - 1) : 8 * (bits // 128)]
+    if bits > 256:
+        return merkle_damgard(message, [u64(v) for v in start_state], sha2_block, big=True)[: bits // 64]
+    return merkle_damgard(message, [u32(v) for v in start_state], sha2_block, big=True)[: bits // 32]

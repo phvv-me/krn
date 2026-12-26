@@ -21,8 +21,6 @@ def prepare(dtype: str, inputs: tuple[np.ndarray, ...]):
         values, operand = encode(padded, fmt)
         decoded.append(values[:, :k])
         packed.append(operand)
-    # E8M0 scaling preserves the lane significand. Use BF16 when the full code range at every scale
-    # fits its normal range. NVFP4's arbitrary tensor factor needs FP32 to preserve decoded values.
     magnitudes = np.abs(packed[0].table)
     finite = magnitudes[np.isfinite(magnitudes) & (magnitudes > 0)].astype(np.float64)
     limits = ml_dtypes.finfo(ml_dtypes.bfloat16)

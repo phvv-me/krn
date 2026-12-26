@@ -1,11 +1,12 @@
-"""Exception forms a kernel refuses at capture, each by its message, and the one barrier rule that admits a raise
+"""Exception forms a kernel refuses at capture, each by its message, and what a barrier admits before it
 
 A kernel names the exception classes it handles. An `except*` group, a handler's exception used as a value, a `try`
 nested five deep, a bare `raise` outside a handler and a `KeyboardInterrupt` raise are refused before anything runs. A
 barrier inside a `try` region is refused, and so is a raise that can end some lanes of a block before a barrier the
 others reach, because the waiting lanes would hang. A raise that depends only on block-uniform values, such as a
 parameter, is admitted before the same barrier. Each refusal names both source lines it concerns, and the example
-checks those lines.
+checks those lines. A checked operation that fails in one lane is no raise of the kernel's: that lane records its error
+and still reaches the barrier, its later writes are dropped, and the other lanes finish with their values.
 
 Milestone: 1
 Topics: refused except forms, exception groups, nested try depth, barrier and raise refusals, uniform exits
@@ -13,13 +14,12 @@ Needs: 160_language_recover_lanes_with_device_exceptions
 """
 
 import logging
-from functools import partial
 from pathlib import Path
 
 import numpy as np
 
 import krn
-from krn import Items, block, grid, host, kernel
+from krn import Items, block, grid, kernel, testing
 from krn import types as T
 from krn.errors import CaptureError
 
@@ -28,7 +28,7 @@ LANES = 4
 
 
 @kernel
-def except_star(x, y) -> None:
+def except_star(x: T.vf32, y: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         try:
@@ -38,7 +38,7 @@ def except_star(x, y) -> None:
 
 
 @kernel
-def handler_value(x, y) -> None:
+def handler_value(x: T.vf32, y: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         try:
@@ -49,7 +49,7 @@ def handler_value(x, y) -> None:
 
 
 @kernel
-def nested_five(x, y) -> None:
+def nested_five(x: T.vf32, y: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         try:
@@ -71,14 +71,14 @@ def nested_five(x, y) -> None:
 
 
 @kernel
-def bare_raise_outside(x, y) -> None:
+def bare_raise_outside(x: T.vf32, y: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         raise
 
 
 @kernel
-def keyboard(x, y) -> None:
+def keyboard(x: T.vf32, y: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         if x[i] == 0.0:
@@ -87,27 +87,27 @@ def keyboard(x, y) -> None:
 
 
 @kernel
-def barrier_in_try(x, y) -> None:
+def barrier_in_try(x: T.vf32, y: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         try:
-            block.sync()  # barrier inside try
+            block.sync()
             y[i] = 1.0
         except ValueError:
             y[i] = -1.0
 
 
 @kernel
-def raise_before_barrier(x, y) -> None:
+def raise_before_barrier(x: T.vf32, y: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0] and x[i] < 0.0:
-        raise ValueError("uneven lane")  # the raise that can end one lane
-    block.sync()  # barrier the other lanes wait at
+        raise ValueError("uneven lane")
+    block.sync()
     y[i] = 1.0
 
 
 @kernel
-def uniform_raise_before_barrier(x, y, n: T.u32) -> None:
+def uniform_raise_before_barrier(x: T.vf32, y: T.vf32, n: T.u32) -> None:
     if n == 0:
         raise ValueError("no work")
     block.sync()
@@ -116,22 +116,14 @@ def uniform_raise_before_barrier(x, y, n: T.u32) -> None:
         y[i] = 1.0
 
 
-def line_of(marker: str) -> int:
-    """The 1-based line of this file that holds `marker`."""
-    return next(n for n, text in enumerate(Path(__file__).read_text().splitlines(), 1) if marker in text)
-
-
-def refused(device: host.Device, launch: partial, *fragments: str) -> None:
-    """Runs one launch that must be refused at capture, and checks the refusal contains every fragment."""
-    try:
-        launch()
-        device.sync()
-    except CaptureError as error:
-        for fragment in fragments:
-            assert fragment in str(error), str(error)
-        log.info("refused: %s", fragments[0])
-    else:
-        raise AssertionError(f"the kernel was admitted, but it must be refused: {fragments[0]}")
+@kernel
+def divide_then_sync(x: T.vi32, d: T.vi32, out: T.vi32) -> None:
+    i = grid.thread_rank()
+    if i < x.shape[0]:
+        out[i] = x[i] // d[i]
+    block.sync()
+    if i < x.shape[0]:
+        out[i] = out[i] + 1
 
 
 def main() -> None:
@@ -152,19 +144,22 @@ def main() -> None:
                 (barrier_in_try, "a barrier inside a try region is not admitted: move the barrier outside the try"),
             ]
             for kernel_fn, fragment in refusals:
-                refused(device, partial(kernel_fn, x, y, launch=Items(LANES)), fragment)
+                with testing.refuses(CaptureError, fragment):
+                    kernel_fn(x, y, launch=Items(LANES))
             log.info("%s %d refused forms, each named by its message", level, len(refusals))
 
-            raise_line = line_of("the raise that can end one lane")
-            barrier_line = line_of("barrier the other lanes wait at")
+            raise_line = next(
+                n for n, text in enumerate(Path(__file__).read_text().splitlines(), 1) if '"uneven lane"' in text
+            )
+            barrier_line = raise_line + 1
             name = Path(__file__).name
-            refused(
-                device,
-                partial(raise_before_barrier, x, y, launch=Items(LANES)),
+            with testing.refuses(
+                CaptureError,
                 "this raise can end some lanes of a block while the others wait at the barrier at",
                 f"{name}:{raise_line}:",
                 f"barrier at {Path(__file__)}:{barrier_line}:",
-            )
+            ):
+                raise_before_barrier(x, y, launch=Items(LANES))
             log.info(
                 "%s the raise on line %d names the barrier on line %d as its wait", level, raise_line, barrier_line
             )
@@ -174,6 +169,18 @@ def main() -> None:
             device.sync()
             np.testing.assert_array_equal(out.numpy(), np.ones(LANES, np.float32))
             log.info("%s a raise on a parameter test is admitted before the barrier: %s", level, out.numpy().tolist())
+
+            quotients = krn.zeros(LANES, dtype=T.i32)
+            with testing.refuses(OverflowError, "i32 division overflows"):
+                divide_then_sync(
+                    krn.tensor(np.array([10, -2147483648, 9, 8], np.int32)),
+                    krn.tensor(np.array([2, -1, 3, 4], np.int32)),
+                    quotients,
+                    launch=Items(LANES),
+                )
+                device.sync()
+            np.testing.assert_array_equal(quotients.numpy(), np.array([6, 0, 4, 3], np.int32))
+            log.info("%s the lane that failed reached the barrier: %s", level, quotients.numpy().tolist())
 
 
 if __name__ == "__main__":

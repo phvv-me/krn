@@ -25,7 +25,7 @@ log = logging.getLogger("306_diagnostics_group_capacity_and_multiplicities")
 
 
 @kernel
-def fail_negative(x, out) -> None:
+def fail_negative(x: T.vf32, out: T.vf32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = 1.0
@@ -59,9 +59,7 @@ def main() -> None:
             assert len(lost) == 1 and lost[0].lost == 3, group.exceptions
             kept = [member for member in group.exceptions if isinstance(member, ValueError)]
             assert len(kept) == 2, group.exceptions
-            np.testing.assert_array_equal(
-                out.numpy(), np.ones(5, np.float32)
-            )  # every failing lane kept its first write
+            np.testing.assert_array_equal(out.numpy(), np.ones(5, np.float32))
             log.info(
                 "%s capacity 2, five failures: total %d, two kept, %d lost", level, group.total_observed, group.lost
             )

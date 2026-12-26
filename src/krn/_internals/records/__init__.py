@@ -12,7 +12,7 @@ from .envelope import (
     envelope_size,
 )
 from .jsonio import JSON
-from .message import REDACTED, Argument, Field, Message, MessageFormatError, Spec
+from .message import Argument, Field, Message, MessageFormatError, Spec
 from .sites import MAX_SITE_ID, UNASSIGNED, Site, SiteTable
 from .tags import SLOT_BYTES, WORD_MASK, Scalar, Tag, slot_value, slot_word
 
@@ -23,7 +23,6 @@ __all__ = [
     "HAS_CLASS",
     "JSON",
     "MAX_SITE_ID",
-    "REDACTED",
     "SLOT_BYTES",
     "SUPPRESS_CONTEXT",
     "UNASSIGNED",

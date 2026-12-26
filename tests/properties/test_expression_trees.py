@@ -221,6 +221,8 @@ def _named_refusal(case: Case, reduce: bool, message: str) -> str | None:
         return "error record transport"
     if reduce and "cpu backend" in message and "warp shuffle" in message:
         return "warp shuffle"
+    if case.spec.name == "bf16" and "SPV_KHR_bfloat16" in message:
+        return "a bf16 value"
     return None
 
 

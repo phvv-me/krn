@@ -25,11 +25,11 @@ from krn import types as T
 log = logging.getLogger("222_numerics_measure_row_sums_in_float32_spacings")
 SEED = 0
 ROWS, COLS = 300, 11
-BOUND = COLS - 1  # float32 spacings, the textbook bound for an 11-term recursive sum of positive terms
+BOUND = COLS - 1
 
 
 @kernel
-def row_sum(x, out) -> None:
+def row_sum(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -37,7 +37,7 @@ def row_sum(x, out) -> None:
 
 
 @kernel
-def row_mean(x, out) -> None:
+def row_mean(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].mean(axis=1, keepdims=True)

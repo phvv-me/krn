@@ -20,7 +20,7 @@ else:
         llvmlite = None
         llvm = None
 
-REMEDY = "install the cpu extra, krn[cpu], which adds llvmlite"
+REMEDY = "install llvmlite, which krn[cpu], krn[apple], krn[amd] and krn[intel] add"
 COMPILER_RUNTIME = {"Linux": "libgcc_s.so.1"}
 OPTIMIZATION = 3
 ADDRESS_SPACE = re.compile(r" addrspace\(\d+\)")
@@ -64,13 +64,13 @@ def host() -> Host:
     The native target and assembly printer are registered, and the SLP vectorizer is kept to packing values side by
     side, without its horizontal reductions: on a loop-carried chain, a bitwise CRC's eight steps a byte, it reduced
     four of them across a vector, moving the state into a vector register and back each byte, and H2's crc32 took twice
-    as long on Grace and gold (roadmap/upstream, T8). The option is LLVM's for the whole process, so any other llvmlite
+    as long on Grace and gold (docs/upstream, T8). The option is LLVM's for the whole process, so any other llvmlite
     user in it compiles without them too."""
     if llvm is None:
         raise TargetError(
-            "the CPU target",
-            "the cpu backend",
-            "llvmlite is not installed, so this machine's LLVM target cannot be read",
+            "code for the host's own processor",
+            "this machine",
+            "llvmlite is not installed",
             REMEDY,
         )
     llvm.initialize_native_target()

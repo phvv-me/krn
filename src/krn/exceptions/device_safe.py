@@ -12,7 +12,7 @@ from .._internals.dataclass import value
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-from .schemas import ADMITTED, REFUSED, SCHEMAS, Category, Schema, is_builtin
+from .schemas import REFUSED, Category, is_builtin
 
 type Member = Hashable | list | dict | set
 
@@ -68,7 +68,7 @@ class _ConstructionPath:
                 text=f"{self._cls.__qualname__} has metaclass {type(self._cls).__qualname__}, "
                 "which runs Python code when the class is called"
             )
-        if self._terminal not in ADMITTED:
+        if self._terminal in REFUSED:
             return _refused(self._cls, self._terminal)
         return self._hooks() or self._inits() or self._attributes()
 
@@ -131,9 +131,8 @@ class _ConstructionPath:
         arguments = [*function.args.posonlyargs, *function.args.args]
         self_name = arguments[0].arg
         parameters = {argument.arg for argument in arguments[1:]}
-        schema = SCHEMAS[self._terminal]
         for statement in function.body:
-            if not _device_statement(statement, self_name, parameters, schema):
+            if not _is_device_statement(statement, self_name, parameters):
                 return Reason(
                     text=f"{klass.__qualname__}.__init__ statement '{ast.unparse(statement)}' at line "
                     f"{statement.lineno} runs code on a device; {ALLOWED}"
@@ -170,7 +169,7 @@ def _dunder(name: str) -> bool:
     return name.startswith("__") and name.endswith("__")
 
 
-def _device_statement(statement: ast.stmt, self_name: str, parameters: set[str], schema: Schema) -> bool:
+def _is_device_statement(statement: ast.stmt, self_name: str, parameters: set[str]) -> bool:
     match statement:
         case ast.Pass() | ast.Expr(value=ast.Constant(value=str())):
             return True
@@ -183,7 +182,7 @@ def _device_statement(statement: ast.stmt, self_name: str, parameters: set[str],
                 keywords=[],
             )
         ):
-            return schema.accepts(len(args)) and all(_plain(a, parameters) for a in args)
+            return all(_plain(a, parameters) for a in args)
     return False
 
 

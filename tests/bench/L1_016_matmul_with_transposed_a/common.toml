@@ -69,7 +69,7 @@ bytes = "4 * (k * m + k * n + m * n)"
 source = "KernelBench level1/16_Matmul_with_transposed_A.py, Model.forward: torch.matmul(A.T, B)"
 
 [provenance.krn]
-source = "lib.plan_matmul(a.T, b), the timed call its plan: the transposed view of A is a view over its storage, with no copy"
+source = "la.plan_matmul(a.T, b), the timed call its plan: the transposed view of A is a view over its storage, with no copy"
 
 [provenance.triton]
 source = "https://github.com/triton-lang/triton"
@@ -77,6 +77,14 @@ path = "python/tutorials/03-matrix-multiplication.py"
 revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
 license = "MIT"
 adapted = "matmul_kernel with one fixed 128 by 128 by 32 tile, GROUP_SIZE_M 8 and 8 warps, fp32 in and out, K masked at its edge; A passed as the transposed view of its strides; the autotuner, activation and fp8 paths removed"
+
+[provenance.tlx]
+source = "https://github.com/facebookexperimental/triton"
+path = "python/triton/language/extra/tlx/tutorials/blackwell_gemm_ws.py"
+revision = "fbtriton 3.7.4"
+license = "MIT"
+adapted = "a tile of 128 rows by 256 columns whose sums stay in tensor memory, loaded 64 deep through the tensor copy engine by a warp of its own, two blocks sharing B's columns; the block walks its tiles in rings of 4 loads and 2 sums; A loaded as stored and turned by local_trans; halves whose rows are 16-byte aligned take it on capability 10 and 11, everything else the Triton tutorial's kernel"
+strictness = "a half product sums in fp32 on the tensor cores and rounds once at the store; input_precision ieee where tl.dot runs; no fast-math switch"
 
 [provenance.mlx]
 source = "https://github.com/ml-explore/mlx"
@@ -230,6 +238,6 @@ strictness = "MatmulOptions compute_type COMPUTE_32F set explicitly: exact float
 
 [types]
 names = ["float16", "bfloat16"]
-languages = ["krn", "nvmath", "mlx"]
+languages = ["krn", "nvmath", "mlx", "tlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

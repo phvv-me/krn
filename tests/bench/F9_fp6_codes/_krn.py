@@ -7,16 +7,16 @@ import numpy as np
 from kbench import setup
 
 import krn
-from krn import items, kernel
+from krn import Vector, items, kernel
 from krn import types as T
 
 
 @kernel
-def roundtrip(codes, value, back) -> None:
-    for i in items(codes.shape[0]):
+def roundtrip[E: T.fp](codes: Vector[E], value: T.vf32, back: Vector[E]) -> None:
+    for i in items(codes):
         x = codes[i].to(T.f32)
         value[i] = x
-        back[i] = x.to(back.dtype)
+        back[i] = x
 
 
 def _roundtrip(formats, device):

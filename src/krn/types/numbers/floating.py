@@ -1,6 +1,7 @@
 import numbers
 from abc import ABC, abstractmethod
 from enum import StrEnum, auto
+from functools import cache
 from typing import ClassVar, Literal, Self, get_args, get_origin, overload
 
 from ..._internals.dataclass import node
@@ -9,6 +10,8 @@ from ...facts.targets import Dtype, Feature, Target
 from .integer import Integer, i8x4, i16x2, i32, i64, sint, u8x4, u16x2, u64, uint
 from .rational import frac
 from .scalar import L, Ordered, Scalar, host_arithmetic
+
+SHORT = {(15, 112): "f128", (11, 52): "f64", (8, 23): "f32", (5, 10): "f16", (8, 7): "bf16", (8, 0): "e8m0"}
 
 
 class ieee:
@@ -46,9 +49,14 @@ class FloatingPoint[E: int, M: int, S](Ordered):
     @overload
     def __add__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
     @overload
+    def __add__(self, other: FloatingPoint) -> FloatingPoint: ...
+    @overload
     def __add__(self, other: complex) -> cfp[Self]: ...
-    def __add__(self, other: FloatingPoint[E, M, S] | Integer | complex) -> Self | cfp[Self]:
-        """The sum in the operand's type, or the complex value of its parts beside a complex literal."""
+    def __add__(self, other: FloatingPoint | Integer | complex) -> FloatingPoint | cfp[Self]:
+        """The sum in the operand's type, or the complex value of its parts beside a complex literal.
+
+        Beside a float of another format it is the one of the two that holds the other, which the compiler names
+        (CONTRIBUTING rule 53); the type here is then any float."""
         return host_arithmetic(self)
 
     @overload
@@ -61,9 +69,11 @@ class FloatingPoint[E: int, M: int, S](Ordered):
     @overload
     def __sub__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
     @overload
+    def __sub__(self, other: FloatingPoint) -> FloatingPoint: ...
+    @overload
     def __sub__(self, other: complex) -> cfp[Self]: ...
-    def __sub__(self, other: FloatingPoint[E, M, S] | Integer | complex) -> Self | cfp[Self]:
-        """The difference in the operand's type, or the complex value of its parts beside a complex literal."""
+    def __sub__(self, other: FloatingPoint | Integer | complex) -> FloatingPoint | cfp[Self]:
+        """The difference, typed as the sum is."""
         return host_arithmetic(self)
 
     @overload
@@ -76,9 +86,11 @@ class FloatingPoint[E: int, M: int, S](Ordered):
     @overload
     def __mul__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
     @overload
+    def __mul__(self, other: FloatingPoint) -> FloatingPoint: ...
+    @overload
     def __mul__(self, other: complex) -> cfp[Self]: ...
-    def __mul__(self, other: FloatingPoint[E, M, S] | Integer | complex) -> Self | cfp[Self]:
-        """The product in the operand's type, or the complex value of its parts beside a complex literal."""
+    def __mul__(self, other: FloatingPoint | Integer | complex) -> FloatingPoint | cfp[Self]:
+        """The product, typed as the sum is."""
         return host_arithmetic(self)
 
     @overload
@@ -91,9 +103,11 @@ class FloatingPoint[E: int, M: int, S](Ordered):
     @overload
     def __truediv__(self, other: FloatingPoint[E, M, S] | Integer | float) -> Self: ...
     @overload
+    def __truediv__(self, other: FloatingPoint) -> FloatingPoint: ...
+    @overload
     def __truediv__(self, other: complex) -> cfp[Self]: ...
-    def __truediv__(self, other: FloatingPoint[E, M, S] | Integer | complex) -> Self | cfp[Self]:
-        """The quotient in the operand's type, or the complex value of its parts beside a complex literal."""
+    def __truediv__(self, other: FloatingPoint | Integer | complex) -> FloatingPoint | cfp[Self]:
+        """The quotient, typed as the sum is."""
         return host_arithmetic(self)
 
     @overload
@@ -372,6 +386,7 @@ def acc(dtype: Selector | type[Scalar]) -> Selector | type[Scalar]:
     return Accumulator(dtype) if isinstance(dtype, Selector) else Accumulator(dtype).resolve(Target.of("sm_90a"))
 
 
+@cache
 def name_of(dtype: type[Scalar]) -> str:
     """The short name of a type: `f16`, `bf16`, `u3`, `f8e4m3fn`, `f4e2m1`, `c64`, `q64` or `u8x4`."""
     if dtype in PACKED:
@@ -388,8 +403,7 @@ def name_of(dtype: type[Scalar]) -> str:
         inner = [get_args(arg)[0] for arg in get_args(args[0]) if get_origin(arg) is Literal]
         return f"c{2 * (1 + sum(inner))}"
     exponent, mantissa = widths
-    known = {(15, 112): "f128", (11, 52): "f64", (8, 23): "f32", (5, 10): "f16", (8, 7): "bf16", (8, 0): "e8m0"}
     convention = getattr(args[2], "__name__", "ieee")
-    return known.get((exponent, mantissa)) or f"f{1 + exponent + mantissa}e{exponent}m{mantissa}" + (
+    return SHORT.get((exponent, mantissa)) or f"f{1 + exponent + mantissa}e{exponent}m{mantissa}" + (
         "" if convention in ("ieee", "nonan") else convention
     )

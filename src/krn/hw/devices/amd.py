@@ -1,172 +1,125 @@
-from collections.abc import Callable
+from collections.abc import Mapping
 from functools import partial
-from typing import TYPE_CHECKING
+from pathlib import Path
 
-from ...errors import ProbeError
-
-if TYPE_CHECKING:
-    from amdsmi import ProcessorHandle
-
-try:
-    from hip import hip
-except ImportError:
-    hip = None
-
-try:
-    import amdsmi
-    from amdsmi import AmdSmiException
-except ImportError:
-    amdsmi = None
-    AmdSmiException = RuntimeError
-
+from ..._internals.amd.hip import HIP, Attribute, hip
+from ...errors import TargetError
 from ..enums import Vendor
-from ..peaks import PeakRates, PeakSource, bandwidth, positive
 from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingAdapter, Sensors, availability
 
-
-def _reading(handle: ProcessorHandle) -> Sensors:
-    smi = amdsmi
-    if smi is None:
-        return Sensors()
-    activity = _smi(lambda: smi.amdsmi_get_gpu_activity(handle)) or {}
-    clocks = _smi(lambda: smi.amdsmi_get_clock_info(handle, smi.AmdSmiClkType.GFX)) or {}
-    return Sensors(
-        utilization_percent=_number(activity.get("gfx_activity")),
-        clock_mhz=_number(clocks.get("clk")),
-        max_clock_mhz=_number(clocks.get("max_clk")),
-        memory_utilization_percent=_number(activity.get("umc_activity")),
-    ).attributed("amdsmi")
-
-
-def _number(value: str | int | None) -> int | None:
-    return value if isinstance(value, int) else None
-
-
-def _text(value: str | bytes) -> str:
-    return value.decode() if isinstance(value, bytes) else value
-
-
-def _smi[T](read: Callable[[], T]) -> T | None:
-    try:
-        return read()
-    except RuntimeError, AmdSmiException, AttributeError, OSError:
-        return None
-
-
-def _reader(bus: str) -> Callable[[], Sensors]:
-    if amdsmi is None:
-        return Sensors
-    try:
-        amdsmi.amdsmi_init()
-        handle = amdsmi.amdsmi_get_processor_handle_from_bdf(bus)
-    except RuntimeError, AmdSmiException:
-        return Sensors
-    return partial(_reading, handle)
+KFD = Path("/sys/class/kfd/kfd/topology/nodes")
+PCI = Path("/sys/bus/pci/devices")
 
 
 class AMDAdapter(ReadingAdapter):
-    """An AMD compute device reported by HIP."""
-
-
-def _peak(handle: ProcessorHandle) -> PeakRates:
-    smi = amdsmi
-    if smi is None:
-        return PeakRates()
-    reader = getattr(smi, "amdsmi_get_gpu_metrics_info", None)
-    metrics = (_smi(lambda: reader(handle)) if reader is not None else None) or {}
-    value = positive(lambda: metrics["vram_max_bandwidth"])
-    return PeakRates(
-        memory_bandwidth_gbs=value, memory_bandwidth_source=PeakSource.LIBRARY if value is not None else None
-    )
+    """An AMD GPU as HIP's runtime counts it, with the facts of its node in the kernel driver's (KFD) topology."""
 
 
 class AMDProbe(Probe[AMDAdapter]):
     def available(self) -> Availability:
-        if hip is None:
-            if amdsmi is None:
-                return Availability(available=False, reason="hip and amdsmi: imports unavailable")
-            return availability("amdsmi", self._management_devices)
+        try:
+            hip()
+        except TargetError as error:
+            return Availability(available=False, reason=f"hip: {error.reason}")
         return availability("hip", self.discover)
 
-    def _management_devices(self) -> tuple[AMDAdapter, ...]:
-        smi = amdsmi
-        if smi is None:
-            return ()
-        try:
-            smi.amdsmi_init()
-            handles = smi.amdsmi_get_processor_handles()
-        except RuntimeError, AmdSmiException, AttributeError, OSError:
-            return ()
-        result = []
-        for handle in handles:
-            identity = _smi(lambda handle=handle: smi.amdsmi_get_gpu_asic_info(handle)) or {}
-            name, arch = identity.get("market_name"), identity.get("target_graphics_version")
-            result.append(
-                AMDAdapter(
-                    vendor=Vendor.AMD,
-                    index=len(result),
-                    name=name if isinstance(name, str) else "AMD GPU",
-                    architecture=arch if isinstance(arch, str) else None,
-                    source="amdsmi",
-                    peak_facts=_peak(handle),
-                    uuid=_smi(lambda handle=handle: smi.amdsmi_get_gpu_device_uuid(handle)),
-                    pci_bus_id=_smi(lambda handle=handle: smi.amdsmi_get_gpu_device_bdf(handle)),
-                    memory_facts=DeviceMemory(
-                        total=_smi(
-                            lambda handle=handle: smi.amdsmi_get_gpu_memory_total(handle, smi.AmdSmiMemoryType.VRAM)
-                        )
-                    ),
-                    telemetry_reader=partial(_reading, handle),
-                )
-            )
-        return tuple(result)
-
     def discover(self) -> tuple[AMDAdapter, ...]:
-        management = self._management_devices()
-        if hip is None:
-            return management
-        result = []
-        count = hip.hipGetDeviceCount()
-        if isinstance(count, tuple):
-            status, count = count
-            if status:
-                raise ProbeError("HIP device count failed", "Check the ROCm driver")
-        for index in range(count):
-            props = hip.hipGetDeviceProperties(index)
-            if isinstance(props, tuple):
-                status, p = props
-                if status:
-                    raise ProbeError("HIP properties failed", "Check the ROCm driver")
-            else:
-                p = props
-            bus = f"{p.pciDomainID:04x}:{p.pciBusID:02x}:{p.pciDeviceID:02x}.0"
-            identity = next((device for device in management if device.pci_bus_id == bus), None)
-            name = identity.name if identity is not None else _text(p.name)
-            result.append(
-                AMDAdapter(
-                    vendor=Vendor.AMD,
-                    index=index,
-                    name=name,
-                    uuid=identity.uuid if identity is not None else None,
-                    architecture=_text(p.gcnArchName).split(":")[0] or None,
-                    source="hip",
-                    peak_facts=identity.peak_facts
-                    if identity is not None and identity.peak_facts.memory_bandwidth_gbs is not None
-                    else bandwidth(
-                        positive(lambda p=p: getattr(p, "memoryClockRate", None)),
-                        positive(lambda p=p: getattr(p, "memoryBusWidth", None)),
-                    ),
-                    integrated=bool(p.integrated),
-                    pci_bus_id=bus,
-                    telemetry_reader=_reader(bus),
-                    memory_facts=DeviceMemory(total=p.totalGlobalMem),
-                    limit_facts=DeviceLimits(
-                        compute_units=p.multiProcessorCount,
-                        subgroup_size=p.warpSize,
-                        max_threads_per_block=p.maxThreadsPerBlock,
-                        shared_memory_per_block=p.sharedMemPerBlock,
-                        max_clock_mhz=p.clockRate / 1000,
-                    ),
-                )
-            )
-        return tuple(result)
+        try:
+            runtime = hip()
+        except TargetError:
+            return ()
+        nodes = {_bus(properties): properties for properties in _kfd_nodes()}
+        return tuple(_adapter(runtime, ordinal, nodes) for ordinal in range(runtime.count()))
+
+
+def _adapter(runtime: HIP, ordinal: int, nodes: Mapping[str, Mapping[str, int]]) -> AMDAdapter:
+    """Device `ordinal`: its name, memory and sizes as HIP reports them, and its ISA and engine clock from its KFD node,
+    which `hipDeviceGetPCIBusId` finds."""
+    bus = runtime.bus(ordinal).lower()
+    node = nodes.get(bus, {})
+    read = partial(runtime.attribute, ordinal=ordinal)
+    return AMDAdapter(
+        vendor=Vendor.AMD,
+        index=ordinal,
+        ordinal=ordinal,
+        name=runtime.name(ordinal),
+        architecture=_isa(node.get("gfx_target_version", 0)),
+        source="hip",
+        pci_bus_id=bus,
+        telemetry_reader=partial(_sensors, PCI / bus),
+        memory_facts=DeviceMemory(total=runtime.memory(ordinal)),
+        limit_facts=DeviceLimits(
+            compute_units=read(Attribute.MULTIPROCESSORS),
+            subgroup_size=read(Attribute.WARP_SIZE),
+            max_threads_per_block=read(Attribute.MAX_THREADS_PER_BLOCK),
+            max_grid=(read(Attribute.MAX_GRID_X), read(Attribute.MAX_GRID_Y), read(Attribute.MAX_GRID_Z)),
+            shared_memory_per_block=read(Attribute.SHARED_PER_BLOCK),
+            max_clock_mhz=node.get("max_engine_clk_fcompute"),
+        ),
+    )
+
+
+def _kfd_nodes() -> list[dict[str, int]]:
+    """The properties of each GPU node of the KFD topology, as `name value` lines of integers. A host without KFD
+    (no amdgpu driver) has none."""
+    try:
+        found = sorted(KFD.iterdir())
+    except OSError:
+        return []
+    nodes = [
+        {
+            name: int(number)
+            for name, number in (line.split() for line in (node / "properties").read_text().splitlines())
+        }
+        for node in found
+    ]
+    return [node for node in nodes if node.get("gfx_target_version")]
+
+
+def _bus(node: Mapping[str, int]) -> str:
+    """The PCI address of a KFD node, as `hipDeviceGetPCIBusId` spells it: its `location_id` is bus, device and
+    function packed as `bus << 8 | device << 3 | function`."""
+    location = node.get("location_id", 0)
+    return f"{node.get('domain', 0):04x}:{location >> 8:02x}:{location >> 3 & 31:02x}.{location & 7:x}"
+
+
+def _isa(version: int) -> str | None:
+    """The ISA name of a KFD `gfx_target_version`, major * 10000 + minor * 100 + stepping, which LLVM spells with the
+    stepping in hex: 120001 is gfx1201 and 90010 is gfx90a."""
+    if not version:
+        return None
+    major, rest = divmod(version, 10000)
+    return f"gfx{major}{rest // 100}{rest % 100:x}"
+
+
+def _sensors(device: Path) -> Sensors:
+    """What the amdgpu driver's sysfs files of `device` say now: the engine and memory activity, the engine clock of
+    the current DPM level, the edge temperature and the average power."""
+    hwmon = next(device.glob("hwmon/hwmon*"), device)
+    temperature, power = _number(hwmon / "temp1_input"), _number(hwmon / "power1_average")
+    return Sensors(
+        utilization_percent=_number(device / "gpu_busy_percent"),
+        memory_utilization_percent=_number(device / "mem_busy_percent"),
+        clock_mhz=_clock(device / "pp_dpm_sclk"),
+        temperature_c=None if temperature is None else temperature / 1000,
+        power_w=None if power is None else power / 1e6,
+        memory_used_bytes=_number(device / "mem_info_vram_used"),
+        memory_total_bytes=_number(device / "mem_info_vram_total"),
+    ).attributed("sysfs")
+
+
+def _number(path: Path) -> int | None:
+    try:
+        return int(path.read_text())
+    except OSError, ValueError:
+        return None
+
+
+def _clock(path: Path) -> float | None:
+    """The clock of the DPM level marked current (`1: 2350Mhz *`)."""
+    try:
+        levels = path.read_text().splitlines()
+    except OSError:
+        return None
+    current = next((line for line in levels if line.endswith("*")), None)
+    return None if current is None else float(current.split()[1].removesuffix("Mhz"))

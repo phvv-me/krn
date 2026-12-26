@@ -9,8 +9,6 @@ from .ir import Intrinsic, Kernel, TensorRef, is_elementwise
 from .space import expressions, nested
 from .validity import walk
 
-STATIC_SHARED_BYTES = 48 * 1024
-
 
 @value
 class Refusal:
@@ -80,11 +78,8 @@ def _needs(kernel: Kernel) -> Iterator[tuple[Feature, str]]:
 
 
 def _instructions(kernel: Kernel) -> Iterator[Intrinsic]:
-    """Every catalog instruction the kernel calls, the ones nested in other expressions included, and those in the
-    bodies and results of the functions its `Call`s name."""
-    results = (function.result for function in kernel.functions if function.result is not None)
-    statements = (statement for body in (kernel.body, *(f.body for f in kernel.functions)) for statement in walk(body))
-    for expression in (*(e for statement in statements for e in expressions(statement)), *results):
+    """Every catalog instruction the kernel calls, the ones nested in other expressions included."""
+    for expression in (each for statement in walk(kernel.body) for each in expressions(statement)):
         yield from (found for found in nested(expression) if isinstance(found, Intrinsic) and not is_elementwise(found))
 
 

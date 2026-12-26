@@ -1,29 +1,20 @@
-from collections.abc import Iterator
+from collections import Counter
+from pathlib import Path
 
-from krn._internals.dataclass import node
-from krn.facts.targets import REDUCTION_WARP
-from krn.runtime.settings import Settings
-
+from .._internals.dataclass import node
+from ..constants import TILE_SIDE
 from ..errors import Span, TargetError
+from ..facts.targets import REDUCTION_WARP, Target
+from ..runtime.settings import Settings
 from . import ir
-from .space import spelled
+from .contract import ReductionOrder
+from .space import nested, spelled
 from .validity import children, lane_exchange, walk
 
-MAX_THREADS = 1024
+ELEMENT_THREADS = 256
+SHOWN_PLACES = 3
+TILE_THREADS = 128
 WARP = REDUCTION_WARP
-
-
-@node
-class Defaults:
-    """Historical heuristic defaults; the source study is archived in the Mainboard lake."""
-
-    inline_limit: int = 64
-    element_threads: int = 256
-    tile_threads: int = 128
-    unroll: int = 2
-
-
-DEFAULTS = Defaults()
 
 
 @node
@@ -44,12 +35,6 @@ def space_text(axis: ir.Axis) -> str:
     return f"{axis.grid}: items({extents})" if axis.strided else f"{axis.grid}: tile {axis.tile} of {extents}"
 
 
-def valid_lanes(width: int) -> bool:
-    """Whether a tile reduction can tree over `width` lanes: a power of two below the warp width or a multiple of it, so
-    that no warp is part way populated."""
-    return (width < WARP and width > 0 and width & (width - 1) == 0) or (width > 0 and width % WARP == 0)
-
-
 def admit_whole_warps(kernel: ir.Kernel, threads: int) -> None:
     """Refuse a block of threads that ends in a partial warp under `block.sum`. The reduction reads one slot per warp,
     so the partial warp's total drops out of the sum without a sign."""
@@ -65,18 +50,30 @@ def admit_whole_warps(kernel: ir.Kernel, threads: int) -> None:
     )
 
 
-def threads(kernel: ir.Kernel, settings: Settings) -> int:
+def threads(kernel: ir.Kernel, settings: Settings, target: Target) -> int:
     """The inferred block before the CPU's one-thread tile default or an explicit launch."""
     chosen = settings.schedule
     if kernel.tiled:
-        return chosen.tile_threads or DEFAULTS.tile_threads
-    return chosen.element_threads or DEFAULTS.element_threads
+        return chosen.tile_threads or min(TILE_THREADS, _group_a_part(kernel, target))
+    return chosen.element_threads or ELEMENT_THREADS
 
 
-def _expressions(e: ir.Expr) -> Iterator[ir.Expr]:
-    yield e
-    for child in children(e):
-        yield from _expressions(child)
+def _group_a_part(kernel: ir.Kernel, target: Target) -> int:
+    """The threads that put one group of lanes on each 32x32 part of the kernel's largest product.
+
+    That is what a unit of whole tiles takes (an Apple M5's): with more groups than parts the product runs on 8x8
+    blocks. A 32x32 tile gave 26 TOPS on 128 threads and 110 on 32 (M5 Ultra, 2,048 a side, 2026-12-22). A kernel with
+    no such product asks for no fewer than the default."""
+    taken = target.tensor_ops if kernel.contract.reduction_order is ReductionOrder.ROUTINE else frozenset()
+    units = {(str(lhs), str(rhs)) for lhs, rhs, _ in taken}
+    shapes = [
+        (made.lhs.shape[0], made.rhs.shape[1])
+        for made in walk(kernel.body)
+        if isinstance(made, ir.Accumulate) and (str(made.lhs.dtype), str(made.rhs.dtype)) in units
+    ]
+    if not shapes or any(side % TILE_SIDE for shape in shapes for side in shape):
+        return TILE_THREADS
+    return WARP * max(rows * columns for rows, columns in shapes) // TILE_SIDE**2
 
 
 def step_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
@@ -89,12 +86,28 @@ def step_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
 
 
 def route_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
-    """One row per operation call in capture order: the operation, its span, the route the lowering table takes for it
-    (native, built or composed), and the table's own account of the call on this target."""
+    """One row per function the kernel calls, in the order of their first calls: the function, the route the lowering
+    table takes for it (native, built or composed), where it is called, and the table's own account of it on this
+    target."""
+    calls: dict[tuple[str, str, str], Counter[str]] = {}
+    for route in kernel.routes:
+        calls.setdefault((route.name, route.kind, route.text), Counter())[_place(route.span, kernel.span)] += 1
     return tuple(
-        (f"route {number}", f"{route.name} ({route.kind}) at {route.span.line}:{route.span.col}", route.text)
-        for number, route in enumerate(kernel.routes, 1)
+        (f"route {number}", f"{name} ({kind}) at {_places(found)}", text)
+        for number, ((name, kind, text), found) in enumerate(calls.items(), 1)
     )
+
+
+def _place(span: Span, home: Span) -> str:
+    """The line and column of `span`, with its file's name where that is not the kernel's."""
+    where = f"{span.line}:{span.col}"
+    return where if span.file == home.file else f"{Path(span.file).name}:{where}"
+
+
+def _places(found: Counter[str]) -> str:
+    """The first places of the calls, and how many calls there are where that is more than one."""
+    named = ", ".join(list(found)[:SHOWN_PLACES]) + (", ..." if len(found) > SHOWN_PLACES else "")
+    return named if found.total() == 1 else f"{named} ({found.total()} calls)"
 
 
 def _joins(step: ir.Step, ends: set[Span]) -> str:
@@ -146,7 +159,7 @@ def relayout_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
         node
         for statement in walk(kernel.body)
         for root in children(statement)
-        for node in _expressions(root)
+        for node in nested(root)
         if isinstance(node, ir.Relayout)
     ]
     sites = {node.span: node for node in found}

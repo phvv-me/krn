@@ -16,17 +16,19 @@ import logging
 import numpy as np
 
 import krn
-from krn import MatrixUnit, items, kernel, target
+from krn import MatrixUnit, T, items, kernel, target
 
 APPLE = frozenset({"apple_m1", "apple_m2", "apple_m3", "apple_m4", "apple_m5"})
-NVIDIA_MMA = frozenset({"sm_80", "sm_86", "sm_89", "sm_90a", "sm_100a", "sm_103a", "sm_107a", "sm_120a", "sm_121a"})
+NVIDIA_MMA = frozenset(
+    {"sm_80", "sm_86", "sm_89", "sm_90a", "sm_100a", "sm_103a", "sm_107a", "sm_110a", "sm_120a", "sm_121a"}
+)
 CODE = {MatrixUnit.MMA_16X8X16: 16, MatrixUnit.SIMDGROUP_8X8: 8, MatrixUnit.NONE: 0}
 
 log = logging.getLogger("019_baseline_read_the_matrix_unit_of_each_target")
 
 
 @kernel
-def unit_code(out) -> None:
+def unit_code(out: T.vu32) -> None:
     """The code of the unit: 16 on an mma target, 8 on a simdgroup target and 0 where no product is formed."""
     for i in items(out):
         match target.matrix_unit:
@@ -39,7 +41,7 @@ def unit_code(out) -> None:
 
 
 @kernel
-def is_simdgroup(out) -> None:
+def is_simdgroup(out: T.vu32) -> None:
     """1 where the target's unit is the simdgroup unit, else 0. The `==` against a member folds at capture."""
     for i in items(out):
         if target.matrix_unit == MatrixUnit.SIMDGROUP_8X8:

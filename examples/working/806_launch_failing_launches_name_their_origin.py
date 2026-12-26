@@ -23,7 +23,7 @@ log = logging.getLogger("806_launch_failing_launches_name_their_origin")
 
 
 @kernel
-def fail_negative(x, out) -> None:
+def fail_negative(x: T.vf32, out: T.vf32) -> None:
     for i in items(out):
         if x[i] < 0.0:
             raise ValueError(f"negative input {x[i]:g}")
@@ -46,22 +46,23 @@ def main() -> None:
             level = f"[device {device.target.arch}]"
             x = krn.tensor(np.array([1, -2], np.float32))
             y = krn.tensor(np.array([3, -4], np.float32))
+            alone, before, after = (krn.zeros(2, dtype=T.f32) for _ in range(3))
 
             try:
-                fail_negative(x, krn.zeros(2, dtype=T.f32))  # lone launch
+                fail_negative(x, alone)
                 device.sync()
             except ValueError as error:
-                line = launch_line("# lone launch")
+                line = launch_line("fail_negative(x, alone)")
                 assert str(error) == "negative input -2", str(error)
                 assert any(names_line(note, line) for note in error.__notes__), error.__notes__
                 log.info("%s a lone failure names its launch on line %d: %s", level, line, error.__notes__[-1])
 
             try:
-                fail_negative(x, krn.zeros(2, dtype=T.f32))  # first launch
-                fail_negative(y, krn.zeros(2, dtype=T.f32))  # second launch
+                fail_negative(x, before)
+                fail_negative(y, after)
                 device.sync()
             except ExceptionGroup as group:
-                first, second = launch_line("# first launch"), launch_line("# second launch")
+                first, second = launch_line("fail_negative(x, before)"), launch_line("fail_negative(y, after)")
                 assert len(group.exceptions) == 2, group.exceptions
                 for member, line in zip(sorted(group.exceptions, key=str), [first, second], strict=True):
                     assert any(names_line(note, line) for note in member.__notes__), member.__notes__

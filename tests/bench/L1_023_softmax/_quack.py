@@ -17,7 +17,6 @@ def check(data, bench):
             raise
         raise NamedRefusal("Install quack-kernels in the CUDA benchmark environment") from error
     (values,) = data.inputs
-    # QuACK reads a row in vectors of 128 bits (quack/softmax.py, `_get_tiled_copy`) and asserts the row fills them
     if values.shape[-1] % (vector := 16 // values.itemsize):
         raise NamedRefusal(
             f"QuACK softmax reads rows in vectors of {vector} {values.dtype}, and a row here holds {values.shape[-1]}"

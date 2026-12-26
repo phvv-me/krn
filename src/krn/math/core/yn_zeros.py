@@ -1,8 +1,8 @@
 import numpy as np
 
 from ._base import Tensor
-from ._checked_order import _checked_order
 from ._family_zeros import _family_zeros
+from .functions import _checked_order
 
 
 def yn_zeros(n: int, nt: int, dtype: type = np.float64, device=None) -> Tensor:

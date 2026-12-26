@@ -10,8 +10,8 @@ from kbench import setup
 import krn
 from krn import Blocks, T, Vector, atomic, block, grid, kernel, shared_array
 
-BINS = 256  # one lane a bin
-BLOCKS = 1024  # a few blocks an SM; each strides over the codes the grid shares
+BINS = 256
+BLOCKS = 1024
 
 
 @kernel
@@ -20,8 +20,8 @@ def histogram(codes: Vector[T.f32], bins: Vector[T.u32], threads: int) -> None:
     lane = block.thread_rank()
     local[lane] = 0
     block.sync()
-    for i in range(grid.thread_rank(), codes.shape[0], threads):  # the grid's threads, a step known at capture
-        atomic.add(local, T.u32(codes[i]), 1)  # the float code truncates to its bin, as Triton's `.to(tl.int32)`
+    for i in range(grid.thread_rank(), codes.shape[0], threads):
+        atomic.add(local, T.u32(codes[i]), 1)
     block.sync()
     atomic.add(bins, lane, local[lane])
 

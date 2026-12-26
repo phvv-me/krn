@@ -31,10 +31,11 @@ class RanOn(StrEnum):
 
 @value
 class Placement:
-    """Where a call ran: the kind of device and the name of that device, which is `unknown` where nothing reports it."""
+    """Where a call ran: the kind of device, its name and its vendor, each `unknown` where nothing reports it."""
 
     device: str
     ran_on: RanOn
+    vendor: str = UNKNOWN
 
 
 UNPLACED = Placement(device=UNKNOWN, ran_on=RanOn.UNKNOWN)
@@ -54,6 +55,10 @@ class Probe(ABC):
     @abstractmethod
     def ran_on[**P, R](self, call: Call[P, R]) -> RanOn:
         """Where the work of `call` ran."""
+
+    def vendor[**P, R](self, call: Call[P, R]) -> str:
+        """The vendor of the GPU that ran `call`, UNKNOWN where the framework does not say."""
+        return UNKNOWN
 
 
 class OutputProbe(Probe):
@@ -93,12 +98,12 @@ class FrameworkProbe(OutputProbe):
         """Where the framework says the call ran, given the output it returned."""
 
 
-_TORCH_DEVICES = {"cuda": RanOn.GPU, "mps": RanOn.GPU, "cpu": RanOn.CPU}
+_TORCH_DEVICES = {"cuda": RanOn.GPU, "mps": RanOn.GPU, "xpu": RanOn.GPU, "cpu": RanOn.CPU}
 _JAX_GPU_PLATFORMS = frozenset({"cuda", "gpu", "metal", "rocm"})
 
 
 class TorchProbe(FrameworkProbe):
-    """The device type of a torch tensor: cuda and mps are GPUs, cpu is the CPU."""
+    """The device type of a torch tensor: cuda, mps and xpu are GPUs, cpu is the CPU."""
 
     module = "torch"
 
@@ -106,6 +111,14 @@ class TorchProbe(FrameworkProbe):
         if not isinstance(output, framework.Tensor):
             return RanOn.UNKNOWN
         return _TORCH_DEVICES.get(output.device.type, RanOn.UNKNOWN)
+
+    def vendor[**P, R](self, call: Call[P, R]) -> str:
+        """The vendor of the GPU a tensor lives on: `cuda` is AMD's in a ROCm build and NVIDIA's in any other."""
+        output = call.output[0] if isinstance(call.output, tuple | list) else call.output
+        if (framework := sys.modules.get(self.module)) is None or not isinstance(output, framework.Tensor):
+            return UNKNOWN
+        cuda = "nv" if framework.version.hip is None else "amd"
+        return {"cuda": cuda, "mps": "apple", "xpu": "intel"}.get(output.device.type, UNKNOWN)
 
 
 class JaxProbe(FrameworkProbe):

@@ -5,18 +5,18 @@ and scales by one over the whole window, padding counted."""
 from kbench import setup
 
 import krn
-from krn import Matrix, T, Tensor, items, kernel, math
+from krn import Kernel, Matrix, T, Tensor, items, kernel, math
 from tests.bench.common.py.block_operands import measure, place_inputs
 from tests.bench.L1_pooling.common import output_shape
 
 
 @kernel
-def larger(found, value):
+def larger(found: T.f32, value: T.f32) -> T.f32:
     return max(found, value)
 
 
 @kernel
-def added(found, value):
+def added(found: T.f32, value: T.f32) -> T.f32:
     return found + value
 
 
@@ -31,7 +31,7 @@ def pool1d[E: T.fp](
     start: T.f32,
     scale: T.f32,
     *,
-    fold,
+    fold: Kernel[..., T.f32],
 ) -> None:
     for r, o in items(y):
         found = start
@@ -39,7 +39,7 @@ def pool1d[E: T.fp](
             i = o * stride - padding + t * dilation
             if i >= 0 and i < x.shape[1]:
                 found = fold(found, x[r, i].to(T.f32))
-        y[r, o] = (found * scale).to(y.dtype)
+        y[r, o] = found * scale
 
 
 @kernel
@@ -53,7 +53,7 @@ def pool2d[E: T.fp](
     start: T.f32,
     scale: T.f32,
     *,
-    fold,
+    fold: Kernel[..., T.f32],
 ) -> None:
     for n, r, c in items(y):
         found = start
@@ -63,7 +63,7 @@ def pool2d[E: T.fp](
                 j = c * stride - padding + v * dilation
                 if i >= 0 and i < x.shape[1] and j >= 0 and j < x.shape[2]:
                     found = fold(found, x[n, i, j].to(T.f32))
-        y[n, r, c] = (found * scale).to(y.dtype)
+        y[n, r, c] = found * scale
 
 
 @kernel
@@ -77,7 +77,7 @@ def pool3d[E: T.fp](
     start: T.f32,
     scale: T.f32,
     *,
-    fold,
+    fold: Kernel[..., T.f32],
 ) -> None:
     for n, a, b, c in items(y):
         found = start
@@ -89,7 +89,7 @@ def pool3d[E: T.fp](
                     k = c * stride - padding + w * dilation
                     if i >= 0 and i < x.shape[1] and j >= 0 and j < x.shape[2] and k >= 0 and k < x.shape[3]:
                         found = fold(found, x[n, i, j, k].to(T.f32))
-        y[n, a, b, c] = (found * scale).to(y.dtype)
+        y[n, a, b, c] = found * scale
 
 
 POOLS = {1: pool1d, 2: pool2d, 3: pool3d}

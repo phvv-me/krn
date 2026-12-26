@@ -22,12 +22,12 @@ from krn import types as T
 log = logging.getLogger("475_threads_drop_elements_with_philox")
 ROWS, COLS = 100, 70
 SEED = 2026
-P = 0.25  # the drop probability, exact in binary so the keep threshold is exact
+P = 0.25
 MASK = 0xFFFFFFFF
 
 
 @kernel
-def dropout_tiles(x, index, seed: T.u32, keep_below: T.u32, keep: T.f32, y) -> None:
+def dropout_tiles(x: T.mf32, index: T.mu32, seed: T.u32, keep_below: T.u32, keep: T.f32, y: T.mf32) -> None:
     rows, cols = block.tile(32, 32)
     y[rows, cols] = rng.dropout(x[rows, cols], index[rows, cols], seed, keep_below, keep)
 

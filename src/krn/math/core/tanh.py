@@ -1,67 +1,52 @@
 from ... import types as T
-from ...fast import math as fast
+from ...facts.targets import Intel
 from ...types.numbers.floating import c64, c128, cfp
 from ._base import (
+    AMD,
     CPU,
+    F32,
     NV,
     Apple,
     Integer,
     Versioned,
     _libm,
-    bf16,
-    f16,
     f32,
     fp,
     intercepted_by_capture,
     kernel,
     math,
+    native,
     operation,
 )
 from .abs import abs
-
-EDGE = 7.99881172180175781
-TINY = 0.0004
-TOP = (
-    4.89352455891786e-03,
-    6.37261928875436e-04,
-    1.48572235717979e-05,
-    5.12229709037114e-08,
-    -8.60467152213735e-11,
-    2.00018790482477e-13,
-    -2.76076847742355e-16,
-)
-BOTTOM = (4.89352518554385e-03, 2.26843463243900e-03, 1.18534705686654e-04, 1.19825839466702e-06)
+from .exp2 import exp2
+from .recip import recip
 
 
 @Versioned
 @_libm
+@native(NV, method="approx", nvvm={F32: "nv.fast_tanh"})
 @operation
 def tanh[F: fp](x: F) -> F:
     """Hyperbolic tangent; an infinite argument gives 1 or -1, and a NaN argument gives NaN.
 
-    Measured: not yet; no sampled ULP bound is recorded for tanh on any target.
-    """
+    `tanh.bound` gives the largest error of each version on each vendor's devices."""
     intercepted_by_capture("math.tanh")
 
 
-tanh.within(f32, approx={NV: 8192, Apple: 5, CPU: 5}, precise={NV: 1.81, Apple: 3, CPU: 2.2})
+tanh.within(
+    f32,
+    approx={NV: 8192, Apple: 40, AMD: 40},
+    precise={NV: 1.81, Apple: 3, CPU: 2.2, AMD: 1.41, Intel: 5},
+)
 
 
-@tanh.on(method="approx")
+@tanh.on(Apple | AMD, method="approx")
 def _(x: f32):
-    """The approximate tanh of an f32: one quotient of 2 polynomials, with no exponential."""
-    size = abs(x)
-    held = math.fmin(size, EDGE)
-    square = held * held
-    value = held * math.poly(square, TOP) / math.poly(square, BOTTOM)
-    signed = math.copysign(value, x)
-    return signed if size >= TINY else x
-
-
-@tanh.on(NV, method="approx")
-def _(x: f32):
-    """The approximate tanh of an f32 on an NVIDIA GPU: its own instruction, `tanh.approx.f32`."""
-    return fast.tanh(x)
+    """The approximate tanh from one exponential, and x - x**3 / 3 near zero, where that form loses its digits."""
+    near = x * math.fma(x * x, -0.3333333333333333, 1.0)
+    far = math.fma(recip(exp2(x * 2.8853900817779268) + 1.0), -2.0, 1.0)
+    return near if abs(x) < 0.0625 else far
 
 
 @kernel
@@ -92,9 +77,3 @@ def _[C: (c64, c128)](x: C):
 def _[I: Integer](x: I):
     """tanh of an integer, rounded to the nearest integer of its type: its sign."""
     return math.sign(x)
-
-
-@tanh.on(NV, method="approx")
-def _(x: f16 | bf16):
-    """The approximate tanh of a half on an NVIDIA GPU: the approximate f32 function, rounded once."""
-    return tanh(x.to(f32)).to(x.dtype)

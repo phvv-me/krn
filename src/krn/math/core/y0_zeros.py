@@ -2,8 +2,7 @@ import numpy as np
 
 from ._base import Tensor
 from ._bessel_zeros_pair_nodes import _bessel_zeros_pair_nodes
-from ._settle_tolerance import _settle_tolerance
-from .launch_rule import launch_rule
+from .functions import _settle_tolerance, launch_rule
 
 
 def y0_zeros(nt: int, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor]:

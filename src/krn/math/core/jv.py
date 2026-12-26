@@ -1,5 +1,5 @@
 from ._base import Binary, fp, math, operation
-from ._jy_guarded import _jy_guarded
+from .functions import _jy_guarded
 
 
 @Binary

@@ -1,12 +1,12 @@
 import numpy as np
 
 import krn
-from krn import T, Vector, items, kernel
+from krn import Kernel, T, Vector, items, kernel
 from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 @kernel
-def apply_fp32[E: T.fp](x: Vector[E], out: Vector[T.f32], fn) -> None:
+def apply_fp32[E: T.fp](x: Vector[E], out: Vector[T.f32], fn: Kernel) -> None:
     for i in items(x):
         out[i] = fn(x[i].to(T.f32))
 

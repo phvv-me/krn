@@ -1,4 +1,4 @@
-from ..._internals.forms import Analytic
+from ..._internals.forms import Folded
 from ._base import CPU, _libm, f32, f64, fp, intercepted_by_capture, operation
 from .abs import abs
 from .copysign import copysign
@@ -8,7 +8,7 @@ from .round import round as rint
 from .sin import sin
 
 
-@Analytic
+@Folded
 @_libm
 @operation
 def sinpi[F: fp](x: F) -> F:

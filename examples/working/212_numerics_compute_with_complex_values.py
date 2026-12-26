@@ -25,11 +25,11 @@ from krn import types as T
 from krn.errors import TargetError
 
 log = logging.getLogger("212_numerics_compute_with_complex_values")
-HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])  # the host array of a `T.c32` tensor
+HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
 
 
 @kernel
-def rotate_and_scale(z, scale, out, size) -> None:
+def rotate_and_scale(z: T.vc64, scale: T.vf32, out: T.vc64, size: T.vf32) -> None:
     """Each value turned a quarter, scaled by a real and shifted by a Python number, with its modulus."""
     for i in items(z):
         turned = z[i] * T.c64(0.0, 1.0)
@@ -38,26 +38,26 @@ def rotate_and_scale(z, scale, out, size) -> None:
 
 
 @kernel
-def euler(angle, out) -> None:
+def euler(angle: T.vf32, out: T.vc64) -> None:
     """e to the i times an angle, built from two parts and read back through the conjugate."""
     for i in items(angle):
         out[i] = math.exp(T.c64(0.0, angle[i])).conj()
 
 
 @kernel
-def roots(z, out) -> None:
+def roots(z: T.vc64, out: T.vc64) -> None:
     for i in items(z):
         out[i] = math.sqrt(z[i])
 
 
 @kernel
-def wide_square(z, out) -> None:
+def wide_square(z: T.vc128, out: T.vc128) -> None:
     for i in items(z):
         out[i] = z[i] * z[i]
 
 
 @kernel
-def half_turn(z, turned, root) -> None:
+def half_turn(z: T.vc32, turned: T.vc32, root: T.vc32) -> None:
     """Each value turned a quarter in half precision, and its square root, taken in `c64` by the kernel's own
     conversion: a function with no `c32` form refuses a `c32` value by name."""
     for i in items(z):

@@ -15,7 +15,7 @@ from ._values import value
 
 LIMIT = 1.05
 IMPOSSIBLE = "impossible"
-RANKED = frozenset({"correct", "loose", "timed"})  # the statuses of a row that ran and measured something
+RANKED = frozenset({"correct", "loose", "timed"})
 
 
 @value

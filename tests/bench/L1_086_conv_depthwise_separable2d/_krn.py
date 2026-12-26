@@ -1,4 +1,4 @@
-"""KernelBench level 1, problem 86 in krn: `krn.lib.convolution.Conv` twice, a depthwise stage of padding 1 with one
+"""KernelBench level 1, problem 86 in krn: `krn.ops.convolution.Conv` twice, a depthwise stage of padding 1 with one
 group a channel, then a pointwise stage."""
 
 from functools import partial
@@ -6,8 +6,8 @@ from functools import partial
 from kbench import setup
 
 from krn import T, empty
-from krn.lib.convolution import Conv
-from krn.lib.lib_kernels import widened
+from krn.ops.convolution import Conv
+from krn.ops.product.kernels import widened
 from tests.bench.common.py.block_operands import measure, place_inputs
 
 

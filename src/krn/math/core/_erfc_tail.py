@@ -3,12 +3,15 @@ from .exp import exp
 from .poly import poly
 from .recip import recip
 
+FAR = 2.857142857142857
+EXP_MINUS_9_16THS = 0.569782824730923
+
 
 @kernel
-def _erfc_tail[F: fp](ax: F) -> F:
-    """fdlibm's erfc on [1.25, inf): exp(-z * z - 9/16) * exp((z - ax) * (z + ax) + R / S) / ax, with z the 12-bit high
-    part of ax, so that z * z is exact. The exponent is split so that its rounding stays small."""
-    t = ax if ax < 28.0 else recip(ax) * 0.0 + 28.0
+def _erfc_ratio[F: fp](t: F) -> tuple[F, F]:
+    """The numerator and the denominator of fdlibm's R / S in 1 / t**2.
+
+    One pair of polynomials serves t below 1 / 0.35 and another serves t past it."""
     s = 1.0 / (t * t)
     numerator = poly(
         s,
@@ -62,7 +65,16 @@ def _erfc_tail[F: fp](ax: F) -> F:
             -2.24409524465858183362e01,
         ),
     )
-    ratio = numerator / denominator if t < 2.857142857142857 else numerator_far / denominator_far
+    near = t < FAR
+    return numerator if near else numerator_far, denominator if near else denominator_far
+
+
+@kernel
+def _erfc_tail[F: fp](ax: F) -> F:
+    """fdlibm's erfc on [1.25, inf): exp(-z * z - 9/16) * exp((z - ax) * (z + ax) + R / S) / ax, with z the 12-bit high
+    part of ax, so that z * z is exact. The exponent is split so that its rounding stays small."""
+    t = ax if ax < 28.0 else recip(ax) * 0.0 + 28.0
+    numerator, denominator = _erfc_ratio(t)
     c = t * 4097.0
     z = c - (c - t)
-    return exp(z * z * -1.0) * 0.569782824730923 * exp((z - t) * (z + t) + ratio) / t
+    return exp(z * z * -1.0) * EXP_MINUS_9_16THS * exp((z - t) * (z + t) + numerator / denominator) / t

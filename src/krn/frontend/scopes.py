@@ -1,8 +1,6 @@
 from .._internals.operation import (
     Builder,
-    Libm,
     Services,
-    Work,
     compose,
     declaration,
     missing,
@@ -11,15 +9,13 @@ from .._internals.operation import (
 from ..compiler.dtypes import INTEGERS, U32, Dtype
 from ..compiler.ir import Expr, Intrinsic
 from ..errors import CaptureError, Span
-from ..facts.targets import AMD, CPU, NV, Apple, Target
+from ..facts.targets import AMD, CPU, NV, Apple, Intel, Target
 from ..types.numbers.integer import Integer, u32, u64
 from ..types.numbers.scalar import Scalar
 from .declarations import intercepted_by_capture
 from .memory import Vector
 
 type Mask = u64
-
-libm = Libm("libm", NV, Apple, CPU, work=Work.SFU)
 
 
 def _bits(name: str, result: Dtype | None) -> Builder:
@@ -83,14 +79,15 @@ def _sleep(_: Services, operands: tuple[Expr, ...], shape: tuple[int, ...] | Non
 @missing(instead="sleep suspends a thread on NVIDIA, AMD and CPU targets: spin on a value on Apple and Intel instead")
 @declaration
 def sleep(nanoseconds: u32 | int) -> None:
-    """Suspend the thread for about this long. Apple has no thread sleep, so it refuses the call by name."""
+    """Suspend the thread for about this long. Apple and Intel have no thread sleep and refuse the call by name."""
     intercepted_by_capture("sleep")
 
 
 refuse(
     sleep,
     Apple,
-    reason="Metal has no thread sleep",
+    Intel,
+    reason="Metal and SPIR-V have no thread sleep",
     instead="spin on a clock or on a value in memory until the time has passed, or remove the call",
 )
 

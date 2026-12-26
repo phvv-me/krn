@@ -2,7 +2,7 @@ from ..errors import DiagnosticsLostError, KernelError, KernelErrorGroup, Launch
 from .counts import FailureCounts
 from .device_safe import Reason, device_safe
 from .group import Member
-from .host import rebuild
+from .host import rebuild, refused
 from .program import ExpectedLaunches, PendingLaunch, ProgramErrors, settle_all
 from .records import ErrorBuffer, ErrorEvent, decode_error, encode_error
 from .sites import ArgTag, ErrorSiteTable, RaiseSite
@@ -30,5 +30,6 @@ __all__ = [
     "device_safe",
     "encode_error",
     "rebuild",
+    "refused",
     "settle_all",
 ]

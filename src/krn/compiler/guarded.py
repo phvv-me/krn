@@ -67,7 +67,8 @@ class Guarded:
         It is 1 for a count a launch keeps at 1 or more (the threads of a block, the blocks of a cluster, an extent of
         the grid) and for an entry or an array extent the call keyed so, a constant's own value, and what sums,
         products, differences by a constant and quotients by a positive constant of them give, with a count rounded up
-        to a multiple of another (`(n + 16 - 1) // 16`, `(n + high - 1) // high`) at least 1. Counts, and their
+        to a multiple of another (`(n + 16 - 1) // 16`, `(n + high - 1) // high`) at least 1. One bounded side bounds a
+        maximum (`max(n, 1)` for any `n`), and any other selection needs both arms. Counts, and their
         products, stay far from their type's end, as the extents of a tensor in memory do, so arithmetic on them does
         not wrap."""
         expr, at = reading
@@ -79,7 +80,7 @@ class Guarded:
                 ),
                 rhs=by,
             ) if step == by and min(self._least((count, at)) or 0, self._least((by, at)) or 0) >= 1:
-                return 1  # (count + by - 1) // by, a count rounded up to whole steps
+                return 1
             case Var(name=name) if (found := self._assigned(name, at)) is not None:
                 return self._least(found)
             case Intrinsic(name=name, args=()) if name in POSITIVE or name.startswith(POSITIVE_AXES):
@@ -96,12 +97,17 @@ class Guarded:
             case Binary(op=Op.MUL | Op.WMUL, lhs=lhs, rhs=rhs):
                 left, right = self._least((lhs, at)), self._least((rhs, at))
                 return None if left is None or right is None or min(left, right) < 0 else left * right
+            case Select(cond=cond, then=then, orelse=orelse):
+                found = [least for arm in (then, orelse) if (least := self._least((arm, at))) is not None]
+                if isinstance(cond, Binary) and cond.op is Op.GT and (cond.lhs, cond.rhs) == (then, orelse):
+                    return max(found, default=None)
+                return min(found) if len(found) == 2 else None
             case Binary(op=Op.SUB | Op.WSUB, lhs=lhs, rhs=Const(value=int() as number)):
                 return None if (least := self._least((lhs, at))) is None else least - number
             case Binary(op=Op.DIV, lhs=lhs, rhs=Const(value=int() as by)) if by > 0:
                 return None if (least := self._least((lhs, at))) is None or least < 0 else least // by
             case Truncate(operand=operand) if operand.dtype == PY_INT and expr.dtype == I64:
-                return self._least((operand, at))  # a launch passes a Python int as the i64 it is
+                return self._least((operand, at))
             case Cast(operand=operand) if not isinstance(expr, Truncate):
                 return self._least((operand, at))
         return None
@@ -171,7 +177,6 @@ class Guarded:
             case Binary(op=op, lhs=lhs, rhs=rhs) if expr.type == U1 and op in ANY:
                 return self._holds((lhs, at), equal) or self._holds((rhs, at), equal)
             case Binary(op=Op.EQ, lhs=Binary(op=Op.MOD, lhs=value, rhs=Const(value=int() as m)), rhs=Const(value=0)):
-                # a power of two divides 2**bits, so a multiple of it stays one where the integer wraps
                 return m > 0 and m & (m - 1) == 0 and self._divisor((value, at)) % m == 0
             case Binary(op=Op.EQ | Op.NE as op) if (pair := _constant(expr)) is not None:
                 held, wanted = (pair[0], at), op is Op.EQ

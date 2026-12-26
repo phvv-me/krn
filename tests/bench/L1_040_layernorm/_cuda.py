@@ -19,7 +19,7 @@ from numba_cuda_mlir import cuda
 
 THREADS = 256
 WARPS = THREADS // 32
-PER_BLOCK = 4096  # the fewest values a block streams before a sample is split further
+PER_BLOCK = 4096
 FULL = 0xFFFFFFFF
 ONE = np.float32(1.0)
 EPS = np.float32(1e-5)

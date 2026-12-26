@@ -3,8 +3,8 @@
 # when silo or gold reports its device.
 [machines]
 "Apple M4 Pro" = "m4pro"
-"NVIDIA GeForce RTX 3090" = "crimson"
-"NVIDIA GeForce RTX 4090" = "pedro-cvlab"
+"NVIDIA GeForce RTX 3090" = "loki"
+"NVIDIA GeForce RTX 4090" = "odin"
 "NVIDIA GeForce RTX 5080" = "silo"
 
 # The name each hardware line carries in the tables: the chip or card of its GPU and of its CPU, as the headline reads
@@ -16,12 +16,12 @@ gpu = "Apple M4 Pro"
 cpu = "Apple M4 Pro"
 cpu_vendor = "apple"
 
-[hardware.crimson]
+[hardware.loki]
 gpu = "RTX 3090"
 cpu = "Ryzen Threadripper 3960X"
 cpu_vendor = "amd"
 
-[hardware.pedro-cvlab]
+[hardware.odin]
 gpu = "RTX 4090"
 cpu = "Core i9-13900K"
 cpu_vendor = "intel"

@@ -49,5 +49,5 @@ class ROCTxTracer(Tracer):
             "rocprofiler-sdk activity",
             "AMD",
             "no live ROCprofiler collector runs in krn; rocprofv3 writes the trace outside the process",
-            "profile on an NVIDIA or Apple target until the AMD backend exists",
+            "use krn.trace(profile=True) for HIP stream timing or run rocprofv3 externally",
         )

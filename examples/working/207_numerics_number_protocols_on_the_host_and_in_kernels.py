@@ -18,12 +18,11 @@ Needs: 200_numerics_count_bits_and_use_scalar_math
 import logging
 import math
 import numbers
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import items, kernel
+from krn import Vector, items, kernel, testing
 from krn import types as T
 from krn.errors import CaptureError
 
@@ -31,40 +30,25 @@ log = logging.getLogger("207_numerics_number_protocols_on_the_host_and_in_kernel
 
 
 @kernel
-def add(x, y, out) -> None:
+def add[X: T.Integer](x: Vector[X], y: T.vu32, out: T.vu32) -> None:
     for i in items(x):
         out[i] = x[i] + y[i]
 
 
 @kernel
-def add_converted(x, y, out) -> None:
+def add_converted(x: T.vi32, y: T.vu32, out: T.vu32) -> None:
     for i in items(x):
         out[i] = T.u32(x[i]) + y[i]
 
 
 @kernel
-def float_in_kernel(x, out) -> None:
+def float_in_kernel(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = float(x[i])
 
 
-def refused[R](level: str, name: str, error: type[Exception], fragment: str, launch: Callable[[], R]) -> None:
-    """The launch must raise `error` whose message holds `fragment`, and the refusal runs before the launch."""
-    try:
-        launch()
-    except error as caught:
-        assert fragment in str(caught), str(caught)
-        log.info("%s %s refused: %s", level, name, fragment)
-    else:
-        raise AssertionError(f"expected {error.__name__} for {name}")
-
-
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         assert isinstance(T.u8(3), numbers.Integral)
@@ -78,20 +62,12 @@ def check(device: krn.host.Device) -> None:
         assert not T.is_instance(1.0, T.f32)
         log.info("%s numbers ABCs, math.sqrt, list indexing and T.is_instance agree with the protocols", level)
 
-        refused(
-            level,
-            "isinstance on a subscripted alias",
-            TypeError,
-            "Subscripted generics cannot be used with class and instance checks",
-            lambda: isinstance(1.0, T.f32),
-        )
-        refused(
-            level,
-            "host arithmetic on a device number",
-            TypeError,
-            "T.u8 values compute inside a kernel; use int(x) or float(x) for host arithmetic",
-            lambda: T.u8(3) + 4,
-        )
+        with testing.refuses(TypeError, "Subscripted generics cannot be used with class and instance checks"):
+            isinstance(1.0, T.f32)
+        with testing.refuses(
+            TypeError, "T.u8 values compute inside a kernel; use int(x) or float(x) for host arithmetic"
+        ):
+            T.u8(3) + 4
 
         x = np.array([200, 7], np.uint8)
         y = np.array([1, 2], np.uint32)
@@ -102,27 +78,16 @@ def check(device: krn.host.Device) -> None:
 
         signed = np.array([200, 7], np.int32)
         out = np.zeros(2, np.uint32)
-        refused(
-            level,
-            "i32 with u32 in a kernel",
-            CaptureError,
-            "dtype mismatch in `+`: i32 and u32; convert one side",
-            lambda: add(signed, y, out),
-        )
+        with testing.refuses(CaptureError, "dtype mismatch in `+`: i32 and u32; convert one side"):
+            add(signed, y, out)
         assert not out.any(), "a refused kernel wrote its output"
         add_converted(signed, y, out)
         np.testing.assert_array_equal(out, [201, 9])
         log.info("%s the converted sum equals the Python ints %s", level, out.tolist())
 
-        refused(
-            level,
-            "float() in a kernel",
-            CaptureError,
-            "`T.f32(x)`",
-            lambda: float_in_kernel(np.zeros(2, np.float32), np.zeros(2, np.float32)),
-        )
+        with testing.refuses(CaptureError, "`T.f32(x)`"):
+            float_in_kernel(np.zeros(2, np.float32), np.zeros(2, np.float32))
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

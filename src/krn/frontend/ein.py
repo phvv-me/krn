@@ -1,9 +1,10 @@
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from functools import cache
+from functools import lru_cache
 from typing import Literal, TypeIs
 
 from .._internals.dataclass import value
+from ..constants import SPECIALIZATIONS
 from ..errors import EinError
 
 type Reduction = Literal["sum", "mean", "max", "min"]
@@ -45,10 +46,12 @@ class Expression:
     output: tuple[Group, ...]
 
 
-@cache
+@lru_cache(maxsize=SPECIALIZATIONS)
 def parse(expression: str) -> Expression:
-    """The inputs and the output of `expression`, every axis named. An ellipsis, a digit or split group in an input and
-    a concatenation are refused, since slice 1 writes each axis out."""
+    """The inputs and the output of `expression`, every axis named.
+
+    An ellipsis, a digit or split group in an input and a concatenation are refused,
+    since slice 1 writes each axis out."""
     if "..." in expression:
         raise EinError(
             f"{expression!r} has an ellipsis `...`, which slice 1 does not run: name every axis, as in `a [b c] -> a`"

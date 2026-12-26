@@ -17,16 +17,16 @@ import logging
 import numpy as np
 
 import krn
-from krn import empty_like, items, kernel
+from krn import T, empty_like, items, kernel
 
 log = logging.getLogger("000_baseline_hash_integers_on_a_device")
 SIZE = 1_000_003
 
 
 @kernel
-def hash_u32(x):
+def hash_u32(x: T.vu32) -> T.vu32:
     out = empty_like(x)
-    for i in items(x.shape[0]):
+    for i in items(x):
         out[i] = ((x[i] * 40503) >> 4) ^ x[i]
     return out
 

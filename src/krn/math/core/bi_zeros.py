@@ -1,8 +1,7 @@
 import numpy as np
 
-from ._airy_zeros_nodes import _airy_zeros_nodes
 from ._base import Tensor
-from .launch_rule import launch_rule
+from .functions import _airy_zeros_nodes, launch_rule
 
 
 def bi_zeros(nt: int, dtype: type = np.float64, device=None) -> tuple[Tensor, Tensor, Tensor, Tensor]:

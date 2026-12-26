@@ -1,16 +1,17 @@
-"""A float16 product on the machine's fastest route, which on an Apple device is the Neural Engine beside the GPU
+"""A float16 product split between the GPU and the Neural Engine, which a call asks for by name
 
-`lib.matmul(a, b)` takes the fastest route that takes the product, and `lib.explain_matmul(a, b)` names it. On an Apple
-GPU a float16 product of dense matrices from 1024 cubed up goes to the Neural Engine, the private matrix accelerator
-that multiplies in float16: it reads the tensors' pages in place through an IOSurface that wraps them, takes the first
-rows of the output while MPS takes the rest at the same time, and both finish together. The share of the rows is a
-model of the two devices (`krn.lang.apple.npu.rows_of`), 0.61 at 2048 cubed. A product too small for a second device
-stays on MPS, a bfloat16 one runs as an MPSGraph, and a wider type pinned to the engine is refused by name. The example
-runs the product at three sizes, checks each against NumPy within the float16 rounding of its result, and where the
-device has an engine checks that the engine and MPS agree and that the pinned float32 product is refused.
+`la.matmul(a, b)` takes the fastest route that keeps the precision of the types, and `la.explain_matmul(a, b)` names it.
+A call can also pin a float16 product to the Neural Engine, the matrix accelerator beside an Apple GPU: it reads the
+tensors' pages in place through an IOSurface that wraps them and takes the first rows of the output, while MPS takes the
+rest at the same time, and both finish together. The share of the rows comes from the two rates
+(`krn.lang.apple.npu.matmul`): 0.61 at 2048 cubed on an M4 Pro, where the pair runs 2.3 times as fast as MPS, and 0.13
+on an M5 Ultra, whose GPU has matrix units of its own. The engine rounds the products of small entries away, so no call
+takes it unasked. The example runs the product at three sizes, checks each against NumPy within the float16 rounding of
+its result, and where the device has an engine checks that the engine and MPS agree and that a float32 product pinned to
+it is refused.
 
 Milestone: 6
-Topics: vendor libraries, dispatch, lib.matmul, explain, neural engine, split dispatch
+Topics: vendor libraries, dispatch, la.matmul, explain, neural engine, split dispatch
 Needs: 620_dense_call_the_vendor_matmul_when_faster
 """
 
@@ -19,8 +20,8 @@ import logging
 import numpy as np
 
 import krn
-from krn import Lib, configure, lib
-from krn.lib.candidates import NoCandidate
+from krn import Dispatch, configure, la
+from krn.ops.candidates import NoCandidate
 
 log = logging.getLogger("648_dense_split_a_product_between_the_gpu_and_the_neural_engine")
 SIZES = ((256, 256, 256), (1024, 1024, 1024), (2048, 2048, 2048))
@@ -39,7 +40,7 @@ def main() -> None:
         a_host, b_host = rng.uniform(-1, 1, (m, k)).astype(np.float16), rng.uniform(-1, 1, (k, n)).astype(np.float16)
         want = a_host.astype(np.float64) @ b_host.astype(np.float64)
         a, b = krn.tensor(a_host), krn.tensor(b_host)
-        out = lib.matmul(a, b)
+        out = la.matmul(a, b)
         error = error_of(out.numpy(), want)
         assert error < 2e-3, (m, k, n, error)
         log.info(
@@ -48,7 +49,7 @@ def main() -> None:
             m,
             k,
             n,
-            lib.explain_matmul(a, b).algorithm,
+            la.explain_matmul(a, b).algorithm,
             error,
         )
 
@@ -61,17 +62,17 @@ def main() -> None:
     a, b = krn.tensor(a_host), krn.tensor(b_host)
     results = {}
     for route in ("npu", "mps"):
-        with configure(lib=Lib(mode=route)):
-            assert lib.explain_matmul(a, b).algorithm == route
-            results[route] = lib.matmul(a, b).numpy().astype(np.float64)
+        with configure(dispatch=Dispatch(mode=route)):
+            assert la.explain_matmul(a, b).algorithm == route
+            results[route] = la.matmul(a, b).numpy().astype(np.float64)
     gap = error_of(results["npu"], results["mps"])
     assert gap < 2e-3, gap
     log.info("%s 2048 cubed: the engine and MPS differ by %.2e of the largest entry", level, gap)
 
     wide = krn.tensor(a_host.astype(np.float32)), krn.tensor(b_host.astype(np.float32))
     try:
-        with configure(lib=Lib(mode="npu")):
-            lib.matmul(*wide)
+        with configure(dispatch=Dispatch(mode="npu")):
+            la.matmul(*wide)
     except NoCandidate as refused:
         assert "float16" in str(refused), str(refused)
         log.info(

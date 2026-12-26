@@ -18,11 +18,11 @@ import logging
 import numpy as np
 
 import krn
-from krn import Reproducibility, configure, lib
+from krn import Reproducibility, configure, la, testing
 from krn.compiler.resolve import OperationRequirement
 from krn.errors import SettingError
 from krn.lang.nv.cublaslt import CANDIDATES as CUBLASLT
-from krn.lib.candidates import MatmulCandidate, NoCandidate
+from krn.ops.candidates import MatmulCandidate, NoCandidate
 
 log = logging.getLogger("262_numerics_resolve_requests_against_scopes_and_dispatch")
 
@@ -32,36 +32,32 @@ def vendor_candidate(device: krn.host.Device) -> MatmulCandidate | None:
     return next((c for c in CUBLASLT if c.name in device.target.libraries), None)
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     level = f"[device {device.target.arch}]"
     a = krn.tensor(np.ones((8, 8), np.float32), device=device)
     vendor = vendor_candidate(device)
-    named = vendor.name if vendor is not None else "ours"  # a CPU here lists only ours
+    named = vendor.name if vendor is not None else "ours"
 
-    native = lib.explain_matmul(a, a)
+    native = la.explain_matmul(a, a)
     assert native.guarantee is Reproducibility.NATIVE, native
     log.info("%s the default plans %s with a %s guarantee", level, native.algorithm, native.guarantee)
 
     with configure(reproducibility=Reproducibility.REPEATABLE):
-        scoped = lib.explain_matmul(a, a)
+        scoped = la.explain_matmul(a, a)
         assert scoped.guarantee is Reproducibility.REPEATABLE, scoped
         try:
-            lib.explain_matmul(a, a, requirement=OperationRequirement(reproducibility=Reproducibility.NATIVE))
+            la.explain_matmul(a, a, requirement=OperationRequirement(reproducibility=Reproducibility.NATIVE))
         except SettingError as error:
             assert "native" in str(error) and "repeatable" in str(error), str(error)
             log.info("%s a NATIVE request inside a REPEATABLE scope is refused: %s", level, error)
         else:
             raise AssertionError("a NATIVE request was honored inside a REPEATABLE scope")
         with configure(reproducibility=Reproducibility.NATIVE):
-            inner = lib.explain_matmul(
+            inner = la.explain_matmul(
                 a, a, requirement=OperationRequirement(reproducibility=Reproducibility.REPEATABLE)
             )
-            inner_default = lib.explain_matmul(a, a)
+            inner_default = la.explain_matmul(a, a)
         assert inner.guarantee is Reproducibility.REPEATABLE, inner
         assert inner_default.guarantee is Reproducibility.NATIVE, inner_default
     log.info(
@@ -72,7 +68,7 @@ def check(device: krn.host.Device) -> None:
 
     try:
         with configure(reproducibility=Reproducibility.PORTABLE):
-            lib.explain_matmul(a, a)
+            la.explain_matmul(a, a)
     except NoCandidate as error:
         assert "ours guarantees native, repeatable" in str(error), str(error)
         assert f"{named} guarantees native" in str(error), str(error)
@@ -82,7 +78,7 @@ def check(device: krn.host.Device) -> None:
 
     try:
         with configure(reproducibility=Reproducibility.PORTABLE):
-            lib.explain_matmul(a, a, requirement=OperationRequirement(reproducibility=Reproducibility.NATIVE))
+            la.explain_matmul(a, a, requirement=OperationRequirement(reproducibility=Reproducibility.NATIVE))
     except (NoCandidate, SettingError) as error:
         assert "native" in str(error) and "portable" in str(error), str(error)
         log.info("%s a NATIVE request inside a PORTABLE scope is refused by name: %s", level, error)
@@ -91,5 +87,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

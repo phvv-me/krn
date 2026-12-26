@@ -27,13 +27,13 @@ log = logging.getLogger("818_launch_read_a_result_from_another_stream")
 
 
 @kernel
-def add_two(x, out) -> None:
+def add_two(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] + 2
 
 
 @kernel
-def double_or_fail(x) -> Vector[T.f32]:
+def double_or_fail(x: T.vf32) -> Vector[T.f32]:
     out = empty_like(x)
     for i in items(x):
         if x[i] < 0.0:

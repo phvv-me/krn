@@ -11,7 +11,7 @@ import numpy as np
 
 BLOCK = 16
 E2M1 = np.arange(16, dtype=np.uint8).view(ml_dtypes.float4_e2m1fn).astype(np.float32)
-ROWS = 1024  # the rows of `a` the reference decodes at a time
+ROWS = 1024
 
 
 def blocked(scales: np.ndarray) -> np.ndarray:

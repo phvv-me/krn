@@ -1,4 +1,4 @@
-"""The recording of a held library call (`krn.lib.held`): the device work one call does, told by the runtime as it
+"""The recording of a held library call (`krn.ops.held`): the device work one call does, told by the runtime as it
 happens. The runtime calls these hooks; each is one context variable read when no call records."""
 
 from abc import ABC, abstractmethod

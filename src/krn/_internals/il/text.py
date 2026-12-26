@@ -9,15 +9,13 @@ from ...compiler.contract import Invariance, NumericContract
 from ...errors import Span
 from . import ops
 from .ops import FieldKind, FieldSpec, Op
-from .regions import Dispatches, Function, Inline, Kernel, Region
+from .regions import Dispatches, Kernel, Region
 from .types import PtrType, Type, VecType
 from .values import Value
 
 RESERVED = frozenset({"true", "false", "none", "inf", "nan"})
 LAUNCH_AXES = "xyz"
-_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _PATH = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*")
-SPECIAL_OPS = frozenset({ops.Const, ops.Load, ops.Store, ops.Call, ops.For, ops.If, ops.While})
 _HEAD_FIELDS: dict[type[Op], frozenset[str]] = {
     ops.Binary: frozenset({"op"}),
     ops.Unary: frozenset({"op"}),
@@ -46,11 +44,6 @@ def _name(text: str) -> str:
     leading digit gets a `_` before it."""
     word = re.sub(r"[^A-Za-z0-9_]", "_", text)
     return f"_{word}" if word[:1].isdigit() else word
-
-
-def _path(text: str) -> str:
-    """A dotted path (a function's name, an operation's head) with each segment spelled as a name."""
-    return ".".join(_name(segment) for segment in text.split("."))
 
 
 def _word(text: str) -> str:
@@ -102,19 +95,15 @@ def _notes(attrs: tuple[tuple[str, int | str | bool], ...]) -> str:
     )
 
 
-def _is_default(value: object, field_default: object) -> bool:
-    return field_default is not MISSING and value == field_default
-
-
 def flat_operands(specs: Sequence[FieldSpec]) -> bool:
-    """Whether the operands print flat: one tuple field of operands, and it comes last (`call f(a, b, c)`)."""
+    """Whether the operands print flat: one tuple field of operands, and it comes last."""
     operand_specs = [spec for spec in specs if spec.kind in (FieldKind.OPERAND, FieldKind.OPERANDS)]
     tuples = [spec for spec in operand_specs if spec.kind is FieldKind.OPERANDS]
     return len(tuples) == 1 and operand_specs[-1] is tuples[0]
 
 
 class _Names:
-    """The spelling of every value of one function or kernel: its hint made unique, or the next number."""
+    """The spelling of every value of one kernel: its hint made unique, or the next number."""
 
     def __init__(self) -> None:
         self.spelling: dict[Value, str] = {}
@@ -155,7 +144,7 @@ class _Printer:
     def emit(self, text: str) -> None:
         self.lines.append("  " * self.depth + text)
 
-    def indented(self, body: Callable[[], object]) -> None:
+    def indented[R](self, body: Callable[[], R]) -> None:
         self.depth += 1
         body()
         self.depth -= 1
@@ -177,27 +166,7 @@ class _Printer:
     def unit(self, kernel: Kernel) -> None:
         target = f" target {_name(kernel.target)}" if kernel.target else ""
         self.emit(f"stage {kernel.stage}{target}")
-        for function in kernel.functions:
-            self.function(function)
         self.kernel(kernel)
-
-    def function(self, function: Function) -> None:
-        self.names = _Names()
-        for parameter in function.params:
-            self.names.define(parameter, bare=True)
-        self.names.assign(function.body)
-        params = ", ".join(self.typed(parameter) for parameter in function.params)
-        match function.results:
-            case ():
-                signature = ""
-            case (only,):
-                signature = f" -> {only}"
-            case several:
-                signature = f" -> ({', '.join(map(str, several))})"
-        inline = "" if function.inline is Inline.AUTO else f" inline {function.inline}"
-        self.emit(f"func {_path(function.name)}({params}){signature}{inline} {{")
-        self.indented(lambda: self.region_ops(function.body))
-        self.emit("}")
 
     def kernel(self, kernel: Kernel) -> None:
         self.names = _Names()
@@ -212,8 +181,6 @@ class _Printer:
             parts.append(f"grid({self.launch(kernel.launch.grid)})")
         if kernel.launch.block:
             parts.append(f"block({self.launch(kernel.launch.block)})")
-        if kernel.dynamic_shared:
-            parts.append(f"dynamic_shared({kernel.dynamic_shared})")
         if kernel.contract is not None:
             parts.append(_contract(kernel.contract))
         self.emit(" ".join(parts) + " {")
@@ -295,13 +262,11 @@ class _Printer:
             case ops.Store(ptr=ptr, index=index, value=value):
                 width = f" vec {value.type.n}" if isinstance(value.type, VecType) else ""
                 return f"store {_space(ptr)} {self.ref(ptr)}[{self.ref(index)}] = {self.ref(value)}{width}"
-            case ops.Call(callee=callee, args=args):
-                return f"call {_path(callee)}({', '.join(map(self.ref, args))})"
         if op.regions():
             raise ValueError(
                 f"`{op.head}` holds a region, and only `for`, `if` and `while` have a textual form for one"
             )
-        head, attrs, operands = _path(op.head), self.attributes(op), self.operands(op)
+        head, attrs, operands = ".".join(map(_name, op.head.split("."))), self.attributes(op), self.operands(op)
         if not attrs and not operands and op.results:
             return head
         return f"{head}{f'<{", ".join(attrs)}>' if attrs else ''}({', '.join(operands)})"
@@ -315,7 +280,7 @@ class _Printer:
             for spec in op.schema()
             if spec.kind is FieldKind.ATTR and spec.name not in skip
         ]
-        while slots and _is_default(*slots[-1]):
+        while slots and slots[-1][1] is not MISSING and slots[-1][0] == slots[-1][1]:
             slots.pop()
         return [_attribute(value) for value, _ in slots]
 

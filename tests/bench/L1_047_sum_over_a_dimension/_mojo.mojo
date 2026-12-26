@@ -23,7 +23,7 @@ def sum_dim1(dim1: Int64, dim2: Int64, outputs: Int64, x: Pointer[Float32, MutAn
 
 
 struct Job:
-    var ctx: DeviceContext
+    var ctx: DeviceContext[]
     var batch: Int
     var dim1: Int
     var dim2: Int
@@ -32,7 +32,7 @@ struct Job:
     var dev_y: DeviceBuffer[DType.float32]
 
     def __init__(out self, work: String, constants: Dict[String, String]) raises:
-        self.ctx = DeviceContext()
+        self.ctx = DeviceContext[]()
         self.batch = Int(String(constants["batch"]))
         self.dim1 = Int(String(constants["dim1"]))
         self.dim2 = Int(String(constants["dim2"]))

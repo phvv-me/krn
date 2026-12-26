@@ -23,12 +23,15 @@ from triton.compiler.errors import CompilationError
 
 CONFIGS = [
     triton.Config({"ROWS": r, "BLOCK": b}, num_warps=w, num_stages=s)
-    for r in (1, 2, 4, 8) for b in (256, 512, 1024, 2048, 4096) for w in (4, 8) for s in (1, 2, 3)
-]  # fmt: skip
+    for r in (1, 2, 4, 8)
+    for b in (256, 512, 1024, 2048, 4096)
+    for w in (4, 8)
+    for s in (1, 2, 3)
+]
 SPLIT_CONFIGS = [triton.Config({"BLOCK": b}, num_warps=w) for b in (1024, 2048, 4096) for w in (4, 8)]
 CHUNKS = 256
-GRAIN = 4096  # the largest split block, so every chunk is a whole number of blocks in every config
-WAVES = 8  # programs per SM the split aims for
+GRAIN = 4096
+WAVES = 8
 
 
 @cache
@@ -71,7 +74,7 @@ def _load(ptr, mask, FP4: tl.constexpr):
 def cumsum_kernel(y_ptr, x_ptr, batch, length, ROWS: tl.constexpr, BLOCK: tl.constexpr, FP4: tl.constexpr):
     rows = tl.program_id(0) * ROWS + tl.arange(0, ROWS)
     cols = tl.arange(0, BLOCK)
-    row_base = rows[:, None].to(tl.int64) * length  # 2**31 elements and more fit in int64
+    row_base = rows[:, None].to(tl.int64) * length
     row_mask = rows[:, None] < batch
     carry = tl.zeros([ROWS], dtype=tl.float32)
     for start in range(0, length, BLOCK):

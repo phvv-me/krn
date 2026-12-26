@@ -1,0 +1,111 @@
+operation = "Scaled dot product attention"
+title = "Attention over a compressed mask"
+sparse_input = "support"
+topics = ["sparse attention"]
+seed = 20261213
+decade_axes = ["n"]
+extent_multiple.m = 16
+extent_multiple.k = 64
+
+[sizes.small]
+m = 64
+k = 128
+n = 32
+
+[sizes.mid]
+m = 256
+k = 512
+n = 32
+
+[sizes.kb]
+m = 1024
+k = 1024
+n = 32
+
+[check]
+batch = "m"
+full_inputs = true
+max_whole_ops = 100000000
+
+[inputs.support]
+dtype = "float32"
+shape = ["m", "k"]
+distribution = "uniform"
+low = 0.25
+high = 1.0
+
+[inputs.q]
+dtype = "float32"
+shape = ["m", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.k]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[inputs.v]
+dtype = "float32"
+shape = ["k", "n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn", "triton", "torch", "mlx", "flash_attn4"]
+
+[tolerance]
+rtol = 0.0001
+atol = 0.00001
+
+[work]
+unit = "FLOP"
+# QK and PV at one quarter density. Excludes softmax.
+ops = "m * k * n"
+bytes = "4 * m * k + 8 * k * n + 8 * m * n"
+
+[provenance.krn]
+source = "Shared packed support with one occupied 16 by 16 block per four."
+
+[implementations]
+flash_attn4 = "Standalone FlashAttention 4 with timed grouped gathers on compressed support"
+krn = "Online attention with a declared sparse mask"
+triton = "Fused row reduction over the same compressed buffers"
+mlx = "FP32 MLX SDPA with timed gathers from compressed support"
+torch = "Grouped FP32 memory-efficient SDPA with timed K and V gathers from compressed support"
+
+[problems.S5_attn]
+sparse_pattern = "blocked"
+
+[problems.S5_attn_ragged]
+title = "Attention over a compressed mask with variable row lengths"
+sparse_pattern = "ragged"
+provenance.krn.source = "Alternating groups of eight rows retain one eighth and three eighths of the keys."
+
+[problems.S5_attn_irregular]
+title = "Attention over a compressed mask with independent rows"
+sparse_pattern = "irregular"
+provenance.krn.source = "Each row independently keeps one random 16-column tile per 64 columns."
+
+[problems.S5_attn_window]
+title = "Causal attention with prefix keys and a distance penalty over blocked support"
+sparse_pattern = "blocked"
+params = { window = 128 }
+provenance.krn.source = "Keep the first four keys or the latest 128 within the causal packed support. Halve scores and subtract distance / 128."
+
+[problems.S5_attn_window_ragged]
+title = "Causal attention with prefix keys and a distance penalty over ragged support"
+sparse_pattern = "ragged"
+params = { window = 128 }
+provenance.krn.source = "Keep the first four keys or the latest 128 within the causal packed support. Halve scores and subtract distance / 128."
+
+[problems.S5_attn_window_irregular]
+title = "Causal attention with prefix keys and a distance penalty over irregular support"
+sparse_pattern = "irregular"
+params = { window = 128 }
+provenance.krn.source = "Keep the first four keys or the latest 128 within the causal packed support. Halve scores and subtract distance / 128."

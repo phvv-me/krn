@@ -151,7 +151,7 @@ def empty_mean_extents(kernel: Kernel) -> tuple[EmptyMean, ...]:
 
 
 def _empty_mean(mean: Reduce, tiles: Mapping[str, Expr]) -> EmptyMean | None:
-    feeds = list(_feeds(mean.operand, mean.axis, tiles, frozenset()))
+    feeds = list(_feeds(mean.operand, mean.axis, tiles))
     if not feeds:
         return None
     reduced: dict[Dim, None] = {}
@@ -183,17 +183,25 @@ def _reduces(e: Expr) -> Iterator[Reduce]:
         yield from _reduces(child)
 
 
-def _feeds(e: Expr, axis: int, tiles: Mapping[str, Expr], seen: frozenset[str]) -> Iterator[tuple[TileLoad, int]]:
-    """The tile loads whose lanes reach the lanes of `e` along `axis`, each with the tile axis it reads there."""
-    match e:
-        case TileLoad():
-            yield e, axis
-        case Var(name=name) if name in tiles and name not in seen:
-            yield from _feeds(tiles[name], axis, tiles, seen | {name})
-        case Transpose(operand=inner):
-            yield from _feeds(inner, 1 - axis, tiles, seen)
-        case Local():
-            yield from _feeds(inlined(e), axis, tiles, seen)
-        case Unary() | Binary() | Math() | Select() | Cast() | Intrinsic() if is_elementwise(e):
-            for child in children(e):
-                yield from _feeds(child, axis, tiles, seen)
+def _feeds(e: Expr, axis: int, tiles: Mapping[str, Expr]) -> Iterator[tuple[TileLoad, int]]:
+    """The tile loads whose lanes reach the lanes of `e` along `axis`.
+
+    Each comes once, with the tile axis that it reads there."""
+    pending: list[tuple[Expr, int]] = [(e, axis)]
+    seen: dict[tuple[int, int], Expr] = {}
+    while pending:
+        node, along = pending.pop()
+        if (id(node), along) in seen:
+            continue
+        seen[id(node), along] = node
+        match node:
+            case TileLoad():
+                yield node, along
+            case Var(name=name) if name in tiles:
+                pending.append((tiles[name], along))
+            case Transpose(operand=inner):
+                pending.append((inner, 1 - along))
+            case Local():
+                pending.append((inlined(node), along))
+            case Unary() | Binary() | Math() | Select() | Cast() | Intrinsic() if is_elementwise(node):
+                pending += [(child, along) for child in reversed([*children(node)])]

@@ -21,13 +21,13 @@ import krn
 from krn import Matrix, Vector, block, kernel, pipelined, zeros
 from krn import types as T
 
-SIGMOID_SCALE = 1.702  # gelu(x) is close to x * sigmoid(1.702 x)
+SIGMOID_SCALE = 1.702
 
 log = logging.getLogger("800_launch_overlap_device_and_python_work")
 
 
 @kernel
-def gemm(a, b, c, bm=64, bn=64, bk=32) -> None:
+def gemm(a: T.mf16, b: T.mf16, c: T.mf32, bm=64, bn=64, bk=32) -> None:
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
     for ks in pipelined(a.shape[1], bk):
@@ -36,7 +36,7 @@ def gemm(a, b, c, bm=64, bn=64, bk=32) -> None:
 
 
 @kernel
-def bias_gelu(h, bias, y, bm=64, bn=64) -> None:
+def bias_gelu(h: T.mf32, bias: T.vf32, y: T.mf16, bm=64, bn=64) -> None:
     rows, cols = block.tile(bm, bn)
     v = h[rows, cols].add(bias[cols])
     y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))

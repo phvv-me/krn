@@ -5,7 +5,7 @@ import numpy as np
 from kbench import setup
 
 import krn
-from krn import Matrix, T, Vector, items, kernel, lib
+from krn import Matrix, T, Vector, items, kernel, la
 from tests.bench.common.py.block_operands import measure, place_inputs
 from tests.bench.common.py.block_products import product_plan
 from tests.bench.L1_matmul.common import matrix_shapes
@@ -46,7 +46,7 @@ def batch(plans):
 def plan_for(a, b, device):
     left, right = (krn.tensor(x, device=device) for x in (a, b))
     out = krn.empty((a.shape[0], b.shape[1]), dtype=T.f32, device=device)
-    return lib.plan_matmul(left, right, out=out)
+    return la.plan_matmul(left, right, out=out)
 
 
 @setup
@@ -66,7 +66,7 @@ def check(data, bench, device):
         if not data.encoded:
             left, right = (krn.tensor(x, device=device) for x in (a, b))
             out = krn.empty((*a.shape[:-1], b.shape[-1]), dtype=T.f32, device=device)
-            data.check(bench(lib.matmul)(left, right, out=out).numpy())
+            data.check(bench(la.matmul)(left, right, out=out).numpy())
             return
         plans, unpack, moved = [], [], 0
         for encoded in data.encoded:

@@ -47,7 +47,6 @@ class Steps:
         if digest != self.last:
             state = "changed"
             (self.folder / f"{name}.il").write_text(text)
-            # the legal stage checks itself against the operations its target spells, which this record does not know
             if isinstance(kernel, Kernel) and kernel.stage is not Stage.LEGAL:
                 found = problems(kernel, kernel.stage)
                 verdict = f"{len(found)} problems in the {kernel.stage.value} stage"
@@ -58,7 +57,7 @@ class Steps:
         return kernel
 
     def refused(self, reason: str) -> None:
-        """Record the refusal that sent the kernel to the fallback path."""
+        """Record the refusal that ended the build."""
         if self.folder is not None:
             self.folder.mkdir(parents=True, exist_ok=True)
             self._line(f"refused after step {len(self.lines) - 1:02d}: {reason}")

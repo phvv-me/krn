@@ -3,7 +3,20 @@ from ..._internals.operation import FLOAT32_64, missing
 from ...compiler.dtypes import BF16
 from ...compiler.ir import Fn, Intrinsic, Math
 from ...types.numbers.scalar import Scalar
-from ._base import CPU, F16, NV, Apple, Expr, Services, Span, Tensor, Tile, compose, intercepted_by_capture, operation
+from ._base import (
+    F16,
+    LOWERED,
+    NV,
+    Apple,
+    Expr,
+    Services,
+    Span,
+    Tensor,
+    Tile,
+    compose,
+    intercepted_by_capture,
+    operation,
+)
 from ._lanes import _lanes
 from ._operand_sets import Shape
 
@@ -24,7 +37,7 @@ def _fma_half(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span)
 )
 @compose(_fma_half, NV, Apple, operands=frozenset({F16}))
 @compose(_fma_half, NV, minimum=NV[80], operands=frozenset({BF16}))
-@compose(_fma, NV, Apple, CPU, operands=FLOAT32_64)
+@compose(_fma, *LOWERED, operands=FLOAT32_64)
 @operation
 def fma[T: Scalar](
     a: T | Tile[T] | Tensor[T],

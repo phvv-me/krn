@@ -1,5 +1,6 @@
 import operator
 from collections.abc import Callable
+from functools import cache
 from math import prod
 from types import CapsuleType
 from typing import TYPE_CHECKING, Self, overload
@@ -18,6 +19,8 @@ from .tile import HostMath, Rank
 if TYPE_CHECKING:
     from .._devices.allocation import Allocation
     from .._internals.layout.view import ViewDescriptor
+    from ..la.sparse.rows import Coo, Rows
+    from ..la.sparse.structured import NM
     from ..layout import Layout
     from ..types.method import Method
 
@@ -32,11 +35,37 @@ else:
     math = HostMath()
 
 
+@cache
+def product_call() -> Callable[[Tensor | Rows | Coo | NM, Tensor | Rows], Tensor]:
+    """Resolve the host operator once after the tensor and storage classes load."""
+    from ..ops.product.call import product
+
+    return product
+
+
+@cache
+def row_call() -> Callable[[Rows | Coo, Tensor | Rows], Tensor]:
+    """Resolve the row operator once, keeping traced calls on the selection path."""
+    from ..ops.held import Absent, Held
+    from ..ops.product.call import packed_product, product
+
+    assert isinstance(packed_product, Held)
+    replay = packed_product.pair
+
+    def apply(a: Rows | Coo, b: Tensor | Rows) -> Tensor:
+        result = replay(a, b)
+        return product(a, b) if result is Absent.ABSENT else result
+
+    return apply
+
+
 type Reduction = L["sum", "max", "min", "mean", "argmax", "argmin"]
 
 
-class Tensor[E: Scalar, R: Rank = Rank]:
-    """A strided view of global memory. Scalar indices are the SIMT path, slices are the tile path."""
+class Tensor[E: Scalar, R: Rank = Rank, Storage = None]:
+    """A logical tensor. The optional third kernel type argument declares its storage."""
+
+    representation: Storage
 
     shape: tuple[int, ...]
 
@@ -53,6 +82,10 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def strides(self) -> tuple[int, ...]:
         """The byte step along each axis of this tensor's storage."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to stride over")
+
+    def __matmul__(self: Tensor[E, R], other: Tensor | Rows) -> Tensor:
+        """Multiply two device matrices."""
+        return product_call()(self, other)
 
     def map(self, fn: Callable[[E], E]) -> Tensor[E, R]:
         """`fn` of each element, in a kernel that returns the array: `return x.map(math.sqrt)`."""
@@ -197,6 +230,12 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("Tensor.prod")
 
     @overload
+    def sum(self: Tensor[u1, R], axis: None = None, keepdims: L[False] = False) -> Tensor[i32, L[0]]: ...
+
+    @overload
+    def sum(self: Tensor[u1, R], axis: int | None = None, keepdims: bool = False) -> Tensor[i32]: ...
+
+    @overload
     def sum(self, axis: None = None, keepdims: L[False] = False) -> Tensor[E, L[0]]: ...
 
     @overload
@@ -207,7 +246,8 @@ class Tensor[E: Scalar, R: Rank = Rank]:
 
     def sum(self, axis: int | None = None, keepdims: bool = False) -> Tensor[E]:
         """The sum over `axis`, or over every axis when it is None, as a new device tensor of the operand's type. A
-        float of at most 32 bits accumulates in f32, a float64 in f64, and an integer in its own type, so it wraps."""
+        float of at most 32 bits accumulates in f32, a float64 in f64, and an integer in its own type, so it wraps.
+        Flags are counted, in i32."""
         return self._reduce("sum", axis, keepdims)
 
     def ein(self, expr: str, *others: Tensor, op: Op | None = None) -> Tensor[E]:
@@ -274,6 +314,9 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     ) -> Tile[E, L[1]]: ...
 
     @overload
+    def __getitem__(self, index: tuple[Idx, Idx, Idx, slice]) -> Tile[E, L[1]]: ...
+
+    @overload
     def __getitem__(self, index: tuple[Idx, slice, slice]) -> Tile[E, L[2]]: ...
 
     @overload
@@ -286,38 +329,10 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """Slices keep the axes of the tensor, so a tile of `Tensor[f16, L[2]]` is a `Tile[f16, L[2]]`."""
         intercepted_by_capture("Tensor.__getitem__")
 
-    @overload
     def __setitem__(
-        self, index: Idx | tuple[Idx, ...], value: E | Tensor[E, L[0]] | FloatingPoint | Integer | complex
-    ) -> None: ...
-
-    @overload
-    def __setitem__(self, index: tuple[Idx, slice] | tuple[slice, Idx], value: Tile[E, L[1]]) -> None: ...
-
-    @overload
-    def __setitem__[Q: Rank](self, index: slice | tuple[slice, slice], value: Tile[E, Q]) -> None: ...
-
-    @overload
-    def __setitem__(
-        self, index: tuple[Idx, Idx, slice] | tuple[Idx, slice, Idx] | tuple[slice, Idx, Idx], value: Tile[E, L[1]]
-    ) -> None: ...
-
-    @overload
-    def __setitem__(self, index: tuple[Idx, slice, slice], value: Tile[E, L[2]]) -> None: ...
-
-    @overload
-    def __setitem__[Q: Rank](self, index: tuple[slice, slice, slice], value: Tile[E, Q]) -> None: ...
-
-    @overload
-    def __setitem__[F: FloatingPoint, Q: Rank](
-        self, index: slice | tuple[Idx | slice, ...], value: Tile[E, Rank] | Tile[F, Q]
-    ) -> None: ...
-
-    def __setitem__[F: FloatingPoint, Q: Rank](
-        self,
-        index: Idx | slice | tuple[Idx | slice, ...],
-        value: E | Tensor[E, L[0]] | FloatingPoint | Integer | complex | Tile[E, L[1]] | Tile[E, Rank] | Tile[F, Q],
+        self, index: Idx | slice | tuple[Idx | slice, ...], value: Scalar | Tile | Tensor[E, L[0]] | complex
     ) -> None:
+        """A store makes its value the element type the tensor holds; the compiler checks the shapes agree."""
         intercepted_by_capture("Tensor.__setitem__")
 
     def abs[T: Integer | FloatingPoint, D: Rank](self: Tensor[T, D]) -> Tensor[T, D]:
@@ -327,6 +342,9 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def abs_[T: Integer | FloatingPoint, D: Rank](self: Tensor[T, D]) -> Tensor[T, D]:
         """In place: absolute value."""
         return math.abs(self)
+
+    @overload
+    def add[Q: Rank](self: Tensor[u1, Q], other: Tensor[u1, Q]) -> Tensor[i32, Q]: ...
 
     @overload
     def add(self, other: E | float) -> Tensor[E, R]: ...
@@ -341,9 +359,11 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def add(self: Tensor[E, L[1]], other: Tensor[E, L[2]]) -> Tensor[E, L[2]]: ...
 
     @overload
-    def add[D: Rank](self, other: Tensor[E, D] | Tile[E, D]) -> Tensor[E]: ...
+    def add[D: Rank](self, other: Tensor[E, D] | Tile[E, D] | Tensor[u1, D] | Tile[u1, D]) -> Tensor[E]: ...
 
-    def add[T: Scalar, D: Rank](self, other: Tensor[E, D] | Tile[E, D] | E | float) -> Tensor[T, Rank]:
+    def add[T: Scalar, D: Rank](
+        self, other: Tensor[E, D] | Tile[E, D] | Tensor[u1, D] | Tile[u1, D] | E | float
+    ) -> Tensor[T, Rank]:
         """X + other."""
         intercepted_by_capture("Tensor.add")
 
@@ -351,12 +371,12 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: x + other."""
         intercepted_by_capture("Tensor.add_")
 
-    def cbrt[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Cube root."""
-        return math.cbrt(self)
+    def cbrt[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Cube root, in the version `method` names, as `math.cbrt`."""
+        return math.cbrt(self, method=method)
 
-    def cbrt_(self) -> Tensor[E, R]:
-        """In place: cube root."""
+    def cbrt_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: cube root, in the version `method` names."""
         intercepted_by_capture("Tensor.cbrt_")
 
     def ceil[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
@@ -396,9 +416,11 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def div(self: Tensor[E, L[1]], other: Tensor[E, L[2]]) -> Tensor[E, L[2]]: ...
 
     @overload
-    def div[D: Rank](self, other: Tensor[E, D] | Tile[E, D]) -> Tensor[E]: ...
+    def div[D: Rank](self, other: Tensor[E, D] | Tile[E, D] | Tensor[u1, D] | Tile[u1, D]) -> Tensor[E]: ...
 
-    def div[T: Scalar, D: Rank](self, other: Tensor[E, D] | Tile[E, D] | E | float) -> Tensor[T, Rank]:
+    def div[T: Scalar, D: Rank](
+        self, other: Tensor[E, D] | Tile[E, D] | Tensor[u1, D] | Tile[u1, D] | E | float
+    ) -> Tensor[T, Rank]:
         """X / other."""
         intercepted_by_capture("Tensor.div")
 
@@ -418,12 +440,12 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """E^x, in the version `method` names, as `math.exp`."""
         return math.exp(self, method=method)
 
-    def exp10[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """10^x."""
-        return math.exp10(self)
+    def exp10[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """10^x, in the version `method` names, as `math.exp10`."""
+        return math.exp10(self, method=method)
 
-    def exp10_(self) -> Tensor[E, R]:
-        """In place: 10^x."""
+    def exp10_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: 10^x, in the version `method` names."""
         intercepted_by_capture("Tensor.exp10_")
 
     def exp2[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
@@ -464,13 +486,13 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: x * b + c with one rounding."""
         intercepted_by_capture("Tensor.fma_")
 
-    def gelu[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """X * Phi(x), the exact Gaussian form."""
-        return math.gelu(self)
+    def gelu[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """X * Phi(x), the exact Gaussian form, in the version `method` names, as `math.gelu`."""
+        return math.gelu(self, method=method)
 
-    def gelu_[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """In place: x * Phi(x), the exact Gaussian form."""
-        return math.gelu(self)
+    def gelu_[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """In place: x * Phi(x), the exact Gaussian form, in the version `method` names."""
+        return math.gelu(self, method=method)
 
     def log[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
         """Natural logarithm, in the version `method` names, as `math.log`."""
@@ -522,9 +544,11 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def mul(self: Tensor[E, L[1]], other: Tensor[E, L[2]]) -> Tensor[E, L[2]]: ...
 
     @overload
-    def mul[D: Rank](self, other: Tensor[E, D] | Tile[E, D]) -> Tensor[E]: ...
+    def mul[D: Rank](self, other: Tensor[E, D] | Tile[E, D] | Tensor[u1, D] | Tile[u1, D]) -> Tensor[E]: ...
 
-    def mul[T: Scalar, D: Rank](self, other: Tensor[E, D] | Tile[E, D] | E | float) -> Tensor[T, Rank]:
+    def mul[T: Scalar, D: Rank](
+        self, other: Tensor[E, D] | Tile[E, D] | Tensor[u1, D] | Tile[u1, D] | E | float
+    ) -> Tensor[T, Rank]:
         """X * other."""
         intercepted_by_capture("Tensor.mul")
 
@@ -533,30 +557,36 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         intercepted_by_capture("Tensor.mul_")
 
     @overload
-    def pow[F: fp, Q: Rank](self: Tensor[F, Q], other: F | float) -> Tensor[F, Q]: ...
+    def pow[F: fp, Q: Rank](self: Tensor[F, Q], other: F | float, *, method: Method | None = None) -> Tensor[F, Q]: ...
 
     @overload
-    def pow[F: fp, Q: Rank](self: Tensor[F, Q], other: Tensor[F, Q]) -> Tensor[F, Q]: ...
+    def pow[F: fp, Q: Rank](
+        self: Tensor[F, Q], other: Tensor[F, Q], *, method: Method | None = None
+    ) -> Tensor[F, Q]: ...
 
     @overload
-    def pow[F: fp, D: Rank](self: Tensor[F, R], other: Tensor[F, D] | Tile[F, D]) -> Tensor[F]: ...
+    def pow[F: fp, D: Rank](
+        self: Tensor[F, R], other: Tensor[F, D] | Tile[F, D], *, method: Method | None = None
+    ) -> Tensor[F]: ...
 
     def pow[F: fp, D: Rank, U: Rank](
-        self: Tensor[F, D], other: Tensor[F, U] | Tile[F, U] | F | float
+        self: Tensor[F, D], other: Tensor[F, U] | Tile[F, U] | F | float, *, method: Method | None = None
     ) -> Tensor[F, Rank]:
-        """X ** other."""
-        return math.pow(self, other)
+        """X ** other, in the version `method` names, as `math.pow`."""
+        return math.pow(self, other, method=method)
 
-    def pow_[F: fp, D: Rank](self: Tensor[F, D], other: Tensor[F, D] | F | float) -> Tensor[F, D]:
-        """In place: x ** other."""
-        return math.pow(self, other)
+    def pow_[F: fp, D: Rank](
+        self: Tensor[F, D], other: Tensor[F, D] | F | float, *, method: Method | None = None
+    ) -> Tensor[F, D]:
+        """In place: x ** other, in the version `method` names."""
+        return math.pow(self, other, method=method)
 
-    def recip[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """1 / x."""
-        return math.recip(self)
+    def recip[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """1 / x, in the version `method` names, as `math.recip`."""
+        return math.recip(self, method=method)
 
-    def recip_(self) -> Tensor[E, R]:
-        """In place: 1 / x."""
+    def recip_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: 1 / x, in the version `method` names."""
         intercepted_by_capture("Tensor.recip_")
 
     def relu[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
@@ -647,11 +677,11 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: value where x != threshold, else x."""
         return math.replace_ne(self, threshold, value)
 
-    def round(self) -> Tensor[E, R]:
+    def round(self: Tensor[E, R]) -> Tensor[E, R]:
         """Round half to even, as Python does; `round_away` rounds ties away from zero."""
         return math.round(self)
 
-    def round_(self) -> Tensor[E, R]:
+    def round_(self: Tensor[E, R]) -> Tensor[E, R]:
         """In place: round half to even."""
         return math.round(self)
 
@@ -671,21 +701,21 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         """In place: reciprocal square root, in the version `method` names."""
         intercepted_by_capture("Tensor.rsqrt_")
 
-    def sigmoid[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """1 / (1 + e^-x)."""
-        return math.sigmoid(self)
+    def sigmoid[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """1 / (1 + e^-x), in the version `method` names, as `math.sigmoid`."""
+        return math.sigmoid(self, method=method)
 
-    def sigmoid_[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """In place: 1 / (1 + e^-x)."""
-        return math.sigmoid(self)
+    def sigmoid_[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """In place: 1 / (1 + e^-x), in the version `method` names."""
+        return math.sigmoid(self, method=method)
 
-    def silu[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """X * sigmoid(x)."""
-        return math.silu(self)
+    def silu[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """X * sigmoid(x), in the version `method` names, as `math.silu`."""
+        return math.silu(self, method=method)
 
-    def silu_[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """In place: x * sigmoid(x)."""
-        return math.silu(self)
+    def silu_[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """In place: x * sigmoid(x), in the version `method` names."""
+        return math.silu(self, method=method)
 
     def sin[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
         """Sine, in the version `method` names, as `math.sin`."""
@@ -718,24 +748,24 @@ class Tensor[E: Scalar, R: Rank = Rank]:
         most 32 bits sum in f32."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage to scan")
 
-    def softplus[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Log(1 + e^x)."""
-        return math.softplus(self)
+    def softplus[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Log(1 + e^x), in the version `method` names, as `math.softplus`."""
+        return math.softplus(self, method=method)
 
-    def softplus_[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """In place: log(1 + e^x)."""
-        return math.softplus(self)
+    def softplus_[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """In place: log(1 + e^x), in the version `method` names."""
+        return math.softplus(self, method=method)
 
     def is_[S: Scalar, D: Rank](self: Tensor[S, D], classes: Class) -> Tensor[u1, D]:
         """Whether each element is in one of the IEEE 754 classes `classes` names: `x.is_(T.nan | T.inf)`."""
         return math.is_(self, classes)
 
-    def sqrt[F: fp, D: Rank](self: Tensor[F, D]) -> Tensor[F, D]:
-        """Square root."""
-        return math.sqrt(self)
+    def sqrt[F: fp, D: Rank](self: Tensor[F, D], *, method: Method | None = None) -> Tensor[F, D]:
+        """Square root, in the version `method` names, as `math.sqrt`."""
+        return math.sqrt(self, method=method)
 
-    def sqrt_(self) -> Tensor[E, R]:
-        """In place: square root."""
+    def sqrt_(self, *, method: Method | None = None) -> Tensor[E, R]:
+        """In place: square root, in the version `method` names."""
         intercepted_by_capture("Tensor.sqrt_")
 
     @overload
@@ -751,9 +781,11 @@ class Tensor[E: Scalar, R: Rank = Rank]:
     def sub(self: Tensor[E, L[1]], other: Tensor[E, L[2]]) -> Tensor[E, L[2]]: ...
 
     @overload
-    def sub[D: Rank](self, other: Tensor[E, D] | Tile[E, D]) -> Tensor[E]: ...
+    def sub[D: Rank](self, other: Tensor[E, D] | Tile[E, D] | Tensor[u1, D] | Tile[u1, D]) -> Tensor[E]: ...
 
-    def sub[T: Scalar, D: Rank](self, other: Tensor[E, D] | Tile[E, D] | E | float) -> Tensor[T, Rank]:
+    def sub[T: Scalar, D: Rank](
+        self, other: Tensor[E, D] | Tile[E, D] | Tensor[u1, D] | Tile[u1, D] | E | float
+    ) -> Tensor[T, Rank]:
         """X - other."""
         intercepted_by_capture("Tensor.sub")
 

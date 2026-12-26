@@ -1,17 +1,23 @@
 import logging
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Hashable, Mapping
 from dataclasses import replace
-from enum import StrEnum, auto
+from functools import cached_property
+from math import prod
 from typing import TYPE_CHECKING
 
 from ...backends.lowered import Phase
-from ...compiler.inline import after_refusal, for_lowering
+from ...compiler.choice import CompilerChoice
 from ...compiler.ir import TensorType
-from ...errors import CaptureError, FormNotImplemented
-from ...facts.targets import Target
+from ...compiler.performance import warn_once
+from ...compiler.timing import BuildTime, measure
+from ...errors import FormNotImplemented, PerformanceWarning
+from ...facts.targets import CPU, Target
+from ...frontend.geometry import Blocks
+from ...runtime.settings import current_settings
 from ...trees import pinned
 from .. import il
-from ..constants import GRID_FOLDED, ROWS_ON_GRID
+from ..constants import GRID_FOLDED
 from ..dataclass import value
 from ..il.banks import Banks
 from ..il.bridge import bridge
@@ -19,15 +25,21 @@ from ..il.legal import legalize, spells_directly
 from ..il.passes.chunks import ChunkPass
 from ..il.passes.collectives import CollectivesPass
 from ..il.passes.constants import ConstantsPass
+from ..il.passes.folds import FoldsPass
+from ..il.passes.gather import GatherPass
 from ..il.passes.grid import GridPass
+from ..il.passes.groups import GroupsPass
 from ..il.passes.matrix import MatrixPass
-from ..il.passes.pairs import PairPass
+from ..il.passes.offsets import OffsetsPass
 from ..il.passes.rows import RowsPass
 from ..il.passes.runs import RunsPass
+from ..il.passes.shares import SharesPass
+from ..il.passes.speculate import SpeculatePass
 from ..il.passes.tiles import TilesPass
+from ..il.passes.widths import WidthsPass
 from ..il.print import print_module
 from ..il.raises import Raises
-from ..il.size import SizeClass, chunk_count, row_bucket, size_class
+from ..il.size import crowding, outgrows_group, row_bucket
 from ..il.steps import Steps
 
 if TYPE_CHECKING:
@@ -35,67 +47,62 @@ if TYPE_CHECKING:
     from ...backends.lowered import Lowered
     from ...compiler.dtypes import Dtype
     from ...compiler.ir import Kernel as IrKernel
+    from ...debug import SourceMap
     from ...frontend.geometry import Geometry
-    from ..nvvm.module import Module
+    from ..il.llvm.module import Module
 
 log = logging.getLogger(__name__)
 
 
-class Path(StrEnum):
-    """The path a build took."""
-
-    IL = auto()
-    FALLBACK = auto()
-
-
 @value
 class Trace:
-    """What one build left for `explain()`: the path it took, why it left the IL path, the kernel at the planned stage
-    (None when the build never reached it), and the lowered kernel the backend printed from the legal IL (None on the
-    fallback)."""
+    """What one build left for `explain()`: the kernel at the planned stage, and the choices legalization made.
 
-    path: Path
-    reason: str = ""
-    planned: il.Kernel | None = None
-    lowered: Lowered | None = None
+    most_threads: the most threads a launch of the plan may have, 0 for any number.
+    sized: whether the kernel works on whole rows, so that a plan of it serves some sizes alone (`size_classes`)."""
+
+    planned: il.Kernel
+    instructions: tuple[il.Decision, ...] = ()
+    most_threads: int = 0
+    sized: bool = False
 
     @property
     def decision_rows(self) -> tuple[tuple[str, str, str], ...]:
-        """What each pass chose, as the (what, value, why) rows `explain()` shows, where the size class and the level a
-        region runs at are named. The cut points between classes are provisional, which a row says once."""
-        if self.planned is None:
-            return ()
-        rows = tuple((f"il {each.pass_name}", each.what, each.why) for each in self.planned.decisions)
-        if not any("size class" in what + why for _, what, why in rows):
-            return rows
-        note = (
-            "size class",
-            "provisional",
-            "the cut points are first values in il/size.py that the test phase calibrates",
-        )
-        return (*rows, note)
+        """What each pass chose, as the (what, value, why) rows `explain()` shows, with the pass where a choice has no
+        value."""
+        return tuple((each.what, each.value or each.pass_name, each.why) for each in self.compiler_choices)
 
     @property
     def trees(self) -> tuple[tuple[str, str, str], ...]:
         """The order of each reduction the passes built, as (the reduction, where it is written, its tree)."""
-        if self.planned is None:
-            return ()
         return tuple(
             (each.what, self.planned.written(each.span), str(each.tree))
             for each in self.planned.decisions
             if each.tree is not None
         )
 
+    @cached_property
+    def compiler_choices(self) -> tuple[CompilerChoice, ...]:
+        return tuple(
+            CompilerChoice(entry.pass_name, entry.what, entry.why, entry.value, entry.span)
+            for entry in (*self.planned.decisions, *self.instructions)
+        )
+
+    @cached_property
+    def source_map(self) -> SourceMap:
+        from ...debug import SourceMap
+
+        return SourceMap.collect((op.span, op.head) for op in il.walk(self.planned.body))
+
     @property
     def planned_text(self) -> str:
-        """The planned kernel as IL text, empty when the build never reached the planned stage. It is formatted when
-        `explain()` asks, so a launch pays nothing for it."""
-        return "" if self.planned is None else il.format_kernel(self.planned)
+        """The planned kernel as IL text, formatted when `explain()` asks, so a launch pays nothing for it."""
+        return il.format_kernel(self.planned)
 
 
 def printed(legal: il.Kernel, target: Target, lanes: int, *, lineinfo: bool = False, debug: bool = False) -> Module:
     """The module of the legal kernel `legal` launched with `lanes` threads per block, which a backend's `lower_legal`
-    turns into its `Lowered`. The line tables and the debug form are the backend's to ask for, as of `KernelPrinter`."""
+    turns into its `Lowered`. The line tables and the debug form are the backend's to ask for."""
     return print_module(legal, target, lanes, lineinfo=lineinfo, debug=debug)
 
 
@@ -108,62 +115,100 @@ def lowered(
     values: Mapping[str, int | float] | None = None,
     pins: frozenset[str] = frozenset(),
     scalars: Mapping[str, int | float] | None = None,
-    facts: tuple[il.Facts, ...] = (),
+    grid_limits: tuple[int, int, int] | None = None,
+    most_threads: int = 0,
+    times: list[BuildTime] | None = None,
+    *,
+    named: bool = False,
 ) -> tuple[Lowered, Trace]:
-    """The lowering of the checked kernel `ir` that a launch runs and `krn.debug.emit` shows: the IL path where every
-    piece takes the kernel, else `backend.lower`. `threads` is the threads per block of `geometry`."""
-    trace = _run(ir, backend, target, geometry, threads, values or {}, pins, scalars, facts)
-    if trace.lowered is not None:
-        return trace.lowered, trace
-    if not backend.own_source:
-        raise FormNotImplemented(
-            None, f"{ir.name} on {target.arch}: {trace.reason}. krn does not build this form yet; it comes later."
+    """The lowering of the checked kernel `ir` that a launch runs and `krn.debug.emit` shows, and what the passes left
+    for `explain()`. `threads` is the threads per block of `geometry`, which the call `named` or krn inferred, and
+    `most_threads` the most a launch of the plan has in all. A form no pass builds yet raises `FormNotImplemented` with
+    the refusal that names it."""
+    context = il.Context(
+        target=target,
+        geometry=geometry,
+        threads=threads,
+        trees=pinned(),
+        facts=ir.facts,
+        most_threads=most_threads,
+        named=named,
+    )
+    steps = Steps.of(ir.name)
+    try:
+        kernel = steps("bridge", measure(times, "bridge", bridge, ir, context))
+        sized = any(isinstance(op, il.ops.For) for op in il.walk(kernel.body)) or any(
+            isinstance(v.type, il.TileType) for op in il.walk(kernel.body) for v in op.results
         )
-    try:
-        return backend.lower(for_lowering(ir), target, geometry), trace
-    except CaptureError as error:
-        raise after_refusal(error, trace.reason) from None
-
-
-def _run(
-    ir: IrKernel,
-    backend: Backend,
-    target: Target,
-    geometry: Geometry,
-    threads: int,
-    values: Mapping[str, int | float],
-    pins: frozenset[str],
-    scalars: Mapping[str, int | float] | None,
-    facts: tuple[il.Facts, ...],
-) -> Trace:
-    """Run the IL path on `ir`. The trace holds the lowered kernel when every piece took it, and the refusal that sends
-    the build to `backend.lower` otherwise."""
-    context = il.Context(target=target, geometry=geometry, threads=threads, trees=pinned(), facts=facts)
-    planned, steps = None, Steps.of(ir.name)
-    try:
-        kernel = steps("bridge", bridge(ir, context))
         for each in (
-            ConstantsPass(values, pins),
+            ConstantsPass(values or {}, pins),
             RowsPass(),
-            PairPass(),
+            FoldsPass(),
             ChunkPass(scalars),
+            SharesPass(scalars),
             MatrixPass(),
             TilesPass(),
             CollectivesPass(spells_directly(target)),
-            GridPass(scalars),
+            GridPass(scalars, grid_limits),
             RunsPass(),
+            SpeculatePass(),
+            GatherPass(),
+            WidthsPass(),
+            OffsetsPass(),
+            GroupsPass(scalars),
         ):
-            kernel = steps(each.name, each.run(kernel, context))
-        planned = steps("planned", _planned(kernel, target))
-        legal = steps("legal", legalize(planned, context))
+            kernel = steps(each.name, measure(times, each.name, each.run, kernel, context))
+            context = context.launching(kernel)
+        planned = steps("planned", measure(times, "planned", _planned, kernel, target))
+        legal = steps("legal", measure(times, "legal", legalize, planned, context))
         launches = legal.launches if isinstance(legal, il.Dispatches) else (legal,)
-        lowered_kernel = _printed_launches(ir, backend, target, geometry, launches)
+        lowered_kernel = measure(times, "emit", _printed_launches, ir, backend, target, geometry, launches)
     except il.Refusal as refused:
-        log.debug("%s: the IL path refused, falling back to today's printer: %s", ir.name, refused)
         steps.refused(str(refused))
-        return Trace(path=Path.FALLBACK, reason=str(refused), planned=planned)
-    log.debug("%s: built on the IL path", ir.name)
-    return Trace(path=Path.IL, planned=planned, lowered=lowered_kernel)
+        raise FormNotImplemented(
+            None, f"{ir.name} on {target.arch}: {refused}. krn does not build this form yet; it comes later."
+        ) from None
+    instructions = tuple(entry for launch in launches for entry in launch.decisions if entry.pass_name == "legalize")
+    if not isinstance(target, CPU):
+        instructions += _casts(ir, target, launches)
+    trace = Trace(planned=planned, instructions=instructions, most_threads=most_threads, sized=sized)
+    return lowered_kernel, trace
+
+
+def _casts(ir: IrKernel, target: Target, launches: tuple[il.Kernel, ...]) -> tuple[il.Decision, ...]:
+    """Count numeric conversions left in legal IL, once per static operation."""
+    counts: Counter[tuple[Dtype, Dtype]] = Counter()
+    sites = {}
+    for launch in launches:
+        constants = set()
+        for op in il.walk(launch.body):
+            if isinstance(op, il.ops.Const):
+                constants.update(op.results)
+            elif isinstance(op, il.ops.Cast) and op.kind != il.CastKind.BITCAST and op.x not in constants:
+                src, dst = il.element(op.x.type), il.element(op.results[0].type)
+                if src == dst or (src.is_int and dst.is_int and src.bits == dst.bits):
+                    continue
+                counts[src, dst] += 1
+                sites.setdefault((src, dst), op.span or ir.span)
+    if not counts:
+        return ()
+    total = counts.total()
+    pairs = counts.most_common()
+    detail = ", ".join(f"{n} {src} to {dst}" for (src, dst), n in pairs)
+    site = sites[pairs[0][0]]
+    limit = current_settings().warn.max_casts
+    if total > limit:
+        warn_once(
+            ir.name,
+            target.arch,
+            "casts",
+            f"{total} numeric casts in legal IL exceed the limit of {limit} ({detail}). "
+            "Reuse converted values or align operand and accumulator types.",
+            PerformanceWarning,
+            site,
+            ir.span,
+        )
+    return (il.Decision("casts", "numeric casts", detail, site, str(total)),)
 
 
 def _planned(kernel: il.Kernel, target: Target) -> il.Kernel:
@@ -185,17 +230,11 @@ def _printed_launches(
     declared = _launch_ir(ir, launches[0])
     if len(launches) == 1 and not launches[0].workspaces:
         lowered = backend.lower_legal(replace(launches[0], origin=declared), declared, target, geometry)
-        own_grid = any(
-            (each.pass_name, each.what) in (("chunks", ROWS_ON_GRID), ("grid", GRID_FOLDED))
-            for each in launches[0].decisions
-        )
-        return replace(lowered, launch=launches[0] if own_grid else None)
+        return replace(lowered, launch=launches[0] if launches[0].owns_grid else None)
     phases = []
     for legal in launches:
-        # a grid barrier is the boundary between two launches here, so no launch needs every block resident at once
-        own = replace(
-            declared, name=legal.name, params=(*declared.params, *_workspace_params(legal)), cooperative=False
-        )
+        taken = tuple((buffer_name(each), TensorType(il.element(each.ptr.type), 1)) for each in legal.workspaces)
+        own = replace(declared, name=legal.name, workspaces=taken, cooperative=False)
         phases.append(Phase(lowered=backend.lower_legal(replace(legal, origin=own), own, target, geometry), il=legal))
     return replace(phases[0].lowered, kernel=declared, phases=tuple(phases))
 
@@ -207,13 +246,6 @@ def _launch_ir(ir: IrKernel, legal: il.Kernel) -> IrKernel:
     return replace(ir, params=tuple(each for each in ir.params if each[0] not in kept))
 
 
-def _workspace_params(legal: il.Kernel) -> tuple[tuple[str, TensorType], ...]:
-    """The 1-D tensor parameter each workspace of a launch takes after the declared parameters, named by its pointer."""
-    return tuple(
-        (buffer_name(workspace), TensorType(il.element(workspace.ptr.type), 1)) for workspace in legal.workspaces
-    )
-
-
 def buffer_name(workspace: il.Workspace) -> str:
     """The name of the buffer behind a workspace: its pointer's name, which every launch that shares it spells alike."""
     if workspace.ptr.name is None:
@@ -221,19 +253,15 @@ def buffer_name(workspace: il.Workspace) -> str:
     return workspace.ptr.name
 
 
-def size_classes(
-    target: Target, extents: tuple[int, ...], rows: int, threads: int
-) -> tuple[tuple[SizeClass, int], ...]:
-    """The size class and the chunk count of each extent of one tensor, for a launch of `threads` threads a block over
-    `rows` rows (SPEC ruling 11): the part of a size that can change a plan."""
-    bucket = row_bucket(rows)
-    return tuple(
-        (
-            size_class(extent, target.group_width, threads, bucket, target.resident_blocks),
-            chunk_count(extent, target.group_width, threads, bucket, target.resident_blocks),
-        )
-        for extent in extents
-    )
+def size_classes(target: Target, extents: tuple[int, ...]) -> Hashable:
+    """The part of one tensor's size that can change the plan of a kernel that works on whole rows.
+
+    It is how the rows of a loop over any of its extents, over all but the last, or over all of them fill the device,
+    and how many they are where one is longer than a group of threads holds."""
+    counts = [row_bucket(count, target) for count in (*extents, prod(extents[:-1]), prod(extents))]
+    if outgrows_group(max(extents, default=0), target):
+        return tuple(min(count, target.thread_slots) for count in counts)
+    return tuple((crowding(count, target), count < target.units) for count in counts)
 
 
 def holds_grid(launch: il.Kernel | None) -> bool:
@@ -243,10 +271,12 @@ def holds_grid(launch: il.Kernel | None) -> bool:
     return launch is not None and any((each.pass_name, each.what) == ("grid", GRID_FOLDED) for each in launch.decisions)
 
 
-def extents(launch: il.Kernel, scalars: Mapping[str, int | float]) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    """The grid (in blocks) and block (in threads) of one launch of a plan for this call, evaluated from `scalars`: the
-    entry scalars by name and each tensor's extents by the ABI names `x_n0`."""
-    return il.launch_extents(launch, scalars)
+def planned_blocks(launch: il.Kernel, scalars: Mapping[str, int | float]) -> Blocks:
+    """The grid and the threads of a block that one launch of a plan evaluates to for a call.
+
+    scalars: the entry scalars by name, and each tensor's extents by the ABI names `x_n0`."""
+    grid, block = il.launch_extents(launch, scalars)
+    return Blocks(*grid, threads=prod(block))
 
 
 def workspace_sizes(phases: tuple[Phase, ...], scalars: Mapping[str, int | float]) -> dict[str, tuple[Dtype, int]]:

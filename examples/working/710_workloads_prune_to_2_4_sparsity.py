@@ -38,7 +38,7 @@ def beats(a: T.f32, b: T.f32, tie: T.u1) -> T.u32:
 
 
 @kernel
-def prune_24(weights, packed: Packed24) -> None:
+def prune_24(weights: T.mf32, packed: Packed24) -> None:
     """Keep the two largest magnitudes of every group of four along a row, and say where they were."""
     groups = weights.shape[1] // 4
     for t in items(weights.shape[0] * groups):
@@ -61,7 +61,7 @@ def prune_24(weights, packed: Packed24) -> None:
 
 
 @kernel
-def spmv_24(packed: Packed24, x, y) -> None:
+def spmv_24(packed: Packed24, x: T.vf32, y: T.vf32) -> None:
     for i in items(y):
         total = 0.0
         for k in range(packed.values.shape[1]):
@@ -82,7 +82,7 @@ def prune_reference(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndar
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
-    rng = np.random.default_rng(7)  # seed 7, this example's own data
+    rng = np.random.default_rng(7)
     weights = rng.standard_normal((16, 32)).astype(np.float32)
     packed_values, packed_where, pruned = prune_reference(weights)
 

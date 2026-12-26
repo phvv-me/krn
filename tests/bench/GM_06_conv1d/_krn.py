@@ -13,7 +13,7 @@ def conv1d[E: T.fp](x: Vector[E], w: Vector[E], out: Vector[E]) -> None:
         acc = T.f32(0)
         for k in range(w.shape[0]):
             acc += x[i + k].to(T.f32) * w[k].to(T.f32)
-        out[i] = acc.to(out.dtype)
+        out[i] = acc
 
 
 @setup

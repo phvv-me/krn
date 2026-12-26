@@ -18,7 +18,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, Vector, items, kernel
+from krn import Items, Vector, items, kernel, testing
 from krn import types as T
 from krn.errors import CaptureError, DeviceError
 
@@ -49,7 +49,7 @@ def outcome(thunk) -> tuple[str, str] | None:
     """The exception type and message a thunk raises, or None when it runs."""
     try:
         thunk()
-    except (TypeError, CaptureError, DeviceError) as error:  # the table compares what each route raises
+    except (TypeError, CaptureError, DeviceError) as error:
         return type(error).__name__, str(error).splitlines()[0]
     return None
 
@@ -61,12 +61,8 @@ def check_defect(name: str, device: krn.host.Device, kern, *arguments) -> None:
     log.info("[device %s] %s refused on all five routes: %s", device.target.arch, name, next(iter(results.values())))
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     x = krn.tensor(np.arange(N, dtype=np.float32), device=device)
     out = krn.zeros(N, dtype=T.f32, device=device)
     ref = np.arange(N, dtype=np.float32) * 2
@@ -99,5 +95,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

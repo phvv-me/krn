@@ -32,6 +32,13 @@ high = 1.0
 rtol = 0.001
 atol = 0.0001
 
+# cuDNN's matrix unit sums a half type's products below float32, so an output whose sum cancels to nearly zero is off by
+# more than float32's atol: 1.4e-4 on the RTX 5080 and 2.6e-4 on the GH200 for L1_058 at batch 100
+# bfloat16's atol is float32's widened as its rtol is, 7.8125 times (owner,
+# 2026-12-20, over plans that sum in float32, 3.43 times slower at the median).
+[tolerance.bfloat16]
+atol = 0.00078125
+
 # Every problem's `ops` counts the direct algorithm: cuDNN and MPSGraph may route a forward convolution through a
 # Winograd or an FFT form that does fewer operations, so the compute share of a row never makes it impossible.
 [work]
@@ -1003,9 +1010,9 @@ source = "Native floating inputs retain their dtype. The four packed formats dec
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/lib/tiles.py",
-    "../../../src/krn/lib/convolution/*.py",
-    "../../../src/krn/lib/general.py",
+    "../../../src/krn/ops/tiles.py",
+    "../../../src/krn/ops/convolution/*.py",
+    "../../../src/krn/ops/general.py",
     "../../../src/krn/lang/nv/cudnn.py",
     "../../../src/krn/lang/apple/mpsgraph.py",
 ]

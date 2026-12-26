@@ -2,12 +2,14 @@ from ....compiler.dtypes import I32, U1, U32, Kind, sint, uint
 from ....compiler.ir import Op as Arith
 from ..builder import Builder
 from ..context import Refusal
-from ..ops import CastKind, Op, VendorOp
+from ..ops import CastKind, Op, Shuffle, ShuffleMode, VendorOp
 from ..types import Type, element
 from ..values import Value
 from .table import Site
 
 I8, I16 = sint(8), sint(16)
+SHUFFLE_MODES = {ShuffleMode.IDX: "idx", ShuffleMode.UP: "up", ShuffleMode.DOWN: "down", ShuffleMode.XOR: "bfly"}
+
 type Field = Value | int | bool | str | tuple[Value, ...]
 
 
@@ -24,8 +26,7 @@ def emit_void(b: Builder, cls: type[VendorOp], *fields: Field) -> None:
 
 
 def convert(b: Builder, x: Value, type_: Type) -> Value:
-    """`x` as the integer of `type_`: its bits when the width matches, its low bits when `type_` is narrower, its value
-    extended when it is wider."""
+    """`x` as the integer of `type_`: its bits where the widths match, else its low bits or its value."""
     dtype, source = element(type_), element(x.type)
     if source == dtype:
         return x
@@ -39,20 +40,16 @@ def convert(b: Builder, x: Value, type_: Type) -> Value:
 
 
 def member_mask(b: Builder, threads: int, warp: int) -> Value:
-    """The member mask of a collective that names none: every lane of a warp, or the lanes a block under one warp has,
-    since a mask that names an absent lane is undefined on NVIDIA."""
+    """The member mask of a collective that names none: every lane of a warp or of a smaller block.
+
+    A mask that names an absent lane is undefined on NVIDIA."""
     return b.const(-1 if threads >= warp else (1 << threads) - 1, I32)
 
 
-def precise(op: Op, site: Site) -> bool:
-    """Whether the node asks the precise version of its function, as a plain `Math` node does: a node noted
-    `("version", "approx")` is the fast form, which these rows do not spell."""
-    return dict(op.attrs).get("version", "precise") == "precise"
-
-
 def lane_tree(op: Op, site: Site) -> bool:
-    """Whether a group reduction is the pinned lane tree of a tile reduction, whose float order no hardware sum
-    reproduces: its node is noted `("order", "pinned")`."""
+    """Whether a group reduction is the pinned lane tree of a tile reduction, noted `("order", "pinned")`.
+
+    No hardware sum reproduces its float order."""
     return dict(op.attrs).get("order") == "pinned"
 
 
@@ -73,9 +70,26 @@ def _pattern(b: Builder, x: Value) -> Value:
     raise Refusal(f"a {dtype.kind} scalar in a lane exchange", f"{dtype} has no 32-bit word form yet")
 
 
+def shuffle_source(b: Builder, op: Shuffle, site: Site) -> tuple[Value, Value]:
+    """The lane that a shuffle reads and its clamp, in PTX's encoding of the width.
+
+    The clamp keeps the lanes of one width-segment together: the spare lanes of the warp in bits 8 up, and the segment's
+    last lane (31 for a whole warp) below, which `up` does not take."""
+    warp = site.target.warp_size
+    clamp = ((warp - (op.width or warp)) << 8) | (0 if op.mode is ShuffleMode.UP else warp - 1)
+    return convert(b, op.lane, I32), b.const(clamp, I32)
+
+
+def shuffled(b: Builder, op: Shuffle, site: Site, made: type[VendorOp]) -> tuple[Value, ...]:
+    """A shuffle as one `made` for each 32-bit word of `x`."""
+    source, mode = shuffle_source(b, op, site), SHUFFLE_MODES[op.mode]
+    return (join(b, tuple(emit(b, made, I32, mode, word, *source) for word in words(b, op.x)), op.x.type),)
+
+
 def words(b: Builder, x: Value) -> tuple[Value, ...]:
-    """The bit pattern of a scalar as i32 words, low word first: one word for a value of 32 bits or fewer, and one for
-    each 32 bits of a wider one. A bool is the word 0 or 1."""
+    """The bit pattern of a scalar as i32 words, one for each 32 bits or fewer, low word first.
+
+    A bool is the word 0 or 1."""
     dtype = element(x.type)
     if dtype == U1:
         return (b.cast(x, I32, CastKind.CONVERT),)
@@ -106,24 +120,3 @@ def join(b: Builder, pieces: tuple[Value, ...], type_: Type) -> Value:
             high = b.cast(b.cast(piece, U32, CastKind.BITCAST), unsigned, CastKind.CONVERT)
             whole = b.binary(Arith.OR, whole, b.binary(Arith.SHL, high, b.const(32 * index, unsigned)))
     return whole if dtype == unsigned else b.cast(whole, dtype, CastKind.BITCAST)
-
-
-FAST_NAMES = frozenset(
-    {
-        "sqrt",
-        "recip",
-        "div",
-        "tanh",
-        "exp2",
-        "rsqrt",
-        "exp",
-        "exp10",
-        "log",
-        "log2",
-        "log10",
-        "sin",
-        "cos",
-        "tan",
-        "pow",
-    }
-)

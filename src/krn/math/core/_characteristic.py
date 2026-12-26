@@ -6,7 +6,7 @@ from ._characteristic_value import _characteristic_value
 
 
 @kernel
-def _mathieu_nodes[F: fp](index: Vector[F], base: F, special: F, shift_sign: F, n: F, q_max: F):
+def _mathieu_nodes[F: fp](index: Vector[F], base: F, special: F, shift_sign: F, n: F, q_max: F) -> Vector[F]:
     value_out = empty_like(index)
     for i in items(index):
         q = index[i]

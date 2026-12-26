@@ -1,17 +1,23 @@
+import math
+
 from ....compiler.dtypes import BF16, F4E2M1, F16, F32, I32, I64, U8, U32, Dtype, fp, uint
 from ....compiler.ir import Op as Arith
 from ....compiler.narrow import FORMATS, SCALES
+from ....constants import TILE_SIDE
 from ....facts.targets import NV, Apple, Feature, Target
 from ....facts.targets import Dtype as Token
 from .. import ops
 from ..builder import Builder
 from ..ops import CastKind, IndexKind
-from ..types import FragRole, FragType, Type, VecType, VendorType, element
+from ..types import FragRole, FragType, Space, Type, VecType, VendorType, element
 from ..values import Value
 from .nodes import (
     AppleSimdgroupLoad,
     AppleSimdgroupMultiplyAccumulate,
     AppleSimdgroupStore,
+    AppleTile,
+    AppleTileMultiplyAccumulate,
+    AppleTilePlaces,
     MatrixElement,
     MmaOperand,
     MmaShape,
@@ -20,27 +26,35 @@ from .nodes import (
     NVMmaScaled,
     NVMmaSync,
 )
-from .shared import convert, emit, emit_void
+from .shared import I8, convert, emit, emit_void
 from .table import Site, row
 
 SM80 = NV[80]
 SM89 = NV[89]
 UNIT = (Feature.TENSOR_CORE,)
+WHOLE = (*UNIT, Feature.TENSOR_OPS)
 OPERANDS = (F16, BF16)
 NARROW = (fp(4, 3), fp(5, 2), fp(3, 2), fp(2, 3), F4E2M1)
 BLOCKS = (F16, BF16, F32)
+TILES = (F16, BF16, I8)
+ANY_COLUMNS = -1
 APPLE_BLOCK = (8, 8)
+CROSSED = (FragRole.AT, FragRole.BT)
 LDMATRIX_BYTES = ("sm_120a", "sm_121a")
 
 
 def fragment_type(frag: Type, target: Target) -> Type:
     """The legal type of a planned fragment on `target`: the lane's registers as a vector on NVIDIA, one opaque block on
-    Apple."""
+    Apple. A fragment of Apple's tile unit is the lane's elements of a sum, and an operand stays where it lies."""
     assert isinstance(frag, FragType), f"{frag} is not a fragment type"
     if isinstance(target, Apple):
-        return VendorType("apple.simdgroup_matrix", frag.dtype, APPLE_BLOCK)
+        shape = (frag.rows, frag.cols)
+        if not _tiled(frag):
+            return VendorType("apple.simdgroup_matrix", frag.dtype, APPLE_BLOCK)
+        lanes = VecType(math.prod(shape) // target.warp_size, frag.dtype)
+        return lanes if frag.role is FragRole.C else tile_type(frag.dtype)
     match frag.role:
-        case FragRole.A:
+        case FragRole.A | FragRole.AT:
             return VecType(4, I32)
         case FragRole.B | FragRole.BT:
             return VecType(2, I32)
@@ -48,6 +62,21 @@ def fragment_type(frag: Type, target: Target) -> Type:
             return VecType(4, frag.dtype)
         case FragRole.SA | FragRole.SB:
             return I32
+
+
+def tile_columns(tile: Value) -> int:
+    """The columns `tile` has in memory, ANY_COLUMNS where only the launch knows them or a lane holds it."""
+    return tile.type.shape[0] if isinstance(tile.type, VendorType) else ANY_COLUMNS
+
+
+def tile_type(dtype: Dtype, columns: int = ANY_COLUMNS) -> VendorType:
+    """The type of a tile that `matmul2d` reads where it lies, with the columns every such tile has."""
+    return VendorType("apple.tile", dtype, (columns,))
+
+
+def _tiled(frag: Type) -> bool:
+    """Whether a fragment belongs to a product of whole tiles, which `matmul2d` multiplies where they lie."""
+    return isinstance(frag, FragType) and TILE_SIDE in (frag.rows, frag.cols)
 
 
 @row(ops.FragZero, "frag.zero", NV, Apple, requires=UNIT)
@@ -61,6 +90,25 @@ def _zero(b: Builder, op: ops.FragZero, site: Site) -> tuple[Value, ...] | None:
     return (zero,)
 
 
+class Lane:
+    """The calling lane's place in a fragment, in the type of the fragment's offset."""
+
+    def __init__(self, b: Builder, op: ops.FragLoad | ops.FragStore) -> None:
+        self.b, self.type = b, op.offset.type
+        self.index = b.cast(b.index(IndexKind.LANE_ID), self.type)
+
+    def bits(self, shift: int = 0, *, mask: int = 0, scale: int = 1) -> Value:
+        """`scale * ((lane >> shift) & mask)`. A mask of 0 keeps every bit."""
+        factor = self.const(scale) if scale != 1 else None
+        found = self.b.binary(Arith.SHR, self.index, self.const(shift)) if shift else self.index
+        if mask:
+            found = self.b.binary(Arith.AND, found, self.const(mask))
+        return found if factor is None else self.b.mul(factor, found)
+
+    def const(self, number: int) -> Value:
+        return self.b.const(number, self.type)
+
+
 def _index(b: Builder, offset: Value, stride: Value, row_term: Value, column: Value) -> Value:
     """`offset + row * stride + column`, in the type of `offset`."""
     return b.add(b.add(offset, b.mul(row_term, convert(b, stride, offset.type))), column)
@@ -71,16 +119,12 @@ def _ldmatrix_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     """The 16 by 16 halves, or 16 by 32 bytes, of the A block by `ldmatrix.x4`: lane `l` names the 16-byte row
     `(l & 7) + 8 * ((l >> 3) & 1)` and the half `16 / elem_bytes * (l >> 4)` elements along it, and the four registers
     it gets are the four A registers."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-
-    def const(number: int) -> Value:
-        return b.const(number, op.offset.type)
-
+    lane = Lane(b, op)
     rows = b.add(
-        b.binary(Arith.AND, lane, const(7)),
-        b.mul(const(8), b.binary(Arith.AND, b.binary(Arith.SHR, lane, const(3)), const(1))),
+        lane.bits(mask=7),
+        lane.bits(3, mask=1, scale=8),
     )
-    columns = b.mul(const(16 // element(op.ptr.type).storage_bytes), b.binary(Arith.SHR, lane, const(4)))
+    columns = lane.bits(4, scale=16 // element(op.ptr.type).storage_bytes)
     source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, rows, columns))
     return (emit(b, NVLdMatrix, VecType(4, I32), 4, False, source),)
 
@@ -88,9 +132,9 @@ def _ldmatrix_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
 @row(ops.FragLoad, "nv.ldmatrix.b", NV, minimum=SM80, requires=UNIT, variants={"b"}, dtypes=OPERANDS)
 def _ldmatrix_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     """The 16x8 B block, a logical [k][n] tile, by `ldmatrix.x2.trans`: lane `l` names the 16-byte row `l & 15`."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-    rows = b.binary(Arith.AND, lane, b.const(15, op.offset.type))
-    source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, rows, b.const(0, op.offset.type)))
+    lane = Lane(b, op)
+    rows = lane.bits(mask=15)
+    source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, rows, lane.const(0)))
     return (emit(b, NVLdMatrix, VecType(2, I32), 2, True, source),)
 
 
@@ -100,15 +144,11 @@ def _ldmatrix_bytes(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ..
     16-byte boundary: lane `l` names the 16-byte row `l` of the tile's 32 rows of k, and gets the 4 consecutive k of its
     column `l >> 2` and rows `4 * (l & 3)`, in registers 0 and 2 for the first 8 columns and 1 and 3 for the next 8. A
     block that starts 8 bytes past a boundary reads from the boundary before it and takes the second 8."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-
-    def const(number: int) -> Value:
-        return b.const(number, op.offset.type)
-
-    second = b.binary(Arith.AND, op.offset, const(8))
-    source = b.ptr_add(op.ptr, _index(b, b.sub(op.offset, second), op.stride, lane, const(0)))
+    lane = Lane(b, op)
+    second = b.binary(Arith.AND, op.offset, lane.const(8))
+    source = b.ptr_add(op.ptr, _index(b, b.sub(op.offset, second), op.stride, lane.index, lane.const(0)))
     words = emit(b, NVLdMatrixBytes, VecType(4, I32), 2, source)
-    odd = b.binary(Arith.NE, second, const(0))
+    odd = b.binary(Arith.NE, second, lane.const(0))
     return (b.pack([b.select(odd, b.extract(words, 1 + 2 * half), b.extract(words, 2 * half)) for half in (0, 1)]),)
 
 
@@ -117,18 +157,14 @@ def _bytes_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     """The 32x8 B block of bytes, a logical [k][n] tile, as each lane gathers it: no `ldmatrix` before sm_120a turns
     bytes, so lane `l` reads its column `l >> 2` at the rows `4 * (l & 3) + i` and 16 more, and packs four bytes into
     each of its two B registers."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-
-    def const(number: int) -> Value:
-        return b.const(number, op.offset.type)
-
-    column = b.binary(Arith.SHR, lane, const(2))
-    first = b.mul(const(4), b.binary(Arith.AND, lane, const(3)))
+    lane = Lane(b, op)
+    column = lane.bits(2)
+    first = lane.bits(mask=3, scale=4)
     words = []
     for half in (0, 16):
         placed = []
         for i in range(4):
-            index = _index(b, op.offset, op.stride, b.add(first, const(half + i)), column)
+            index = _index(b, op.offset, op.stride, b.add(first, lane.const(half + i)), column)
             byte = b.cast(b.cast(b.load(op.ptr, index), U8, CastKind.BITCAST), U32, CastKind.CONVERT)
             placed.append(byte if i == 0 else b.binary(Arith.SHL, byte, b.const(8 * i, U32)))
         word = placed[0]
@@ -143,13 +179,9 @@ def _ldmatrix_bt(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     """The 32x8 B block of bytes from a stage of 8 columns of n, each a row of 32 k, by `ldmatrix.x2`: lane `l` names
     the 16-byte row of column `l & 7` at the byte `16 * ((l >> 3) & 1)`, and gets the 4 consecutive k of its column
     `l >> 2` at rows `4 * (l & 3)` (register 0) and 16 more (register 1), as the B registers are."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-
-    def const(number: int) -> Value:
-        return b.const(number, op.offset.type)
-
-    column = b.binary(Arith.AND, lane, const(7))
-    half = b.mul(const(16), b.binary(Arith.AND, b.binary(Arith.SHR, lane, const(3)), const(1)))
+    lane = Lane(b, op)
+    column = lane.bits(mask=7)
+    half = lane.bits(3, mask=1, scale=16)
     source = b.ptr_add(op.ptr, _index(b, op.offset, op.stride, column, half))
     return (emit(b, NVLdMatrix, VecType(2, I32), 2, False, source),)
 
@@ -189,20 +221,16 @@ def _frag(op: ops.FragLoad) -> FragType:
 def _scale_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     """The scales of the 16 rows of A for a block-scaled `mma.sync`: lane `l` supplies the row `(l >> 2) + 8 * (l & 1)`,
     whose scales of the instruction's runs of k are the low bytes of its register."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-
-    def const(number: int) -> Value:
-        return b.const(number, op.offset.type)
-
-    row_of = b.add(b.binary(Arith.SHR, lane, const(2)), b.mul(const(8), b.binary(Arith.AND, lane, const(1))))
+    lane = Lane(b, op)
+    row_of = b.add(lane.bits(2), lane.bits(mask=1, scale=8))
     return (_scale_register(b, op, row_of, _frag(op).cols),)
 
 
 @row(ops.FragLoad, "nv.scale.b", NV, minimum=SM80, requires=UNIT, variants={"sb"}, dtypes=SCALES)
 def _scale_b(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     """The scales of the 8 columns of B for a block-scaled `mma.sync`: lane `l` supplies the column `l >> 2`."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-    return (_scale_register(b, op, b.binary(Arith.SHR, lane, b.const(2, op.offset.type)), _frag(op).rows),)
+    lane = Lane(b, op)
+    return (_scale_register(b, op, lane.bits(2), _frag(op).rows),)
 
 
 def _packed(op: ops.FragLoad, site: Site) -> bool:
@@ -228,16 +256,12 @@ def _codes_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     """The 16 by 64 A block of 4-bit codes from a stage that holds one a byte, as each lane packs it: lane `l` reads
     the 8 codes from column `8 * (l & 3)` of the rows `l >> 2` (registers 0 and 2) and 8 more (1 and 3), and the same
     32 columns on (registers 2 and 3)."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-
-    def const(number: int) -> Value:
-        return b.const(number, op.offset.type)
-
-    row_of = b.binary(Arith.SHR, lane, const(2))
-    first = b.mul(const(8), b.binary(Arith.AND, lane, const(3)))
+    lane = Lane(b, op)
+    row_of = lane.bits(2)
+    first = lane.bits(mask=3, scale=8)
 
     def codes(register: int) -> Value:
-        row_term, column = b.add(row_of, const(8 * (register & 1))), b.add(first, const(32 * (register >> 1)))
+        row_term, column = b.add(row_of, lane.const(8 * (register & 1))), b.add(first, lane.const(32 * (register >> 1)))
         return _word(b, op.ptr, _index(b, op.offset, op.stride, row_term, column), 8, 4)
 
     return (b.pack([codes(register) for register in range(4)]),)
@@ -256,17 +280,13 @@ def _codes_a(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
 def _codes_bt(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
     """The 64 by 8 B block of 4-bit codes from a stage of 8 columns of n, each a row of 64 k held one a byte: lane `l`
     reads the 8 codes from the k `8 * (l & 3)` of its column `l >> 2` (register 0) and 32 more (register 1)."""
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-
-    def const(number: int) -> Value:
-        return b.const(number, op.offset.type)
-
-    column = b.binary(Arith.SHR, lane, const(2))
-    first = b.mul(const(8), b.binary(Arith.AND, lane, const(3)))
+    lane = Lane(b, op)
+    column = lane.bits(2)
+    first = lane.bits(mask=3, scale=8)
     return (
         b.pack(
             [
-                _word(b, op.ptr, _index(b, op.offset, op.stride, column, b.add(first, const(half))), 8, 4)
+                _word(b, op.ptr, _index(b, op.offset, op.stride, column, b.add(first, lane.const(half))), 8, 4)
                 for half in (0, 32)
             ]
         ),
@@ -303,16 +323,12 @@ def _store_c(b: Builder, op: ops.FragStore, site: Site) -> tuple[Value, ...]:
     is another: register `r` is the row `l // 4 + 8 * (r >> 1)` and the column `2 * (l % 4) + (r & 1)` of the 16x8
     block."""
     stored = element(op.ptr.type)
-    lane = b.cast(b.index(IndexKind.LANE_ID), op.offset.type)
-
-    def const(number: int) -> Value:
-        return b.const(number, op.offset.type)
-
-    group = b.binary(Arith.SHR, lane, const(2))
-    column = b.mul(const(2), b.binary(Arith.AND, lane, const(3)))
+    lane = Lane(b, op)
+    group = lane.bits(2)
+    column = lane.bits(mask=3, scale=2)
     for register in range(4):
-        rows = b.add(group, const(8 * (register >> 1)))
-        index = _index(b, op.offset, op.stride, rows, b.add(column, const(register & 1)))
+        rows = b.add(group, lane.const(8 * (register >> 1)))
+        index = _index(b, op.offset, op.stride, rows, b.add(column, lane.const(register & 1)))
         value = b.extract(op.frag, register)
         b.store(op.ptr, index, value if stored == F32 else b.cast(value, stored))
     return ()
@@ -345,6 +361,94 @@ def _simdgroup_mul_acc(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]
 @row(ops.FragStore, "apple.simdgroup_store", Apple, requires=UNIT, dtypes=(F32,))
 def _simdgroup_store(b: Builder, op: ops.FragStore, site: Site) -> tuple[Value, ...]:
     emit_void(b, AppleSimdgroupStore, op.frag, b.ptr_add(op.ptr, op.offset), convert(b, op.stride, I64))
+    return ()
+
+
+@row(ops.FragLoad, "apple.tile", Apple, requires=WHOLE, dtypes=TILES, guard=lambda op, _: _tiled(op.results[0].type))
+def _tile(b: Builder, op: ops.FragLoad, site: Site) -> tuple[Value, ...]:
+    """The tile named, not read: the multiply reads it, by its extents as it lies in memory."""
+    kind = op.results[0].type
+    assert isinstance(kind, FragType), "a fragment load yields a fragment"
+    extents = op.extents or (b.const(kind.rows, I32), b.const(kind.cols, I32))
+    known = [int(site.consts.get(x, ANY_COLUMNS)) for x in op.extents] or [kind.rows, kind.cols]
+    crossed = kind.role in CROSSED
+    rows, columns = reversed(extents) if crossed else extents
+    legal = tile_type(kind.dtype, known[0] if crossed else known[1])
+    elem, source = MatrixElement(str(kind.dtype)), b.ptr_add(op.ptr, op.offset)
+    return (emit(b, AppleTile, legal, elem, source, *(convert(b, x, I32) for x in (op.stride, rows, columns))),)
+
+
+@row(
+    ops.Mma,
+    "apple.tile_multiply_accumulate",
+    Apple,
+    requires=WHOLE,
+    dtypes=TILES,
+    guard=lambda op, _: _tiled(op.c.type),
+)
+def _tile_mul_acc(b: Builder, op: ops.Mma, site: Site) -> tuple[Value, ...]:
+    planned = site.source
+    assert isinstance(planned, ops.Mma), "the row of a product sees the product"
+    left, right = planned.a.type, planned.b.type
+    assert isinstance(left, FragType), "a product multiplies fragments"
+    assert isinstance(right, FragType), "a product multiplies fragments"
+    kinds = MatrixElement(str(left.dtype)), MatrixElement(str(right.dtype))
+    crossed = left.role in CROSSED, right.role in CROSSED
+    shared = left.space is Space.SHARED, right.space is Space.SHARED
+    held = TILE_SIDE, TILE_SIDE, left.cols, *crossed, *shared, tile_columns(op.a), tile_columns(op.b)
+    return (emit(b, AppleTileMultiplyAccumulate, op.c.type, *kinds, *held, op.a, op.b, op.c),)
+
+
+def _places(b: Builder, kind: VecType, wide: Dtype) -> Value:
+    """The column and the row of each element a lane holds of a whole tile's sum, as integers of `wide`."""
+    both = 2 * kind.n
+    places = emit(b, AppleTilePlaces, VecType(both, I32), MatrixElement.F16, *(TILE_SIDE,) * 3)
+    return b.cast(places, VecType(both, wide))
+
+
+@row(
+    ops.FragScale,
+    "apple.tile_scale",
+    Apple,
+    requires=WHOLE,
+    dtypes=(F32,),
+    guard=lambda op, _: _tiled(op.frag.type),
+)
+def _tile_scale(b: Builder, op: ops.FragScale, site: Site) -> tuple[Value, ...]:
+    """Each lane multiplies the elements it holds by the factors of their rows."""
+    kind, wide = op.frag.type, element(op.offset.type)
+    assert isinstance(kind, VecType), "a lane holds its elements of a sum as a vector"
+    places = _places(b, kind, wide)
+    lines = (b.mul(b.extract(places, 2 * slot + 1), op.stride) for slot in range(kind.n))
+    factors = b.pack([b.load(op.ptr, b.add(op.offset, line)) for line in lines])
+    return (b.mul(op.frag, factors),)
+
+
+@row(
+    ops.FragStore,
+    "apple.tile_store",
+    Apple,
+    requires=WHOLE,
+    dtypes=(F32, I32),
+    guard=lambda op, _: _tiled(op.frag.type),
+)
+def _tile_store(b: Builder, op: ops.FragStore, site: Site) -> tuple[Value, ...]:
+    """Each lane stores the elements it holds that lie within the extents, converted to the type of the pointer."""
+    kind, wide, stored = op.frag.type, element(op.offset.type), element(op.ptr.type)
+    assert isinstance(kind, VecType), "a lane holds its elements of a sum as a vector"
+    places = _places(b, kind, wide)
+    values = op.frag if kind.dtype == stored else b.cast(op.frag, VecType(kind.n, stored))
+    limits = [convert(b, extent, wide) for extent in op.extents]
+    for slot in range(kind.n):
+        column, line = (b.extract(places, 2 * slot + axis) for axis in range(2))
+        across = column if op.step is None else b.mul(column, op.step)
+        index = b.add(b.add(op.offset, b.mul(line, op.stride)), across)
+        if not limits:
+            b.store(op.ptr, index, b.extract(values, slot))
+            continue
+        inside = (b.lt(place, limit) for place, limit in zip((line, column), limits, strict=True))
+        with b.if_(b.binary(Arith.LAND, *inside)) as branch, branch.then():
+            b.store(op.ptr, index, b.extract(values, slot))
     return ()
 
 

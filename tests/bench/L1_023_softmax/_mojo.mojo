@@ -30,7 +30,7 @@ def softmax_rows(cols: Int64, x: Pointer[Float32, MutAnyOrigin], y: Pointer[Floa
 
 
 struct Job:
-    var ctx: DeviceContext
+    var ctx: DeviceContext[]
     var rows: Int
     var cols: Int
     var y: List[Float32]
@@ -38,7 +38,7 @@ struct Job:
     var dev_y: DeviceBuffer[DType.float32]
 
     def __init__(out self, work: String, constants: Dict[String, String]) raises:
-        self.ctx = DeviceContext()
+        self.ctx = DeviceContext[]()
         self.rows = Int(String(constants["batch"]))
         self.cols = Int(String(constants["dim"]))
         var n = self.rows * self.cols

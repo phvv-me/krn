@@ -26,7 +26,7 @@ log = logging.getLogger("600_dense_write_a_tiled_gemm")
 
 
 @kernel
-def matmul(a, b, bm=128, bn=128, bk=32):
+def matmul(a: T.mf16, b: T.mf16, bm=128, bn=128, bk=32) -> T.mf16:
     c = empty((a.shape[0], b.shape[1]), dtype=a.dtype)
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
@@ -40,7 +40,7 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
     rng = np.random.default_rng(0)
-    m, n, k = 50, 38, 70  # none a multiple of a tile: the ragged edge is part of the product
+    m, n, k = 50, 38, 70
     a_host = rng.standard_normal((m, k)).astype(np.float16)
     b_host = rng.standard_normal((k, n)).astype(np.float16)
     c = matmul(a_host, b_host, bm=16, bn=16, bk=8).numpy()

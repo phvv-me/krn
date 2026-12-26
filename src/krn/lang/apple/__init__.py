@@ -5,6 +5,12 @@ from ...frontend.tensor import Tensor
 from ...types.numbers.floating import f16, f32
 from ...types.numbers.integer import Integer, u1, u64
 from ...types.numbers.scalar import Scalar
+from .cooperative import CooperativeTensor as CooperativeTensor
+from .cooperative import matmul2d_m16 as matmul2d_m16
+from .cooperative import matmul2d_m16_add as matmul2d_m16_add
+from .cooperative import matmul2d_m16_max_rows as matmul2d_m16_max_rows
+from .cooperative import matmul2d_m16_place as matmul2d_m16_place
+from .cooperative import matmul2d_m16_sum_rows as matmul2d_m16_sum_rows
 
 
 class SimdgroupMatrix[E: (f16, f32)]:
@@ -86,34 +92,48 @@ def simdgroup_store(m: SimdgroupMatrix[f32], dst: Tensor[f32, L[2]], stride: int
 
 
 def fast_exp(x: f32) -> f32:
-    """`e**x` by Metal's fast form of `exp`, a few ulp from `krn.math.exp`, with float32 subnormals flushed. Apple
-    GPUs; `krn.fast.exp` is the portable form."""
+    """`e**x` by Metal's fast form of `exp`, with float32 subnormals flushed. Apple GPUs; `krn.math.exp` picks it."""
     native_only("krn.lang.apple.fast_exp")
 
 
 def fast_exp2(x: f32) -> f32:
-    """`2**x` by Metal's fast form of `exp2`. Apple GPUs; `krn.fast.exp2` is the portable form."""
+    """`2**x` by Metal's fast form of `exp2`. Apple GPUs; `krn.math.exp2` picks it."""
     native_only("krn.lang.apple.fast_exp2")
 
 
 def fast_log2(x: f32) -> f32:
-    """The base-two logarithm by Metal's fast form of `log2`. Apple GPUs; `krn.fast.log2` is the portable form."""
+    """The base-two logarithm by Metal's fast form of `log2`. Apple GPUs; `krn.math.log2` picks it."""
     native_only("krn.lang.apple.fast_log2")
 
 
 def fast_sin(x: f32) -> f32:
-    """The sine by Metal's fast form of `sin`, whose error grows with `|x|`. Apple GPUs; `krn.fast.sin` is the
-    portable form."""
+    """The sine by Metal's fast form of `sin`, right for `|x|` below 2**14. Apple GPUs; `krn.math.sin` with
+    `method="approx"` picks it."""
     native_only("krn.lang.apple.fast_sin")
 
 
 def fast_cos(x: f32) -> f32:
-    """The cosine by Metal's fast form of `cos`, whose error grows with `|x|`. Apple GPUs; `krn.fast.cos` is the
-    portable form."""
+    """The cosine by Metal's fast form of `cos`, right for `|x|` below 2**14. Apple GPUs; `krn.math.cos` with
+    `method="approx"` picks it."""
     native_only("krn.lang.apple.fast_cos")
 
 
+def fast_tan(x: f32) -> f32:
+    """The tangent by Metal's fast form of `tan`, right for `|x|` below 2**14. Apple GPUs; `krn.math.tan` with
+    `method="approx"` picks it."""
+    native_only("krn.lang.apple.fast_tan")
+
+
+def fast_recip(x: f32) -> f32:
+    """One over `x` by Metal's fast division. Apple GPUs; `krn.math.recip` with `method="approx"` picks it."""
+    native_only("krn.lang.apple.fast_recip")
+
+
 def fast_rsqrt(x: f32) -> f32:
-    """One over the square root by Metal's fast form of `rsqrt`. Apple GPUs; `krn.fast.rsqrt` is the portable
-    form."""
+    """One over the square root by Metal's fast form of `rsqrt`. Apple GPUs; `krn.math.rsqrt` picks it."""
     native_only("krn.lang.apple.fast_rsqrt")
+
+
+def fast_sqrt(x: f32) -> f32:
+    """The square root by Metal's fast form of `sqrt`. Apple GPUs; `krn.math.sqrt` with `method="approx"` picks it."""
+    native_only("krn.lang.apple.fast_sqrt")

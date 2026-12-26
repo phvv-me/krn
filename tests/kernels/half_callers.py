@@ -3,23 +3,6 @@ from krn import types as T
 
 
 @kernel
-def tabled[F: T.fp](x: Vector[F], out: Matrix[F]) -> None:
-    """The functions of one half that no device has an instruction for: the activations, and the modes of the root
-    and of the reciprocal."""
-    for i in items(x):
-        out[0, i] = math.gelu(x[i])
-        out[1, i] = math.sigmoid(x[i])
-        out[2, i] = math.silu(x[i])
-        out[3, i] = math.softplus(x[i])
-        out[4, i] = math.sqrt(x[i], T.rd)
-        out[5, i] = math.sqrt(x[i], T.ru)
-        out[6, i] = math.sqrt(x[i], T.rz)
-        out[7, i] = math.recip(x[i], T.rd)
-        out[8, i] = math.recip(x[i], T.ru)
-        out[9, i] = math.recip(x[i], T.rz)
-
-
-@kernel
 def elementary[F: T.fp](x: Vector[F], out: Matrix[F]) -> None:
     """8 elementary functions of one half, which a device with no half form of them reads from tables."""
     for i in items(x):
@@ -34,32 +17,17 @@ def elementary[F: T.fp](x: Vector[F], out: Matrix[F]) -> None:
 
 
 @kernel
-def directed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
-    """The sum, the difference, the product and the quotient of 2 halves, each toward minus infinity, plus infinity
-    and zero."""
-    for i in items(a):
-        out[0, i] = math.add(a[i], b[i], T.rd)
-        out[1, i] = math.add(a[i], b[i], T.ru)
-        out[2, i] = math.add(a[i], b[i], T.rz)
-        out[3, i] = math.sub(a[i], b[i], T.rd)
-        out[4, i] = math.sub(a[i], b[i], T.ru)
-        out[5, i] = math.sub(a[i], b[i], T.rz)
-        out[6, i] = math.mul(a[i], b[i], T.rd)
-        out[7, i] = math.mul(a[i], b[i], T.ru)
-        out[8, i] = math.mul(a[i], b[i], T.rz)
-        out[9, i] = math.div(a[i], b[i], T.rd)
-        out[10, i] = math.div(a[i], b[i], T.ru)
-        out[11, i] = math.div(a[i], b[i], T.rz)
-
-
-@kernel
-def fused[F: T.fp](a: Vector[F], b: Vector[F], c: Vector[F], out: Matrix[F]) -> None:
-    """a * b + c of 3 halves with one rounding: to nearest, then toward minus infinity, plus infinity and zero."""
-    for i in items(a):
-        out[0, i] = math.fma(a[i], b[i], c[i])
-        out[1, i] = math.fma(a[i], b[i], c[i], T.rd)
-        out[2, i] = math.fma(a[i], b[i], c[i], T.ru)
-        out[3, i] = math.fma(a[i], b[i], c[i], T.rz)
+def over_constants[F: T.fp](x: Vector[F], out: Matrix[F]) -> None:
+    """`x` over constants whose reciprocals round in each way, the first two of them through f32 as well."""
+    for i in items(x):
+        out[0, i] = x[i] / 1.5
+        out[1, i] = x[i] / 14.0
+        out[2, i] = x[i] / -0.1
+        out[3, i] = x[i] / 4.0
+        out[4, i] = x[i] / 60000.0
+        out[5, i] = x[i] / 5.960464477539063e-08
+        out[6, i] = x[i].to(T.f32) / 1.5
+        out[7, i] = x[i].to(T.f32) / 14.0
 
 
 @kernel
@@ -67,24 +35,3 @@ def lengths[F: T.fp](a: Vector[F], b: Vector[F], out: Vector[F]) -> None:
     """The length sqrt(a * a + b * b) of each pair of halves."""
     for i in items(a):
         out[i] = math.hypot(a[i], b[i])
-
-
-@kernel
-def composed[F: T.fp](a: Vector[F], b: Vector[F], out: Matrix[F]) -> None:
-    """8 functions of halves with no row of their own on most devices, which compute through float32."""
-    for i in items(a):
-        out[0, i] = math.sinpi(a[i])
-        out[1, i] = math.cospi(a[i])
-        out[2, i] = math.tanpi(a[i])
-        out[3, i] = math.atan2(a[i], b[i])
-        out[4, i] = math.pow(a[i], b[i])
-        out[5, i] = math.lambertw(a[i])
-        out[6, i] = math.logaddexp(a[i], b[i])
-        out[7, i] = math.erfinv(a[i] / 4.0)
-
-
-@kernel
-def unheld[F: T.fp](x: Vector[F], out: Vector[F]) -> None:
-    """A special function of 2 values, which no device has in a half type."""
-    for i in items(x):
-        out[i] = math.betaln(x[i], x[i])

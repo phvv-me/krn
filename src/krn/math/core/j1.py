@@ -126,7 +126,7 @@ def _(x: f32):
     inverse = 1.0 / large
     lag = inverse * math.poly(inverse * inverse, PHASE)
     square = lag * lag
-    c, s = math.cos(size), math.sin(size)
+    c, s = math.cos(size, method="precise"), math.sin(size, method="precise")
     even = 1.0 - square * (0.5 - square * (1.0 / 24.0 - square / 720.0))
     odd = lag * (1.0 - square * (1.0 / 6.0 - square / 120.0))
     wave = (s - c) * even + (s + c) * odd

@@ -1,102 +1,88 @@
-"""A finite row with masked -inf scores normalizes with weight 0 on the masked entries, while NaN, infinite and fully
-masked rows are refused, on every device
+"""A masked score gets weight 0 and a row with no weights is NaN, as NumPy and PyTorch give, on every device
 
-A row with some -inf scores and a finite maximum is valid: the masked entries get weight 0 and the others match the
-float64 reference. A row holding a NaN, one or several +inf scores, or only -inf scores is refused before any write, by
-ValueError for the first two and ZeroDivisionError for the last, and the message names the score. A batch with no rows
-returns an empty array. Each check runs on every device the session lists.
+A softmax reads each row as it is and raises nothing. A score of -inf in a finite row weighs 0 and the others match the
+float64 reference. A row with a NaN, with +inf or of only -inf has no weights and is NaN throughout, and the other rows
+of the batch are untouched by it. A kernel that must refuse such a row says so itself. A batch with no rows returns an
+empty array, and a mean whose output has more rows than its input leaves the extra rows as they were.
 
 Milestone: 2
-Topics: masked -inf scores, NaN and infinite refusals, several positive infinities, fully masked rows, empty batches
-Needs: 277_numerics_refuse_nonfinite_softmax_rows
+Topics: masked -inf scores, NaN rows, infinite scores, fully masked rows, ZeroDivisionError, empty batches, padded rows
+Needs: 515_tiles_write_a_row_softmax
 """
 
 import logging
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import block, empty_like, kernel
+from krn import block, empty_like, items, kernel, math, zeros
 from krn import types as T
 
 log = logging.getLogger("246_numerics_nonfinite_rows_on_every_device")
 
-INF = float("inf")
+SCORES = np.array(
+    [[0, -np.inf, 1, 2], [0, np.nan, 1, 2], [np.inf, 0, np.inf, 1], [-np.inf] * 4, [3, 1, 0, 2]], np.float32
+)
 
 
 @kernel
-def softmax_rows(x) -> T.mf32:
+def softmax_rows(x: T.mf32) -> T.mf32:
     y = empty_like(x)
-    rows, cols = block.tile(1, 8)
+    rows, cols = block.tile(1, 4)
     y[rows, cols] = x[rows, cols].softmax(axis=1)
     return y
 
 
-def reference(row: list[float]) -> np.ndarray:
-    v = np.array(row, np.float64)
-    e = np.exp(v - v.max())
-    return e / e.sum()
+@kernel
+def checked_softmax_rows(x: T.mf32, out: T.mf32) -> None:
+    for row in items(len(x)):
+        if math.isinf(x[row, :].max()):
+            raise ZeroDivisionError("a row with no finite largest score")
+        out[row, :] = x[row, :].softmax()
 
 
-def refused(level: str, name: str, error: type[Exception], fragment: str, launch: Callable[[], object]) -> None:
-    try:
-        launch()
-    except error as caught:
-        assert fragment in str(caught), str(caught)
-        log.info("%s %s refused: %s", level, name, str(caught).splitlines()[0].split(": error: ")[-1][:110])
-    else:
-        raise AssertionError(f"expected {error.__name__} for {name}")
+@kernel
+def row_mean(x: T.mf32, out: T.mf32) -> None:
+    rows, cols = block.tile(1, 16)
+    total = zeros(T.f32, 1, 1)
+    total += x[rows, cols].mean(axis=1, keepdims=True)
+    out[rows, slice(0, 1)] = total
+
+
+def checked_weights() -> np.ndarray:
+    """The weights of the kernel that refuses a row with none. Reading them raises what the kernel raised."""
+    out = krn.tensor(np.zeros_like(SCORES))
+    checked_softmax_rows(krn.tensor(SCORES), out)
+    return out.numpy()
 
 
 def main() -> None:
     for device in krn.devices():
-        check(device)
+        with device:
+            level = f"[device {device.target.arch}]"
+            with np.errstate(invalid="ignore"):
+                exact = np.exp(SCORES.astype(np.float64) - SCORES.max(axis=1, keepdims=True))
+            weights = softmax_rows(krn.tensor(SCORES)).numpy()
+            np.testing.assert_allclose(weights, exact / exact.sum(axis=1, keepdims=True), rtol=2**-18)
+            assert weights[0, 1] == 0.0
+            lost = np.flatnonzero(np.isnan(weights).all(axis=1)).tolist()
+            log.info("%s a masked score weighs %s, and rows %s have no weights", level, weights[0, 1], lost)
 
+            try:
+                checked_weights()
+            except* ZeroDivisionError as errors:
+                log.info("%s a kernel that must refuse such a row does: %s", level, errors.exceptions[0])
+            else:
+                raise AssertionError("a row of only -inf was accepted")
 
-def check(device: krn.host.Device) -> None:
-    with device:
-        level = f"[device {device.target.arch}]"
+            empty = softmax_rows(krn.tensor(np.zeros((0, 4), np.float32))).numpy()
+            assert empty.shape == (0, 4), empty.shape
+            log.info("%s a batch with no rows returns shape %s", level, empty.shape)
 
-        row = [0.0, -INF, 1.0, 2.0, 0.5, -INF, 0.0, 1.5]  # a finite maximum with masked entries: valid
-        weights = softmax_rows(krn.tensor(np.array([row], np.float32))).numpy()[0]
-        assert weights[1] == 0.0 and weights[5] == 0.0, weights
-        keep = [index for index, value in enumerate(row) if value != -INF]
-        np.testing.assert_allclose(weights[keep], reference([row[i] for i in keep]).astype(np.float32), rtol=2**-20)
-        log.info("%s masked -inf scores get weight 0 and the others match the reference", level)
-
-        refused(
-            level,
-            "a NaN score",
-            ValueError,
-            "NaN",
-            lambda: softmax_rows(krn.tensor(np.array([[np.nan, 0, 1, 2, 0, 0, 0, 0]], np.float32), device=device)),
-        )
-        refused(
-            level,
-            "a +inf score",
-            ValueError,
-            "+inf",
-            lambda: softmax_rows(krn.tensor(np.array([[INF, 0, 1, 2, 0, 0, 0, 0]], np.float32), device=device)),
-        )
-        refused(
-            level,
-            "several +inf scores",
-            ValueError,
-            "+inf",
-            lambda: softmax_rows(krn.tensor(np.array([[INF, INF, 1, 2, 0, 0, 0, 0]], np.float32), device=device)),
-        )
-        refused(
-            level,
-            "a row of only -inf scores",
-            ZeroDivisionError,
-            "-inf",
-            lambda: softmax_rows(krn.tensor(np.full((1, 8), -INF, np.float32), device=device)),
-        )
-
-        empty = softmax_rows(krn.tensor(np.zeros((0, 8), np.float32))).numpy()
-        assert empty.shape == (0, 8), empty.shape
-        log.info("%s a batch with no rows returns shape %s", level, empty.shape)
+            out = krn.tensor(np.full((9, 1), -7.0, np.float32))
+            row_mean(krn.tensor(np.ones((5, 16), np.float32)), out)
+            np.testing.assert_array_equal(out.numpy().ravel(), np.array([1.0] * 5 + [-7.0] * 4, np.float32))
+            log.info("%s output rows past the input keep their value: %s", level, out.numpy().ravel().tolist())
 
 
 if __name__ == "__main__":

@@ -1,5 +1,0 @@
-# The two attention problems no board reached: each sits behind its folder's large prefill sizes, where up to 18 cells
-# run to the 600 s bound, so a half-hour job never got to them. One job a problem; tests/hardware/board_batch.py writes
-# the batch.
-fd		tests/bench/flash_attention --bench-problem flash_decode
-pcp		tests/bench/attention_block --bench-problem projected_causal_prefill

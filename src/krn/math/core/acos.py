@@ -1,5 +1,5 @@
-from ._base import CPU, NV, Versioned, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, operation
-from ._half_settled import _half_settled
+from ._base import CPU, NV, Apple, Versioned, _libm, bf16, f16, f32, fp, intercepted_by_capture, operation
+from ._half_exact import _half_exact
 
 
 @Versioned
@@ -11,18 +11,16 @@ def acos[F: fp](x: F) -> F:
     intercepted_by_capture("math.acos")
 
 
+acos.within(f32, precise={NV: 1.36, Apple: 2.9, CPU: 0.91})
+
+
 @acos.on(CPU)
 def _(x: f16 | bf16):
     """The arccosine of a half on a CPU, exact on every code."""
-    fast = acos(x.to(f32))
-    return fast.to(x.dtype) if _half_settled(fast, x) else acos(x.to(f64)).to(x.dtype)
+    return _half_exact(x, function=acos)
 
 
 @acos.on(NV)
 def _(x: f16):
     """The arccosine of an f16 on an NVIDIA GPU, exact on every code."""
-    fast = acos(x.to(f32))
-    result = fast.to(x.dtype)
-    if not _half_settled(fast, x):
-        result = acos(x.to(f64)).to(x.dtype)
-    return result
+    return _half_exact(x, function=acos)

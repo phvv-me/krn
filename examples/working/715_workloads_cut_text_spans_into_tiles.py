@@ -49,7 +49,7 @@ class Cuts:
 
 
 @kernel
-def count(spans: Spans, cuts: Cuts, counts) -> None:
+def count(spans: Spans, cuts: Cuts, counts: T.vu32) -> None:
     """A thread to a span: how many tiles it needs."""
     for document in items(counts):
         counts[document] = cuts.needed(spans, T.u32(document))
@@ -71,7 +71,7 @@ def split(spans: Spans, cuts: Cuts) -> None:
 
 
 @kernel
-def place(cuts: Cuts, offsets, stride: T.u32, limit: T.u32, out) -> None:
+def place(cuts: Cuts, offsets: T.vu32, stride: T.u32, limit: T.u32, out: T.vu32) -> None:
     """Where each span's first tile slot begins in the output, kept within `limit`."""
     for document in items(out):
         where = offsets[cuts.bases[document] * stride]
@@ -80,7 +80,7 @@ def place(cuts: Cuts, offsets, stride: T.u32, limit: T.u32, out) -> None:
 
 def expected(starts: np.ndarray, ends: np.ndarray, tile_bytes: int) -> tuple[np.ndarray, ...]:
     """The tiles by their definition, one span at a time."""
-    counts = -(-(ends.astype(np.int64) - starts) // tile_bytes)  # signed, or the negation of an unsigned length wraps
+    counts = -(-(ends.astype(np.int64) - starts) // tile_bytes)
     first = np.concatenate([[0], np.cumsum(counts)])
     documents = np.repeat(np.arange(len(starts)), counts)
     index = np.arange(first[-1]) - first[documents]
@@ -94,11 +94,11 @@ def main() -> None:
     rng = np.random.default_rng(3)
     n, tile_bytes = 37, 4096
     lengths = rng.integers(0, 20000, n).astype(np.uint32)
-    lengths[::7] = 0  # empty spans own no tile
+    lengths[::7] = 0
     starts = np.concatenate([[0], np.cumsum(lengths)[:-1]]).astype(np.uint32)
     ends = starts + lengths
     counts_want, bases_want, starts_want, ends_want, documents_want = expected(starts, ends, tile_bytes)
-    bases_host = bases_want.astype(np.uint32)  # the scan, on the host, uploaded before split reads it
+    bases_host = bases_want.astype(np.uint32)
 
     spans = Spans(krn.tensor(starts), krn.tensor(ends))
     counts = np.zeros(n, np.uint32)

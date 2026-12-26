@@ -3,7 +3,7 @@ from collections import deque
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
-from .._constants import NANOSECONDS_PER_MILLISECOND
+from ..constants import NANOSECONDS_PER_MILLISECOND
 from ..session import Feature, SpanFrame, SpanMeasurement
 from ..trace import RegionWindow
 
@@ -49,7 +49,7 @@ class SpanRecorder:
         self.measurements = deque(maxlen=collection.max_spans)
         self.windows = deque(maxlen=collection.max_spans)
 
-    def _measured(self, frame: SpanFrame, *, wall_ns: int) -> None:
+    def _measured(self, frame: SpanFrame, *, wall_ns: int, stream_ms: float | None) -> None:
         """Keep the closed span's wall time and device samples."""
         samples = list(frame.samples)
         self.dropped_samples += frame.samples.dropped
@@ -65,6 +65,8 @@ class SpanRecorder:
                 name=frame.path,
                 wall_ms=wall_ns / NANOSECONDS_PER_MILLISECOND,
                 samples=tuple(samples),
+                call_id=frame.call_id,
+                stream_ms=stream_ms,
             )
         )
 
@@ -91,7 +93,7 @@ class SpanRecorder:
             frames = [self.frames[token] for token in self.stack.get() if token in self.frames]
         return frames[-1].path if frames else ""
 
-    def enter(self, name: str) -> int:
+    def enter(self, name: str, *, call_id: int | None = None) -> int:
         """Open one span and return the exact token later used to close it."""
         stack = self.stack.get()
         marking = self.collection.features & Feature.MARKERS
@@ -102,6 +104,7 @@ class SpanRecorder:
             parents = [self.frames[parent].name for parent in stack if parent in self.frames]
             self.frames[token] = SpanFrame(
                 name=name,
+                call_id=call_id,
                 path=".".join((*parents, name)),
                 thread=threading.get_ident(),
                 device_start_ns=self.tracer.timestamp() if self.collection.features & Feature.ACTIVITY else 0,
@@ -110,7 +113,7 @@ class SpanRecorder:
         self.stack.set((*stack, token))
         return token
 
-    def exit(self, token: int, *, wall_ns: int) -> None:
+    def exit(self, token: int, *, wall_ns: int, stream_ms: float | None = None) -> None:
         """Close one span and fold its timing, device samples, and activity window."""
         stack = self.stack.get()
         if token in stack:
@@ -121,5 +124,5 @@ class SpanRecorder:
             return
         if frame.finish_marker is not None:
             frame.finish_marker()
-        self._measured(frame, wall_ns=wall_ns)
+        self._measured(frame, wall_ns=wall_ns, stream_ms=stream_ms)
         self._windowed(frame, wall_ns=wall_ns)

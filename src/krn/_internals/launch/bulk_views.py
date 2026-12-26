@@ -6,7 +6,7 @@ from ...compiler.numerics import expressions
 from ...errors import UnalignedArrayError
 from ...frontend.memory import Space
 from ...runtime.api import HostArgument
-from ...runtime.cuda_launch import LaunchTensor
+from ...runtime.launch_arguments import LaunchTensor
 from ..layout.view import LayoutError, ViewDescriptor
 
 

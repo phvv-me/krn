@@ -99,7 +99,6 @@ def layer_norm(x: jax.Array) -> jax.Array:
     blocks = pl.cdiv(n, BLOCK)
     chunks = min(CHUNKS, pl.cdiv(blocks, CHUNK_MIN_BLOCKS))
     span = pl.cdiv(blocks, chunks)
-    # the chunk sums padded to a power of two, the width a Triton block takes; the lanes past `chunks` stay unread
     parts = pl.pallas_call(
         partial(_chunk_sums, span=span),
         out_shape=jax.ShapeDtypeStruct((count, 2, 1 << (chunks - 1).bit_length()), jnp.float32),

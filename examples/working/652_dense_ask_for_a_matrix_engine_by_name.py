@@ -18,8 +18,8 @@ import logging
 import numpy as np
 
 import krn
-from krn.lib import engines
-from krn.lib.candidates import NoCandidate
+from krn.ops import engines
+from krn.ops.candidates import NoCandidate
 
 log = logging.getLogger("652_dense_ask_for_a_matrix_engine_by_name")
 BOUND = 2e-3

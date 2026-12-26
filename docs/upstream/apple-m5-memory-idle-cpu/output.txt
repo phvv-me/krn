@@ -1,0 +1,29 @@
+M5 Ultra (80 GPU cores, 96 GB), macOS 27.3.1, December 23 and 24, 2026. GB/s by the GPU's own clock.
+
+keeper.py 0 400: a sum of the rows of 400 MB, alone and beside one CPU thread
+
+alone: 366 366 366 366
+reads 0.03 MB over and over: 367 367 367 367  (CPU 87% of a core)
+reads 1 MB over and over: 367 367 367 367  (CPU 99% of a core)
+reads 8 MB over and over: 884 844 713 634  (CPU 100% of a core)
+reads 32 MB over and over: 1108 1102 1103 1104  (CPU 100% of a core)
+reads 256 MB over and over: 1098 1096 1097 1097  (CPU 100% of a core)
+reads 4 MB, sleeps 0.5 ms: 363 364 364 364  (CPU 37% of a core)
+reads 4 MB, sleeps 2 ms: 366 366 366 366  (CPU 12% of a core)
+spins without memory: 530 529 530 530  (CPU 99% of a core)
+alone again: 367 366 366 366
+4 processes that spin: 1018 1019 1019 1019 1019 1020
+
+lineprobe.py 0 256: a pass over 256 MiB by the neighbouring f32 values a thread reads x the places it reads a step,
+alone and then held awake by one CPU core that reads 256 MB over and over
+
+state alone
+apple_m5 256 MiB 1024 threads 128 blocks {'1x8': 359, '1x32': 360, '2x8': 359, '4x2': 360, '4x4': 361, '4x8': 359, '8x1': 1023, '8x4': 1044, '16x2': 976, '32x1': 970}
+apple_m5 256 MiB 1024 threads 1024 blocks {'1x8': 359, '1x32': 358, '2x8': 358, '4x2': 355, '4x4': 356, '4x8': 357, '8x1': 1097, '8x4': 1110, '16x2': 1115, '32x1': 1105}
+apple_m5 256 MiB 256 threads 128 blocks {'1x8': 370, '1x32': 361, '2x8': 357, '4x2': 369, '4x4': 356, '4x8': 356, '8x1': 933, '8x4': 1009, '16x2': 924, '32x1': 927}
+apple_m5 256 MiB 256 threads 1024 blocks {'1x8': 362, '1x32': 362, '2x8': 359, '4x2': 363, '4x4': 359, '4x8': 359, '8x1': 1107, '8x4': 1091, '16x2': 1077, '32x1': 1078}
+state held
+apple_m5 256 MiB 1024 threads 128 blocks {'1x8': 902, '1x32': 905, '2x8': 914, '4x2': 960, '4x4': 960, '4x8': 958, '8x1': 1010, '8x4': 1030, '16x2': 961, '32x1': 956}
+apple_m5 256 MiB 1024 threads 1024 blocks {'1x8': 1055, '1x32': 1046, '2x8': 1060, '4x2': 927, '4x4': 944, '4x8': 930, '8x1': 1073, '8x4': 1084, '16x2': 1095, '32x1': 1088}
+apple_m5 256 MiB 256 threads 128 blocks {'1x8': 1069, '1x32': 946, '2x8': 910, '4x2': 1127, '4x4': 929, '4x8': 938, '8x1': 919, '8x4': 995, '16x2': 912, '32x1': 914}
+apple_m5 256 MiB 256 threads 1024 blocks {'1x8': 1043, '1x32': 1055, '2x8': 1052, '4x2': 1008, '4x4': 1008, '4x8': 1003, '8x1': 1090, '8x4': 1069, '16x2': 1064, '32x1': 1057}

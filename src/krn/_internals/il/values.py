@@ -47,6 +47,10 @@ class Value:
     type: Type
     name: str | None = None
 
+    def __hash__(self) -> int:
+        """Its id: the passes look values up a million times in a large kernel."""
+        return self.id
+
     def __str__(self) -> str:
         return f"%{self.name or self.id}"
 

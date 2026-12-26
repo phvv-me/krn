@@ -11,15 +11,14 @@ def wider_of(key: operation.Key, dtype: Dtype) -> Dtype | None:
     """The type the refusal of the call `key` names for a half precision operand of `dtype`, which has no row in
     `dtype` on its target; None where the call has one, or is no float function's."""
     table, function, family = key.table, key.function, type(key.target)
-    strict = table.numerics is not operation.Numerics.FAST and table.collective is None
-    if not strict or function in map(operation_source.named_function, ARITHMETIC):
+    if table.collective is not None or function in map(operation_source.named_function, ARITHMETIC):
         return None
     if dtype == C32:
         own = operation.names_type(function, C32, family)
         return C64 if not own and operation.names_type(function, C64, family) else None
     if dtype not in HALF or not _is_float_function(function):
         return None
-    return None if operation.has_row_for(function, dtype, family) else F32
+    return None if operation.has_row_for(function, dtype, family, key.route) else F32
 
 
 def _is_float_function(function: FunctionType) -> bool:

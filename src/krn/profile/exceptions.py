@@ -1,14 +1,6 @@
 from ..errors import TargetError
 
 
-class SampleError(RuntimeError):
-    """A GPU timing sample the device could not have produced: unwritten, or ending before it starts."""
-
-
-class AdmissionError(RuntimeError):
-    """A timing whose call did not match its workload contract, so the timing is not accepted."""
-
-
 class PermissionRefusal(TargetError):
     """A refusal whose cause is a permission the user lacks, such as a driver limiting profiling to administrators."""
 

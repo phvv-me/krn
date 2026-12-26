@@ -1,12 +1,13 @@
 import ast
 from collections.abc import Callable, Collection, Mapping
+from functools import lru_cache
 from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args, get_origin
 
 from .._internals.dataclass import value
+from ..constants import SOURCE_FILES
 from ..errors import CaptureError
-from ..frontend.blocks import BLOCK_TEMPLATES, BlockKind
 from ..types.numbers.floating import FloatingPoint
 from ..types.numbers.integer import Integer
 from .dtypes import Dtype
@@ -17,17 +18,6 @@ if TYPE_CHECKING:
     from .source import Module
 
 KRN_PACKAGE = Path(__file__).resolve().parents[1]
-
-
-def unlowered(template: str, dtype: Dtype) -> tuple[str, str] | None:
-    """Why the block template `template` over tiles of `dtype` is not lowered yet, with the form that is, or None when
-    it is."""
-    if BLOCK_TEMPLATES[template].arithmetic and dtype.is_int:
-        reason = "integer sums need the checked overflow fold, which block templates do not render yet"
-        if BLOCK_TEMPLATES[template].kind is BlockKind.REDUCE:
-            return reason, f"use the axis form x.{template}(axis=...) instead"
-        return reason, "convert the operand with .to(T.f32) first"
-    return None
 
 
 NUMBER_SETS = (
@@ -100,7 +90,15 @@ def tile_annotation(
 def is_library(module: Module) -> bool:
     """Whether a module is krn's own. The static refusal of a barrier under a runtime `if` applies only to the blocks
     that programs compose, not to krn's group primitives."""
-    return module.path.resolve().is_relative_to(KRN_PACKAGE)
+    return in_package(module.path)
+
+
+@lru_cache(maxsize=SOURCE_FILES)
+def in_package(file: Path) -> bool:
+    """Whether a source file is one of the krn package, resolved once per file.
+
+    Capture asks at every name it looks up."""
+    return file.resolve().is_relative_to(KRN_PACKAGE)
 
 
 def alias_refusal(callee: str, effects: Effects, buffers: Mapping[str, tuple[str, ...]]) -> tuple[str, str] | None:

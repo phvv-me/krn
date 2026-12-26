@@ -5,6 +5,20 @@ from ..types.numbers.integer import i32, u1, u16
 
 
 @kernel
+def binary_exponent[F: fp](x: F) -> i32:
+    """Read the unbiased FP32 exponent, including the leading bit of a subnormal."""
+    bits = math.bitcast(x, i32) & 0x7FFFFFFF
+    field = bits >> 23
+    if bits == 0:
+        return i32(-2147483647) - 1
+    if field == 255:
+        return i32(2147483647)
+    if field == 0:
+        return -118 - math.clz(bits).to(i32)
+    return field - 127
+
+
+@kernel
 def signed_as[H: fp](x: H, y: H) -> H:
     """x with the sign of y, a NaN's sign included: the size bits of one and the sign bit of the other."""
     return math.bitcast((math.bitcast(x, u16) & 0x7FFF) | (math.bitcast(y, u16) & 0x8000), x.dtype)

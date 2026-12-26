@@ -1,19 +1,6 @@
 from ._base import Binary, fp, math, operation
-
-
-@operation
-def _two_sum[F: fp](a: F, b: F) -> tuple[F, F]:
-    """a + b as a pair (s, e): s the rounded sum and e its exact rounding error."""
-    s = a + b
-    shift = s - a
-    return s, (a - (s - shift)) + (b - shift)
-
-
-@operation
-def _two_prod[F: fp](a: F, b: F | float) -> tuple[F, F]:
-    """a * b as a pair (p, e): p the rounded product and e its exact rounding error, by a fused multiply-add."""
-    p = a * b
-    return p, math.fma(a, b, -p)
+from ._two_prod import _two_prod
+from ._two_sum import _two_sum
 
 
 @operation

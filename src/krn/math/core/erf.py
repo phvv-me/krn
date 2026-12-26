@@ -1,9 +1,9 @@
 from ..._internals.forms import RealVersioned
-from ._base import CPU, NV, Apple, _libm, bf16, f16, f32, f64, fp, intercepted_by_capture, math, operation
+from ._base import CPU, NV, Apple, _libm, bf16, f16, f32, fp, intercepted_by_capture, math, operation
 from ._erf_middle import _erf_middle
 from ._erf_near import _erf_near
 from ._erfc_tail import _erfc_tail
-from ._half_settled import _half_settled
+from ._half_exact import _half_exact
 from .abs import abs
 from .constants import ERF_NEAR, ERF_NEAR_TERMS
 from .copysign import copysign
@@ -31,7 +31,7 @@ def erf[F: fp](x: F) -> F:
     intercepted_by_capture("math.erf")
 
 
-erf.within(f32, approx={Apple: 2.5}, precise={Apple: 1.68})
+erf.within(f32, approx={Apple: 2.5}, precise={NV: 1.02, Apple: 1.68, CPU: 0.82})
 
 
 @erf.on(Apple, method="approx")
@@ -57,15 +57,10 @@ def _erf_apple(x: f32):
 @erf.on(CPU)
 def _(x: f16 | bf16):
     """The error function of a half on a CPU, exact on every code."""
-    fast = erf(x.to(f32))
-    return fast.to(x.dtype) if _half_settled(fast, x) else erf(x.to(f64)).to(x.dtype)
+    return _half_exact(x, function=erf)
 
 
 @erf.on(NV)
 def _(x: f16):
     """The error function of an f16 on an NVIDIA GPU, exact on every code."""
-    fast = erf(x.to(f32))
-    result = fast.to(x.dtype)
-    if not _half_settled(fast, x):
-        result = erf(x.to(f64)).to(x.dtype)
-    return result
+    return _half_exact(x, function=erf)

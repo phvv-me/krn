@@ -1,24 +1,12 @@
-from enum import StrEnum, auto
-from typing import TYPE_CHECKING, ClassVar
-
 from .dataclass import value
-
-if TYPE_CHECKING:
-    pass
-
-
-class Layer(StrEnum):
-    COMPILER = auto()
-    RUNTIME = auto()
-    LIBRARY = auto()
 
 
 @value
 class Identity:
-    """Who an implementation is: its name, the vendor it serves and its version. Each layer has a subclass that
-    binds `layer`, and dataclass equality compares the class, so an identity of one layer never equals another."""
+    """Who an implementation is: its name, the vendor it serves and its version.
 
-    layer: ClassVar[Layer]
+    Each layer has a subclass, and dataclass equality compares the class, so one layer's never equals another's."""
+
     name: str
     vendor: str
     version: str
@@ -30,9 +18,9 @@ class Identity:
 
 @value
 class CompilerIdentity(Identity):
-    layer: ClassVar[Layer] = Layer.COMPILER
+    """The compiler that built an artifact."""
 
 
 @value
 class RuntimeIdentity(Identity):
-    layer: ClassVar[Layer] = Layer.RUNTIME
+    """The runtime that launches an artifact."""

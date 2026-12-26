@@ -24,7 +24,7 @@ log = logging.getLogger("141_language_loop_bounds_exits_and_short_circuits")
 
 
 @kernel
-def bound_local(x, out) -> None:
+def bound_local(x: T.vu32, out: T.vu32) -> None:
     """`n` is rebound in the body, and the loop still runs the count it had at entry."""
     for i in items(x):
         n = x[i]
@@ -34,7 +34,7 @@ def bound_local(x, out) -> None:
 
 
 @kernel
-def bound_memory(x, out) -> None:
+def bound_memory(x: T.vu32, out: T.vu32) -> None:
     """The bound is read from memory once; the body overwrites that element and the count does not change."""
     for i in items(x):
         for _ in range(x[i]):
@@ -43,7 +43,7 @@ def bound_memory(x, out) -> None:
 
 
 @kernel
-def bound_expression(x, out) -> None:
+def bound_expression(x: T.vu32, out: T.vu32) -> None:
     """The bound `n + 1` is computed once at entry."""
     for i in items(x):
         n = x[i]
@@ -53,7 +53,7 @@ def bound_expression(x, out) -> None:
 
 
 @kernel
-def while_test(out, n: T.u32) -> None:
+def while_test(out: T.vu32, n: T.u32) -> None:
     """The test `k < n` is read on every pass, and the count stops when the counter reaches the bound."""
     for i in items(out):
         k = 0
@@ -63,7 +63,7 @@ def while_test(out, n: T.u32) -> None:
 
 
 @kernel
-def while_else(out, n: T.u32) -> None:
+def while_else(out: T.vu32, n: T.u32) -> None:
     """The test ends the loop, not a break, so the `else` runs."""
     for i in items(out):
         k = 0
@@ -74,7 +74,7 @@ def while_else(out, n: T.u32) -> None:
 
 
 @kernel
-def while_break(out, n: T.u32) -> None:
+def while_break(out: T.vu32, n: T.u32) -> None:
     """The break at the second pass leaves the loop with the counter at 2, and the `else` is skipped."""
     for i in items(out):
         k = 0
@@ -88,7 +88,7 @@ def while_break(out, n: T.u32) -> None:
 
 
 @kernel
-def first_hit(x, key, out) -> None:
+def first_hit(x: T.vf32, key: T.vf32, out: T.vu32) -> None:
     """The index of the first match, found by break; the `else` gives 99 when no index matches."""
     for i in items(out):
         for j in range(x.shape[0]):
@@ -100,7 +100,7 @@ def first_hit(x, key, out) -> None:
 
 
 @kernel
-def sum_even(x, out) -> None:
+def sum_even(x: T.vf32, out: T.vf32) -> None:
     """Odd indices are skipped by continue; the even values are summed."""
     for i in items(out):
         out[i] = 0.0
@@ -111,7 +111,7 @@ def sum_even(x, out) -> None:
 
 
 @kernel
-def until_negative(x, out) -> None:
+def until_negative(x: T.vf32, out: T.vu32) -> None:
     """Counts the values before the first negative one, inside a loop over items."""
     for i in items(out):
         out[i] = 0
@@ -122,7 +122,7 @@ def until_negative(x, out) -> None:
 
 
 @kernel
-def zero_trip(out) -> None:
+def zero_trip(out: T.vf32) -> None:
     """`range(0)` runs no pass, so the `else` is the only statement that runs."""
     for i in items(out):
         out[i] = 0.0
@@ -138,28 +138,28 @@ def bump_test(counter: T.vu32, v: T.f32):
 
 
 @kernel
-def any_counted(x, counter, out) -> None:
+def any_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     """`any` stops at the first true term, so the helper runs once per term up to and including it."""
     for i in items(out):
         out[i] = any(bump_test(counter, x[j]) for j in range(x.shape[0]))
 
 
 @kernel
-def or_counted(x, counter, out) -> None:
+def or_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     """The right operand of `or` runs only when the left is false."""
     for i in items(out):
         out[i] = x[i] > 0.0 or bump_test(counter, T.f32(9.0))
 
 
 @kernel
-def and_counted(x, counter, out) -> None:
+def and_counted(x: T.vf32, counter: T.vu32, out: T.vu32) -> None:
     """The right operand of `and` does not run when the left is false."""
     for i in items(out):
         out[i] = x[i] > 5.0 and bump_test(counter, T.f32(9.0))
 
 
 @kernel
-def between(x, out) -> None:
+def between(x: T.vf32, out: T.vu32) -> None:
     """A chained comparison: 0 < x < 2, with the middle operand read once."""
     for i in items(out):
         out[i] = 0.0 < x[i] < 2.0
@@ -216,14 +216,14 @@ def main() -> None:
             np.testing.assert_array_equal(empty.numpy(), np.full(2, 99.0, np.float32))
             log.info("%s zero-trip loop: the else ran: %s", level, empty.numpy().tolist())
 
-            values = np.array([0, 2, 0, 0], np.float32)  # any stops at index 1, the first term above 1
+            values = np.array([0, 2, 0, 0], np.float32)
             counter, out = krn.zeros(1, dtype=T.u32), krn.zeros(1, dtype=T.u32)
             any_counted(krn.tensor(values), counter, out)
             np.testing.assert_array_equal(counter.numpy(), np.array([2], np.uint32))
             np.testing.assert_array_equal(out.numpy(), np.array([1], np.uint32))
             log.info("%s any stopped after %d of 4 terms", level, counter.numpy()[0])
 
-            signs = np.array([1, -1], np.float32)  # only the second lane evaluates the right operand of or
+            signs = np.array([1, -1], np.float32)
             counter, out = krn.zeros(1, dtype=T.u32), krn.zeros(2, dtype=T.u32)
             or_counted(krn.tensor(signs), counter, out)
             np.testing.assert_array_equal(out.numpy(), np.array([1, 1], np.uint32))

@@ -8,16 +8,19 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ...compiler.dtypes import Sketch, is_sketch_type
+from ...enums import Hold
 from ...frontend.kernel import (
     Binding,
     Kernel,
     Keyword,
+    hold_of,
     holds_device_values,
-    numbers_partial,
+    sharing,
     tensors_partial,
     view_key,
 )
 from ...frontend.memory import Tensor
+from ...types.numbers.scalar import Scalar
 from .. import operation
 from ..forms import Form
 from .callables import tensors
@@ -86,54 +89,57 @@ def _is_same(held: Held, given: HostArgument) -> bool:
     return type(given) is held[0] and repr(given) == held[1]
 
 
-def matches_kept(held: Hashable | HostArgument, given: Hashable | HostArgument) -> bool:
-    """Whether a call's value is the kept call's, so its encoded launch serves the call.
-
-    The same object, or one of the same type and value: a float to its sign and bits, so -0.0 is not 0.0, a struct to
-    its fields' types, so `Norm(ord=2)` is not `Norm(ord=2.0)`, and a partial to its function and bound values, so
-    `partial(math.rms, eps=1e-5)` made again at each call still matches. An array is the same only as the very
-    object."""
-    if held is given:
-        return True
-    if type(held) is not type(given) or isinstance(held, np.ndarray | Tensor):
+def _matches_partial(held: partial, given: partial) -> bool:
+    """Compare positional slots in order and keywords by name."""
+    if not (
+        (held.func is given.func or matches_kept(held.func, given.func))
+        and len(held.args) == len(given.args)
+        and len(held.keywords) == len(given.keywords)
+        and (not held.args or all(map(matches_kept, held.args, given.args, strict=True)))
+    ):
         return False
+    for key, value in held.keywords.items():
+        if key not in given.keywords or not matches_kept(value, given.keywords[key]):
+            return False
+    return True
+
+
+def _matches_value(held: Hashable | HostArgument, given: Hashable | HostArgument) -> bool:
+    """Compare scalar bits, typed fields and ordinary values."""
+    if isinstance(held, Scalar) and isinstance(given, Scalar):
+        return held.dtype == given.dtype and matches_kept(held.value, given.value)
     if isinstance(held, numbers.Real) and isinstance(given, numbers.Real) and not isinstance(held, numbers.Integral):
         return np.float64(float(held)).tobytes() == np.float64(float(given)).tobytes()
     if is_dataclass(held) and not isinstance(held, type):
         return all(matches_kept(getattr(held, f.name), getattr(given, f.name)) for f in fields(held))
-    if isinstance(held, partial) and isinstance(given, partial):
-        return (
-            matches_kept(held.func, given.func)
-            and len(held.args) == len(given.args)
-            and all(map(matches_kept, held.args, given.args, strict=True))
-            and held.keywords.keys() == given.keywords.keys()
-            and all(matches_kept(value, given.keywords[name]) for name, value in held.keywords.items())
-        )
     return held == given
+
+
+def matches_kept(held: Hashable | HostArgument, given: Hashable | HostArgument) -> bool:
+    """Match a replay by identity, callback bindings or typed value. Arrays require identity."""
+    if held is given:
+        return True
+    if type(held) is not type(given):
+        return False
+    if isinstance(held, partial) and isinstance(given, partial):
+        return _matches_partial(held, given)
+    return not isinstance(held, np.ndarray | Tensor) and _matches_value(held, given)
 
 
 def layout_key(arguments: Sequence[HostArgument]) -> tuple[Hashable, ...] | None:
     """What an encoded launch depends on in a call's arguments besides each tensor's storage, so that later tensors of
     the same layouts take it encoded again: each tensor's type and view but for its owner, and each other value as
     `Repeat` holds it."""
-    storages: set[int] = set()
+    owners = sharing(arguments)
+    if len(set(owners)) != len(owners):
+        return None
     key: list[Hashable] = []
     for argument in arguments:
         if isinstance(argument, Tensor):
-            if argument._storage_id in storages:
-                return None
-            storages.add(argument._storage_id)
             key.append(view_key(argument))
         elif isinstance(argument, Kernel | Form):
             key.append((Kernel, id(argument)))
-        elif holds_device_values(argument):
-            return None
-        elif (
-            is_sketch_type(argument)
-            or is_dataclass(argument)
-            or isinstance(argument, bool | int | float | np.generic)
-            or numbers_partial(argument)
-        ):
+        elif hold_of(argument) is Hold.VALUE:
             key.append((type(argument), repr(argument)))
         else:
             return None

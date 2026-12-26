@@ -10,11 +10,22 @@ from tests.bench.common.py.block_operands import scaled_value
 @kernel
 def vector_add[E: T.fp](a: Vector[E], b: Vector[E], out: Vector[E]) -> None:
     for i in items(a):
-        out[i] = (a[i].to(T.f32) + b[i].to(T.f32)).to(out.dtype)
+        out[i] = a[i].to(T.f32) + b[i].to(T.f32)
 
 
 @kernel
-def scaled_add(a, sa, b, sb, table, out, bits: int, width: int, ta: T.f32, tb: T.f32):
+def scaled_add(
+    a: T.vu8,
+    sa: Vector[T.Scalar],
+    b: T.vu8,
+    sb: Vector[T.Scalar],
+    table: T.vf32,
+    out: T.vf32,
+    bits: int,
+    width: int,
+    ta: T.f32,
+    tb: T.f32,
+) -> None:
     for i in items(out):
         left = scaled_value(a, sa, table, i, bits, width, ta)
         right = scaled_value(b, sb, table, i, bits, width, tb)

@@ -6,13 +6,13 @@ import mlx.core as mx
 import numpy as np
 from kbench import setup
 
-SMALLEST_NEGATIVE = -0x7FFFFFFF  # the int32 word of the negative float32 next to zero
+SMALLEST_NEGATIVE = -0x7FFFFFFF
 
 
 def _toward(nearest: mx.array, up: bool) -> mx.array:
     """The float32 one step from `nearest` toward plus or minus infinity, moved on its word."""
     word = nearest.view(mx.int32)
-    outward = (word >= 0) == up  # a step away from zero moves the word away from zero
+    outward = (word >= 0) == up
     moved = mx.where(outward, word + 1, word - 1)
     return mx.where(nearest == 0, 1 if up else SMALLEST_NEGATIVE, moved).astype(mx.int32).view(mx.float32)
 
@@ -37,7 +37,6 @@ def directed(a: mx.array, b: mx.array) -> mx.array:
     product_error = (((a_high * b_high - product) + a_high * b_low) + a_low * b_high) + a_low * b_low
     sums = _directions(total, total_error)
     negative = ((a.view(mx.uint32) | b.view(mx.uint32)) >> 31) == 1
-    # an exact zero sum rounds down to -0 when either term is negative (IEEE 754, 6.3); nearest gave +0
     sums[0] = mx.where(total == 0, mx.where(negative, -0.0, 0.0), sums[0])
     out = mx.stack(sums + _directions(product, product_error), axis=1)
     mx.async_eval(out)

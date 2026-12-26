@@ -1,9 +1,11 @@
 import ast
 import builtins
+import copy
 import hashlib
 import inspect
 import itertools
 import linecache
+import os
 import sys
 import sysconfig
 import threading
@@ -14,20 +16,24 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import is_dataclass
 from enum import Enum, StrEnum, auto
-from functools import cache, cached_property
+from functools import cache, cached_property, lru_cache
 from importlib import import_module
 from importlib.util import resolve_name
 from pathlib import Path
-from types import FunctionType, ModuleType
+from types import FunctionType, ModuleType, UnionType
 from typing import Literal, TypeAliasType, cast, get_args, get_origin
 
 from .._internals.dataclass import node
 from .._internals.forms import Form
+from ..constants import PARSED_MODULES, SOURCE_FILES
 from ..errors import CaptureError, Span, UnknownName
-from ..frontend.kernel import Kernel
-from ..frontend.records import STRUCT_FILE, declared_struct
+from ..frontend import kernel as kernels
+from ..frontend.records import STRUCT_FILE, declared_struct, storage_axes, storage_tag
+from ..runtime.budget import BoundedMap
 from ..types.numbers.floating import cfp, fp
 from ..types.numbers.integer import Integer
+from ..types.numbers.scalar import Scalar
+from .blocks import KRN_PACKAGE, in_package
 from .dtypes import (
     COMPLEX,
     PY_BOOL,
@@ -46,11 +52,13 @@ type FuncOrClass = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 type Resolved = Dtype | TensorType | StructDef
 
 TENSOR_RANKS = {"Vector": 1, "Matrix": 2, "Tensor3": 3}
-PY_NAMES = {"int": PY_INT, "float": PY_FLOAT}
+PY_NAMES = {"int": PY_INT, "float": PY_FLOAT, "bool": PY_BOOL}
 KERNEL_DECORATORS = frozenset({"kernel", "family", "variant"})
 FOLDABLE = frozenset({"int", "bool"})
 STATELESS_BASES = frozenset({"ABC", "abc.ABC", "object"})
 METHOD_MARKERS = frozenset({"kernel", "abstractmethod"})
+OPEN_HEADS = frozenset({"tuple", "list", "type", "Callable", "Kernel", "Iterator"})
+ANONYMOUS = "any "
 
 
 class Role(StrEnum):
@@ -66,7 +74,7 @@ def plain[T](value: T) -> T | FunctionType:
     """The function behind a `Kernel` or an operation form: capture reads its source, not the wrapper around it."""
     if isinstance(value, Form):
         return value.function
-    return cast(FunctionType, value.fn) if isinstance(value, Kernel) else value
+    return cast(FunctionType, value.fn) if isinstance(value, kernels.Kernel) else value
 
 
 type Location = tuple[str, int]
@@ -79,7 +87,7 @@ def first_line(fn: FuncOrClass) -> int:
 def location_of(function: FunctionType) -> Location:
     """Where a function is defined: the key a registered body is found by, the same from its code and from its tree."""
     code = function.__code__
-    return str(Path(code.co_filename).resolve()), code.co_firstlineno
+    return _resolved(code.co_filename), code.co_firstlineno
 
 
 def runtime_module(path: str) -> ModuleType | None:
@@ -121,17 +129,21 @@ _LOCK = threading.Lock()
 def _private_sources() -> tuple[str, ...]:
     """The roots of the sources a user's program does not own: krn, the standard library and packages."""
     paths = sysconfig.get_paths()
-    return tuple(str(Path(p).resolve()) for p in (PACKAGE, paths["stdlib"], paths["purelib"]))
+    return tuple(str(Path(p).resolve()) for p in (KRN_PACKAGE, paths["stdlib"], paths["purelib"]))
 
 
 def source_closure(path: Path) -> tuple[tuple[str, str], ...]:
     """The source at `path` and every user file it imports, transitively, with the digest of its text or `missing`. A
-    relative import is followed from its sibling file, and an absolute import from the loaded module it names."""
+    relative import is followed from its sibling file, and an absolute import from the loaded module it names. A file
+    of krn itself is `krn` and is not followed: it cannot change in a running process (`Module.find`)."""
     found: dict[str, str] = {}
     pending = [path]
     while pending:
         current = pending.pop()
         if str(current) in found:
+            continue
+        if in_package(current):
+            found[str(current)] = "krn"
             continue
         module = Module.find(current)
         if module is None:
@@ -143,29 +155,12 @@ def source_closure(path: Path) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(found.items()))
 
 
-def _from_krn(value: object) -> bool:
+def _belongs_to_krn[V](value: V) -> bool:
     """Whether a value belongs to the krn package, whose source is not the user's."""
-    if isinstance(value, Kernel):
+    if isinstance(value, kernels.Kernel):
         return False
     owner = value.__name__ if isinstance(value, ModuleType) else getattr(value, "__module__", "")
     return isinstance(owner, str) and owner.startswith("krn")
-
-
-def _binds(value: object) -> bool:
-    """Whether a namespace value is one a kernel names by value: a krn object, a kernel or function, or a struct."""
-    return (
-        _from_krn(value)
-        or isinstance(value, Kernel | FunctionType)
-        or (isinstance(value, type) and is_dataclass(value))
-    )
-
-
-def _user_file(value: object) -> str | None:
-    """The file of a user's struct, kernel or function, or None for a krn object, whose source is the package."""
-    if _from_krn(value):
-        return None
-    source = value.fn if isinstance(value, Kernel) else value
-    return _source_file(source) if isinstance(source, type | FunctionType) else None
 
 
 def _source_file(value: type | FunctionType) -> str | None:
@@ -204,9 +199,13 @@ def _absolute_sources(module: Module) -> list[Path]:
     return found
 
 
-@cache
+@lru_cache(maxsize=SOURCE_FILES)
 def _resolved(file: str) -> str:
-    return str(Path(file).resolve())
+    """The real path of a file, or the name as it is where no file has it.
+
+    A notebook cell keeps its text under a name in the temporary folder, which macOS reaches through a link."""
+    path = Path(file)
+    return str(path.resolve()) if path.exists() else file
 
 
 def decorators(node: FuncOrClass) -> list[str]:
@@ -215,19 +214,18 @@ def decorators(node: FuncOrClass) -> list[str]:
     return [n.id if isinstance(n, ast.Name) else n.attr for n in names if isinstance(n, ast.Name | ast.Attribute)]
 
 
-PACKAGE = Path(__file__).resolve().parents[1]
+def _written(stat: os.stat_result) -> tuple[int, int, int]:
+    """What changes when a file is written, and not when it gains a hard link, as a second environment gives it."""
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+_SHIPPED = {str(file): _written(file.stat()) for file in KRN_PACKAGE.rglob("*.py")}
 
 
 def host_declaration(file: Path, found: FuncOrClass) -> bool:
     """A plain function of the krn package, such as `krn.math.min`, is a declaration: a call dispatches on its module
     and name where it is written, and its body is never inlined, in its own file as much as in an importing one."""
-    return _in_package(file) and isinstance(found, ast.FunctionDef) and not KERNEL_DECORATORS & set(decorators(found))
-
-
-@cache
-def _in_package(file: Path) -> bool:
-    """Whether a source file is one of the krn package, resolved once a file: capture asks at every name it looks up."""
-    return file.resolve().is_relative_to(PACKAGE)
+    return in_package(file) and isinstance(found, ast.FunctionDef) and not KERNEL_DECORATORS & set(decorators(found))
 
 
 def foldable(fn: ast.FunctionDef) -> bool:
@@ -337,8 +335,8 @@ def slice_args(subscript: ast.expr) -> list[ast.expr]:
     return subscript.elts if isinstance(subscript, ast.Tuple) else [subscript]
 
 
-PARSED: dict[tuple[Path, str], Module] = {}
-UNCHANGED: dict[str, tuple[tuple[int, int, int, int], Module]] = {}
+PARSED: BoundedMap[tuple[Path, str], Module] = BoundedMap(PARSED_MODULES)
+UNCHANGED: BoundedMap[str, tuple[tuple[int, int, int, int], Module]] = BoundedMap(PARSED_MODULES)
 SETTLED_NS = 2_000_000_000
 _CAPTURE_READS: ContextVar[dict[Path, Module | None] | None] = ContextVar("capture_source_reads", default=None)
 
@@ -423,6 +421,7 @@ class Module:
             (a.asname or a.name): n for n in checked if isinstance(n, ast.ImportFrom) for a in n.names
         }
         self._expanding: list[str] = []
+        self._set_typed: dict[ast.FunctionDef, ast.FunctionDef] = {}
 
     @cached_property
     def absolute_imports(self) -> tuple[str, ...]:
@@ -445,6 +444,15 @@ class Module:
         return self._resolved
 
     @staticmethod
+    def _binds[V](value: V) -> bool:
+        """Whether a kernel names a namespace value by value: a krn object, kernel, function or struct."""
+        return (
+            _belongs_to_krn(value)
+            or isinstance(value, kernels.Kernel | FunctionType)
+            or (isinstance(value, type) and is_dataclass(value))
+        )
+
+    @staticmethod
     def _is_number(written: ast.expr) -> bool:
         """Whether an expression is a number literal, with or without a sign."""
         match written:
@@ -453,6 +461,14 @@ class Module:
             case ast.UnaryOp(op=ast.USub() | ast.UAdd(), operand=ast.Constant(value=int() | float() as value)):
                 return not isinstance(value, bool)
         return False
+
+    @staticmethod
+    def _user_file[V](value: V) -> str | None:
+        """The file of a user's struct, kernel or function, or None for a krn object, whose source is krn."""
+        if _belongs_to_krn(value):
+            return None
+        source = value.fn if isinstance(value, kernels.Kernel) else value
+        return _source_file(source) if isinstance(source, type | FunctionType) else None
 
     def _constants(self) -> dict[str, ast.expr]:
         """The module constants a kernel may read, each with the expression that writes it."""
@@ -499,6 +515,10 @@ class Module:
                         found[alias.asname or alias.name] = itertools.chain
             if not isinstance(item, ast.ImportFrom):
                 continue
+            if item.module == "typing" and not item.level:
+                for alias in item.names:
+                    if alias.name == "Literal":
+                        found[alias.asname or alias.name] = cast(Sketch, Literal)
             module_name = item.module or ""
             root = Path(__file__).resolve().parents[2]
             if item.level and self.path.is_relative_to(root / "krn"):
@@ -548,6 +568,10 @@ class Module:
         except OSError:
             stamp = None
         else:
+            if _SHIPPED.get(str(path), written := _written(stat)) != written:
+                raise CaptureError(
+                    Span(str(path), 1, 1), f"`{path}` is part of krn and was edited after krn was imported: restart"
+                )
             stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
             if (kept := UNCHANGED.get(str(path))) is not None and kept[0] == stamp:
                 return kept[1]
@@ -555,9 +579,7 @@ class Module:
             return None
         name, text = found
         key = (name, hashlib.sha256(text.encode()).hexdigest())
-        try:
-            module = PARSED[key]
-        except KeyError:
+        if (module := PARSED.get(key)) is None:
             module = PARSED.setdefault(key, cls(name, text))
         if stamp is not None and max(stamp[2:]) < time.time_ns() - SETTLED_NS:
             UNCHANGED[str(path)] = (stamp, module)
@@ -666,6 +688,17 @@ class Module:
             for n in node.body
             if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)
         )
+        if tag := storage_tag(node.name):
+            marked = next((f for f in own_fields if f.name == tag), None)
+            if marked is not None:
+                match marked.annotation:
+                    case ast.Subscript(value=ast.Name(id="type"), slice=ast.Name(id=param)) if parameters[-1:] == (
+                        param,
+                    ):
+                        parameters = parameters[:-1]
+                        own_fields = tuple(f for f in own_fields if f is not marked)
+                    case _:
+                        raise CaptureError(marked.span, "storage tag must hold the final type parameter")
         declared = {field.name for field in base.fields} if base is not None else set()
         for field in own_fields:
             if field.name in declared:
@@ -675,7 +708,13 @@ class Module:
                     "struct declares each field once, and a subclass adds fields rather than redeclaring them",
                 )
             declared.add(field.name)
-        own = tuple(n for n in node.body if isinstance(n, ast.FunctionDef) and "overload" not in decorators(n))
+        own = tuple(
+            n
+            for n in node.body
+            if isinstance(n, ast.FunctionDef)
+            and "overload" not in decorators(n)
+            and not (storage_axes(node.name) and "classmethod" in decorators(n))
+        )
         for method in own:
             self.check_decorators(method)
             for decorator in method.decorator_list:
@@ -717,10 +756,10 @@ class Module:
         that the text uses but neither defines nor imports."""
         used = self.read_names
         own = self.defs.keys() | self.imports.keys() | self.names.keys() | self.aliases.keys() | self._type_only.keys()
-        bound = {name: namespace[name] for name in used - own if name in namespace and _binds(namespace[name])}
+        bound = {name: namespace[name] for name in used - own if name in namespace and self._binds(namespace[name])}
         self.namespace = namespace
         self.bound = bound
-        self.bound_files = tuple(sorted({file for value in self.bound.values() if (file := _user_file(value))}))
+        self.bound_files = tuple(sorted({file for value in self.bound.values() if (file := self._user_file(value))}))
 
     def sketch(self, node: ast.expr) -> Sketch | None:
         """What a name or a dotted name refers to in `krn` through this file's imports, or None."""
@@ -730,6 +769,58 @@ class Module:
             case ast.Attribute(value=base, attr=attr) if (head := self.sketch(base)) is not None:
                 return plain(getattr(head, attr, None))
         return None
+
+    def set_typed(self, fn: ast.FunctionDef) -> ast.FunctionDef:
+        """`fn` with each number set in an annotation read as a type parameter of that parameter alone.
+        The parameter is bound to the set: `row: T.Integer` takes any integer and `x: Matrix[T.fp]` a matrix of any
+        float, each parameter its own type. A set inside a tuple, a callable or a union is left as written."""
+        if (typed := self._set_typed.get(fn)) is None:
+            added: list[ast.type_param] = []
+            arguments = copy.copy(fn.args)
+            arguments.posonlyargs = [self._set_argument(arg, added) for arg in fn.args.posonlyargs]
+            arguments.args = [self._set_argument(arg, added) for arg in fn.args.args]
+            arguments.kwonlyargs = [self._set_argument(arg, added) for arg in fn.args.kwonlyargs]
+            if fn.args.vararg is not None:
+                arguments.vararg = self._set_argument(fn.args.vararg, added)
+            typed = fn
+            if added:
+                typed = copy.copy(fn)
+                typed.args, typed.type_params = arguments, [*fn.type_params, *added]
+            self._set_typed[fn] = typed
+        return typed
+
+    def _set_argument(self, arg: ast.arg, added: list[ast.type_param]) -> ast.arg:
+        """The parameter typed by a new type parameter of `added`, or as it is.
+        It is retyped where its annotation, or the element type of its tensor, tile or storage annotation, is a number
+        set."""
+        match arg.annotation:
+            case ast.Subscript(value=ast.Name(id=head) | ast.Attribute(attr=head), slice=inner) if (
+                head not in OPEN_HEADS
+            ):
+                written = slice_args(inner)[0]
+            case ast.Name() | ast.Attribute() as written:
+                pass
+            case _:
+                return arg
+        if not self.number_set(written):
+            return arg
+        name = ast.copy_location(ast.Name(id=f"{ANONYMOUS}{arg.arg}", ctx=ast.Load()), written)
+        added.append(ast.copy_location(ast.TypeVar(name=name.id, bound=written), written))
+        annotation: ast.expr = name
+        if isinstance(arg.annotation, ast.Subscript):
+            annotation, inner = copy.copy(arg.annotation), arg.annotation.slice
+            annotation.slice = (
+                ast.copy_location(ast.Tuple(elts=[name, *inner.elts[1:]], ctx=ast.Load()), inner)
+                if isinstance(inner, ast.Tuple)
+                else name
+            )
+        return ast.copy_location(ast.arg(arg=arg.arg, annotation=annotation), arg)
+
+    def number_set(self, node: ast.expr) -> bool:
+        """Whether an annotation names a set of number types (`T.Integer`, `T.fp`, `T.Scalar`), not one type."""
+        found = self.sketch(node)
+        members = get_args(found) if isinstance(found, UnionType) else (found,)
+        return all(isinstance(m, type) and issubclass(m, Scalar) and not is_sketch_type(m) for m in members)
 
     def evaluate(self, node: ast.expr) -> Sketch | None:
         """A compile-time value built from literals and `krn` names only: `T.fp.emax(8)`, `T.uint[T.L[3]]`."""
@@ -766,8 +857,12 @@ class Module:
             ):
                 typed = left if self.python_number(right) else right
                 return self.resolve(typed, types)
-            case ast.Name(id=name) if getattr(self.known(name), "__name__", None) == "Idx":
+            case ast.Name() | ast.Attribute() if getattr(self.sketch(node), "__name__", None) == "Idx":
                 return PY_INT
+            case ast.Subscript(value=head, slice=ast.Name(id=part)) if (
+                types and part in types and (self.sketch(head) is cfp)
+            ):
+                return self.complex_over(types[part], node)
             case ast.Name(id=name) if (found := self.lookup(name)) and isinstance(found[1], ast.ClassDef):
                 return found[0].struct(found[1])
             case ast.Subscript(value=ast.Name(id=name)) if (found := self.lookup(name)) and isinstance(
@@ -782,6 +877,8 @@ class Module:
                 "Const",
             ):
                 args = slice_args(arg)
+                if kind == "Tensor" and len(args) > 2:
+                    raise CaptureError(self.span(node), f"{ast.unparse(node)} requires declared storage, got dense")
                 match kind:
                     case "Const":
                         return PY_BOOL if ast.unparse(args[0]) == "bool" else self.resolve(args[0], types)
@@ -798,6 +895,45 @@ class Module:
             case ast.Subscript(value=head, slice=arg) if isinstance(found := self.sketch(head), TypeAliasType):
                 return self.runtime_alias(found, node, slice_args(arg), types)
         return self.sketch_dtype(node)
+
+    def storage_arguments(
+        self, arg: ast.arg, definition: StructDef, tag: type | None
+    ) -> tuple[ast.expr | None, list[ast.expr]]:
+        """Separate a logical tensor element from the storage class's numeric parameters."""
+        annotation = arg.annotation
+        if annotation is None:
+            return None, []
+        args = slice_args(annotation.slice) if isinstance(annotation, ast.Subscript) else []
+        head = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+        kind = getattr(self.sketch(head), "__name__", None)
+        axes = storage_axes(definition.name)
+        element = None
+        if kind == "Tensor" and len(args) == 3:
+            element, _, declared = args
+            rank = self.rank(args, annotation)
+            if not axes or rank != len(axes):
+                raise CaptureError(
+                    self.span(arg),
+                    f"{arg.arg} declares rank {rank}, got {definition.name} with {len(axes)} storage axes",
+                )
+            args = slice_args(declared.slice) if isinstance(declared, ast.Subscript) else []
+            head = declared.value if isinstance(declared, ast.Subscript) else declared
+        elif axes and kind in ("Tensor", *TENSOR_RANKS):
+            raise CaptureError(self.span(arg), f"{arg.arg} declares dense storage, got {definition.name}")
+        if axes:
+            name = getattr(self.sketch(head), "__name__", None) or ast.unparse(head)
+            base: StructDef | None = definition
+            while base is not None and base.name != name:
+                base = base.base
+            if base is None:
+                raise CaptureError(self.span(arg), f"{arg.arg} requires {name} storage, got {definition.name}")
+            if tag and len(args) == len(definition.type_params) + 1:
+                if self.sketch(args[-1]) is not tag:
+                    raise CaptureError(
+                        self.span(arg), f"{arg.arg} declares {ast.unparse(args[-1])}, got {tag.__name__}"
+                    )
+                args = args[:-1]
+        return element, args
 
     def rank(self, args: list[ast.expr], whole: ast.expr) -> int:
         """The rank that `Tensor[E, R]` names: R is a literal, such as `T.L[2]`. A rank that is not a literal, or none,
@@ -817,6 +953,8 @@ class Module:
         """A type alias of `krn.types`, such as `T.vf32` whose value is `Vector[f32]`, or `Rn` whose value is
         `Vector[F]` with `F` bound by an argument or its default: the element and the rank come from that value, which
         exists at runtime because the alias is written with the frontend's own types."""
+        if isinstance(alias.__value__, UnionType):
+            raise CaptureError(self.span(node), f"`{ast.unparse(node)}` is a union, which names no one type")
         params = [(p.__name__, from_sketch(p.__default__) if p.has_default() else None) for p in alias.__type_params__]
         bound = self.bind_params(alias.__name__, params, args, types, node)
         element = get_args(alias.__value__)[0]
@@ -831,6 +969,31 @@ class Module:
             )
         dtype = self.complex_dtype(element, node) if get_origin(element) is cfp else from_sketch(element)
         return TensorType(dtype, TENSOR_RANKS[kind])
+
+    def alias_members(self, node: ast.expr) -> list[Resolved] | None:
+        """What each member names where an annotation is a `type` alias of a union; None for any other.
+        The alias, as `type Scale = Unit | Rms`, is of this file or of the file it is imported from."""
+        match node:
+            case ast.Name(id=name) if name in self.aliases and self.known(name) is None:
+                module, definition = self, self.aliases[name]
+            case ast.Name(id=name) if name in self.imports:
+                file, original = self.imports[name]
+                module = Module.find(file)
+                definition = module.aliases.get(original) if module is not None else None
+            case ast.Name() | ast.Attribute() if isinstance(found := self.sketch(node), TypeAliasType):
+                file = sys.modules[found.__module__].__file__
+                module = Module.find(Path(file)) if file is not None else None
+                definition = module.aliases.get(found.__name__) if module is not None else None
+            case _:
+                return None
+        members = [definition.value] if module is not None and definition is not None else []
+        while any(isinstance(m, ast.BinOp) and isinstance(m.op, ast.BitOr) for m in members):
+            members = [
+                part
+                for m in members
+                for part in ((m.left, m.right) if isinstance(m, ast.BinOp) and isinstance(m.op, ast.BitOr) else (m,))
+            ]
+        return [module.resolve(member) for member in members] if len(members) > 1 and module is not None else None
 
     def alias(self, name: str, args: list[ast.expr], node: ast.expr, types: Mapping[str, Dtype] | None) -> Resolved:
         """Resolve a module-level alias where its use is, so a forward reference to it works; a cycle is named. Its type
@@ -898,7 +1061,10 @@ class Module:
 
     def complex_dtype(self, found: Sketch | None, node: ast.expr) -> Dtype:
         """The complex type of two f4e2m1, f8e4m3fn, f16, f32 or f64 parts: `c8`, `c16`, `c32`, `c64` or `c128`."""
-        part = from_sketch(get_args(found)[0])
+        return self.complex_over(from_sketch(get_args(found)[0]), node)
+
+    def complex_over(self, part: Dtype, node: ast.expr) -> Dtype:
+        """The complex type whose 2 parts are `part`, refused by name when that width has none."""
         if complex_of(part) not in COMPLEX | STORED_COMPLEX:
             raise CaptureError(
                 self.span(node),
@@ -912,10 +1078,3 @@ class Module:
         if not isinstance(resolved, Dtype):
             raise CaptureError(self.span(node), f"`{ast.unparse(node)}` is not a number type")
         return resolved
-
-    def literal(self, node: ast.expr) -> int:
-        """The integer of `L[3]`, `T.L[3]`, `Literal[3]` or a bare 3."""
-        match node:
-            case ast.Constant(value=int() as value) | ast.Subscript(slice=ast.Constant(value=int() as value)):
-                return value
-        raise CaptureError(self.span(node), f"expected a type-level integer like L[8], got `{ast.unparse(node)}`")

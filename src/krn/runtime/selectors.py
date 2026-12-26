@@ -41,5 +41,6 @@ def _(item: Device) -> TypeError:
 @bracket_refusal.register
 def _(item: slice | tuple) -> TypeError:
     return TypeError(
-        f"{item!r} in brackets would be a search space of tile sizes, which waits for autotuning; name one size an int"
+        f"{item!r} in brackets would be a search space of tile sizes, and krn searches nothing at run time: name one "
+        "size an int, or leave the brackets out for the sizes the compiler's rules give"
     )

@@ -16,7 +16,7 @@ from kbench import setup
 from kbench.tensors import hold, to_numpy
 
 LANES = 128
-COLUMNS = 485  # per width: the source read, 32 xor masks, 32 up deltas and 32 down deltas
+COLUMNS = 485
 
 
 @triton.jit

@@ -25,7 +25,7 @@ log = logging.getLogger("223_numerics_return_tuples_of_one_element_totals")
 
 
 @kernel
-def sum_and_count(x, threshold: T.u32) -> tuple[T.vu32, T.vu32]:
+def sum_and_count(x: T.vu32, threshold: T.u32) -> tuple[T.vu32, T.vu32]:
     total = full(1, 0, dtype=T.u32)
     count = full(1, 0, dtype=T.u32)
     for i in items(x):
@@ -36,7 +36,7 @@ def sum_and_count(x, threshold: T.u32) -> tuple[T.vu32, T.vu32]:
 
 
 @kernel
-def total_twice(x) -> tuple[T.vu32, T.vu32]:
+def total_twice(x: T.vu32) -> tuple[T.vu32, T.vu32]:
     total = full(1, 0, dtype=T.u32)
     for i in items(x):
         atomic.add(total, 0, x[i])

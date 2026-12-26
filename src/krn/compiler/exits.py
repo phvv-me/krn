@@ -4,18 +4,14 @@ from collections.abc import Mapping, Sequence
 from functools import partial
 from pathlib import Path
 
-from .._internals import operation
 from .._internals.dataclass import value
 from ..errors import CaptureError, Span
-from .blocks import KRN_PACKAGE
+from .blocks import in_package
 from .ir import (
-    Accumulate,
     Assign,
     Binary,
-    Blocked,
     Cast,
     Const,
-    Conv,
     Dim,
     Expr,
     For,
@@ -23,29 +19,23 @@ from .ir import (
     If,
     Intrinsic,
     Kernel,
-    Local,
-    Math,
+    Load,
     Op,
-    Pad,
     Param,
     Raise,
-    Reduce,
-    Relayout,
     Reraise,
     Select,
     Stmt,
     Sync,
-    Transpose,
     Try,
     Unary,
     Var,
     While,
     is_elementwise,
 )
-from .lanes import keepdims_broadcast
-from .signature import GROUPS, group_of
+from .signature import GROUPS, collective, group_of
 from .space import closed, expressions, nested, single_assignments
-from .validity import children, walk
+from .validity import walk
 
 EXIT_REFUSAL = (
     "this raise can end some lanes of a block while the others wait at the barrier at {barrier}; "
@@ -54,12 +44,10 @@ EXIT_REFUSAL = (
 TRY_REFUSAL = (
     "a barrier inside a try region is not admitted: move the barrier outside the try (the barrier is at {barrier})"
 )
-TILE_REFUSAL = (
-    "a {name} sits under the condition at line {line}, which some lanes of the block may not share, so those lanes "
-    "would skip its barriers; hoist the {name} out of the condition, or make the condition uniform (a constant, a "
-    "kernel argument or a block index)"
-)
 UNIFORM_INTRINSICS = (
+    "block.all",
+    "block.any",
+    "block.count",
     "block.index.",
     "block.dim.",
     "grid.dim.",
@@ -92,6 +80,19 @@ class Join:
 
 
 @value
+class _Known:
+    """What the whole body settles: the locals assigned once, with their values, and the tensors a launch writes."""
+
+    definitions: Mapping[str, Expr]
+    written: frozenset[str]
+
+    @classmethod
+    def of(cls, kernel: Kernel) -> _Known:
+        written = {path[0] for path in kernel.written} | {handle.name for handle in kernel.outputs}
+        return cls(definitions=single_assignments(kernel.body), written=frozenset(written))
+
+
+@value
 class _Path:
     """Where a statement sits: whether every lane of its block takes that path, whether every lane of its warp does and
     every block of the grid does, whether a loop whose bound some threads do not share encloses it, and the handlers of
@@ -103,23 +104,23 @@ class _Path:
     looped: bool
     catchers: tuple[tuple[Handler, ...], ...]
     handled: tuple[tuple[type[BaseException], ...], ...] = ()
-    guard: Span | None = None
 
 
 def check_exits(kernel: Kernel, joins: Sequence[Join] = ()) -> None:
     """Raise CaptureError at the first exit that could strand a barrier, the first `try` region that contains one, or
     the first helper call that joins a collective under a branch its group does not share."""
-    definitions = single_assignments(kernel.body)
-    if refused := [j for j in joins if not _exempt(kernel, j.group) and not _join_uniform(j, definitions)]:
+    known = _Known.of(kernel)
+    refused = [
+        join
+        for join in joins
+        if not _exempt(kernel, join.group)
+        and not all(is_uniform(guard, known, UNIFORM_FOR_GROUP[join.group]) for guard in join.guards)
+    ]
+    if refused:
         first = min(refused, key=lambda join: (join.site.line, join.site.col))
         raise CaptureError(first.site, JOIN_REFUSAL.format(name=first.name, place=GUARD_PLACE))
-    _check_participant_masks(kernel, definitions)
+    _check_participant_masks(kernel, known.definitions)
     _raise_first(_walk(kernel).failures)
-
-
-def check_tile_collectives(kernel: Kernel) -> None:
-    """Raise CaptureError at the first tile collective that sits under a path some lanes of its block do not take."""
-    _raise_first(_walk(kernel).tiles)
 
 
 PARTICIPANT_MASK_ARGUMENT: Mapping[str, int] = {
@@ -128,6 +129,8 @@ PARTICIPANT_MASK_ARGUMENT: Mapping[str, int] = {
     "warp.shfl_down": 3,
     "warp.shfl_xor": 3,
     "warp.ballot": 1,
+    "warp.match_any": 1,
+    "warp.match_all": 1,
 }
 LANE_VARYING = ("warp.lane", "thread.", "block.thread_rank", "grid.thread_rank")
 MASK_REFUSAL = (
@@ -171,7 +174,7 @@ def _check_participant_masks(kernel: Kernel, definitions: Mapping[str, Expr]) ->
             for found in nested(expression):
                 if not isinstance(found, Intrinsic) or (index := _participant_mask_index(found.name)) is None:
                     continue
-                if found.span is not None and _in_library(found.span):
+                if found.span is not None and in_package(Path(found.span.file)):
                     continue
                 if index < len(found.args) and varies_by_lane(found.args[index], definitions):
                     raise CaptureError(found.span, MASK_REFUSAL.format(name=found.name))
@@ -225,51 +228,10 @@ def _raise_first(failures: Sequence[tuple[Span, str]]) -> None:
         raise CaptureError(span, message)
 
 
-def _join_uniform(join: Join, definitions: Mapping[str, Expr]) -> bool:
-    return all(is_uniform(guard, UNIFORM_FOR_GROUP[join.group], definitions) for guard in join.guards)
-
-
 def _exempt(kernel: Kernel, group: str) -> bool:
     """Whether a tiled kernel's collective of `group` is exempt: only the warp group, since a block or grid barrier that
     some threads skip strands the others on every target."""
     return kernel.tiled and group == "warp"
-
-
-def tile_collective(statement: Stmt) -> str | None:
-    """The tile collective the statement makes, named for its refusal, or None. A matrix product is one as a statement;
-    the others are one in an expression of the statement itself, not in its nested statements."""
-    if isinstance(statement, Accumulate):
-        return "matrix product"
-    for expression in expressions(statement):
-        for found in nested(expression):
-            match found:
-                case Reduce(op=op):
-                    return f"{op.name.lower()} reduction"
-                case Blocked(template=template):
-                    return f"`{template}` block"
-                case Relayout():
-                    return "relayout"
-                case Transpose():
-                    return "transpose"
-                case Pad():
-                    return "pad"
-                case Conv():
-                    return "convolution"
-                case Binary() | Cast() | Local() | Math() | Select() | Unary() if _reads_keepdims(found):
-                    return "keepdims broadcast"
-    return None
-
-
-def _reads_keepdims(expression: Expr) -> bool:
-    """Whether an elementwise expression reads a tile variable of a keepdims shape, spread over the expression's own
-    shape: the broadcast the printer stages through shared memory, as `v - m` is once `m` holds a keepdims maximum."""
-    return any(
-        isinstance(part, Var) and keepdims_broadcast(part.shape, expression.shape) for part in children(expression)
-    )
-
-
-def _in_library(span: Span) -> bool:
-    return Path(span.file).resolve().is_relative_to(KRN_PACKAGE)
 
 
 class _Exits:
@@ -277,12 +239,11 @@ class _Exits:
 
     def __init__(self, kernel: Kernel, warp_size: int = 0) -> None:
         self.kernel = kernel
-        self.definitions = single_assignments(kernel.body)
+        self.known = _Known.of(kernel)
         self.anywhere = _single_definitions(kernel.body)
         self.warp_size = warp_size
         self.failures: list[tuple[Span, str]] = []
         self.collectives: list[tuple[Span, str]] = []
-        self.tiles: list[tuple[Span, str]] = []
         self.deferred: set[int] = set()
         self.barriers: dict[int, bool] = {}
 
@@ -297,7 +258,6 @@ class _Exits:
         own = statement.span if self.collective(statement) else None
         if own is not None:
             self.join(statement, path)
-        self.tile_join(statement, path)
         match statement:
             case Raise() | Reraise():
                 self.exit(statement, after, path)
@@ -321,29 +281,22 @@ class _Exits:
     def enter(self, path: _Path, construct: Stmt, guards: tuple[Expr, ...], loop: bool = False) -> _Path:
         """The path inside a branch or a loop whose conditions or bounds are `guards`."""
         own_uniform = all(self.uniform(guard) for guard in guards)
-        warp = path.warp and (_in_library(construct.span) or all(self.warp_uniform(guard) for guard in guards))
-        grid = path.grid and all(is_uniform(guard, GRID_UNIFORM_INTRINSICS, self.definitions) for guard in guards)
-        guard = path.guard if path.guard is not None or own_uniform else construct.span
+        warp = path.warp and (
+            in_package(Path(construct.span.file)) or all(self.warp_uniform(guard) for guard in guards)
+        )
+        grid = path.grid and all(is_uniform(guard, self.known, GRID_UNIFORM_INTRINSICS) for guard in guards)
         return dataclasses.replace(
             path,
             uniform=path.uniform and own_uniform,
             warp=warp,
             grid=grid,
             looped=path.looped or (loop and not own_uniform),
-            guard=guard,
         )
-
-    def tile_join(self, statement: Stmt, path: _Path) -> None:
-        """A tile collective (see `tile_collective`) synchronizes the lanes of its block on NVIDIA, so every lane must
-        reach it."""
-        if path.guard is None or (name := tile_collective(statement)) is None:
-            return
-        self.tiles.append((statement.span, TILE_REFUSAL.format(name=name, line=path.guard.line)))
 
     def join(self, statement: Stmt, path: _Path) -> None:
         """A collective needs every thread of its group to reach it: a warp operation every thread of the warp, a block
         operation every thread of the block, a grid operation every block."""
-        library = _in_library(statement.span)
+        library = in_package(Path(statement.span.file))
         if (scoped := self.scope(statement, warps_only=library)) is None:
             return
         name, group = scoped
@@ -366,7 +319,7 @@ class _Exits:
             for found in nested(expression)
             if isinstance(found, Intrinsic)
             and not is_elementwise(found)
-            and operation.is_collective(found.name)
+            and collective(found.name)
             and (group_of(found.name) == "warp" or not warps_only)
             and self.checked(found)
         ]
@@ -397,9 +350,7 @@ class _Exits:
             self.failures.append((node.span, TRY_REFUSAL.format(barrier=barrier)))
             return after
         final = self.block(node.final, after, path)
-        lanes_apart = dataclasses.replace(
-            path, uniform=False, warp=False, grid=False, guard=node.span if path.guard is None else path.guard
-        )
+        lanes_apart = dataclasses.replace(path, uniform=False, warp=False, grid=False)
         orelse = self.block(node.orelse, final, lanes_apart)
         for handler in node.handlers:
             self.block(handler.body, final, dataclasses.replace(lanes_apart, handled=(*path.handled, handler.classes)))
@@ -438,31 +389,32 @@ class _Exits:
         answer is kept, since `first_barrier` asks it again for each `if` around the statement."""
         if (known := self.barriers.get(id(statement))) is None:
             known = self.barriers[id(statement)] = isinstance(statement, Sync) or any(
-                isinstance(found, Intrinsic) and not is_elementwise(found) and operation.is_collective(found.name)
+                isinstance(found, Intrinsic) and not is_elementwise(found) and collective(found.name)
                 for expression in expressions(statement)
                 for found in nested(expression)
             )
         return known
 
     def uniform(self, e: Expr) -> bool:
-        return is_uniform(e, definitions=self.definitions)
+        return is_uniform(e, self.known)
 
     def warp_uniform(self, e: Expr) -> bool:
-        return is_uniform(e, WARP_UNIFORM_INTRINSICS, self.definitions, warp_size=self.warp_size)
+        return is_uniform(e, self.known, WARP_UNIFORM_INTRINSICS, warp_size=self.warp_size)
 
 
 def is_uniform(
     e: Expr,
+    known: _Known,
     intrinsics: tuple[str, ...] = UNIFORM_INTRINSICS,
-    definitions: Mapping[str, Expr] | None = None,
     seen: frozenset[str] = frozenset(),
     warp_size: int = 0,
 ) -> bool:
     """Whether every lane of a group computes the same value for `e`: constants, parameters, tensor dimensions, the
-    geometry named by `intrinsics`, and the locals `definitions` assigns once from such values. Over a warp of
-    `warp_size` lanes, a block's thread rank divided by a multiple of `warp_size` is too, since a warp holds the ranks
-    from a multiple of its size up: the warp's index, as a tiled partition's `meta_group_rank` spells it."""
-    deeper = partial(is_uniform, intrinsics=intrinsics, definitions=definitions, warp_size=warp_size)
+    geometry and votes named by `intrinsics`, the locals assigned once from such values, and what such an index reads
+    from a tensor the launch does not write, which overlaps none that it does. Over a warp of `warp_size` lanes, a
+    block's thread rank divided by a multiple of `warp_size` is too, since a warp holds the ranks from a multiple of its
+    size up: the warp's index, as a tiled partition's `meta_group_rank` spells it."""
+    deeper = partial(is_uniform, known=known, intrinsics=intrinsics, warp_size=warp_size)
     match e:
         case Const() | Param() | Dim():
             return True
@@ -472,8 +424,10 @@ def is_uniform(
             warp_size and divisor > 0 and divisor % warp_size == 0
         ):
             return True
-        case Var(name=name) if definitions and name in definitions and name not in seen:
-            return deeper(definitions[name], seen=seen | {name})
+        case Var(name=name) if name in known.definitions and name not in seen:
+            return deeper(known.definitions[name], seen=seen | {name})
+        case Load(tensor=tensor, index=index) if not tensor.extent and tensor.path[0] not in known.written:
+            return all(deeper(part, seen=seen) for part in index)
         case Unary(operand=inner) | Cast(operand=inner):
             return deeper(inner, seen=seen)
         case Binary(lhs=lhs, rhs=rhs):

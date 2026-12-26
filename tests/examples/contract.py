@@ -49,11 +49,11 @@ def scan(source: str, path: Path) -> list[Violation]:
 
 
 def _unasserted(tree: ast.Module, path: Path) -> list[Violation]:
-    """A2: some assert or `assert_*` call outside the kernels must check a result."""
+    """A2: an assert, an `assert_*` call or a `refuses` block outside the kernels must check a result."""
     kernels = _kernel_nodes(tree)
     checked = any(
         (isinstance(node, ast.Assert) and not _is_isinstance(node.test))
-        or (isinstance(node, ast.Call) and _callee(node).startswith("assert_"))
+        or (isinstance(node, ast.Call) and _callee(node).startswith(("assert_", "refuses")))
         for node in ast.walk(tree)
         if id(node) not in kernels
     )
@@ -84,7 +84,9 @@ def _silent_main(tree: ast.Module, path: Path) -> list[Violation]:
     if guard is None:
         return []
     logs = any(isinstance(node, ast.Call) and _is_logger_method(node) for node in ast.walk(tree))
-    configured = any(isinstance(node, ast.Call) and _callee(node) == "basicConfig" for node in ast.walk(tree))
+    configured = any(isinstance(node, ast.Call) and _callee(node) == "basicConfig" for node in ast.walk(tree)) or any(
+        isinstance(node, ast.FunctionDef) and any(map(_configures, node.decorator_list)) for node in tree.body
+    )
     if not logs or configured:
         return []
     message = "logs but never calls logging.basicConfig, so the report does not print"
@@ -143,6 +145,11 @@ def _is_logger_call(call: ast.Call) -> bool:
 def _is_logger_method(call: ast.Call) -> bool:
     """Whether a call emits a record through the logging module or a logger, as opposed to configuring it."""
     return _is_logger_call(call) and _callee(call) in LOG_METHODS
+
+
+def _configures(decorator: ast.expr) -> bool:
+    """Whether `decorator` is `testing.on_each_device`, which configures logging before it runs."""
+    return _name_of(decorator) == "on_each_device"
 
 
 def _is_main_guard(test: ast.expr) -> bool:

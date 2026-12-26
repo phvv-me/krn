@@ -24,7 +24,7 @@ log = logging.getLogger("173_language_return_an_affine_map_with_checked_refusals
 
 
 @kernel
-def affine(x) -> T.vf32:
+def affine(x: T.vf32) -> T.vf32:
     out = empty_like(x)
     for i in items(x):
         out[i] = 2 * x[i] + 1
@@ -32,7 +32,7 @@ def affine(x) -> T.vf32:
 
 
 @kernel
-def add(x, y) -> T.vf32:
+def add(x: T.vf32, y: T.vf32) -> T.vf32:
     out = empty_like(x)
     for i in items(x):
         out[i] = x[i] + y[i]
@@ -40,7 +40,7 @@ def add(x, y) -> T.vf32:
 
 
 @kernel
-def never_filled(x) -> T.vf32:
+def never_filled(x: T.vf32) -> T.vf32:
     out = empty_like(x)
     for _i in items(x):
         pass

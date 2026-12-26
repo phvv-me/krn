@@ -1,14 +1,14 @@
-# The devices of every A/B (roadmap/05-profiling/anatomy.md#anatomy-ab); select picks a host's card.
+# The devices of every A/B (roadmap/benchmark.md); select picks a host's card.
 
 [[devices]]
-name = "rtx5080-cvlab"
-host = "pedro-cvlab"
+name = "rtx5080-odin"
+host = "odin"
 select = "CUDA_VISIBLE_DEVICES=1"  # the CUDA ordinal is swapped against nvidia-smi's on this host
 required = true
 
 [[devices]]
-name = "rtx4090-cvlab"
-host = "pedro-cvlab"
+name = "rtx4090-odin"
+host = "odin"
 select = "CUDA_VISIBLE_DEVICES=0"
 required = true
 
@@ -37,12 +37,12 @@ required = true
 [[devices]]
 name = "rtx5080-silo"
 host = "silo"
-required = false  # the owner's desktop, the same card as rtx5080-cvlab; skipped while a game runs
+required = false  # the owner's desktop, the same card as rtx5080-odin; skipped while a game runs
 
 [[devices]]
-name = "rtx3090-crimson"
-host = "crimson"
-select = "CUDA_VISIBLE_DEVICES=1"
+name = "rtx3090-loki"
+host = "loki"
+select = "CUDA_VISIBLE_DEVICES=GPU-2971eddb-2fcf-9baf-5b0e-0d634e91b555"
 required = false
 
 [[devices]]

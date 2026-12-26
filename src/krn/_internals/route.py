@@ -1,4 +1,3 @@
-from enum import StrEnum, auto
 from functools import cached_property
 
 from .dataclass import value
@@ -41,9 +40,3 @@ class RouteIdentity:
 
 def _named(identity: CompilerIdentity | RuntimeIdentity) -> str:
     return f"{identity.name}@{identity.version}:{identity.vendor}"
-
-
-class Verdict(StrEnum):
-    PASS = auto()
-    FAIL = auto()
-    NOT_RUN = auto()

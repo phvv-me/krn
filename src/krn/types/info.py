@@ -1,11 +1,14 @@
 import math
-from typing import overload
+from typing import TYPE_CHECKING, overload
 
 from .._internals.dataclass import value
-from ..compiler.dtypes import Dtype, Kind, as_dtype
+from ..compiler import dtypes
 from .numbers.floating import FloatingPoint
 from .numbers.integer import Integer
 from .numbers.scalar import Scalar
+
+if TYPE_CHECKING:
+    from ..compiler.dtypes import Dtype
 
 
 @value
@@ -29,6 +32,11 @@ class FloatInfo:
     tiny: float
     resolution: float
 
+    @property
+    def emax(self) -> int:
+        """Unbiased binary exponent of the largest finite value."""
+        return math.frexp(self.max)[1] - 1
+
 
 @overload
 def info(dtype: type[FloatingPoint]) -> FloatInfo: ...
@@ -38,7 +46,7 @@ def info(dtype: type[Integer]) -> IntInfo: ...
 def info(dtype: Dtype) -> IntInfo | FloatInfo: ...
 def info(dtype: type[Scalar] | Dtype) -> IntInfo | FloatInfo:
     """The limits of an integer or a float type, such as `T.info(T.f16).max` or `T.info(T.u8).max`."""
-    element = as_dtype(dtype)
+    element = dtypes.as_dtype(dtype)
     if element.is_float:
         return _float_info(element)
     if element.is_int:
@@ -64,6 +72,6 @@ def _resolution(eps: float) -> float:
 
 
 def _int_info(element: Dtype) -> IntInfo:
-    if element.kind is Kind.SINT:
+    if element.kind is dtypes.Kind.SINT:
         return IntInfo(bits=element.bits, min=-(1 << (element.bits - 1)), max=(1 << (element.bits - 1)) - 1)
     return IntInfo(bits=element.bits, min=0, max=(1 << element.bits) - 1)

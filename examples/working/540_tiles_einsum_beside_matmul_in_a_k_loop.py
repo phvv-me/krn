@@ -22,7 +22,7 @@ log = logging.getLogger("540_tiles_einsum_beside_matmul_in_a_k_loop")
 
 
 @kernel
-def gemm_matmul(a, b, out) -> None:
+def gemm_matmul(a: T.mf32, b: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(16, 16)
     acc = zeros(T.f32, 16, 16)
     for ks in pipelined(a.shape[1], 16):
@@ -31,7 +31,7 @@ def gemm_matmul(a, b, out) -> None:
 
 
 @kernel
-def gemm_ein(a, b, out) -> None:
+def gemm_ein(a: T.mf32, b: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(16, 16)
     acc = zeros(T.f32, 16, 16)
     for ks in pipelined(a.shape[1], 16):
@@ -40,7 +40,7 @@ def gemm_ein(a, b, out) -> None:
 
 
 @kernel
-def gemm_ein_transposed(a_t, b, out) -> None:
+def gemm_ein_transposed(a_t: T.mf32, b: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(16, 16)
     acc = zeros(T.f32, 16, 16)
     for ks in pipelined(a_t.shape[0], 16):
@@ -52,7 +52,7 @@ def main() -> None:
     rng = np.random.default_rng(540)
     a = rng.standard_normal((32, 48)).astype(np.float32)
     b = rng.standard_normal((48, 32)).astype(np.float32)
-    a_t = np.ascontiguousarray(a.T)  # the same operand, stored as (k, m)
+    a_t = np.ascontiguousarray(a.T)
     want = np.einsum("mk,kn->mn", a.astype(np.float64), b.astype(np.float64))
     for device in krn.devices():
         with device:

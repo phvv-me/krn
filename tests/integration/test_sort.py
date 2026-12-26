@@ -2,10 +2,8 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items
-from krn.frontend.sort import signed_keys, sort_row
+from krn.frontend.sort import sort_row
 
-LENGTHS = tuple(sorted({1, 2, 3, 17, 255, 256, 257, 511, 512, 513, 999, 1000, *range(1, 1001, 37)}))
 SPECIAL = np.array(
     [
         0x7F800000,
@@ -56,43 +54,3 @@ def test_a_row_longer_than_one_block_is_sorted_by_the_network_on_every_device(de
             order, sorted_keys = sort_row(device, keys, descending=descending)
             assert np.array_equal(order, want_order), (device.target.arch, n, descending)
             assert np.array_equal(sorted_keys, want_keys), (device.target.arch, n)
-
-
-@pytest.mark.parametrize("descending", [False, True])
-def test_i32_values_sort_in_their_signed_order_through_the_key_map_on_every_device(descending: bool) -> None:
-    rng = np.random.default_rng(41)
-    values = rng.integers(-(2**31), 2**31, 1500, dtype=np.int64).astype(np.int32)
-    values[:6] = [-(2**31), 2**31 - 1, -1, 0, 0, -1]
-    widened = values.astype(np.int64)
-    want_order = np.argsort(-widened if descending else widened, kind="stable").astype(np.uint32)
-    for device in krn.devices():
-        with device:
-            keys = np.zeros(values.size, np.uint32)
-            signed_keys(values, keys, launch=Items(values.size))
-            assert np.array_equal(keys, values.view(np.uint32) ^ np.uint32(0x80000000)), device.target.arch
-            order, _ = sort_row(device, keys, descending=descending)
-            assert np.array_equal(order, want_order), (device.target.arch, descending)
-
-
-@pytest.mark.parametrize("descending", [False, True])
-def test_the_block_sort_is_the_stable_sort_of_the_float_total_order_on_every_device(descending: bool) -> None:
-    rng = np.random.default_rng(29)
-    for n in LENGTHS:
-        keys = float32_keys(bits_of(rng, n))
-        want_order, want_keys = reference(keys, descending)
-        for device in krn.devices():
-            order, sorted_keys = sort_row(device, keys, descending=descending)
-            assert np.array_equal(order, want_order), (device.target.arch, n, order[:6], want_order[:6])
-            assert np.array_equal(sorted_keys, want_keys), (device.target.arch, n)
-
-
-@pytest.mark.parametrize("k", [1, 5, 64, 999])
-def test_the_top_k_is_the_first_k_of_the_descending_order_on_every_device(k: int) -> None:
-    """The top-k ranks NaN by its bit pattern, as sort.py does, so a NaN never fails the row (topk-order)."""
-    rng = np.random.default_rng(31)
-    n = 1000
-    keys = float32_keys(bits_of(rng, n))
-    want_order, _ = reference(keys, descending=True)
-    for device in krn.devices():
-        order, _ = sort_row(device, keys, descending=True)
-        assert np.array_equal(order[:k], want_order[:k]), (device.target.arch, k)

@@ -88,6 +88,7 @@ class MatrixElement(StrEnum):
     F16 = auto()
     BF16 = auto()
     F32 = auto()
+    I8 = auto()
 
 
 @node
@@ -102,6 +103,16 @@ class NVShflSync(VendorOp):
     x: Value
     lane: Value
     clamp: Value
+
+
+@node
+class NVMatchAny(VendorOp):
+    """Return the participating lanes with identical 32-bit words."""
+
+    mnemonic: ClassVar[str] = "nv.match_any"
+
+    mask: Value
+    x: Value
 
 
 @node
@@ -148,9 +159,19 @@ class NVBarrierCount(VendorOp):
     the i32 flags of its threads."""
 
     mnemonic: ClassVar[str] = "nv.barrier_count"
+    block_uniform: ClassVar[bool] = True
 
     op: BarrierCountOp
     flag: Value
+
+
+@node
+class NVMovMatrix(VendorOp):
+    """Transpose an 8x8 tile in warp registers."""
+
+    mnemonic: ClassVar[str] = "nv.movmatrix"
+
+    word: Value
 
 
 @node
@@ -173,6 +194,17 @@ class NVLdMatrixBytes(VendorOp):
 
     count: int
     src: Value
+
+
+@node
+class NVMmaHalf(VendorOp):
+    """`mma.sync.aligned.m16n8k16` of f16 words into f16 accumulators: `a @ b + c` of one warp, `c` two words a lane."""
+
+    mnemonic: ClassVar[str] = "nv.mma_half"
+
+    a: Value
+    b: Value
+    c: Value
 
 
 @node
@@ -349,12 +381,16 @@ class NVTmemMma(VendorOp):
 
 @node
 class NVTmemMmaScaled(VendorOp):
-    """`tcgen05.mma.cta_group::1.kind::mxf8f6f4.block_scale.scale_vec::1X`: as `nv.tcgen05_mma` over 8-bit floats, each
-    32 of k scaled by an e8m0 byte of the tensor memory at `scale_a` (one for each row of `a`) and `scale_b` (one for
-    each row of `b`), whose byte the instruction descriptor selects."""
+    """`tcgen05.mma.cta_group::1` with `.block_scale`: as `nv.tcgen05_mma` over narrow floats whose rows the scales
+    of the tensor memory at `scale_a` (a word for each row of `a`) and `scale_b` (one for each row of `b`) multiply.
+    `scales` a row are the instruction's kind: 1 is `kind::mxf8f6f4.scale_vec::1X` (32 of k of 8-bit codes, an e8m0
+    byte that the instruction descriptor selects), 2 is `kind::mxf4.scale_vec::2X` (64 of k of e2m1 codes, an e8m0
+    byte for each 32, the half word the descriptor selects) and 4 is `kind::mxf4nvf4.scale_vec::4X` (64 of k of e2m1
+    codes, an unsigned e4m3 byte for each 16, the whole word)."""
 
     mnemonic: ClassVar[str] = "nv.tcgen05_mma_scaled"
 
+    scales: int
     d: Value
     a: Value
     b: Value
@@ -386,11 +422,23 @@ class NVTmemCommit(VendorOp):
 
 @node
 class NVTmemLoad(VendorOp):
-    """`tcgen05.ld.32x32b.x1` then `tcgen05.wait::ld` (one warp): the 32-bit word at the lane and column `taddr` names,
-    as each lane of the warp holds it."""
+    """Load columns of the warp's 32 lanes and wait for the result."""
 
     mnemonic: ClassVar[str] = "nv.tcgen05_load"
 
+    columns: int
+    taddr: Value
+
+
+@node
+class NVTmemReduce(VendorOp):
+    """Reduce FP32 columns within each lane and wait for the load."""
+
+    mnemonic: ClassVar[str] = "nv.tcgen05_reduce"
+
+    maximum: bool
+    keep: bool
+    columns: int
     taddr: Value
 
 
@@ -452,10 +500,10 @@ class NVCvtFromNarrow(VendorOp):
 
 
 @node
-class NVFast(VendorOp):
-    """A fast row of `krn.math` on f32: NVIDIA's approximate instruction or libdevice's `__nv_fast_*` form."""
+class VendorFast(VendorOp):
+    """A vendor's approximate form of a function on f32, which each dialect spells in its `fast_forms`."""
 
-    mnemonic: ClassVar[str] = "nv.fast"
+    mnemonic: ClassVar[str] = "vendor.fast"
 
     function: str
     args: tuple[Value, ...]
@@ -565,13 +613,71 @@ class AppleSimdgroupStore(VendorOp):
 
 
 @node
-class AppleFast(VendorOp):
-    """A fast row of `krn.math` on f32 that Metal has: exp, exp2, log2, sin, cos and rsqrt (`air.fast_*.f32`)."""
+class AppleTile(VendorOp):
+    """A tile of `rows` rows of `columns` elements where it lies in memory, `stride` elements from row to row, which
+    `matmul2d` reads as it multiplies. The operation reads nothing past those extents."""
 
-    mnemonic: ClassVar[str] = "apple.fast"
+    mnemonic: ClassVar[str] = "apple.tile"
 
-    function: str
-    args: tuple[Value, ...]
+    elem: MatrixElement
+    src: Value
+    stride: Value
+    rows: Value
+    columns: Value
+
+
+@node
+class AppleTileMultiplyAccumulate(VendorOp):
+    """`a @ b`, plus `c` where there is one, of a `rows` by `depth` and a `depth` by `columns` tile by one SIMD-group
+    (`matmul2d`). Each lane holds an even share of the elements of the sum, and of an `a` that is a vector of registers.
+    `a_crossed` and `b_crossed` name the tiles that lie in memory transposed, `a_shared` and `b_shared` the ones that
+    lie in the block's shared memory and not in the device's. `a_columns` and `b_columns` are the columns of a tile as
+    it lies in memory, ANY_COLUMNS where only the launch knows them."""
+
+    mnemonic: ClassVar[str] = "apple.tile_multiply_accumulate"
+
+    left: MatrixElement
+    right: MatrixElement
+    rows: int
+    columns: int
+    depth: int
+    a_crossed: bool
+    b_crossed: bool
+    a_shared: bool
+    b_shared: bool
+    a_columns: int
+    b_columns: int
+    a: Value
+    b: Value
+    c: Value | None = None
+
+
+@node
+class AppleTilePlaces(VendorOp):
+    """The column and the row of each element the calling lane holds of a `rows` by `columns` sum over `depth`, in turn.
+    The device decides them by the type of the tiles, whose elements are `elem`."""
+
+    mnemonic: ClassVar[str] = "apple.tile_places"
+
+    elem: MatrixElement
+    rows: int
+    columns: int
+    depth: int
+
+
+@node
+class AppleTileRows(VendorOp):
+    """The largest element or the sum, as `op` says, of each row the calling lane holds a part of, over the lanes that
+    share the row. `x` is the lane's part of a `rows` by `columns` sum over `depth` of tiles of `elem`."""
+
+    mnemonic: ClassVar[str] = "apple.tile_rows"
+
+    op: CombineOp
+    elem: MatrixElement
+    rows: int
+    columns: int
+    depth: int
+    x: Value
 
 
 @node

@@ -26,12 +26,12 @@ class Record:
 
     def __repr__(self) -> str:
         shown = [
-            f"{f.name}={current!r}" for f in fields(self) if f.repr and _differs(current := getattr(self, f.name), f)
+            f"{f.name}={current!r}" for f in fields(self) if f.repr and differs(current := getattr(self, f.name), f)
         ]
         return f"{type(self).__name__}({', '.join(shown)})"
 
 
-def _differs[T](current: T, f: Field[T]) -> bool:
+def differs[T](current: T, f: Field[T]) -> bool:
     """Whether a value is off its field's default; a required field, which has none, always shows."""
     if f.default_factory is not MISSING:
         return current != f.default_factory()

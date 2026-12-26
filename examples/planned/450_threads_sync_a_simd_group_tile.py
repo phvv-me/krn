@@ -57,7 +57,7 @@ def main() -> None:
     out = np.zeros_like(x)
     try:
         rotate_within_tiles(x, out, ROUNDS, launch=LAUNCH)
-    except CaptureError as refusal:  # a 32-lane tile needs a 32-lane warp, and a CPU warp is one lane
+    except CaptureError as refusal:
         assert device.target.warp_size == 1 and "target warp size 1" in str(refusal), str(refusal)
         log.info("%s 32-lane tiles are refused before any launch: a CPU warp is one lane", level)
     else:

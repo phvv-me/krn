@@ -1,5 +1,5 @@
 from ._base import Binary, fp, math, operation
-from .betaln import betaln
+from .functions import betaln
 
 
 @Binary

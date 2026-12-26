@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from math import prod
 from typing import NoReturn
@@ -6,13 +6,14 @@ from typing import NoReturn
 from ...compiler import exits, ir
 from ...compiler.dtypes import F32, F64, I32, I64, PY_BOOL, PY_FLOAT, PY_INT, U1, U32, Dtype
 from ...compiler.plan import Plan, plan
-from ...compiler.space import expressions, joins, nested
-from ...compiler.validity import children, walk
+from ...compiler.space import ITEM_GRID, expressions, joins, nested
+from ...compiler.validity import children
 from ...errors import Span, TargetError
 from ...facts.targets import Dtype as Format
-from ...frontend.blocks import BLOCK_TEMPLATES, BlockKind
+from ...frontend.atomic import plan as atomic_plan
 from ...frontend.geometry import Items, Tiles
 from ...frontend.memory import Space as MemorySpace
+from ..constants import ITEM_LAYOUTS
 from . import ops
 from .builder import KernelBuilder
 from .context import Context, Refusal
@@ -65,26 +66,33 @@ GROUP_REDUCTIONS = {
     "warp.reduce_xor": CombineOp.XOR,
 }
 MATCHES = {"warp.match_any": MatchKind.ANY, "warp.match_all": MatchKind.ALL}
-AMONG = {"warp.all": ir.Op.EQ, "warp.any": ir.Op.NE}  # a vote among named lanes, as a test of their ballot
+AMONG = {"warp.all": ir.Op.EQ, "warp.any": ir.Op.NE}
 EFFECTFUL_PREFIXES = (
     "warp.",
     "block.",
     "grid.",
     "cluster.",
-    "atomic_block.",
-    "atomic_system.",
     "cache.st",
     "acopy.",
+    "apple.matmul2d_",
+    "nv.cp_async",
+    "nv.ldmatrix_",
+    "nv.movmatrix",
     "mbarrier.",
     "bulk.",
     "dsmem.",
     "tcgen05.",
 )
-# The expressions a statement and the checks before it build once where they repeat one (`Bridge._run`).
 REPEATED = ir.Load | ir.TileLoad | ir.Unary | ir.Binary | ir.Math | ir.Cast | ir.Bitcast | ir.Select | ir.Local
-# The calls of NVIDIA's asynchronous instructions that the legal stage builds by name: for each, the operands that name
-# an element, which the instruction takes by address, and whether it defines a value.
-NV_ELEMENTS: dict[str, tuple[tuple[int, ...], bool]] = {
+ADDRESSED: dict[str, tuple[tuple[int, ...], bool]] = {
+    "apple.matmul2d_m16": ((0, 1), True),
+    "apple.matmul2d_m16_add": ((-6,), True),
+    "nv.cp_async": ((0, 1), False),
+    "nv.cp_async_commit_group": ((), False),
+    "nv.cp_async_wait_group": ((), False),
+    "nv.cp_async_wait_all": ((), False),
+    "nv.ldmatrix_x2": ((0,), True),
+    "nv.ldmatrix_x4": ((0,), True),
     "mbarrier.init": ((0,), False),
     "mbarrier.arrive": ((0,), True),
     "mbarrier.arrive_expect_tx": ((0,), True),
@@ -104,6 +112,11 @@ NV_ELEMENTS: dict[str, tuple[tuple[int, ...], bool]] = {
     "tcgen05.store": ((), False),
     "tcgen05.commit": ((0,), False),
     "tcgen05.load": ((), True),
+    "tcgen05.load_columns": ((), True),
+    "tcgen05.reduce_min": ((), True),
+    "tcgen05.load_min": ((), True),
+    "tcgen05.reduce_max": ((), True),
+    "tcgen05.load_max": ((), True),
     "tcgen05.fence_before": ((), False),
     "tcgen05.fence_after": ((), False),
 }
@@ -120,8 +133,6 @@ REFUSED_KINDS: dict[type[ir.Node], str] = {
     ir.Raise: "a raise `from` another error has no IL form yet",
     ir.Try: "exception regions have no portable form yet",
     ir.Reraise: "exception regions have no portable form yet",
-    ir.Breakpoint: "a debug statement is not an IL operation yet",
-    ir.Print: "a debug statement is not an IL operation yet",
     ir.Relayout: "a relayout is a planned-stage decision, not a portable tile operation",
     ir.FragmentRead: "a fragment read is a planned-stage decision, not a portable tile operation",
     ir.FromFragment: "a fragment write is a planned-stage decision, not a portable tile operation",
@@ -151,44 +162,31 @@ class Bridge:
         self.once: dict[tuple[ir.Expr, frozenset[tuple[str, int]], tuple[str, ...]], Value] = {}
         self.once_in: list[ops.Op] | None = None
         self.parts: dict[tuple[ir.Intrinsic, int], Value] = {}
-        self.deferred = (exits.deferred_checks(kernel) | self._stranded(kernel)) if kernel.can_fail else frozenset()
-        self.functions = {function.name: function for function in kernel.functions}
-        self.impure = _impure_functions(kernel.functions)
-
-    @staticmethod
-    def _stranded(kernel: ir.Kernel) -> frozenset[int]:
-        """The raise sites of the kernel and of its functions that a barrier can follow."""
-        barriers = joins(kernel.body) or any(joins(f.body) for f in kernel.functions)
-        return _stranding(kernel.body, False).union(*(_stranding(f.body, barriers) for f in kernel.functions))
+        self.deferred = (
+            (exits.deferred_checks(kernel) | _stranding(kernel.body, after=False)) if kernel.can_fail else frozenset()
+        )
 
     def run(self) -> Kernel:
         self._parameters()
         self._launch()
         self._tensors()
-        for route in self.kernel.routes:
-            self.b.decide("bridge", f"{route.name} lowers {route.kind}", route.text, route.span)
-        for function in self.kernel.functions:
-            self._function(function)
         self._statements(self.kernel.body)
         return self.b.finish()
-
-    def _function(self, function: ir.Function) -> None:
-        """An operation body or helper as an IL function: its own scope, its parameters held as locals so a body that
-        reassigns one stays valid, and its result returned unless the body ended in a raise."""
-        params = [(p.name, self._type(p.type, function.span)) for p in function.params]
-        results = [] if function.result is None else [self._type(function.result.type, function.span)]
-        with self.b.function(function.name, params, results) as values:
-            for param, value in zip(function.params, values, strict=True):
-                self.b.local_set(param.name, value)
-            self._statements(function.body)
-            if not (self.b.current and self.b.current[-1].ends_region):
-                self.b.return_(*(() if function.result is None else (self._value(function.result),)))
 
     def _parameters(self) -> None:
         for name, kind in self.kernel.abi:
             for slot in ir.slots(name, kind):
                 type_ = PtrType(Space.GLOBAL, slot.dtype) if slot.role == "ptr" else self._scalar(slot.dtype)
                 self.params[slot.name] = self.b.param(slot.name, type_)
+        for check in self.kernel.checks:
+            self._join_lengths(check.cond)
+
+    def _join_lengths(self, unequal: ir.Expr) -> None:
+        """Read one parameter for two lengths that a launch refuses where they are `unequal`."""
+        match unequal:
+            case ir.Binary(op=ir.Op.NE, lhs=ir.Dim(tensor=first, axis=along), rhs=ir.Dim(tensor=second, axis=across)):
+                kept, left = (self.params[ir.qualified(each)] for each in (first.dim(along), second.dim(across)))
+                self.params |= {name: kept for name, value in self.params.items() if value is left}
 
     def _launch(self) -> None:
         """The block of `context.threads` and the grid, defined at the top of the body. The block is a constant derived
@@ -320,13 +318,12 @@ class Bridge:
             self.once_in = None
 
     def _updates(self, e: ir.Expr) -> bool:
-        """Whether `e` holds an atomic, a collective or a call of a function that writes.
+        """Whether `e` holds an atomic or a collective.
 
         Building such a part twice is not building it once; a load alone reads the same value again."""
         return any(
             isinstance(part, ir.Atomic)
             or (isinstance(part, ir.Intrinsic) and bool(part.args) and part.name.startswith(EFFECTFUL_PREFIXES))
-            or (isinstance(part, ir.Call) and part.function in self.impure)
             for part in nested(e)
         )
 
@@ -356,7 +353,8 @@ class Bridge:
                 self.b.store(ptr, offset, self._value(value))
             case ir.TileStore(tensor=tensor, slices=slices, value=value):
                 starts, extents, squeezed, bounds = self._windows(slices)
-                self.b.tile_store(self._view(tensor, s.span), starts, extents, self._value(value), squeezed, bounds)
+                view = self._stepped(tensor, slices, s.span)
+                self.b.tile_store(view, starts, extents, self._value(value), squeezed, bounds)
             case ir.Accumulate(acc=acc, lhs=lhs, rhs=rhs):
                 held = self.b.local_get(acc.name, self._type(acc.type, s.span))
                 self.b.local_set(acc.name, self.b.dot(held, self._value(lhs), self._value(rhs)))
@@ -366,7 +364,8 @@ class Bridge:
                 self._while(s)
             case ir.If(cond=cond, then=then, orelse=orelse):
                 test = self._value(cond)
-                self.b.emit(ops.If(test, self._region(then), self._region(orelse)))
+                attrs = (ITEM_LAYOUTS,) if isinstance(cond, ir.Var) and cond.name.startswith(ITEM_GRID) else ()
+                self.b.emit(ops.If(test, self._region(then), self._region(orelse), attrs=attrs))
             case ir.Sync():
                 self.b.barrier(BarrierScope.BLOCK)
             case ir.Raise(site=site, values=values, cond=None, cause=None):
@@ -375,6 +374,11 @@ class Bridge:
                 self.b.emit(ops.TileRaise(site.id, self._value(cond), self._raised(values), deferred=True))
             case ir.Effect(value=value):
                 self._expression(value)
+            case ir.Print(parts=parts):
+                values = tuple(self._value(part) for part in parts if not isinstance(part, str))
+                self.b.emit(ops.Print(tuple(part if isinstance(part, str) else None for part in parts), values))
+            case ir.Breakpoint():
+                self.b.emit(ops.Breakpoint())
             case _:
                 self._refuse(s)
 
@@ -480,10 +484,25 @@ class Bridge:
             index = self.b.add(index, self.b.mul(self._wide(self._value(cell)), stride))
         return self.params[name], index
 
+    def _stepped(self, ref: ir.TensorRef, slices: Sequence[ir.SliceExpr], span: Span | None) -> Value:
+        """The view of `ref` that its `slices` read; an axis with a step is one of another offset and stride."""
+        view = self._view(ref, span)
+        if all(s.step == 1 for s in slices):
+            return view
+        offset = self.params[ir.qualified(ref.offset())]
+        extents = [self.params[ir.qualified(ref.dim(axis))] for axis in range(len(slices))]
+        strides = [self.params[ir.qualified(ref.stride(axis))] for axis in range(len(slices))]
+        for axis, taken in enumerate(slices):
+            if taken.step != 1:
+                offset = self.b.add(offset, self.b.mul(self._wide(self._value(taken.start)), strides[axis]))
+                strides[axis] = self.b.mul(strides[axis], self.b.const(taken.step, I64))
+                extents[axis] = self.b.const(taken.extent, extents[axis].type)
+        return self.b.make_view(self.params[self._name(ref.path, span)], extents, strides, offset)
+
     def _windows(
         self, slices: tuple[ir.SliceExpr, ...]
     ) -> tuple[tuple[Value, ...], tuple[int, ...], tuple[bool, ...], tuple[Value | None, ...]]:
-        starts = tuple(self._value(s.start) for s in slices)
+        starts = tuple(self._value(s.start) if s.step == 1 else self.b.const(0, I64) for s in slices)
         bounds = tuple(None if s.stop is None else self._value(s.stop) for s in slices)
         return starts, tuple(s.extent for s in slices), tuple(s.squeeze for s in slices), bounds
 
@@ -533,13 +552,11 @@ class Bridge:
                 return self._intrinsic(e)
             case ir.Part():
                 return self._part(e)
-            case ir.Call():
-                return self._call(e)
             case ir.Atomic():
                 return self._atomic(e)
             case ir.Unary(op=op, operand=operand):
                 return self._define(ops.Unary(op, self._value(operand)), e.type, e.span)
-            case ir.Binary(op=ir.Op.LAND | ir.Op.LOR) if _effectful(e.rhs, self.impure):
+            case ir.Binary(op=ir.Op.LAND | ir.Op.LOR) if _has_effect(e.rhs):
                 return self._lazy_logical(e)
             case ir.Binary(op=ir.Op.SHL | ir.Op.SHR as op, lhs=lhs, rhs=ir.Const(value=count)) if (
                 lhs.dtype.is_int and isinstance(count, int) and lhs.dtype.fits(count)
@@ -557,7 +574,7 @@ class Bridge:
                 return self._define(ops.Cast(self._value(operand), CastKind.CONVERT), e.type, e.span)
             case ir.Bitcast(operand=operand):
                 return self._define(ops.Cast(self._value(operand), CastKind.BITCAST), e.type, e.span)
-            case ir.Select() if _effectful(e.then, self.impure) or _effectful(e.orelse, self.impure):
+            case ir.Select() if _has_effect(e.then) or _has_effect(e.orelse):
                 return self._lazy_select(e)
             case ir.Select(cond=cond, then=then, orelse=orelse):
                 test, chosen, other = self._stretched((cond, then, orelse), e, filled=(then, orelse))
@@ -587,34 +604,13 @@ class Bridge:
                 return self._define(ops.Flip(self._value(operand), axis), e.type, e.span)
             case ir.Reshape(operand=operand):
                 return self._define(ops.Reshape(self._value(operand)), e.type, e.span)
-            case ir.Repeat(operand=operand, factors=factors):
-                return self._define(ops.Repeat(self._value(operand), factors), e.type, e.span)
             case ir.Pad(operand=operand, before=before, after=after, fill=fill):
                 axes = len(operand.shape)
                 filler = self.b.const(fill, self._scalar(operand.dtype))
                 return self._define(
                     ops.Pad(self._value(operand), (before,) * axes, (after,) * axes, filler), e.type, e.span
                 )
-            case ir.Unfold(operand=operand, size=size, step=step):
-                return self._define(
-                    ops.Unfold(self._value(operand), len(operand.shape) - 1, size, step), e.type, e.span
-                )
         self._refuse(e)
-
-    def _call(self, e: ir.Call) -> Value | None:
-        """A call of an IL function: each argument takes the callee's parameter type, and a callee that returns nothing
-        defines no value. Capture has chosen the route, which is part of the function's name."""
-        function = self.functions[e.function]
-        args = tuple(
-            self._fitted(self._value(arg), self._type(param.type, e.span))
-            for arg, param in zip(e.args, function.params, strict=True)
-        )
-        results = self.b.call(e.function, args, () if function.result is None else (self._type(e.type, e.span),))
-        return results[0] if results else None
-
-    def _fitted(self, value: Value, type_: Type) -> Value:
-        """`value` as a scalar of `type_` (a Python number or a narrower integer meeting its parameter), else as is."""
-        return self._as(value, type_) if isinstance(type_, Dtype) and isinstance(value.type, Dtype) else value
 
     def _stretched(
         self, operands: Iterable[ir.Expr], e: ir.Expr, *, filled: Iterable[ir.Expr] = ()
@@ -663,7 +659,7 @@ class Bridge:
     def _tile_load(self, e: ir.TileLoad) -> Value:
         starts, extents, squeezed, bounds = self._windows(e.slices)
         layout = TileLayout(e.type.layout.value) if isinstance(e.type, ir.TileType) else TileLayout.CYCLIC
-        view, ahead = self._view(e.tensor, e.span), isinstance(e, ir.HeldLoad)
+        view, ahead = self._stepped(e.tensor, e.slices, e.span), isinstance(e, ir.HeldLoad)
         return self.b.tile_load(view, starts, extents, squeezed, bounds, layout=layout, ahead=ahead)
 
     def _fill(self, e: ir.Fill) -> Value:
@@ -677,17 +673,12 @@ class Bridge:
         attrs = () if counted or (e.acc == e.operand.dtype and e.acc == e.dtype) else (("acc", str(e.acc)),)
         if e.serves is not None:
             attrs += (("serves", str(e.serves)),)
-        op = ops.TileReduce(REDUCTIONS[e.op], self._value(e.operand), e.axis, e.keepdims, attrs=attrs)
-        return self._define(op, e.type, e.span)
+        reduced = ops.TileReduce(REDUCTIONS[e.op], self._value(e.operand), (e.axis,), e.keepdims, attrs=attrs)
+        return self._define(reduced, e.type, e.span)
 
     def _blocked(self, e: ir.Blocked) -> Value:
         """A block template: the operand's blocks (`tile.windows`) reduced over their elements. A template that keeps
         the tile's shape repeats each block's maximum and sum over the block."""
-        template = BLOCK_TEMPLATES[e.template]
-        if template.function is not None or template.kind in (BlockKind.WEIGHTED, BlockKind.MAP):
-            raise Refusal(
-                f"the block template `{e.template}`", "a user, mapped or weighted template has no IL form yet", e.span
-            )
         dtype, shape, name = e.operand.dtype, e.operand.shape, e.template
         counts = tuple(
             (extent - spread * (size - 1) - 1) // stride + 1
@@ -700,7 +691,7 @@ class Bridge:
 
         def folded(op: CombineOp, x: Value, to: Dtype) -> Value:
             attrs = () if to == dtype or op is CombineOp.COUNT else (("acc", str(to)),)
-            return self._define(ops.TileReduce(op, x, len(counts), attrs=attrs), ir.TileType(to, counts), e.span)
+            return self._define(ops.TileReduce(op, x, (len(counts),), attrs=attrs), ir.TileType(to, counts), e.span)
 
         def math(fn: ir.Fn, x: Value, like: ir.ValueType) -> Value:
             return self._define(ops.Math(fn, (x,)), like, e.span)
@@ -723,7 +714,8 @@ class Bridge:
             return math(ir.Fn.SQRT, folded(CombineOp.ADD, squares, e.dtype), held)
         if name == "logsumexp":
             kept = ir.TileType(dtype, (*counts, 1))
-            top = self._define(ops.TileReduce(CombineOp.MAX, windows(operand), len(counts), True), kept, e.span)
+            largest = ops.TileReduce(CombineOp.MAX, windows(operand), (len(counts),), keepdims=True)
+            top = self._define(largest, kept, e.span)
             shifted = binary(ir.Op.SUB, windows(operand), self._define(ops.Broadcast(top), blocks, e.span), blocks)
             total = math(ir.Fn.LOG, folded(CombineOp.ADD, math(ir.Fn.EXP, shifted, blocks), e.dtype), held)
             return binary(ir.Op.ADD, folded(CombineOp.MAX, windows(operand), e.dtype), total, held)
@@ -734,7 +726,9 @@ class Bridge:
         weights = math(ir.Fn.EXP, shifted, whole)
         total = folded(CombineOp.ADD, windows(weights), dtype)
         if name == "softmax":
-            return binary(ir.Op.DIV, weights, over_block(total), whole)
+            one = self.b.fill(self.b.const(1.0, dtype), counts)
+            inverse = binary(ir.Op.DIV, one, total, ir.TileType(dtype, counts))
+            return binary(ir.Op.MUL, weights, over_block(inverse), whole)
         return binary(ir.Op.SUB, shifted, over_block(math(ir.Fn.LOG, total, ir.TileType(dtype, counts))), whole)
 
     def _conv(self, e: ir.Conv) -> Value:
@@ -749,7 +743,7 @@ class Bridge:
             ops.Binary(ir.Op.MUL, windows, self._define(ops.Broadcast(flat), blocks, e.span)), blocks, e.span
         )
         attrs = () if e.dtype == dtype else (("acc", str(e.dtype)),)
-        return self._define(ops.TileReduce(CombineOp.ADD, products, rank, attrs=attrs), e.type, e.span)
+        return self._define(ops.TileReduce(CombineOp.ADD, products, (rank,), attrs=attrs), e.type, e.span)
 
     def _lazy_select(self, e: ir.Select) -> Value:
         """`then if cond else orelse` where an arm loads or synchronizes: only the chosen arm runs."""
@@ -774,6 +768,9 @@ class Bridge:
     def _atomic(self, e: ir.Atomic) -> Value:
         ptr, offset = self._address(e.tensor, e.index, e.span)
         compare = None if e.compare is None else self._value(e.compare)
+        dtype = e.tensor.type.dtype
+        chosen = atomic_plan(e.op, str(dtype), self.context.target)
+        self.b.decide("atomics", f"atomic.{e.op} of {dtype}", chosen.reason, e.span, value=str(chosen.strategy))
         return self._define(ops.Atomic(e.op, ptr, offset, self._value(e.value), compare, e.scope), e.type, e.span)
 
     def _intrinsic(self, e: ir.Intrinsic) -> Value | None:
@@ -795,8 +792,7 @@ class Bridge:
                 return self._grid_thread_rank(e)
             case "warp.size":
                 return self.b.fact("warp_size", self.context.target.warp_size, self._type(e.type, e.span))
-            case "grid.sync":
-                # every block meets: the launch ends here and the rest of the kernel is the next launch
+            case "grid.sync" | "grid.step":
                 self.b.emit(ops.Barrier(BarrierScope.DEVICE))
                 return None
             case "warp.sync":
@@ -818,12 +814,12 @@ class Bridge:
         if name in GROUP_REDUCTIONS:
             self._checked_mask(e, args[1:])
             return self._define(
-                ops.Reduce.of(GROUP_REDUCTIONS[name], self._value(args[0]), CollectiveScope.GROUP), e.type, e.span
+                ops.Reduce(GROUP_REDUCTIONS[name], self._value(args[0]), CollectiveScope.GROUP), e.type, e.span
             )
         if name in MATCHES:
-            self._checked_mask(e, args[1:])
-            return self._define(ops.Match(MATCHES[name], self._value(args[0])), e.type, e.span)
-        if name in NV_ELEMENTS:
+            match = ops.Match(MATCHES[name], self._value(args[0]), self._members(args[1]))
+            return self._define(match, e.type, e.span)
+        if name in ADDRESSED:
             return self._by_address(e)
         for prefix, why in REFUSED_PREFIXES.items():
             if name.startswith(prefix):
@@ -836,13 +832,27 @@ class Bridge:
         key = (e.call, id(self.b.open))
         if e.index == 0 or key not in self.parts:
             results = VecType(e.count, self._scalar(e.dtype))
-            self.parts[key] = self.b.intrinsic(e.call.name, self._stretched(e.call.args, e.call), results)
+            args = self._operands(e.call) if e.call.name in ADDRESSED else self._stretched(e.call.args, e.call)
+            name = self._pinned_name(e.call) if e.call.name in ADDRESSED else e.call.name
+            self.parts[key] = self.b.intrinsic(name, args, results)
         return self.b.extract(self.parts[key], e.index)
 
+    @staticmethod
+    def _pinned_name(e: ir.Intrinsic) -> str:
+        return e.name if e.name.startswith(("apple.", "nv.")) else f"nv.{e.name.replace('.', '_')}"
+
     def _by_address(self, e: ir.Intrinsic) -> Value | None:
-        """A call of `NV_ELEMENTS` as the pinned call `nv.<name>`, which the legal stage builds: an operand that names
-        an element is the address of that element."""
-        places, defines = NV_ELEMENTS[e.name]
+        """A call of `ADDRESSED` as the pinned call `<vendor>.<name>`, which the legal stage builds: an operand that
+        names an element is the address of that element."""
+        args = self._operands(e)
+        pinned = self._pinned_name(e)
+        if ADDRESSED[e.name][1]:
+            return self.b.intrinsic(pinned, args, self._type(e.type, e.span))
+        self.b.emit(ops.Intrinsic(pinned, tuple(args)))
+        return None
+
+    def _operands(self, e: ir.Intrinsic) -> list[Value]:
+        places = {place % len(e.args) for place in ADDRESSED[e.name][0]}
         args = []
         for place, arg in enumerate(e.args):
             if place not in places:
@@ -852,11 +862,7 @@ class Bridge:
                 raise Refusal(f"the intrinsic `{e.name}`", f"its operand {place} is not an element of a tensor", e.span)
             pointer, index = self._address(arg.tensor, arg.index, arg.span)
             args.append(self.b.ptr_add(pointer, index))
-        pinned = f"nv.{e.name.replace('.', '_')}"
-        if defines:
-            return self.b.intrinsic(pinned, args, self._type(e.type, e.span))
-        self.b.emit(ops.Intrinsic(pinned, tuple(args)))
-        return None
+        return args
 
     def _grid_thread_rank(self, e: ir.Intrinsic) -> Value:
         """`block.rank * threads + thread.rank`, in the type the intrinsic has."""
@@ -912,39 +918,17 @@ class Bridge:
                 )
 
 
-def _effectful(e: ir.Expr, impure: frozenset[str]) -> bool:
-    """Whether `e` loads, updates, collects or calls a function of `impure`, so that an arm holding it must run only
-    where Python runs it."""
+def _has_effect(e: ir.Expr) -> bool:
+    """Whether `e` loads, updates or collects: an arm with it runs only where Python runs it."""
     match e:
         case ir.Load() | ir.Atomic():
             return True
         case ir.Intrinsic(name=name, args=args) if args and name.startswith(EFFECTFUL_PREFIXES):
             return True
-        case ir.Call(function=name) if name in impure:
-            return True
-    return any(_effectful(child, impure) for child in children(e))
+    return any(map(_has_effect, children(e)))
 
 
-def _impure_functions(functions: tuple[ir.Function, ...]) -> frozenset[str]:
-    """The functions whose body stores, synchronizes, raises or reads effectfully, or calls one that does: a call of
-    one is not a pure value, so a branch arm holding it is evaluated lazily."""
-    found: frozenset[str] = frozenset()
-    while True:
-        more = frozenset(f.name for f in functions if f.name not in found and _writes(f, found))
-        if not more:
-            return found
-        found |= more
-
-
-def _writes(function: ir.Function, impure: frozenset[str]) -> bool:
-    return any(
-        isinstance(s, ir.Store | ir.TileStore | ir.Sync | ir.Raise | ir.Effect)
-        or any(_effectful(x, impure) for x in expressions(s))
-        for s in walk(function.body)
-    ) or (function.result is not None and _effectful(function.result, impure))
-
-
-def _stranding(body: tuple[ir.Stmt, ...], after: bool) -> frozenset[int]:
+def _stranding(body: tuple[ir.Stmt, ...], *, after: bool) -> frozenset[int]:
     """The raise sites of `body` that a barrier or collective can follow: later in the body, in a loop that holds one,
     or after the statement that holds them (`after`). Their lanes must keep reaching it, so the bridge defers them."""
     behind = [after] * len(body)
@@ -956,9 +940,9 @@ def _stranding(body: tuple[ir.Stmt, ...], after: bool) -> frozenset[int]:
             case ir.Raise(site=site) if later:
                 found.add(site.id)
             case ir.If(then=then, orelse=orelse):
-                found |= _stranding(then, later) | _stranding(orelse, later)
+                found |= _stranding(then, after=later) | _stranding(orelse, after=later)
             case ir.For(body=inner) | ir.While(body=inner):
-                found |= _stranding(inner, later or joins(inner))
+                found |= _stranding(inner, after=later or joins(inner))
     return frozenset(found)
 
 

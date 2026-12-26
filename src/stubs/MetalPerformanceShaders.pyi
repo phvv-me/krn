@@ -5,6 +5,7 @@ import Metal
 MPSDataTypeFloat32: int
 MPSDataTypeFloat16: int
 MPSDataTypeBFloat16: int
+MPSDataTypeInt32: int
 
 class MPSMatrixDescriptor:
     @classmethod

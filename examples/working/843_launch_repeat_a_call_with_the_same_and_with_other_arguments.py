@@ -33,13 +33,13 @@ log = logging.getLogger("843_launch_repeat_a_call_with_the_same_and_with_other_a
 
 
 @kernel
-def scale(a: T.f32, x, out) -> None:
+def scale(a: T.f32, x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = a * x[i]
 
 
 @kernel
-def scale_grid(a: T.f32, x, out) -> None:
+def scale_grid(a: T.f32, x: T.mf32, out: T.mf32) -> None:
     for i, j in items(x):
         out[i, j] = a * x[i, j]
 
@@ -59,13 +59,13 @@ def _repeats(device: host.Device, data: np.ndarray) -> None:
     """The same call three times, then other numbers: each launch computes its own arguments."""
     x = krn.tensor(data, device=device)
     out = krn.empty((SIZE,), dtype=T.f32, device=device)
-    for _ in range(3):  # the first call encodes the launch, the next two submit it again
+    for _ in range(3):
         scale(2.0, x, out)
     np.testing.assert_array_equal(out.numpy(), np.float32(2.0) * data)
-    scale(3.0, x, out)  # another number: a new launch, not the one encoded for 2.0
+    scale(3.0, x, out)
     np.testing.assert_array_equal(out.numpy(), np.float32(3.0) * data)
     scale(0.0, x, out)
-    scale(-0.0, x, out)  # negative zero is not zero
+    scale(-0.0, x, out)
     np.testing.assert_array_equal(np.signbit(out.numpy()), np.signbit(np.float32(-0.0) * data))
 
 
@@ -133,7 +133,7 @@ def _times(device: host.Device, data: np.ndarray) -> tuple[float, float, float]:
 
 def main() -> None:
     device = krn.device()
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     data = rng.standard_normal(SIZE).astype(np.float32)
     _repeats(device, data)
     _outputs(device, data)

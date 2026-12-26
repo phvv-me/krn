@@ -7,18 +7,21 @@ import logging
 import os
 import threading
 from abc import ABC, abstractmethod
+from contextlib import suppress
 
 try:
+    from cuda.bindings.nvml import InsufficientSizeError
     from cuda.core import Device as CoreDevice
     from cuda.core import system
-except ImportError:  # no cuda-core on this host: NVIDIA memory is never read
-    CoreDevice = system = None
+except ImportError:
+    CoreDevice = system = InsufficientSizeError = None
 
 try:
     import Metal
-except ImportError:  # no PyObjC Metal on this host: Apple memory is never read
+except ImportError:
     Metal = None
 
+ATTEMPTS = 100
 INTERVAL_S = 0.001
 
 
@@ -48,11 +51,18 @@ class NvidiaMemory(DeviceMemory):
             raise RuntimeError(f"NVML lists no card at PCI bus {bus}")
         self._device = device
 
+    def _processes(self) -> list[system.ProcessInfo]:
+        """The processes on the card, asked again where one joined between NVML's count and its list."""
+        for _ in range(ATTEMPTS):
+            with suppress(InsufficientSizeError):
+                return self._device.compute_running_processes
+        return self._device.compute_running_processes
+
     def used_bytes(self) -> int:
-        me = next((process for process in self._device.compute_running_processes if process.pid == os.getpid()), None)
-        if me is None:
+        own = next((process for process in self._processes() if process.pid == os.getpid()), None)
+        if own is None:
             return 0
-        return self._device.memory_info.used if me.used_gpu_memory is None else me.used_gpu_memory
+        return self._device.memory_info.used if own.used_gpu_memory is None else own.used_gpu_memory
 
 
 class MetalMemory(DeviceMemory):
@@ -61,7 +71,7 @@ class MetalMemory(DeviceMemory):
     def __init__(self) -> None:
         if Metal is None:
             raise RuntimeError("the Metal memory reader needs PyObjC Metal")
-        if (device := Metal.MTLCreateSystemDefaultDevice()) is None:  # pyrefly: ignore [missing-attribute]  PyObjC stub gap
+        if (device := Metal.MTLCreateSystemDefaultDevice()) is None:
             raise RuntimeError("no system default Metal device")
         self._device = device
 
@@ -70,7 +80,6 @@ class MetalMemory(DeviceMemory):
 
 
 log = logging.getLogger(__name__)
-# the errors a reading may fail on: NVML's, where cuda-core is present
 READ_ERRORS: tuple[type[Exception], ...] = () if system is None else (system.NvmlError,)
 
 
@@ -114,7 +123,7 @@ class Watch:
         try:
             while not self._done.wait(INTERVAL_S):
                 self._observe()
-        except READ_ERRORS as error:  # a driver error leaves the peak unknown, which `stop` logs
+        except READ_ERRORS as error:
             self._error = error
 
 

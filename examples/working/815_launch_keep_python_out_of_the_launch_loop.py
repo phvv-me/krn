@@ -30,14 +30,14 @@ ITERATIONS, WARMUP = 5, 2
 
 
 @kernel
-def saxpy(a: T.f32, x, y) -> None:
+def saxpy(a: T.f32, x: T.vf32, y: T.vf32) -> None:
     for i in items(y):
         y[i] = math.fma(a, x[i], y[i])
 
 
 def serve(xs: Sequence[Vector[T.f32]], ys: Sequence[Vector[T.f32]], a: T.f32, size: int) -> None:
     """The loop: one `bind` before it, one pointer rewrite and one driver call per batch."""
-    bound = krn.device().launcher(saxpy, Items(size)).bind(a, xs[0], ys[0])  # captures, compiles and encodes
+    bound = krn.device().launcher(saxpy, Items(size)).bind(a, xs[0], ys[0])
     bound()
     for x, y in zip(xs[1:], ys[1:], strict=True):
         bound.rebind(a, x, y)
@@ -54,13 +54,13 @@ def repeated(x: np.ndarray, y: np.ndarray, calls: int) -> np.ndarray:
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
-    rng = np.random.default_rng(0)  # seed 0
-    size = 1000  # not a multiple of a block's threads, so the last block is partly idle
+    rng = np.random.default_rng(0)
+    size = 1000
     a = 0.5
     x_hosts = [rng.standard_normal(size).astype(np.float32) for _ in range(5)]
     y_hosts = [rng.standard_normal(size).astype(np.float32) for _ in range(5)]
     xs = [krn.tensor(x) for x in x_hosts]
-    ys = [krn.tensor(y, copy=True) for y in y_hosts]  # the CPU shares a host array: each y gets a copy
+    ys = [krn.tensor(y, copy=True) for y in y_hosts]
     serve(xs, ys, T.f32(a), size)
     for x, y0, y in zip(x_hosts, y_hosts, ys, strict=True):
         np.testing.assert_array_equal(y.numpy(), 0.5 * x + y0)

@@ -1,6 +1,6 @@
 """Find an unguarded read past the end: a copy of x[i] for every lane runs, and the sanitizer names the read
 
-The device does not check indices (roadmap/01-language/math-semantics.md rule 13), so a copy with six lanes over a
+The device does not check indices, so a copy with six lanes over a
 four-element vector returns with no error. Lanes 0 to 3 copy `x`. Lanes 4 and 5 read `x[4]` and `x[5]`, past its end,
 and copy whatever memory lies there: the values are not part of the contract, and the Apple run reads zeros. The same
 launch under the sanitizer reports those reads: compute-sanitizer's memcheck on NVIDIA, and Metal's shader validation
@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Blocks, grid, kernel
+from krn import Blocks, T, grid, kernel
 from krn.debug import ComputeSanitizer, Sanitizer, SanitizerTool, ShaderValidation
 from krn.errors import KernelErrorGroup
 
@@ -31,13 +31,13 @@ LANES = 6
 
 
 @kernel
-def copy_unguarded(x, out) -> None:
+def copy_unguarded(x: T.vi32, out: T.vi32) -> None:
     i = grid.thread_rank()
     out[i] = x[i]
 
 
 @kernel
-def copy_guarded(x, out) -> None:
+def copy_guarded(x: T.vi32, out: T.vi32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = x[i]

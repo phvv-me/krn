@@ -73,7 +73,7 @@ def main() -> None:
     log.info("%s three equal keys give the mean of V, %.6f, as 14/3", level, float(tiny[0, 0]))
 
     rng = np.random.default_rng(0)
-    rows, keys, d, dv = 37, 70, 8, 5  # 37 is not a multiple of the 16-row tile, 70 not of the 32-key tile
+    rows, keys, d, dv = 37, 70, 8, 5
     q = rng.standard_normal((rows, d)).astype(np.float32)
     k = rng.standard_normal((keys, d)).astype(np.float32)
     v = rng.standard_normal((keys, dv)).astype(np.float32)

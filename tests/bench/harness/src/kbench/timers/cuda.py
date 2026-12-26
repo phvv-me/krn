@@ -6,7 +6,7 @@ from .timer import Timer
 try:
     from cuda.bindings import driver as cu
     from cuda.core import Device as CoreDevice
-except ImportError:  # no cuda-core on this host: the CUDA timer is never selected
+except ImportError:
     cu = CoreDevice = None
 
 _FLUSH_FLOOR = 256 * 2**20
@@ -22,7 +22,7 @@ class CUDATimer(Timer):
     def __init__(self, index: int = 0) -> None:
         if cu is None or CoreDevice is None:
             raise RuntimeError("the CUDA timer needs cuda-core and cuda-bindings")
-        self._driver = cu  # narrowed here, where the guard above proves the imports present
+        self._driver = cu
         self._index = index
         core = CoreDevice(index)
         core.set_current()

@@ -1,47 +1,65 @@
-from ....errors import Span
-from ....facts.targets import Feature
-from ...nvvm.argument_block import ArgumentBlock
-from ...nvvm.module import THREAD, Module
-from ...nvvm.parameter import Parameter
-from .function import SsaFunction
+from collections.abc import Collection
+
+from ....compiler.ir import Kernel as Captured
+from ....errors import TargetError
+from ....facts.targets import Target
+from ..context import Refusal
+from ..llvm.argument_block import split
+from ..llvm.dialect import dialect_for, named_for
+from ..llvm.module import Module
+from ..llvm.names import llvm_name
+from ..regions import Kernel
+from ..types import Stage
+from ..values import Value
+from .abi import Abi
+from .failure import Failure, element_trips
+from .llvm import Types
+from .printer import Printer
 
 
-class IlModule(Module):
-    """A `Module` whose functions keep loop-carried values as phis and can call helpers."""
+def print_module(kernel: Kernel, target: Target, lanes: int, *, lineinfo: bool = False, debug: bool = False) -> Module:
+    """The module of the legal `kernel` on `target`, launched with `lanes` threads a block.
 
-    def function(
-        self,
-        name: str,
-        parameters: tuple[Parameter, ...] = (),
-        span: Span | None = None,
-        block: ArgumentBlock | None = None,
-    ) -> SsaFunction:
-        """The kernel `name`, as `Module.function` makes it, with its phis."""
-        kernel = SsaFunction(
-            f"{name}{THREAD}" if self.dialect.grid_loops else name,
-            parameters,
-            self._lines,
-            span,
-            dialect=self.dialect,
-            metadata=self._metadata,
-            block=block,
-            asynchronous=self.target.has(Feature.ASYNC_COPY),
-        )
-        self._kernels.append(kernel)
-        return kernel
+    A node the printer has no spelling for is a `Refusal`, and what the target cannot do is a `TargetError` that names
+    it."""
+    origin = kernel.origin
+    if kernel.stage is not Stage.LEGAL:
+        raise Refusal("kernel", f"the printer takes the legal stage, and {kernel.name} is {kernel.stage}")
+    if origin is None:
+        raise Refusal("kernel", f"{kernel.name} carries no captured kernel to read the launch ABI from")
+    module = Module(target)
+    module.block(lanes)
+    if lineinfo or debug:
+        module.line_tables(origin.span.file, debug=debug)
+    try:
+        _print_kernel(module, kernel, origin)
+    except TargetError as error:
+        if (named := named_for(dialect_for(target), error)) is not error:
+            raise named from error
+        raise
+    return module
 
-    def helper(
-        self, kernel: SsaFunction, name: str, parameters: tuple[Parameter, ...], returns: str, inline: str
-    ) -> SsaFunction:
-        """The internal function `name` of `kernel`, which returns `returns` and carries the attribute `inline`."""
-        helper = SsaFunction(
-            name,
-            parameters,
-            dialect=self.dialect,
-            metadata=self._metadata,
-            asynchronous=False,
-            returns=returns,
-            inline=inline,
-        )
-        kernel.helpers[name] = helper
-        return helper
+
+def _print_kernel(module: Module, kernel: Kernel, origin: Captured) -> None:
+    """Prints `kernel`, captured as `origin`, into `module`."""
+    parameters = Abi(origin, module.dialect).parameters()
+    bound, block = split(parameters, module.dialect)
+    function = module.function(kernel.name, bound, origin.span, block)
+    failure = None
+    if origin.errors is not None:
+        failure = Failure(function, origin, origin.errors, element_trips(kernel))
+        module.report(failure.record)
+    printer = Printer(module, function, kernel, Types(module.dialect), failure)
+    for value, name in _bound_names(kernel, {parameter.name for parameter in parameters}).items():
+        printer.bind(value, f"%{llvm_name(name)}")
+    printer.body(kernel.body)
+    if failure is not None:
+        failure.finish()
+
+
+def _bound_names(kernel: Kernel, slots: Collection[str]) -> dict[Value, str]:
+    """The slot of the launch ABI that each parameter and workspace of `kernel` reads, by the name the IL keeps."""
+    names = {value: value.name or "" for value in (*kernel.params, *(space.ptr for space in kernel.workspaces))}
+    if unknown := [name for name in names.values() if name not in slots]:
+        raise Refusal("kernel", f"{kernel.name} has parameters {unknown} that are no slot of the launch ABI")
+    return names

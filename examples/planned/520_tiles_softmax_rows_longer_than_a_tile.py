@@ -37,10 +37,9 @@ def softmax_long_rows(t: RowTiling, x: Matrix[T.f16]) -> Matrix[T.f16]:
     rows = block.tile(t.rows)
     m = zeros(T.f32, t.rows, 1) + (-math.inf)
     s = zeros(T.f32, t.rows, 1)
-    for cs in pipelined(x.shape[1], t.cols):  # column chunks, the last one ragged
+    for cs in pipelined(x.shape[1], t.cols):
         v = x[rows, cs].to(T.f32)
         m_new = math.max(m, v.max(keepdims=True))
-        # one rounding, as the rescale-and-add is
         s = math.fma(s, (m - m_new).exp(), (v - m_new).exp().sum(keepdims=True))
         m = m_new
     for cs in pipelined(x.shape[1], t.cols):
@@ -53,7 +52,7 @@ def main() -> None:
     level = f"[device {device.target.arch}]"
 
     rng = np.random.default_rng(0)
-    source = (rng.standard_normal((6, 2500)) * 4).astype(np.float16)  # 2500 columns: two full chunks and a ragged one
+    source = (rng.standard_normal((6, 2500)) * 4).astype(np.float16)
     y = softmax_long_rows(RowTiling(), source).numpy()
     v = source.astype(np.float32)
     e = np.exp(v - v.max(axis=1, keepdims=True))

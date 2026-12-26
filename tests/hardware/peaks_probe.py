@@ -32,7 +32,7 @@ class Probe:
             self.name, self.capability = chip.stdout.strip(), "mps"
 
     def bandwidth(self) -> dict[str, float | str | int]:
-        elements = 2**28  # 1 GiB of float32 each way
+        elements = 2**28
         source = torch.ones(elements, device=self.device)
         target = torch.empty_like(source)
         seconds = self.best_seconds(lambda: target.copy_(source), 10)

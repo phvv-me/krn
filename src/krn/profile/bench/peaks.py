@@ -20,17 +20,15 @@ from .timers import Timer
 log = logging.getLogger("krn.profile.bench.peaks")
 
 ELEMENTS: Mapping[str, type[FloatingPoint]] = {"f32": T.f32, "f16": T.f16, "bf16": T.bf16}
-TILES = ((64, 64, 16), (128, 128, 32))  # rows, columns and depth of one block's product
-SIDE = 4096  # the output of the matrix loop, a side every tile divides, so a block count that fills any card
-COPY_ELEMENTS = 2**28  # 1 GiB each way, far past any cache
-VALUE = 0.5  # its square, 0.25, sums exactly in f32 over every round the loop makes, and 2**28 of it make 2**27
-SUM_RTOL = 1e-3  # the read stream's f32 total against its closed form: a reduction that read too little is far off
+TILES = ((64, 64, 16), (128, 128, 32))
+SIDE = 4096
+COPY_ELEMENTS = 2**28
+VALUE = 0.5
+SUM_RTOL = 1e-3
 BATCHES = 5
-SECONDS = 0.02  # the least a timed call lasts
+SECONDS = 0.02
 MAX_ROUNDS = 2**20
 
-# The PeakRates keys a row's dtype can run at: the best rate among them is the row's peak, so a half type read as f32
-# and a narrow type decoded to a wider one are never held to a rate their route could beat.
 RUNS_AT: Mapping[str, tuple[str, ...]] = {
     "float64": ("f64",),
     "float32": ("f32", "tf32"),

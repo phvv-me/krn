@@ -1,36 +1,22 @@
-import operator
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import TypeGuard
 
 from .dtypes import U1, Dtype, Kind
 from .ir import Binary, Cast, Const, Expr, Intrinsic, Math, Op, Select, Unary, ValueType
+from .operators import BINARY, WRAPPING
 from .validity import children
 
+_PARTIAL = (Op.DIV, Op.MOD, Op.SHL, Op.SHR)
 _FOLDS: dict[Op, Callable[..., int | bool]] = {
-    Op.ADD: operator.add,
-    Op.SUB: operator.sub,
-    Op.MUL: operator.mul,
-    Op.WADD: operator.add,
-    Op.WSUB: operator.sub,
-    Op.WMUL: operator.mul,
-    Op.AND: operator.and_,
-    Op.OR: operator.or_,
-    Op.XOR: operator.xor,
-    Op.LT: operator.lt,
-    Op.LE: operator.le,
-    Op.GT: operator.gt,
-    Op.GE: operator.ge,
-    Op.EQ: operator.eq,
-    Op.NE: operator.ne,
-    Op.LAND: lambda a, b: a and b,
-    Op.LOR: lambda a, b: a or b,
+    op: function for op, function in {**BINARY, **WRAPPING}.items() if op not in _PARTIAL
 }
 
 
 def operations(expr: Expr, leaves: tuple[Expr, ...] = ()) -> int:
-    """The operations an expression emits: arithmetic, comparisons, selects, conversions and calls, without those of
-    the `leaves` it reads (the same objects)."""
+    """The operations an expression emits, without those of the `leaves` it reads (the same objects).
+
+    These are arithmetic, comparisons, selects, conversions and calls."""
     if any(expr is leaf for leaf in leaves):
         return 0
     own = isinstance(expr, Binary | Unary | Math | Select | Cast | Intrinsic)
@@ -47,28 +33,18 @@ def _constants(operands: Sequence[Expr]) -> tuple[int | float | bool, ...] | Non
     return tuple(values) if len(values) == len(operands) else None
 
 
-def _wrapped(dtype: Dtype, value: int | bool) -> int:
-    """An integer result in its type, wrapped as two's complement, which is what the compiled text computes."""
-    span = 1 << dtype.bits
-    if dtype.kind is Kind.UINT:
-        return int(value) % span
-    return (int(value) + span // 2) % span - span // 2
-
-
 def fold(expr: Expr) -> Expr:
-    """Replace each integer or bool operation whose operands are all constants by its value, and each logical operation
-    with one constant operand by the other operand or by its constant."""
+    """Replace each integer or bool operation whose operands are all constants by its value.
+
+    A logical operation with one constant operand becomes the other operand or that constant."""
     match expr:
         case Binary(op=op, lhs=lhs, rhs=rhs):
             lhs, rhs = fold(lhs), fold(rhs)
             values = _constants((lhs, rhs))
             if op in _FOLDS and values is not None and _integral(expr.type):
                 result = _FOLDS[op](*values)
-                if isinstance(result, bool):
-                    return Const(expr.type, result, span=expr.span)
-                if expr.type.kind is Kind.PY_INT:
-                    return Const(expr.type, result, span=expr.span)
-                return Const(expr.type, _wrapped(expr.type, result), span=expr.span)
+                held = result if isinstance(result, bool) else expr.type.wrapped(result)
+                return Const(expr.type, held, span=expr.span)
             if op in (Op.LAND, Op.LOR):
                 for known, other in ((lhs, rhs), (rhs, lhs)):
                     if isinstance(known, Const):

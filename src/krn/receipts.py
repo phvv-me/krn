@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, TypeIs
 
 import numpy as np
 
+from . import tracing
 from ._internals.annotations import signature
 from ._internals.dataclass import value
 from .frontend.tensor import Tensor
@@ -44,6 +45,8 @@ class Launch:
     trees: tuple[tuple[str, str, str], ...]
     inputs: tuple[tuple[str, str], ...]
     outputs: tuple[tuple[str, str], ...]
+    schedule_id: str | None = None
+    invocation_id: int | None = None
 
     def tree(self, reduction: str) -> Tree:
         """The tree of the reduction named `reduction`, as `explain()` names it."""
@@ -74,6 +77,8 @@ class Receipt:
             [
                 Launch(
                     kernel=str(launch["kernel"]),
+                    schedule_id=launch.get("schedule_id"),
+                    invocation_id=launch.get("invocation_id"),
                     source=str(launch["source"]),
                     target=str(launch["target"]),
                     key=str(launch["key"]),
@@ -110,7 +115,7 @@ class Session(ABC):
         if pins := self.pins(placed.kernel.name, explained.target, explained.trees):
             with pinning(pins):
                 return self.launched(placed, args, launch, kwargs)
-        names = signature(placed.kernel.fn).parameters  # the IR drops what capture folds, such as a keyed bool
+        names = signature(placed.kernel.fn).parameters
         held = dict(zip(names, args, strict=False)) | dict(kwargs)
         read, written = ({path.split(".")[0] for path in paths} for paths in (explained.reads, explained.writes))
         before = {name: _digest(held[name]) for name in held if name in read or not _is_array(held[name])}
@@ -122,8 +127,11 @@ class Session(ABC):
         wrote = {name: _digest(held[name]) for name in held if name in written}
         results = returned if isinstance(returned, tuple) else () if returned is None else (returned,)
         wrote |= {f"{RETURNED}{index}": _digest(result) for index, result in enumerate(results)}
+        invocation = tracing.current_invocation()
         found = Launch(
             kernel=placed.kernel.name,
+            schedule_id=invocation.schedule_id if invocation else None,
+            invocation_id=invocation.id if invocation else None,
             source=sha256(inspect.getsource(placed.kernel.fn).encode()).hexdigest(),
             target=explained.target,
             key=explained.cache,
@@ -185,14 +193,18 @@ class Replaying(Session):
     def _difference(self, found: Launch, recorded: Launch) -> str:
         """How a launch differs from a recorded launch of its kernel, empty when it is that launch again. A launch
         on another target than the recorded one, or one that folds in pinned trees, is compared by its source, trees
-        and inputs: its specialization is not the recorded one."""
+        and inputs: its specialization is not the recorded one. An argument that the launch also writes may have held
+        other bits before it, as scratch memory does, when everything it wrote is as recorded."""
         moved = recorded.target != found.target or bool(pinned())
         names = self.IDENTITY if moved else (*self.IDENTITY, *self.PLACE)
         for name in names:
             if (now := getattr(found, name)) != (then := getattr(recorded, name)):
                 return f"differs from the receipt in its {name}: recorded {then!r}, now {now!r}"
-        if names := sorted({name for name, _ in set(found.inputs) ^ set(recorded.inputs)}):
-            return f"read other bits than the receipt records in {', '.join(names)}"
+        changed = {name for name, _ in set(found.inputs) ^ set(recorded.inputs)}
+        if found.outputs == recorded.outputs:
+            changed -= {name for name, _ in found.outputs}
+        if changed:
+            return f"read other bits than the receipt records in {', '.join(sorted(changed))}"
         return ""
 
     def pins(self, kernel: str, target: str, trees: tuple[tuple[str, str, str], ...]) -> Pins:

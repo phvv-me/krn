@@ -15,7 +15,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import block, kernel, rng
+from krn import T, block, kernel, rng
 
 log = logging.getLogger("470_threads_draw_philox_words_on_tiles")
 ROWS, COLS = 100, 70
@@ -24,16 +24,16 @@ MASK = 0xFFFFFFFF
 
 @kernel
 def draw_tiles(
-    c0,
-    c1,
-    c2,
-    c3,
-    k0,
-    k1,
-    w0,
-    w1,
-    w2,
-    w3,
+    c0: T.mu32,
+    c1: T.mu32,
+    c2: T.mu32,
+    c3: T.mu32,
+    k0: T.mu32,
+    k1: T.mu32,
+    w0: T.mu32,
+    w1: T.mu32,
+    w2: T.mu32,
+    w3: T.mu32,
 ) -> None:
     rows, cols = block.tile(32, 32)
     a, b = c0[rows, cols], c1[rows, cols]

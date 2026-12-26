@@ -17,14 +17,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Vector, empty_like, items, kernel
+from krn import Vector, empty_like, items, kernel, testing
 from krn import types as T
 
 log = logging.getLogger("826_launch_chained_results_and_checked_failures")
 
 
 @kernel
-def add_two(x) -> Vector[T.f32]:
+def add_two(x: T.vf32) -> Vector[T.f32]:
     y = empty_like(x)
     for i in items(x):
         y[i] = x[i] + 2.0
@@ -32,25 +32,21 @@ def add_two(x) -> Vector[T.f32]:
 
 
 @kernel
-def halve_checked(x, d) -> Vector[T.i32]:
+def halve_checked(x: T.vi32, d: T.vi32) -> Vector[T.i32]:
     y = empty_like(x)
     for i in items(x):
         y[i] = x[i] // d[i]
     return y
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         x = np.array([0, 1, 2], np.float32)
         source = krn.tensor(x)
         once = add_two(source)
-        twice = add_two(once)  # consumes the first result on the device
+        twice = add_two(once)
         np.testing.assert_array_equal(twice.numpy(), x + 4)
         np.testing.assert_array_equal(source.numpy(), x)
         log.info("%s a returned array feeds a second launch: %s; the input is unchanged", level, twice.numpy().tolist())
@@ -68,5 +64,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

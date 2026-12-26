@@ -23,9 +23,6 @@ class Lowering(StrEnum):
     METAL = auto()
 
 
-NEGATIVE_STRIDE_LOWERINGS: frozenset[Lowering] = frozenset()
-
-
 def _contiguous_strides(shape: tuple[int, ...], itemsize: int) -> tuple[int, ...]:
     strides: list[int] = []
     stride = itemsize
@@ -76,6 +73,7 @@ class ViewDescriptor:
     byte_offset: int = 0
     writable: bool = True
     packed: PackedDescriptor | None = None
+    base_mod_16: int = 0
 
     @classmethod
     @lru_cache(maxsize=VIEWS)
@@ -167,9 +165,8 @@ class ViewDescriptor:
         return self.end - self.start
 
     def admit(self, lowering: Lowering) -> None:
-        """Raise unless `lowering` addresses this view. Positive strides pass everywhere; a negative stride passes only
-        where `lowering` is listed in NEGATIVE_STRIDE_LOWERINGS."""
-        if any(s < 0 for s in self.byte_strides) and lowering not in NEGATIVE_STRIDE_LOWERINGS:
+        """Raise unless `lowering` addresses this view, which none does yet where a stride is negative."""
+        if any(s < 0 for s in self.byte_strides):
             raise LayoutError(
                 f"byte strides {self.byte_strides} include a negative stride, which the {lowering} lowering does not "
                 "address yet (#layout-negative): copy the view into contiguous storage, or use a lowering that admits "

@@ -19,19 +19,19 @@ import logging
 import numpy as np
 
 import krn
-from krn import items, kernel, math
+from krn import T, items, kernel, math
 
 log = logging.getLogger("665_dense_split_decoding_states")
 
 
 @kernel
 def merge(
-    left,
-    left_lse,
-    right,
-    right_lse,
-    out,
-    out_lse,
+    left: T.mf32,
+    left_lse: T.vf32,
+    right: T.mf32,
+    right_lse: T.vf32,
+    out: T.mf32,
+    out_lse: T.vf32,
 ) -> None:
     for i in items(left.shape[0]):
         high = max(left_lse[i], right_lse[i])
@@ -70,7 +70,7 @@ def main() -> None:
     )
 
     rng = np.random.default_rng(0)
-    queries, keys, split, dv = 37, 70, 23, 5  # the split is not at a tile boundary
+    queries, keys, split, dv = 37, 70, 23, 5
     scores = rng.standard_normal((queries, keys)) * 3
     values = rng.standard_normal((keys, dv))
     left, left_lse = partial(scores[:, :split], values[:split])

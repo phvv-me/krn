@@ -1,7 +1,7 @@
 from types import FunctionType
 
 from .._internals.operation import AlignedBuilder, Services, compose_aligned, operation
-from ..compiler.dtypes import F32, I32, Dtype
+from ..compiler.dtypes import I32, Dtype, folded
 from ..compiler.ir import Arange, Const, Expr, Fn, Op, Reduction, Select, Serves, TileType
 from ..errors import CaptureError, Span
 from ..facts.targets import Target
@@ -20,15 +20,16 @@ def is_reduction(function: FunctionType) -> bool:
 
 
 def accumulation(element: Dtype, acc: Dtype | None, result: Dtype | None, name: str, span: Span) -> tuple[Dtype, Dtype]:
-    """The accumulator and the result of an arithmetic reduction of `element`, each defaulted on its own: `Acc=` names
-    the accumulator and `D=` the result, and neither changes the other. A float cannot accumulate in an integer."""
-    if acc is None:
-        acc = F32 if element.is_float and element.bits <= 32 else element
+    """The accumulator and the result of an arithmetic reduction of `element`, each defaulted on its own by `folded`:
+    `Acc=` names the accumulator and `D=` the result, and neither changes the other. A float cannot accumulate in an
+    integer."""
+    kept, own = folded(element)
+    acc = kept if acc is None else acc
     if element.is_float and acc.is_int:
         raise CaptureError(
             span, f"`.{name}()` cannot accumulate {element} in {acc}: convert the operand with .to(...) first"
         )
-    return acc, element if result is None else result
+    return acc, own if result is None else result
 
 
 def _convert(services: Services, dtype: Dtype, value: Expr) -> Expr:
@@ -105,22 +106,21 @@ def _norm(services: Services, args: Args, _shape: Shape, span: Span) -> Expr:
 
 
 def _logsumexp(services: Services, args: Args, _shape: Shape, span: Span) -> Expr:
-    """log(sum(e^x)) over the axis, computed stably: the row maximum is subtracted before the exponentials, and added
-    back after the logarithm."""
+    """log(sum(e^x)) over the axis, computed stably: each row's largest lane, where it is finite, is subtracted before
+    the exponentials and added back after the logarithm."""
     base, axis, keepdims, element = _tile("logsumexp", args, span, floats=True)
     accumulator, result = accumulation(element, services.bound("A"), services.bound("R"), "logsumexp", span)
     operand = _convert(services, accumulator, base)
+    zero = Const(accumulator, 0.0, span=span)
 
-    def total(x: Expr) -> Expr:
-        return services.reduce(Reduction.SUM, x, axis, keepdims)
+    def shift(*, kept: bool) -> Expr:
+        top = services.reduce(Reduction.MAX, operand, axis, kept)
+        finite = services.binary(Op.EQ, services.binary(Op.SUB, top, top), zero)
+        return Select(top.type, finite, top, zero, span=span)
 
-    def shifted(top: Expr) -> Expr:
-        return services.math(Fn.EXP, [services.binary(Op.SUB, operand, top)])
-
-    top = services.row_maximum(operand, axis, "logsumexp")
-    shift = top if keepdims else services.reduce(Reduction.MAX, operand, axis, False)
-    logsum = services.math(Fn.LOG, [total(shifted(top))])
-    return _convert(services, result, services.binary(Op.ADD, logsum, shift))
+    weights = services.math(Fn.EXP, [services.binary(Op.SUB, operand, shift(kept=True))])
+    total = services.math(Fn.LOG, [services.reduce(Reduction.SUM, weights, axis, keepdims)])
+    return _convert(services, result, services.binary(Op.ADD, total, shift(kept=keepdims)))
 
 
 @compose_aligned(_fold("sum", Reduction.SUM), Target)
@@ -164,8 +164,8 @@ def norm[F: Scalar, A: Scalar, R: Scalar](
 def logsumexp[F: Scalar, A: Scalar, R: Scalar](
     x: F, axis: int = -1, keepdims: bool = False, *, Acc: type[A] | None = None, D: type[R] | None = None
 ) -> F:
-    """log(sum(e^x)) over an axis, computed stably, for float tiles only. A row with a NaN or +inf score raises
-    ValueError, and a row whose every score is -inf or that has no valid element raises ZeroDivisionError."""
+    """log(sum(e^x)) over an axis, computed stably, for float tiles only: NaN in a row with a NaN, infinity in one with
+    an infinity, and minus infinity in one of only minus infinities."""
     intercepted_by_capture("logsumexp")
 
 

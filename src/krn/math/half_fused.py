@@ -75,16 +75,14 @@ def _placed[H: fp](like: H, size: u64, exponent: i32, outward: u1, nearest: u1) 
 
 
 @kernel
-def _fused[H: fp](a: H, b: H, c: H, mode: i32) -> H:
-    """a * b + c rounded once by `mode`: 0 to nearest, 1 toward minus infinity, 2 toward plus infinity, 3 toward
-    zero."""
+def _fused[H: fp](a: H, b: H, c: H, down: u1) -> H:
+    """a * b + c rounded once, to nearest or `down` toward minus infinity."""
     size, exponent, negative = _total(a, b, c)
     crossed = (math.bitcast(a, u16) ^ math.bitcast(b, u16)) >= 0x8000
     under = math.bitcast(c, u16) >= 0x8000
-    outward = (mode == 1 and negative) or (mode == 2 and not negative)
-    bits = _placed(a, size * 0 + 1 if size == 0 else size, exponent, u1(outward), u1(mode == 0))
+    bits = _placed(a, size * 0 + 1 if size == 0 else size, exponent, u1(down and negative), u1(not down))
     signed = bits | 0x8000 if negative else bits
-    zero = bits * 0 + 0x8000 if (crossed and under) or (mode == 1 and crossed != under) else bits * 0
+    zero = bits * 0 + 0x8000 if (crossed and under) or (down and crossed != under) else bits * 0
     special = c if _is_finite(a) and _is_finite(b) else a * b + c
     finite = _is_finite(a) and _is_finite(b) and _is_finite(c)
     return math.bitcast(zero if size == 0 else signed, a.dtype) if finite else special
@@ -93,22 +91,10 @@ def _fused[H: fp](a: H, b: H, c: H, mode: i32) -> H:
 @kernel
 def fused[H: fp](a: H, b: H, c: H) -> H:
     """a * b + c with one rounding to nearest, ties to even."""
-    return _fused(a, b, c, i32(0))
+    return _fused(a, b, c, u1(False))
 
 
 @kernel
 def fused_down[H: fp](a: H, b: H, c: H) -> H:
     """a * b + c with one rounding toward minus infinity."""
-    return _fused(a, b, c, i32(1))
-
-
-@kernel
-def fused_up[H: fp](a: H, b: H, c: H) -> H:
-    """a * b + c with one rounding toward plus infinity."""
-    return _fused(a, b, c, i32(2))
-
-
-@kernel
-def fused_inward[H: fp](a: H, b: H, c: H) -> H:
-    """a * b + c with one rounding toward zero."""
-    return _fused(a, b, c, i32(3))
+    return _fused(a, b, c, u1(True))

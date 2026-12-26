@@ -29,7 +29,7 @@ BINS = 8
 
 
 @kernel
-def block_histogram(values, counts) -> None:
+def block_histogram(values: T.vu32, counts: T.vu32) -> None:
     bins = shared_array(T.u32, 8)
     t = thread.index().x
     if t < 8:
@@ -45,7 +45,7 @@ def block_histogram(values, counts) -> None:
 
 
 @kernel
-def system_on_shared(x, out) -> None:
+def system_on_shared(x: T.vu32, out: T.vu32) -> None:
     tile = shared_array(T.u32, 8)
     t = thread.index().x
     tile[t] = x[t]

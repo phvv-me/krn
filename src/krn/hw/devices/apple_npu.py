@@ -1,6 +1,7 @@
 import os
 import platform
 
+from ..apple.native import neural_engine_count
 from ..apple.registry import registry_int, registry_text
 from ..enums import DeviceKind, Vendor
 from .base import Availability, DeviceLimits, DeviceMemory, Probe, ReadingAdapter
@@ -9,7 +10,6 @@ _ENGINE = ("H11ANEIn", "DeviceProperties")
 """The IORegistry service and the dictionary in it where the Neural Engine's driver lists what it is."""
 _CORES = (*_ENGINE, "ANEDevicePropertyNumANECores")
 _GENERATION = (*_ENGINE, "ANEDevicePropertyTypeANEArchitectureTypeStr")
-_ENGINES = ("H1xANELoadBalancer", "DeviceProperties", "ANEDevicePropertyNumANEs")
 
 
 class AppleNPUProbe(Probe[ReadingAdapter]):
@@ -29,7 +29,7 @@ class AppleNPUProbe(Probe[ReadingAdapter]):
         if not self.available():
             return ()
         memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-        cores, engines = registry_int(*_CORES), registry_int(*_ENGINES)
+        cores = registry_int(*_CORES)
         return (
             ReadingAdapter(
                 vendor=Vendor.APPLE,
@@ -41,6 +41,6 @@ class AppleNPUProbe(Probe[ReadingAdapter]):
                 integrated=True,
                 coherence_facts=True,
                 memory_facts=DeviceMemory(total=memory),
-                limit_facts=DeviceLimits(compute_units=cores * (engines or 1) if cores else None),
+                limit_facts=DeviceLimits(compute_units=cores * neural_engine_count() if cores else None),
             ),
         )

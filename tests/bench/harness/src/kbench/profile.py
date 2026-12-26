@@ -1,9 +1,7 @@
-"""The profile mode: one native activity window around the call that a passed run timed, run once after the timing. The
-window belongs to the host. On NVIDIA it is CUPTI through mainboard, which records every kernel of the call whichever
-language launched it. A host whose device times a call through a window of its own reports that window's busy time and
-names no kernel. Every other host says why it has no window, and no row is filled with a guess."""
+"""Post-timing activity windows for standalone benchmark hosts."""
 
 import hashlib
+import math
 import re
 from abc import ABC, abstractmethod
 from dataclasses import replace
@@ -14,13 +12,8 @@ from ._values import value
 from .callee import Callee
 from .data import Cost
 
-try:
-    from mainboard.profile import Profiler, ProfileReport
-except ImportError:  # no mainboard here, so the CUPTI window is not offered
-    ProfileReport = Profiler = None
-
 NS_PER_MS = 1e6
-NAME_LIMIT = 80  # the longest kernel name a row keeps
+NAME_LIMIT = 80
 ERROR_LIMIT = 400
 MISSING_MAINBOARD = "mainboard is not installed, so there is no CUPTI window"
 MISSING_CUPTI = "cupti-python is not installed in this environment, so there is no CUPTI window"
@@ -75,23 +68,33 @@ class Capture(ABC):
         """Run the call once inside the window and return what the window recorded."""
 
 
+def launch_threads(grid: str, block: str) -> int | None:
+    """Count launched threads only for a complete CUPTI grid and block."""
+    if not all(re.fullmatch(r"[1-9]\d*x[1-9]\d*x[1-9]\d*", shape) for shape in (grid, block)):
+        return None
+    return math.prod(int(n) for shape in (grid, block) for n in shape.split("x"))
+
+
 class MainboardCapture(Capture):
     """CUPTI through mainboard: every kernel of the call, whichever language launched it, with its registers and its
     threads per block."""
 
     @staticmethod
     def available() -> bool:
-        return Profiler is not None
+        return find_spec("mainboard") is not None
 
-    def __init__(self) -> None:
-        if Profiler is None or ProfileReport is None:
-            raise ProfileUnavailable(MISSING_MAINBOARD)
+    def __init__(self, device_index: int) -> None:
+        self._device_index = device_index
+        try:
+            from mainboard.profile import Profiler, ProfileReport
+        except ImportError as error:
+            raise ProfileUnavailable(MISSING_MAINBOARD) from error
         if find_spec("cupti") is None:
             raise ProfileUnavailable(MISSING_CUPTI)
-        self._profiler, self._report = Profiler, ProfileReport  # narrowed here, where the guard above holds
+        self._profiler, self._report = Profiler, ProfileReport
 
     def window(self, callee: Callee[None], artifact: Path | None) -> Window:
-        _, profile = self._profiler.capture(lambda: callee.call(device=False))
+        _, profile = self._profiler.capture(lambda: callee.call(device=False), device_index=self._device_index)
         if artifact is not None:
             artifact.parent.mkdir(parents=True, exist_ok=True)
             profile.save(artifact)
@@ -101,6 +104,8 @@ class MainboardCapture(Capture):
                 name=kernel.name,
                 occupancy_pct=kernel.occupancy_pct,
                 registers=kernel.registers,
+                shared_bytes=kernel.static_shared_mem + kernel.dynamic_shared_mem,
+                threads=launch_threads(kernel.grid, kernel.block),
             )
             for kernel in profile.kernels
         )

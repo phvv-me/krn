@@ -12,12 +12,12 @@ ROWS = 16
 
 
 @kernel
-def word(value):
+def word(value: T.fp) -> T.i32:
     return math.floor(value.to(T.f32)).to(T.i32) + 1
 
 
 @kernel
-def write_column(stored, out, lane, width):
+def write_column(stored: Vector[T.i32], out: Vector[T.i32], lane: T.Integer, width: int) -> None:
     total = T.i32(0)
     for j in range(lane, stored.shape[0], width):
         total += stored[j]
@@ -26,7 +26,9 @@ def write_column(stored, out, lane, width):
 
 
 @kernel
-def grid_sum[E: T.fp](x: Vector[E], stored: Vector[T.i32], totals: Vector[T.i32], out: Vector[T.i32], width: int):
+def grid_sum[E: T.fp](
+    x: Vector[E], stored: Vector[T.i32], totals: Vector[T.i32], out: Vector[T.i32], width: int
+) -> None:
     """Each thread stores its word and the first `width` zero the totals. After the barrier each group of `width`
     threads sums `ROWS` rows, a position a thread, into the positions' totals; after the second every output reads
     its total."""

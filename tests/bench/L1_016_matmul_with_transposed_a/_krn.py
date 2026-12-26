@@ -1,4 +1,4 @@
-"""KernelBench level 1, problem 16 in krn: `A.T @ B` as the plan `lib.plan_matmul` makes of the transposed view of A,
+"""KernelBench level 1, problem 16 in krn: `A.T @ B` as the plan `la.plan_matmul` makes of the transposed view of A,
 which shares A's storage and copies nothing.
 
 The dispatcher picks the route, as a user's call does: the vendor's library where the device has one (cuBLASLt on an
@@ -9,7 +9,7 @@ what the route builds on every call, as L1_001's version does, so the timed call
 from kbench import setup
 
 import krn
-from krn import lib
+from krn import la
 from tests.bench.common.py.block_products import check_product
 
 
@@ -19,4 +19,4 @@ def check(data, bench, device):
         check_product(data, bench, device, transpose_a=True)
         return
     a, b = (krn.tensor(x, device=device) for x in data.inputs)
-    data.check(bench(lib.plan_matmul(a.T, b))().numpy())
+    data.check(bench(la.plan_matmul(a.T, b))().numpy())

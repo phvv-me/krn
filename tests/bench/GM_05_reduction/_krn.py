@@ -10,7 +10,7 @@ from tests.bench.common.py.block_operands import measure, place_inputs
 
 @kernel
 def total[E: T.fp](x: Vector[E], out: Vector[E]) -> None:
-    out[0] = x[:].to(T.f32).sum().to(out.dtype)
+    out[0] = x[:].to(T.f32).sum()
 
 
 @setup

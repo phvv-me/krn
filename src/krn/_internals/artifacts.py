@@ -10,11 +10,12 @@ from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
 
-from . import budget
 from .dataclass import value
 from .route import RouteIdentity
 
 log = logging.getLogger(__name__)
+ARTIFACTS = 512
+ARTIFACT_GRACE = 60.0
 type JsonValue = bool | int | float | str | Sequence[JsonValue] | Mapping[str, JsonValue] | None
 
 
@@ -114,11 +115,11 @@ class ArtifactStore:
         payloads = sorted(found, key=lambda entry: entry[1].st_mtime)
         count, held = len(payloads), sum(status.st_size for _, status in payloads)
         for payload, status in payloads:
-            if count <= budget.ARTIFACTS and (self.max_bytes is None or held <= self.max_bytes):
+            if count <= ARTIFACTS and (self.max_bytes is None or held <= self.max_bytes):
                 return
-            if time.time() - status.st_mtime < budget.ARTIFACT_GRACE:
+            if time.time() - status.st_mtime < ARTIFACT_GRACE:
                 return
-            log.info("%s is past its bound of payloads or bytes: evicting %s", self.root, payload.name)
+            log.debug("%s is past its bound of payloads or bytes: evicting %s", self.root, payload.name)
             payload.unlink()
             (self.root / f"{payload.stem}.json").unlink(missing_ok=True)
             count, held = count - 1, held - status.st_size

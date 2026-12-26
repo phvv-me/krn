@@ -1,6 +1,6 @@
 from ._base import Unary, fp, math, operation
+from .functions import gammasgn
 from .gammaln import gammaln
-from .gammasgn import gammasgn
 
 
 @Unary

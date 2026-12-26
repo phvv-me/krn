@@ -7,21 +7,17 @@ from ._base import (
     bf16,
     f16,
     f32,
-    f64,
     fp,
     i32,
     intercepted_by_capture,
     math,
     operation,
-    u16,
 )
-from ._half_settled import _half_settled
+from ._half_exact import _half_exact
+from ._half_once import _half_once
 from ._two_to import _two_to
 from .abs import abs
-from .bitcast import bitcast
-from .exp import exp
 from .isfinite import isfinite
-from .log import log
 from .where import where
 
 CUT = 0.5
@@ -44,8 +40,12 @@ def expm1[F: fp](x: F) -> F:
     intercepted_by_capture("math.expm1")
 
 
-@expm1.on(Apple, tile=False)
-def _expm1_apple_fdlibm(x: f32):
+expm1.within(f32, approx={Apple: 2.9}, precise={NV: 1.37, Apple: 0.83, CPU: 0.81})
+
+
+@expm1.on(Apple)
+def _(x: f32):
+    """e**x - 1 of an f32 on an Apple GPU, by fdlibm's expm1f; Metal has no function for it."""
     z = where(isfinite(x), where(x < -40.0, -40.0, where(x >= 88.72283935546875, 88.0, x)), 0.0)
     ax = abs(z)
     mid = ax > 0.3465735912322998
@@ -97,38 +97,22 @@ def _expm1_apple_fdlibm(x: f32):
     return where(x < -40.0, -1.0, out)
 
 
-@expm1.on(Apple, tile=True)
-def _expm1_apple(x: f32):
-    u = exp(x)
-    scaled = (u - 1.0) / log(u) * x
-    value = u - 1.0 if x >= 1.0 or u == 0.0 else scaled
-    return x if u == 1.0 else value if isfinite(u) else u
-
-
 @expm1.on(CPU)
 def _(x: f16 | bf16):
     """e**x - 1 of a half on a CPU, exact on every code."""
-    fast = expm1(x.to(f32))
-    return fast.to(x.dtype) if _half_settled(fast, x) else expm1(x.to(f64)).to(x.dtype)
+    return _half_exact(x, function=expm1)
 
 
 @expm1.on(Apple)
 def _(x: bf16):
     """e**x - 1 of a bf16 on an Apple GPU: the f32 function, rounded once."""
-    result = x
-    if (bitcast(x, u16) & 0x7F80) != 0:
-        result = expm1(x.to(f32)).to(x.dtype)
-    return result
+    return _half_once(x, function=expm1)
 
 
 @expm1.on(NV)
 def _(x: f16):
     """e**x - 1 of an f16 on an NVIDIA GPU, exact on every code."""
-    fast = expm1(x.to(f32))
-    result = fast.to(x.dtype)
-    if not _half_settled(fast, x):
-        result = expm1(x.to(f64)).to(x.dtype)
-    return result
+    return _half_exact(x, function=expm1)
 
 
 @expm1.on(Apple, method="approx")

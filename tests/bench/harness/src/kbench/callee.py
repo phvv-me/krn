@@ -16,7 +16,7 @@ from ._values import value
 from .placement import RanOn
 from .protocol import Conditions, Flush
 
-QUIT_SECONDS = 30  # how long a child may take to quit before its process group is killed
+QUIT_SECONDS = 30
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,12 +37,12 @@ class Timing:
 
 @value
 class Metered:
-    """What a device's counters read over one stretch of a protocol run: the energy the device used, the mean clock
-    while it was on, and the share of the time it was powered off. A field is None where the counters give none."""
+    """Energy, clock sampling method and power-off share for one window."""
 
     joules: float | None
     clock_mhz: float | None
     off_share: float | None
+    clock_mode: str | None = None
 
 
 class Guard(ABC):
@@ -221,6 +221,7 @@ class Rotation[Out](Callee[Out]):
         super().__init__(guard)
         self.callees = tuple(callees)
         self._turn = 0
+        self.batch_turns = 0
 
     @property
     def clock(self) -> tuple[Timer, Callable[[], None]] | None:
@@ -242,6 +243,7 @@ class Rotation[Out](Callee[Out]):
         self.callees[self._turn].flush()
 
     def batch(self, calls: int) -> int | None:
+        self.batch_turns += 1
         return self._next().batch(calls)
 
     def call(self, *, device: bool) -> Timing:

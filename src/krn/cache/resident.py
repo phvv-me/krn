@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import fields, is_dataclass
 
 from ..runtime.api import Device
-from ..runtime.cuda_launch import LaunchTensor
+from ..runtime.launch_arguments import LaunchTensor
 from ..runtime.settings import current_settings
 from .ledger import Entry, record, touch
 

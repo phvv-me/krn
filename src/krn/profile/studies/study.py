@@ -29,17 +29,6 @@ class Row[P: Point]:
     profile: Profile
     seconds: float = 0.0
 
-    @property
-    def has_evidence(self) -> bool:
-        """Whether this point captured evidence, independently of any scientific verdict."""
-        return bool(
-            self.profile.summaries
-            or self.profile.windows
-            or self.profile.kernels
-            or self.profile.memcpys
-            or self.profile.activities
-        )
-
 
 @value
 class Study[P: Point]:

@@ -24,17 +24,17 @@ log = logging.getLogger("220_numerics_total_into_a_one_element_vector")
 
 
 @kernel
-def sum_values(x):
+def sum_values(x: T.vu32) -> T.vu32:
     total = full(1, 0, dtype=T.u32)
-    for i in items(x.shape[0]):
+    for i in items(x):
         atomic.add(total, 0, x[i])
     return total
 
 
 @kernel
-def count_above(x, threshold):
+def count_above(x: T.vu32, threshold: int) -> T.vu32:
     count = full(1, 0, dtype=T.u32)
-    for i in items(x.shape[0]):
+    for i in items(x):
         if x[i] > threshold:
             atomic.add(count, 0, 1)
     return count

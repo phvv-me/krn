@@ -3,12 +3,12 @@ from collections.abc import Mapping
 from functools import cached_property
 from operator import itemgetter
 from pathlib import Path
-from types import FunctionType
+from types import FunctionType, MappingProxyType
 
 from .._internals import operation
-from .._internals.budget import BoundedMap, Stripes
 from .._internals.dataclass import value
 from ..facts.targets import Target
+from ..runtime.budget import BoundedMap, Stripes
 from ..runtime.settings import Settings, snapshot_scope
 from .capture import Callee, ConstValues, Number, capture
 from .dtypes import Arithmetic, Dtype
@@ -56,6 +56,8 @@ class Composition:
     type_arguments: Mapping[str, Dtype]
     site: Location | None = None
     filled: frozenset[str] = frozenset()
+    absent: frozenset[str] = frozenset()
+    methods: Mapping[str, str] = MappingProxyType({})
 
     @cached_property
     def key(self) -> str:
@@ -83,6 +85,8 @@ class Composition:
                     _items(self.type_arguments),
                     self.site,
                     sorted(self.filled),
+                    sorted(self.absent),
+                    _items(self.methods),
                 )
             ).encode()
         ).hexdigest()
@@ -106,6 +110,8 @@ class Composition:
                 type_arguments=self.type_arguments,
                 site=self.site,
                 filled=self.filled,
+                absent=self.absent,
+                methods=self.methods,
             )
 
 

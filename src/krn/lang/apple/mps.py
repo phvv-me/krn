@@ -4,7 +4,7 @@
 in the tensors' Metal buffers and queued on the current stream, with no copy. A transposed view is read by a flag of the
 product, a row-strided one by its row pitch. `matmul` raises `Declined` for what MPS does not take (another type, a
 tensor that is not a Metal buffer of rows of adjacent elements), naming the reason, and `takes` answers the same
-question without calling. The host `@` (`krn.lib.matmul`) reaches it as the body `mps` of one `General`, and the Neural
+question without calling. The host `@` (`krn.la.matmul`) reaches it as the body `mps` of one `General`, and the Neural
 Engine's split gives it the rows the engine leaves (`first`).
 """
 
@@ -15,10 +15,10 @@ from functools import lru_cache
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
-from ..._internals.metal_guards import metal_stream, metal_tensor, product_stream
+from ..._internals.apple import metal_stream, metal_tensor, product_stream
 from ...facts.targets import Apple
 from ...frontend.memory import Matrix
-from ...lib.candidates import Declined, LayoutDeclined
+from ...ops.candidates import Declined, LayoutDeclined
 from ...runtime.api import Stream
 from ...runtime.launcher import record_launch_device
 from ...types.numbers.floating import FloatingPoint, f16, f32
@@ -30,7 +30,6 @@ if TYPE_CHECKING:
 
 type Held = tuple[Metal.MTLBuffer, int, int, bool]
 
-# the types of a, b and the result that MPS multiplies: one float type, or float16 operands into a float32 result
 TAKEN = ((f16, f16, f16), (f32, f32, f32), (f16, f16, f32))
 VERSION = f"{platform.mac_ver()[0]}-r1"
 
@@ -61,7 +60,7 @@ def _product(
 ) -> mps.MPSMatrixMultiplication:
     """The kernel of a product of `shape` (m, n, k), made once for each thread, since MPS kernels are not made to
     encode on two at once: it holds no buffer, and building it costs more than encoding it (50 of the 88 us a call of
-    `lib.matmul` took at 256 cubed, 2026-11-30)."""
+    `la.matmul` took at 256 cubed, 2026-11-30)."""
     import MetalPerformanceShaders as mps
 
     m, n, k = shape

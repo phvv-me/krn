@@ -16,7 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import block, kernel
+from krn import block, kernel, testing
 from krn import types as T
 
 log = logging.getLogger("111_language_replace_helpers_for_every_comparison")
@@ -25,7 +25,7 @@ THRESHOLD = 4.0
 
 
 @kernel
-def replace_each(x, lt, le, gt, ge, eq, ne) -> None:
+def replace_each(x: T.mf32, lt: T.mf32, le: T.mf32, gt: T.mf32, ge: T.mf32, eq: T.mf32, ne: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     lt[rows, cols] = x[rows, cols].replace_lt(4.0, 9.0)
     le[rows, cols] = x[rows, cols].replace_le(4.0, 9.0)
@@ -36,22 +36,18 @@ def replace_each(x, lt, le, gt, ge, eq, ne) -> None:
 
 
 @kernel
-def replace_in_place(x, out) -> None:
+def replace_in_place(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     tile = x[rows, cols]
     tile.replace_lt_(4.0, 4.0)
     out[rows, cols] = tile
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         rng = np.random.default_rng(3)
-        values = rng.integers(0, 9, (2, 16)).astype(np.float32)  # integers, so the threshold 4.0 is hit exactly
+        values = rng.integers(0, 9, (2, 16)).astype(np.float32)
         values[0, 0] = THRESHOLD
         level = f"[device {device.target.arch}]"
         outs = [krn.zeros((2, 16), dtype=T.f32) for _ in range(6)]
@@ -75,5 +71,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

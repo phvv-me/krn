@@ -1,5 +1,5 @@
 from ._base import fp, math, operation
-from ._is_integer import _is_integer
+from .functions import _is_integer
 
 
 @operation

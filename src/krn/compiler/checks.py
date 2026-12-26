@@ -1,4 +1,3 @@
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import reduce
@@ -26,7 +25,6 @@ INTEGER = (Kind.SINT, Kind.UINT)
 DIVISION_BY_ZERO = "integer division or modulo by zero"
 NOT_A_NUMBER = "NaN has no integer value"
 INFINITY = "infinity has no integer value"
-POSITIVE_MULTIPLE = "the alignment multiple is not positive"
 EMPTY_MEAN = "mean over a row with no valid element"
 
 
@@ -115,24 +113,6 @@ class Checks:
                     Check(self.equal(count, 0), ZeroDivisionError, f"{extreme.op} over a row with no valid element"),
                 )
         return ()
-
-    def normalizing(self, name: str) -> tuple[Check, ...]:
-        """The failures of `self.expr`, the row maximum of the normalizing reduction `name`: a NaN makes the shift NaN,
-        a +inf makes `inf - inf` execute, and a -inf means every score is masked, so the normalizer is an empty sum."""
-        top = self.expr
-        return (
-            Check(self.compare(Op.NE, top, top), ValueError, f"{name} over a row with a NaN score"),
-            Check(
-                self.compare(Op.EQ, top, Const(top.dtype, math.inf, span=self.span)),
-                ValueError,
-                f"{name} over a row with a +inf score: inf - inf is NaN",
-            ),
-            Check(
-                self.compare(Op.EQ, top, Const(top.dtype, -math.inf, span=self.span)),
-                ZeroDivisionError,
-                f"{name} over a row whose every score is -inf",
-            ),
-        )
 
     def binary(self, op: Op, a: Expr, b: Expr) -> tuple[Check, ...]:
         match op:

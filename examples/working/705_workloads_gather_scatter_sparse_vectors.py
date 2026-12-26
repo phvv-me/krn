@@ -32,32 +32,32 @@ class SpVec:
 
 
 @kernel
-def gather(y, x: SpVec) -> None:
+def gather(y: T.vf32, x: SpVec) -> None:
     for k in items(x.values.shape[0]):
         x.values[k] = y[x.indices[k]]
 
 
 @kernel
-def scatter(x: SpVec, y) -> None:
+def scatter(x: SpVec, y: T.vf32) -> None:
     for k in items(x.values.shape[0]):
         y[x.indices[k]] = x.values[k]
 
 
 @kernel
-def scale(beta: T.f32, y) -> None:
+def scale(beta: T.f32, y: T.vf32) -> None:
     for i in items(y):
         y[i] = beta * y[i]
 
 
 @kernel
-def axpy(alpha: T.f32, x: SpVec, y) -> None:
+def axpy(alpha: T.f32, x: SpVec, y: T.vf32) -> None:
     """y += alpha x. The indices of a sparse vector are distinct, so no two threads meet in a cell."""
     for k in items(x.values.shape[0]):
         y[x.indices[k]] = math.fma(alpha, x.values[k], y[x.indices[k]])
 
 
 @kernel
-def spvv(x: SpVec, y, result) -> None:
+def spvv(x: SpVec, y: T.vf32, result: T.vf32) -> None:
     for k in items(x.values.shape[0]):
         atomic.add(result, 0, x.values[k] * y[x.indices[k]])
 
@@ -70,7 +70,7 @@ def check(name: str, got: np.ndarray, expected: np.ndarray) -> None:
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
-    rng = np.random.default_rng(11)  # seed 11, this example's own data
+    rng = np.random.default_rng(11)
     x = rng.standard_normal(N).astype(np.float32)
     positions = np.sort(rng.choice(N, ENTRIES, replace=False)).astype(np.uint32)
 
@@ -84,7 +84,7 @@ def main() -> None:
     expected[positions] = x[positions]
     check("scatter", dense, expected)
 
-    xs = x.copy()  # scale and axpy update their vector in place, and x is still the reference below
+    xs = x.copy()
     scale(0.5, xs)
     axpy(2.0, sparse, xs)
     check("axpy", xs, 0.5 * x + 2.0 * expected)

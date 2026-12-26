@@ -1,17 +1,10 @@
 import json
 import re
 from dataclasses import asdict
-from functools import cache
-from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from ..dataclass import value
 from .model import Evidence, Level, Reproducibility, Result, Scope, Status, legal
-
-if TYPE_CHECKING:
-    from jsonschema.protocols import Validator
-
-SCHEMA_FILE = Path(__file__).parents[1] / "receipts" / "schema.json"
 
 
 def slug(text: str) -> str:
@@ -27,7 +20,7 @@ class Environment:
     krn: str
     tree: str
     lock: str
-    variables: tuple[tuple[str, str], ...] = ()  # recorded by older writers
+    variables: tuple[tuple[str, str], ...] = ()
     settings: str | None = None
 
     def __post_init__(self) -> None:
@@ -144,16 +137,3 @@ def loads(text: str) -> Receipt:
         warnings=document["warnings"],
         test=document["test"],
     )
-
-
-@cache
-def _validator() -> Validator:
-    import jsonschema
-
-    return jsonschema.Draft202012Validator(json.loads(SCHEMA_FILE.read_text()))
-
-
-def validate(text: str) -> None:
-    """Raise `jsonschema.ValidationError` when a receipt document does not match the schema. The schema checks the
-    shape; `loads` checks the rules of the fields that relate to one another."""
-    _validator().validate(json.loads(text))

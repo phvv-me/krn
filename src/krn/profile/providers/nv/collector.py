@@ -75,7 +75,7 @@ class CUPTICollector(TraceCollector):
                 api.activity_enable(kind)
                 enabled.append(kind)
                 Delivery.labels[int(kind)] = flag.label
-            for kind in (api.ActivityKind.EXTERNAL_CORRELATION, api.ActivityKind.DRIVER):
+            for kind in (api.ActivityKind.EXTERNAL_CORRELATION, api.ActivityKind.DRIVER, api.ActivityKind.RUNTIME):
                 if kind not in enabled:
                     api.activity_enable(kind)
                     enabled.append(kind)

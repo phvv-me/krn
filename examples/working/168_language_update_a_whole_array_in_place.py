@@ -25,18 +25,18 @@ LITERAL = [[0, 1, 4, 9], [16, 25, 36, 49]]
 
 
 @kernel
-def sqrt_whole(x) -> None:
+def sqrt_whole(x: T.vf32) -> None:
     x.sqrt_()
 
 
 @kernel
-def square_root(x, out) -> None:
+def square_root(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     out[rows, cols] = x[rows, cols].sqrt()
 
 
 @kernel
-def square_root_inplace(x) -> None:
+def square_root_inplace(x: T.mf32) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     tile = x[rows, cols]
     tile.sqrt_()

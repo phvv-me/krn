@@ -5,8 +5,7 @@ fixed_size = "small"
 # of kbench's `codes` distribution, 0 to 65535. Each pattern k gives a counter of four words and a key of two words, each word
 # a fixed affine map of k modulo 2^32, so the blocks differ in every word. The reference is Python integers written from the
 # Random123 definition (Salmon, Moraes, Dror and Shaw, SC11), and it first reproduces the three Random123 known-answer blocks
-# at 10 rounds, so a wrong reference fails before any device is compared. A refusal of a counter of another width is not
-# here; it is a case of its own in tests/integration/test_philox_words.py.
+# at 10 rounds, so a wrong reference fails before any device is compared.
 decade_axes = ["blocks"]
 title = "Philox-4x32-10 of 65536 counter blocks, all four words, against the Random123 definition"
 topics = ["random numbers", "counter-based", "known answers", "bit exact"]

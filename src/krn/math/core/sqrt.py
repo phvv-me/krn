@@ -2,22 +2,23 @@ from ..._internals.forms import Rounded
 from ..._internals.operation import FLOAT32_64
 from ...compiler.dtypes import BF16, F128
 from ...compiler.ir import Fn, Math
-from ...facts.targets import AMD, Feature, Intel
+from ...facts.targets import Feature
 from ...types.numbers.floating import c64, c128, cfp
 from ...types.numbers.integer import i64
 from ...types.numbers.rational import frac
 from ._base import (
+    AMD,
     CPU,
     F16,
+    F32,
+    LOWERED,
     NV,
     Apple,
     Expr,
     Integer,
     Services,
     Span,
-    bf16,
     compose,
-    f16,
     f32,
     fp,
     intercepted_by_capture,
@@ -30,7 +31,6 @@ from ._base import (
 from ._dyadic import _dyadic
 from ._lanes import _lanes
 from ._operand_sets import Shape, _elementwise
-from .sqrt_composed import sqrt_composed
 
 
 def _sqrt(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> Expr:
@@ -42,23 +42,24 @@ def _sqrt(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> 
 @native(Apple, air={F16: "libm.sqrt"})
 @native(NV, nvvm={F16: "header.cuda_fp16.__half.hsqrt", BF16: "header.cuda_bf16.__nv_bfloat16.hsqrt"})
 @native(NV, requires=[Feature.FLOAT128], nvvm={F128: "header.builtin.__float128.__nv_fp128_sqrt"})
+@native(
+    NV,
+    Apple,
+    AMD,
+    method="approx",
+    nvvm={F32: "nv.fast_sqrt"},
+    air={F32: "apple.fast_sqrt"},
+    amdgpu={F32: "amd.fast_sqrt"},
+)
 @compose(_sqrt, CPU, operands=frozenset({F16}))
-@compose(_sqrt, NV, Apple, CPU, operands=FLOAT32_64)
+@compose(_sqrt, *LOWERED, operands=FLOAT32_64)
 @operation
 def sqrt[F: fp](x: F) -> F:
     """IEEE square root; a domain error returns NaN, never an exception."""
     intercepted_by_capture("math.sqrt")
 
 
-@sqrt.on(AMD | Intel)
-def _sqrt_composed_row(x: f32):
-    return sqrt_composed(x)
-
-
-@sqrt.on
-def _(x: f16 | bf16):
-    """The square root of a half through f32, rounded once, where its device has no half function of its own."""
-    return sqrt(x.to(f32)).to(x.dtype)
+sqrt.within(f32, approx={NV: 3, Apple: 1.8}, precise={NV: 0.5, Apple: 0.5, CPU: 0.5})
 
 
 @kernel

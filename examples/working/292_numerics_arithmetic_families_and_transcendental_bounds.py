@@ -24,37 +24,38 @@ import numpy as np
 import krn
 from krn import Portable, Reproducibility, block, kernel
 from krn import types as T
-from krn.compiler.arithmetic_spec import ArithmeticSpec, Family, Format
+from krn.compiler.arithmetic_spec import ArithmeticSpec
+from krn.compiler.enums import Family, Format
 from krn.errors import TargetError
 
 log = logging.getLogger("292_numerics_arithmetic_families_and_transcendental_bounds")
 
-BOUND = 4.0  # float32 spacings, the accuracy the item states for the precise device functions
-APPROX_BOUND = 2.0**-11  # relative, the accuracy krn states for a fast function
+BOUND = 4.0
+APPROX_BOUND = 2.0**-11
 COUNT = 4096
 SEED = 292
 
 
 @kernel
-def apply_log(x, out) -> None:
+def apply_log(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols].log(method="precise")
 
 
 @kernel
-def apply_sin(x, out) -> None:
+def apply_sin(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols].sin(method="precise")
 
 
 @kernel
-def apply_exp(x, out) -> None:
+def apply_exp(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols].exp(method="precise")
 
 
 @kernel
-def apply_exp_default(x, out) -> None:
+def apply_exp_default(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols].exp()
 

@@ -23,9 +23,9 @@ log = logging.getLogger("514_tiles_reduce_a_register_tile_twice")
 
 
 @kernel
-def center_by_sum(x) -> Matrix[T.f32]:
+def center_by_sum(x: T.mf32) -> Matrix[T.f32]:
     y = empty_like(x)
-    rows, cols = block.tile(1, 8)  # one row per block, and 8 columns cover a row of 7 with one invalid lane
+    rows, cols = block.tile(1, 8)
     values = x[rows, cols]
     peak = values.max(axis=1, keepdims=True)
     total = values.sum(axis=1, keepdims=True)
@@ -40,9 +40,9 @@ def reference(x: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     level = f"[device {krn.device().target.arch}]"
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     for rows, cols in ((1, 7), (13, 7), (37, 7), (5, 8)):
-        x = rng.uniform(0.5, 4.0, (rows, cols)).astype(np.float32)  # positive, so every row sum is positive
+        x = rng.uniform(0.5, 4.0, (rows, cols)).astype(np.float32)
         y = center_by_sum(x).numpy()
         np.testing.assert_allclose(y, reference(x), rtol=2**-20, atol=2**-18)
         log.info(

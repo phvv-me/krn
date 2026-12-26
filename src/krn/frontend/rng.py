@@ -4,21 +4,20 @@ from .._internals.operation import operation, refuse
 from ..compiler.dtypes import INTEGERS, U32
 from ..facts.targets import Target
 from ..math.core.checked_cast import checked_cast
+from ..math.core.functions import sincospi, umulhi
 from ..math.core.log import log
-from ..math.core.sincospi import sincospi
 from ..math.core.sqrt import sqrt
-from ..math.core.umulhi import umulhi
 from ..types import Integer, f32, f64, i32, u1, u32, u64
 from ..types.numbers.floating import fp
 from .bits import rotl
 from .tile import Rank, Tile
 
-GOLDEN32 = 0x9E3779B9  # 2**32 over the golden ratio, Philox's first key step
-PHILOX_M0 = 0xD2511F53  # Philox-4x32's first multiplier
-PHILOX_M1 = 0xCD9E8D57  # Philox-4x32's second multiplier
-PHILOX_STEP = 0xBB67AE85  # Philox's second key step, 2**32 times sqrt(3) - 1
+GOLDEN32 = 0x9E3779B9
+PHILOX_M0 = 0xD2511F53
+PHILOX_M1 = 0xCD9E8D57
+PHILOX_STEP = 0xBB67AE85
 THREEFRY_PARITY = 0x1BD11BDAA9FC1A22
-THREEFRY_ROTATIONS = (16, 42, 12, 31, 16, 32, 24, 21)  # Threefry-2x64, the first four for odd groups
+THREEFRY_ROTATIONS = (16, 42, 12, 31, 16, 32, 24, 21)
 THREEFRY4_LEFT = (14, 52, 23, 5, 25, 46, 58, 32)
 THREEFRY4_RIGHT = (16, 57, 40, 37, 33, 12, 22, 32)
 

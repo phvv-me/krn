@@ -2,12 +2,12 @@
 asks a DLPack producer for the newest version it reads, with the device and the copy it wants.
 
 The buffer protocol (`bytes`, `array.array`, a `memoryview`) and `__array_interface__` or `__array__` are copied to the
-device. A NumPy array and a torch tensor reach the CPU through DLPack: `krn.asarray` views them with no copy and
-`krn.tensor` copies them, and a read-only array is viewed read-only. A producer from before `max_version` gets the call
-it understands. An element type that DLPack cannot describe, such as bfloat16 in NumPy, is copied by `krn.asarray` and
-refused by name under `copy=False`; a torch float8 tensor is copied in its float8 type, and the float8 types krn stores
-no element for, `float8_e4m3` and `float8_e4m3b11fnuz` in ml_dtypes, are refused by name. Each read is checked against
-NumPy on every device.
+device. A NumPy array and a torch tensor reach a device that reads host memory in place through DLPack: `krn.asarray`
+views them with no copy, `krn.tensor` copies them, and a read-only array is viewed read-only. A producer from before
+`max_version` gets the call it understands. An element type that DLPack cannot describe, such as bfloat16 in NumPy, is
+copied by `krn.asarray` and refused by name under `copy=False`; a torch float8 tensor is copied in its float8 type, and
+the float8 types krn stores no element for, `float8_e4m3` and `float8_e4m3b11fnuz` in ml_dtypes, are refused by name.
+Each read is checked against NumPy on every device.
 
 Milestone: 8
 Topics: host tensors, buffer protocol, DLPack versions, read-only imports, element types, refusals
@@ -24,18 +24,17 @@ import numpy as np
 import krn
 from krn import types as T
 from krn.errors import TargetError
-from krn.facts.targets import CPU
 from krn.runtime.host import Device
 
 try:
     import torch
 except ImportError:
-    torch = None  # the torch rows are skipped where torch is not installed, as on the card environments
+    torch = None
 
 try:
     import ml_dtypes
 except ImportError:
-    ml_dtypes = None  # the bfloat16 row is skipped where ml_dtypes is not installed
+    ml_dtypes = None
 
 log = logging.getLogger("823_launch_import_buffers_and_modern_dlpack")
 
@@ -98,9 +97,17 @@ def check(level: str, name: str, tensor: krn.Tensor, want: np.ndarray, route: st
     log.info("%s %s: %s via %s", level, name, got.dtype, tensor.allocation.route)
 
 
+def _viewed_route(device: Device) -> str:
+    """The route of a small host array given to `asarray`.
+
+    It is a view where the device reads host memory in place, which Metal does in whole pages only, else a copy."""
+    in_place = device.shares_host and device.target.vendor != "apple"
+    return "view" if in_place else "dlpack"
+
+
 def main(device: Device) -> None:
     level = f"[device {device.target.arch}]"
-    shared = "view" if isinstance(device.target, CPU) else "dlpack"  # the CPU shares host memory, the GPU copies it
+    shared = _viewed_route(device)
     a = np.arange(6, dtype=np.float32).reshape(2, 3)
 
     raw = b"\x01\x02\x03\x04"
@@ -120,7 +127,7 @@ def main(device: Device) -> None:
     readonly = a.copy()
     readonly.flags.writeable = False
     viewed = krn.asarray(readonly, device=device)
-    if viewed.allocation.route == "view":
+    if viewed.allocation.route == "view" and viewed.__dlpack_device__() == readonly.__dlpack_device__():
         assert not np.from_dlpack(viewed).flags.writeable, "a read-only DLPack import cannot be stored to"
     np.testing.assert_array_equal(viewed.numpy(), a)
     log.info("%s read-only NumPy array: route %s", level, viewed.allocation.route)
@@ -129,7 +136,7 @@ def main(device: Device) -> None:
         bf16 = np.array([0.5, 1.0, -2.0], dtype=ml_dtypes.bfloat16)
         check(level, "bfloat16 NumPy array", krn.tensor(bf16, device=device), bf16, "dlpack")
         cannot = refused(lambda: krn.tensor(bf16, device=device, copy=False), TargetError)
-        assert "copy=None or copy=True" in cannot, cannot  # each backend words the reason; all name the remedy
+        assert "copy=None or copy=True" in cannot, cannot
         log.info("%s bfloat16 with copy=False: %s", level, cannot)
         unknown = np.zeros(2, ml_dtypes.float8_e4m3b11fnuz)
         unstored = refused(lambda: krn.tensor(unknown, device=device), TargetError)

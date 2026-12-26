@@ -21,7 +21,7 @@ CHUNK = 4096
 @triton.jit
 def chunk_sums_kernel(sums_ptr, x_ptr, n, CHUNK: tl.constexpr, BLOCK: tl.constexpr):
     chunk = tl.program_id(0)
-    first = chunk.to(tl.int64) * CHUNK  # 2**31 elements and more fit in int64
+    first = chunk.to(tl.int64) * CHUNK
     cols = tl.arange(0, BLOCK)
     total = tl.zeros([BLOCK], dtype=tl.float32)
     for start in range(0, CHUNK, BLOCK):

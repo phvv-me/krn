@@ -18,7 +18,7 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import block, empty, kernel, pipelined, zeros
+from krn import Matrix, block, empty, kernel, pipelined, zeros
 from krn import types as T
 from krn.facts.targets import Dtype
 
@@ -35,7 +35,7 @@ PAIRS = (("e4m3", "e4m3"), ("e5m2", "e2m1"), ("e3m2", "e2m3"), ("e2m1", "e2m1"))
 
 
 @kernel
-def multiply(a, b, bm=64, bn=64, bk=32):
+def multiply[A: T.fp, B: T.fp](a: Matrix[A], b: Matrix[B], bm=64, bn=64, bk=32) -> T.mf32:
     c = empty((a.shape[0], b.shape[1]), dtype=T.f32)
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
@@ -49,7 +49,7 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
     rng = np.random.default_rng(0)
-    m, k, n = 100, 96, 70  # none a multiple of a tile but k: the ragged edges are part of the product
+    m, k, n = 100, 96, 70
     for left, right in PAIRS:
         a = rng.integers(-3, 4, size=(m, k)).astype(TYPES[left][0])
         b = rng.integers(-3, 4, size=(k, n)).astype(TYPES[right][0])
@@ -57,11 +57,11 @@ def main() -> None:
         x, y = krn.tensor(a), krn.tensor(b)
         np.testing.assert_array_equal(multiply(x, y).numpy(), want)
         instruction = device.target.matrix_instruction(TYPES[left][1], TYPES[right][1])
-        said = [why for _, what, why in multiply.explain(x, y).decisions if what.startswith("instruction")]
+        said = [why for what, _, why in multiply.explain(x, y).decisions if what.startswith("instruction")]
         if instruction:
             assert len(said) == 1 and said[0].startswith(instruction), said
-        else:  # the pair has no instruction here: the operands convert to float16 and take its, or the register route
-            assert all(".f16.f16." in why.split(":")[0] for why in said), said
+        else:
+            assert all("multiplies f16 by f16" in why for why in said), said
         log.info(
             "%s %s by %s, %dx%dx%d exact: %s",
             level,

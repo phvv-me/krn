@@ -1,9 +1,10 @@
 import itertools
 from collections.abc import Callable, Sequence
+from functools import partial
 from types import FunctionType
 
 from ..._internals.forms import underlying
-from ..._internals.operation import Container, add_row, has_row_for, refuse, selects
+from ..._internals.operation import add_row, has_row_for, refuse, selects
 from ...compiler.dtypes import C64, C128, COMPLEX, F32, F64, HALF, I32, RATIONAL, U1, Dtype
 from ...compiler.ir import Binary as BinaryNode
 from ...compiler.ir import Select
@@ -11,9 +12,9 @@ from ...compiler.source import plain
 from ...types.numbers.scalar import Scalar
 from ...types.rounding import ra, rd, rn, ru, rz
 from .. import (
-    apple_rows,
     bit_rows,
     complex_rows,
+    directed,
     float_rows,
     half_directed,
     half_fused,
@@ -25,10 +26,9 @@ from .. import (
     wide_rows,
 )
 from ._average import _average
-from ._base import CPU, INTEGERS, NV, Apple, Expr, Op, Span, Target, Tensor, Tile
+from ._base import INTEGERS, LOWERED, Expr, Op, Span, Target, Tensor, Tile
 from ._operand_sets import FLOATS, PACKED, PACKED_FLOAT, UNSIGNED_PACKED, Lanes
-from ._saturating_add import _saturating_add
-from ._saturating_sub import _saturating_sub
+from ._saturating import saturated
 from .abs import abs
 from .abs_diff import abs_diff
 from .absolute_difference import absolute_difference
@@ -44,60 +44,70 @@ from .atanh import atanh
 from .avg import avg
 from .ceil import ceil
 from .clip import clip
-from .conj import conj
 from .copysign import copysign
 from .cos import cos
 from .cosh import cosh
-from .cosm1 import cosm1
 from .cospi import cospi
-from .deg2rad import deg2rad
 from .div import div
-from .erfi import erfi
-from .erfi_wide import erfi_wide
 from .exp2 import exp2
 from .exp10 import exp10
 from .expm1 import expm1
-from .fdim import fdim
-from .float_power import float_power
 from .floor import floor
 from .fma import fma
-from .fmax import fmax
-from .fmin import fmin
 from .fmod import fmod
-from .frexp import frexp
+from .functions import (
+    conj,
+    cosm1,
+    deg2rad,
+    erfi,
+    erfi_wide,
+    fdim,
+    float_power,
+    fmax,
+    fmin,
+    frexp,
+    heaviside,
+    ilogb,
+    imag,
+    isinf,
+    llrint,
+    llround,
+    log_ndtr,
+    logb,
+    modf,
+    partial_remainder,
+    rad2deg,
+    remquo,
+    signbit,
+    sinc,
+    sincos,
+    sincospi,
+    spacing,
+    truncated,
+    xlog1py,
+    xlogy,
+)
+from .functions import llrint as lrint
+from .functions import llround as lround
 from .gelu import gelu
-from .heaviside import heaviside
 from .hypot import hypot
-from .ilogb import ilogb
-from .imag import imag
 from .isfinite import isfinite
-from .isinf import isinf
 from .isnan import isnan
 from .ldexp import ldexp
-from .llrint import llrint
-from .llrint import llrint as lrint
-from .llround import llround
-from .llround import llround as lround
 from .log1p import log1p
 from .log2 import log2
 from .log10 import log10
-from .log_ndtr import log_ndtr
-from .logb import logb
 from .max import max
 from .min import min
-from .modf import modf
 from .mul import mul
 from .ndtr import ndtr
 from .nextafter import nextafter
 from .packed_rows import packed_rows
-from .partial_remainder import partial_remainder
 from .pow import pow
-from .rad2deg import rad2deg
 from .real import real
 from .recip import recip
 from .relu import relu
 from .remainder import remainder
-from .remquo import remquo
 from .replace_eq import replace_eq
 from .replace_ge import replace_ge
 from .replace_gt import replace_gt
@@ -111,23 +121,15 @@ from .rsqrt import rsqrt
 from .saturating_add import saturating_add
 from .saturating_sub import saturating_sub
 from .sign import sign
-from .signbit import signbit
-from .sinc import sinc
-from .sincos import sincos
-from .sincospi import sincospi
 from .sinh import sinh
 from .sinpi import sinpi
-from .spacing import spacing
 from .sqrt import sqrt
 from .square import square
 from .sub import sub
 from .tan import tan
 from .tanpi import tanpi
 from .trunc import trunc
-from .truncated import truncated
 from .unpack import unpack
-from .xlog1py import xlog1py
-from .xlogy import xlogy
 
 
 def _pick(name: str) -> Lanes:
@@ -152,8 +154,8 @@ refuse(
 
 def _register_packed() -> None:
     """The packed rows of the general functions, which the table of each function takes by operand type."""
-    packed_rows(saturating_add, "saturating_add", _saturating_add, native=PACKED)
-    packed_rows(saturating_sub, "saturating_sub", _saturating_sub, native=PACKED)
+    packed_rows(saturating_add, "saturating_add", partial(saturated, Op.ADD), native=PACKED)
+    packed_rows(saturating_sub, "saturating_sub", partial(saturated, Op.SUB), native=PACKED)
     packed_rows(avg, "avg", _average, native=UNSIGNED_PACKED)
     packed_rows(abs_diff, "abs_diff", absolute_difference, native=PACKED, result=absolute_result)
     _register_extremum(max, "max")
@@ -285,18 +287,50 @@ def _register_integers() -> None:
 def _register_half() -> None:
     """Register the rows of the functions above that walk the grid of a half precision operand's own type."""
     add_row(ldexp, Target, operands=HALF | {I32})(plain(bit_rows.scaled))
-    for family in (NV, Apple, CPU):
+    for family in LOWERED:
         add_row(nextafter, family, operands=HALF)(half_rows.following)
 
 
 def _register_exact_halves() -> None:
     """Give the functions whose own bodies are exact in a half type those bodies as their half form."""
     exact = (
-        add, sub, mul, div, recip, square, fdim, clip, fmax, fmin, heaviside, relu, sign, isnan, isinf, isfinite,
-        replace_eq, replace_ne, replace_lt, replace_le, replace_gt, replace_ge, replace_nan, remainder, remquo,
-        llrint, llround, lrint, lround, spacing, real, imag, ilogb, logb, partial_remainder,
-    )  # fmt: skip
-    for function, family in itertools.product(exact, (NV, Apple, CPU)):
+        add,
+        sub,
+        mul,
+        div,
+        recip,
+        square,
+        fdim,
+        clip,
+        fmax,
+        fmin,
+        heaviside,
+        relu,
+        sign,
+        isnan,
+        isinf,
+        isfinite,
+        replace_eq,
+        replace_ne,
+        replace_lt,
+        replace_le,
+        replace_gt,
+        replace_ge,
+        replace_nan,
+        remainder,
+        remquo,
+        llrint,
+        llround,
+        lrint,
+        lround,
+        spacing,
+        real,
+        imag,
+        ilogb,
+        logb,
+        partial_remainder,
+    )
+    for function, family in itertools.product(exact, LOWERED):
         own = underlying(function)
         if own is not None and (missing := _halves_without(own, family)):
             add_row(own, family, operands=missing)(own)
@@ -319,11 +353,11 @@ def _register_bit_halves() -> None:
         (floor, bit_rows.downward),
         (ceil, bit_rows.upward),
     )
-    for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
+    for (function, body), family in itertools.product(rows, LOWERED):
         own = underlying(function)
         if own is not None and (missing := _halves_without(own, family)):
             add_row(own, family, operands=missing)(plain(body))
-    for family in (NV, Apple, CPU):
+    for family in LOWERED:
         others = ((signbit, bit_rows.negative_bit), (modf, bit_rows.split), (frexp, bit_rows.parted))
         for function, other in others:
             own = underlying(function)
@@ -338,16 +372,17 @@ def _register_directed_halves() -> None:
     family with no directed instruction for it: the result rounded to nearest, stepped by the sign of its exact residual
     (`half_directed`)."""
     rows = (
-        (rounded.add_rd, half_directed.sum_down), (rounded.add_ru, half_directed.sum_up),
-        (rounded.add_rz, half_directed.sum_inward), (rounded.mul_rd, half_directed.product_down),
-        (rounded.mul_ru, half_directed.product_up), (rounded.mul_rz, half_directed.product_inward),
-        (rounded.div_rd, half_directed.quotient_down), (rounded.div_ru, half_directed.quotient_up),
-        (rounded.div_rz, half_directed.quotient_inward), (rounded.sub_rd, None), (rounded.sub_ru, None),
-        (rounded.sub_rz, None), (fma, half_fused.fused), (rounded.fma_rd, half_fused.fused_down),
-        (rounded.fma_ru, half_fused.fused_up), (rounded.fma_rz, half_fused.fused_inward),
+        (rounded.add_rd, half_directed.sum_down),
+        (rounded.mul_rd, half_directed.product_down),
+        (rounded.div_rd, half_directed.quotient_down),
+        (fma, half_fused.fused),
+        (rounded.fma_rd, half_fused.fused_down),
         (hypot, half_length.length),
-    )  # fmt: skip
-    for (function, body), family in itertools.product(rows, (NV, Apple, CPU)):
+        *((composed, None) for composed in (rounded.add_ru, rounded.add_rz, rounded.mul_ru, rounded.mul_rz)),
+        *((composed, None) for composed in (rounded.div_ru, rounded.div_rz, rounded.fma_ru, rounded.fma_rz)),
+        *((composed, None) for composed in (rounded.sub_rd, rounded.sub_ru, rounded.sub_rz)),
+    )
+    for (function, body), family in itertools.product(rows, LOWERED):
         own = underlying(function)
         if own is not None and (missing := _halves_without(own, family)):
             add_row(own, family, operands=missing)(own if body is None else plain(body))
@@ -357,24 +392,7 @@ def _register_wide() -> None:
     """Register the float64 rows of the functions above that have one, on every target with a 64-bit float."""
     rows = (
         (erfi, erfi_wide),
-        (rounded.add_rd, wide_rows.sum_down),
-        (rounded.add_ru, wide_rows.sum_up),
-        (rounded.add_rz, wide_rows.sum_inward),
-        (rounded.mul_rd, wide_rows.product_down),
-        (rounded.mul_ru, wide_rows.product_up),
-        (rounded.mul_rz, wide_rows.product_inward),
-        (rounded.div_rd, wide_rows.quotient_down),
-        (rounded.div_ru, wide_rows.quotient_up),
-        (rounded.div_rz, wide_rows.quotient_inward),
-        (rounded.recip_rd, wide_rows.reciprocal_down),
-        (rounded.recip_ru, wide_rows.reciprocal_up),
-        (rounded.recip_rz, wide_rows.reciprocal_inward),
-        (rounded.sqrt_rd, wide_rows.root_down),
-        (rounded.sqrt_ru, wide_rows.root_up),
-        (rounded.sqrt_rz, wide_rows.root_down),
-        (rounded.fma_rd, wide_rows.fused_down),
-        (rounded.fma_ru, wide_rows.fused_up),
-        (rounded.fma_rz, wide_rows.fused_inward),
+        (rounded.fma_rd, plain(directed.wide_fused_down)),
         (ndtr, wide_rows.ndtr),
         (log_ndtr, wide_rows.log_ndtr),
         (gelu, wide_rows.gelu),
@@ -383,15 +401,9 @@ def _register_wide() -> None:
         add_row(function, Target, operands=frozenset({F64}))(body)
 
 
-def _register_apple() -> None:
-    """Register the rows of libm functions that the Apple GPU lacks or has less exact, by the container they take."""
-    single = frozenset({Container.SCALAR, Container.TENSOR})
-    add_row(log1p, Apple, operands=frozenset({F32}), kinds=frozenset({Container.TILE}))(apple_rows.log1p_kahan)
-    add_row(log1p, Apple, operands=frozenset({F32}), kinds=single)(apple_rows.log1p_fdlibm)
-
-
 def _register_floats() -> None:
-    """Register the float rows of functions written for the integers that have a meaning for a float too."""
+    """Register specializations for floating-point operands."""
+    add_row(ilogb, Target, operands=frozenset({F32}))(plain(bit_rows.binary_exponent))
     rows = (
         (avg, float_rows.mean),
         (saturating_add, float_rows.held_sum),
@@ -405,9 +417,6 @@ _register_complex()
 
 
 _register_rationals()
-
-
-_register_apple()
 
 
 _register_integers()

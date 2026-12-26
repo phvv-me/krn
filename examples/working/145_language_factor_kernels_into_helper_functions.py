@@ -27,7 +27,7 @@ log = logging.getLogger("145_language_factor_kernels_into_helper_functions")
 
 
 @kernel
-def count_rises(flat, width: T.u32, out) -> None:
+def count_rises(flat: T.vf32, width: T.u32, out: T.vu32) -> None:
     """Per row, how many steps go up: `pairwise` yields each element with its successor inside the row's slice."""
     for r in items(out):
         base = r.to(T.u32) * width
@@ -39,7 +39,7 @@ def count_rises(flat, width: T.u32, out) -> None:
 
 
 @kernel
-def run_lengths(keys, width: T.u32, out) -> None:
+def run_lengths(keys: T.vu32, width: T.u32, out: T.mu32) -> None:
     """Per row, the lengths of the runs of equal adjacent keys: `groupby` yields (key, start, stop) in the row."""
     for r in items(out.shape[0]):
         base = r.to(T.u32) * width
@@ -48,7 +48,7 @@ def run_lengths(keys, width: T.u32, out) -> None:
 
 
 @kernel
-def moving_average(flat, width: T.u32, out) -> None:
+def moving_average(flat: T.vf32, width: T.u32, out: T.mf32) -> None:
     """Per row, the mean of every full window of three elements."""
     for r in items(out.shape[0]):
         base = r.to(T.u32) * width
@@ -64,7 +64,7 @@ def neighbors(x: T.vf32, i: T.u32, width: T.u32) -> Iterator[tuple[T.Idx, T.f32]
 
 
 @kernel
-def numbered(x, count: T.u32, width: T.u32, out) -> None:
+def numbered(x: T.vf32, count: T.u32, width: T.u32, out: T.mf32) -> None:
     """`enumerate` counts beside any loop, here the generator above, and takes a start like Python's."""
     for i in items(count):
         for n, (k, v) in enumerate(neighbors(x, i.to(T.u32), width), 1):
@@ -77,7 +77,7 @@ def apply(f, v: T.f32) -> T.f32:
 
 
 @kernel
-def closures(x, before, after) -> None:
+def closures(x: T.vf32, before: T.vf32, after: T.vf32) -> None:
     """`add` reads the runtime `shift` and the `scale` in force at each call, and the lambda given to `apply` closes
     over `shift` too: rebinding `scale` after the first loop changes what the second loop computes."""
     shift = x[0]

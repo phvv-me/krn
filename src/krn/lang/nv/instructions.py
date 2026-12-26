@@ -1,5 +1,4 @@
 from ...frontend.declarations import native_only
-from ...frontend.tensor import Tensor
 from ...types.numbers.floating import bf16, f16, f32, f64
 from ...types.numbers.integer import i32, u1, u16, u32
 
@@ -96,13 +95,18 @@ def redux_sync_xor(x: u32, mask: u32) -> u32:
     native_only("krn.lang.nv.redux_sync_xor")
 
 
-def ldmatrix_x2[E: (f16, bf16)](src: Tensor[E], trans: bool = False) -> tuple[u32, u32]:
+def movmatrix(x: u32) -> u32:
+    """Transpose an 8x8 tile of 16-bit elements. Every lane supplies and receives one packed pair."""
+    native_only("krn.lang.nv.movmatrix")
+
+
+def ldmatrix_x2[E: (f16, bf16)](src: E, trans: bool = False) -> tuple[u32, u32]:
     """`ldmatrix.sync.aligned.m8n8.x2.shared.b16`: two 8x8 blocks of 16-bit elements read from block-shared memory into
     the two registers of each lane. Lane `l` names the 16-byte row `src` points at, for `l` below 16."""
     native_only("krn.lang.nv.ldmatrix_x2")
 
 
-def ldmatrix_x4[E: (f16, bf16)](src: Tensor[E], trans: bool = False) -> Registers4:
+def ldmatrix_x4[E: (f16, bf16)](src: E, trans: bool = False) -> Registers4:
     """`ldmatrix.sync.aligned.m8n8.x4.shared.b16`: four 8x8 blocks of 16-bit elements read from block-shared memory into
     the four registers of each lane. Lane `l` names the 16-byte row `src` points at."""
     native_only("krn.lang.nv.ldmatrix_x4")
@@ -123,10 +127,37 @@ def mma_sync_m16n8k16_bf16(
     native_only("krn.lang.nv.mma_sync_m16n8k16_bf16")
 
 
+def mma_sync_m16n8k16_f16_f16(a: Registers4, b: tuple[u32, u32], c: tuple[u32, u32]) -> tuple[u32, u32]:
+    """`mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16`: `a @ b + c` of f16 blocks into f16 accumulators.
+
+    A lane holds rows `lane // 4` and 8 further of the sums, a word of two columns each. GeForce cards run it at twice
+    the rate of the form with f32 accumulators. sm_80 and later."""
+    native_only("krn.lang.nv.mma_sync_m16n8k16_f16_f16")
+
+
+def mma_sync_m16n8k32_mxf8(
+    a: Registers4, b: tuple[u32, u32], c: tuple[f32, f32, f32, f32], sa: u32, sb: u32
+) -> tuple[f32, f32, f32, f32]:
+    """MXFP8 warp product with four E4M3 codes per word and one E8M0 scale in the low byte.
+
+    Lane rows and output columns follow `mma_sync_m16n8k64_mxf4`. Each word spans half as many columns of K.
+    """
+    native_only("krn.lang.nv.mma_sync_m16n8k32_mxf8")
+
+
 def mma_sync_m16n8k32_s8(a: Registers4, b: tuple[u32, u32], c: tuple[i32, i32, i32, i32]) -> tuple[i32, i32, i32, i32]:
     """`mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32`: `a @ b + c` of signed 8-bit blocks (16x32 by 32x8) into 32-bit
     integer accumulators that wrap. sm_80 and later; the portable form is `@`."""
     native_only("krn.lang.nv.mma_sync_m16n8k32_s8")
+
+
+def mma_sync_m16n8k64_mxf4(
+    a: Registers4, b: tuple[u32, u32], c: tuple[f32, f32, f32, f32], sa: u32, sb: u32
+) -> tuple[f32, f32, f32, f32]:
+    """MXFP4 product with the same lane and register layout as `mma_sync_m16n8k64_mxf4nvf4`.
+    Bytes 0 and 1 of each scale word hold E8M0 for the first and second 32 codes respectively.
+    """
+    native_only("krn.lang.nv.mma_sync_m16n8k64_mxf4")
 
 
 def mma_sync_m16n8k64_mxf4nvf4(
@@ -151,9 +182,9 @@ def mma_sync_m8n8k4_f64(a: f64, b: f64, c: tuple[f64, f64]) -> tuple[f64, f64]:
     native_only("krn.lang.nv.mma_sync_m8n8k4_f64")
 
 
-def cp_async[E: (f16, bf16, f32)](dst: Tensor[E], src: Tensor[E], nbytes: int, src_bytes: int | None = None) -> None:
+def cp_async[E: (f16, bf16, f32)](dst: E, src: E, nbytes: int, src_bytes: int | None = None) -> None:
     """`cp.async.ca.shared.global` (`cg` at 16 bytes): copies `nbytes` (4, 8 or 16) from global `src` to block-shared
-    `dst` without stalling the thread."""
+    `dst`. Pass aligned, contiguous tensor elements as the starting addresses. Short copies zero-fill the tail."""
     native_only("krn.lang.nv.cp_async")
 
 
@@ -174,83 +205,89 @@ def cp_async_wait_all() -> None:
 
 
 def fast_sqrt(x: f32) -> f32:
-    """The square root by `sqrt.approx.f32`, a little off the correctly rounded one. NVIDIA GPUs; `krn.fast.sqrt` is the
-    portable form."""
+    """The square root by `sqrt.approx.f32`, a little off the correctly rounded one. NVIDIA GPUs; `krn.math.sqrt` with
+    `method="approx"` picks it."""
     native_only("krn.lang.nv.fast_sqrt")
 
 
 def fast_recip(x: f32) -> f32:
-    """One over `x` by `rcp.approx.ftz.f32`, which flushes float32 subnormals. NVIDIA GPUs; `krn.fast.recip` is the
-    portable form."""
+    """One over `x` by `rcp.approx.ftz.f32`, which flushes float32 subnormals. NVIDIA GPUs; `krn.math.recip` with
+    `method="approx"` picks it."""
     native_only("krn.lang.nv.fast_recip")
 
 
 def fast_div(x: f32, y: f32) -> f32:
-    """`x / y` by libdevice's `fdividef`, which is 0 for `|y|` above 2**126. NVIDIA GPUs; `krn.fast.div` is the portable
-    form."""
+    """`x / y` by libdevice's `fdividef`, which is 0 for `|y|` above 2**126. NVIDIA GPUs; `krn.math.div` with
+    `method="approx"` is the portable form."""
     native_only("krn.lang.nv.fast_div")
 
 
 def fast_tanh(x: f32) -> f32:
-    """The hyperbolic tangent by `tanh.approx.f32`. sm_75 and later; `krn.fast.tanh` is the portable form."""
+    """The hyperbolic tangent by `tanh.approx.f32`. sm_75 and later; `krn.math.tanh` picks it."""
     native_only("krn.lang.nv.fast_tanh")
 
 
 def fast_exp2(x: f32) -> f32:
-    """`2**x` by `ex2.approx.f32`, which keeps subnormal results. NVIDIA GPUs; `krn.fast.exp2` is the portable form."""
+    """`2**x` by `ex2.approx.f32`, which keeps subnormal results. NVIDIA GPUs; `krn.math.exp2` picks it."""
     native_only("krn.lang.nv.fast_exp2")
 
 
+def fast_exp2_ftz(x: f32) -> f32:
+    """`2**x` by `ex2.approx.ftz.f32`, one instruction, with 0 for a subnormal result. NVIDIA GPUs; `fast_exp2` keeps
+    the subnormal in four."""
+    native_only("krn.lang.nv.fast_exp2_ftz")
+
+
 def fast_rsqrt(x: f32) -> f32:
-    """One over the square root by `rsqrt.approx.f32`. NVIDIA GPUs; `krn.fast.rsqrt` is the portable form."""
+    """One over the square root by `rsqrt.approx.f32`. NVIDIA GPUs; `krn.math.rsqrt` picks it."""
     native_only("krn.lang.nv.fast_rsqrt")
 
 
 def fast_exp(x: f32) -> f32:
-    """`e**x` by libdevice's `__nv_fast_expf`. NVIDIA GPUs; `krn.fast.exp` is the portable form."""
+    """`e**x` by libdevice's `__nv_fast_expf`. NVIDIA GPUs; `krn.math.exp` is the portable form."""
     native_only("krn.lang.nv.fast_exp")
 
 
 def fast_exp10(x: f32) -> f32:
-    """`10**x` by libdevice's `__nv_fast_exp10f`. NVIDIA GPUs; `krn.fast.exp10` is the portable form."""
+    """`10**x` by libdevice's `__nv_fast_exp10f`. NVIDIA GPUs; `krn.math.exp10` is the portable form."""
     native_only("krn.lang.nv.fast_exp10")
 
 
 def fast_log(x: f32) -> f32:
-    """The natural logarithm by libdevice's `__nv_fast_logf`. NVIDIA GPUs; `krn.fast.log` is the portable form."""
+    """The natural logarithm by libdevice's `__nv_fast_logf`. NVIDIA GPUs; `krn.math.log` is the portable form."""
     native_only("krn.lang.nv.fast_log")
 
 
 def fast_log2(x: f32) -> f32:
-    """The base-two logarithm by libdevice's `__nv_fast_log2f`. NVIDIA GPUs; `krn.fast.log2` is the portable form."""
+    """The base-two logarithm by libdevice's `__nv_fast_log2f`. NVIDIA GPUs; `krn.math.log2` picks it."""
     native_only("krn.lang.nv.fast_log2")
 
 
 def fast_log10(x: f32) -> f32:
-    """The base-ten logarithm by libdevice's `__nv_fast_log10f`. NVIDIA GPUs; `krn.fast.log10` is the portable form."""
+    """The base-ten logarithm by libdevice's `__nv_fast_log10f`. NVIDIA GPUs; `krn.math.log10` is the portable form."""
     native_only("krn.lang.nv.fast_log10")
 
 
 def fast_sin(x: f32) -> f32:
-    """The sine by libdevice's `__nv_fast_sinf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.fast.sin` is the
-    portable form."""
+    """The sine by libdevice's `__nv_fast_sinf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.math.sin` with
+    `method="approx"` picks it."""
     native_only("krn.lang.nv.fast_sin")
 
 
 def fast_cos(x: f32) -> f32:
-    """The cosine by libdevice's `__nv_fast_cosf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.fast.cos` is the
-    portable form."""
+    """The cosine by libdevice's `__nv_fast_cosf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.math.cos` with
+    `method="approx"` picks it."""
     native_only("krn.lang.nv.fast_cos")
 
 
 def fast_tan(x: f32) -> f32:
-    """The tangent by libdevice's `__nv_fast_tanf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.fast.tan` is the
-    portable form."""
+    """The tangent by libdevice's `__nv_fast_tanf`, whose error grows with `|x|`. NVIDIA GPUs; `krn.math.tan` with
+    `method="approx"` picks it."""
     native_only("krn.lang.nv.fast_tan")
 
 
 def fast_pow(x: f32, y: f32) -> f32:
-    """`x ** y` by libdevice's `__nv_fast_powf`. NVIDIA GPUs; `krn.fast.pow` is the portable form."""
+    """`x ** y` by libdevice's `__nv_fast_powf`. NVIDIA GPUs; `krn.math.pow` is the portable form."""
     native_only("krn.lang.nv.fast_pow")
 
 

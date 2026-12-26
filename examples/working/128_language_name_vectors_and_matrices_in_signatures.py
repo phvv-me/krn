@@ -22,13 +22,13 @@ log = logging.getLogger("128_language_name_vectors_and_matrices_in_signatures")
 
 
 @kernel
-def add_vectors(x, y, out) -> None:
+def add_vectors(x: T.vf32, y: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] + y[i]
 
 
 @kernel
-def square_root(x, out) -> None:
+def square_root(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1), slice(0, 4)
     out[rows, cols] = x[rows, cols].sqrt()
 

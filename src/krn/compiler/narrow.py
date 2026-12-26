@@ -3,22 +3,20 @@ from typing import Final, NoReturn
 from ..errors import PerformanceWarning, Span, TargetError
 from ..facts.targets import Dtype as Token
 from ..facts.targets import Target
-from ..quantization import E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E5M2FNUZ, E8M0, FloatFormat, Special
+from ..quantization import FloatFormat, Special
 from .dtypes import F32, Dtype, fp
 from .performance import warn_once
+from .tabled import TABLED
 
 FORMATS: Final[dict[Dtype, FloatFormat]] = {
-    fp(4, 3): E4M3FN, fp(5, 2): E5M2, fp(2, 3): E2M3, fp(3, 2): E3M2, fp(2, 1): E2M1, fp(8, 0, signed=False): E8M0,
-    fp(4, 3, fnuz=True): E4M3FNUZ, fp(5, 2, fnuz=True): E5M2FNUZ,
-    fp(3, 4): FloatFormat(3, 4),
+    **TABLED,
     **{
         fp(exp, man): FloatFormat(exp, man, special=Special.NONE)
         for exp, man in ((1, 1), (1, 2), (1, 3), (2, 2), (3, 1), (4, 1), (2, 4), (3, 3), (4, 2), (5, 1))
     },
-}  # fmt: skip
+}
 FNUZ_DTYPES: Final = (fp(4, 3, fnuz=True), fp(5, 2, fnuz=True))
 SCALE: Final = fp(8, 0, signed=False)
-# the types of a block scale: e8m0, a power of two (the MX formats), and e4m3, the scale of NVFP4
 SCALES: Final = (SCALE, fp(4, 3))
 PRODUCT_REFUSED: Final = (*FNUZ_DTYPES, SCALE)
 NAMES: Final[dict[FloatFormat, str]] = {fmt: str(dtype) for dtype, fmt in FORMATS.items()}

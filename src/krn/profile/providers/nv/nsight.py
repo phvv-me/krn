@@ -4,8 +4,8 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
-from ...._internals.cuda.toolkit import find, require
 from ...._internals.dataclass import value
+from ...._internals.nv.toolkit import find, require
 from ...exceptions import PermissionRefusal
 from .refusal import PRIVILEGE_REASON, PRIVILEGE_REMEDY
 
@@ -13,9 +13,6 @@ NO_COUNTERS = "ERR_NVGPUCTRPERM"
 STANDALONE = Path("/opt/nvidia/nsight-compute")
 SECTIONS = ("SpeedOfLight", "MemoryWorkloadAnalysis", "WarpStateStats", "InstructionStats", "Occupancy", "LaunchStats")
 STALL = "smsp__average_warps_issue_stalled_{}_per_issue_active"
-# Why a warp that has an instruction does not issue it, as the card counts it: a barrier, a load or store still on its
-# way (long scoreboard: global memory; short: shared memory and the matrix unit), a pipe that is full (math: the
-# arithmetic and matrix unit; lg: loads and stores; mio: shared memory; tex), a branch, or no turn (not selected).
 STALLS = (
     "barrier",
     "branch_resolving",
@@ -135,5 +132,5 @@ def counters(*command: str, timeout: float = 600.0) -> tuple[KernelCounters, ...
         try:
             metrics[row["Metric Name"]] = float(row["Metric Value"].replace(",", ""))
         except ValueError:
-            continue  # a metric with no number, such as a name
+            continue
     return tuple(KernelCounters(kernel=kernel, metrics=metrics) for kernel, metrics in launches.values())

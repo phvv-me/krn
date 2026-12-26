@@ -42,8 +42,8 @@ def matmul[a_transposed: Bool, triangle: Int](
     var a_base = batch * big_m * big_k
     var b_base = batch * big_k * big_n
     var c_base = slot * big_m * big_n
-    var a_tile = stack_allocation[dtype=DType.float32, address_space=.SHARED](row_major[BK, BM]())
-    var b_tile = stack_allocation[dtype=DType.float32, address_space=.SHARED](row_major[BK, BN]())
+    var a_tile = stack_allocation[dtype=DType.float32, address_space=.shared](row_major[BK, BM]())
+    var b_tile = stack_allocation[dtype=DType.float32, address_space=.shared](row_major[BK, BN]())
     var ty = Int(thread_idx.y)
     var tx = Int(thread_idx.x)
     var t = ty * REG_THREADS + tx

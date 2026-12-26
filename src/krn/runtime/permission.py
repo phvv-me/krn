@@ -2,6 +2,8 @@ import numpy as np
 
 from .._internals.dataclass import value
 from ..errors import TargetError
+from ..types.numbers.scalar import Scalar
+from .arguments import CARD_NUMPY, numpy_dtype
 
 
 @value
@@ -14,7 +16,18 @@ class Permission:
     borrowed: bool = False
 
 
-OWNED = Permission()  # the record of memory krn allocated, one for all since a Permission never changes
+OWNED = Permission()
+
+
+def require_element(held: np.dtype, dtype: type[Scalar], arch: str) -> None:
+    """Refuse to import an array of `held` elements as `dtype`, which would misread its bytes."""
+    if held != numpy_dtype(dtype, CARD_NUMPY):
+        raise TargetError(
+            "from_dlpack",
+            arch,
+            f"the array holds {held}, not the dtype the import names",
+            "name the dtype the array holds, or copy it with krn.tensor(x) to convert it",
+        )
 
 
 def share_reason(array: np.ndarray, write: bool, page: int | None) -> str | None:

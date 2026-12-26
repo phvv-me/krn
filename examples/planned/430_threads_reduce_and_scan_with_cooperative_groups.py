@@ -51,7 +51,7 @@ def main() -> None:
     out = np.zeros_like(values)
     try:
         tile_sums(values, out, launch=LAUNCH)
-    except CaptureError as refusal:  # a tile larger than the warp needs shared memory, and a CPU warp is one lane
+    except CaptureError as refusal:
         assert device.target.warp_size == 1 and "target warp size 1" in str(refusal), str(refusal)
         log.info("%s tiles of eight lanes are refused before any launch: a CPU warp is one lane", level)
     else:

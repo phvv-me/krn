@@ -3,8 +3,9 @@
 `rows, cols = block.tile(1, 8)` gives each block one row and eight columns, so a row of seven leaves one invalid lane,
 which the maximum and the sum ignore. The shift by the row maximum keeps every exponential at most one, so a common
 offset of a thousand changes nothing. The sum accumulates in float32, the default for a float of 32 bits or fewer. `y`
-is the array the kernel returns, sized like `x`, and the exponential is the accurate one, not the fast approximation of
-the tutorials. The results are checked against NumPy's float64 softmax.
+is the array the kernel returns, sized like `x`. `method="precise"` asks for the device's accurate exponential, where
+the default is its fastest: within 2 units in the last place on an Apple GPU against 16 over this range. The results
+are checked against NumPy's float64 softmax.
 
 Milestone: 5
 Topics: tiles, row reductions, numerical stability, invalid lanes, returned arrays
@@ -23,11 +24,11 @@ log = logging.getLogger("515_tiles_write_a_row_softmax")
 
 
 @kernel
-def softmax_rows(x) -> Matrix[T.f32]:
+def softmax_rows(x: T.mf32) -> Matrix[T.f32]:
     y = empty_like(x)
-    rows, cols = block.tile(1, 8)  # one row per block, and 8 columns cover a row of 7 with one invalid lane
+    rows, cols = block.tile(1, 8)
     values = x[rows, cols]
-    weights = (values - values.max(keepdims=True)).exp()
+    weights = (values - values.max(keepdims=True)).exp(method="precise")
     y[rows, cols] = weights / weights.sum(axis=1, keepdims=True)
     return y
 
@@ -48,8 +49,8 @@ def main() -> None:
     log.info("%s rows [[0, 0, 0], [1000, 1000, 1000]]: every probability is %.6f", level, y[0, 0])
 
     rng = np.random.default_rng(0)
-    ragged = (rng.standard_normal((37, 7)) * 3 - 5).astype(np.float32)  # negative values, 7 columns
-    ragged = ragged + np.float32(4096)  # a large common shift changes no probability
+    ragged = (rng.standard_normal((37, 7)) * 3 - 5).astype(np.float32)
+    ragged = ragged + np.float32(4096)
     y = softmax_rows(ragged).numpy()
     np.testing.assert_allclose(y, reference(ragged), rtol=2**-22, atol=2**-30)
     log.info("%s softmax of %d rows of %d columns agrees with the float64 reference", level, *ragged.shape)

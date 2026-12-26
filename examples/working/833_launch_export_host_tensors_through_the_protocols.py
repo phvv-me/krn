@@ -21,7 +21,7 @@ from types import CapsuleType
 import numpy as np
 
 import krn
-from krn import Items, items, kernel
+from krn import Items, T, items, kernel
 from krn.errors import TargetError
 from krn.facts.targets import CPU
 from krn.runtime.host import Device
@@ -29,14 +29,14 @@ from krn.runtime.host import Device
 try:
     import torch
 except ImportError:
-    torch = None  # the torch rows are skipped where torch is not installed, as on the card environments
+    torch = None
 
 log = logging.getLogger("833_launch_export_host_tensors_through_the_protocols")
-DLPACK_CPU = 1  # kDLCPU: the tensor's memory is host memory
+DLPACK_CPU = 1
 
 
 @kernel
-def double(x) -> None:
+def double(x: T.vf32) -> None:
     for i in items(x):
         x[i] = x[i] * 2.0
 
@@ -51,17 +51,20 @@ def refused(call: Callable[[], object], error: type[Exception] | tuple[type[Exce
 
 
 def main(device: Device) -> None:
-    if krn.tensor(np.zeros(1, np.float32), device=device).__dlpack_device__()[0] == DLPACK_CPU:
-        host(device)
+    try:
+        kind, _ = krn.tensor(np.zeros(1, np.float32), device=device).__dlpack_device__()
+    except TargetError as refusal:
+        assert device.target.vendor in ("amd", "intel"), refusal
+        log.info("[device %s] DLPack export is refused by name: %s", device.target.arch, refusal.reason)
     else:
-        card(device)
+        host(device) if kind == DLPACK_CPU else card(device)
 
 
 def host(device: Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         a = np.arange(6, dtype=np.float32)
-        x = krn.asarray(a)  # a view on the CPU, so the writes below reach `a`; the Apple GPU copies it
+        x = krn.asarray(a)
 
         np.testing.assert_array_equal(np.from_dlpack(x), a)
         assert np.from_dlpack(x).flags.writeable, "the export of a writable tensor is writable"
@@ -76,9 +79,7 @@ def host(device: Device) -> None:
         else:
             log.info("%s torch rows skipped: torch does not import here", level)
 
-        doubled = (
-            2.0 * a
-        )  # the CPU tensor views `a`, so the kernel's write reaches `a` too: keep the expected values first
+        doubled = 2.0 * a
         double(x, launch=Items(x.shape[0]))
         np.testing.assert_array_equal(np.from_dlpack(x), doubled)
         log.info("%s a kernel write shows through the DLPack export after its launch settles", level)

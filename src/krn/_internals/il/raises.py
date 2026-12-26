@@ -5,8 +5,10 @@ from pathlib import Path
 
 from ...compiler.ir import Raise as Written
 from ...compiler.validity import walk
+from ...errors import Span
 from . import ops
-from .regions import Decision, Kernel, kernel_ops
+from .regions import Decision, Kernel
+from .regions import walk as walk_ops
 
 
 class Raises:
@@ -16,11 +18,9 @@ class Raises:
 
     def __init__(self, kernel: Kernel) -> None:
         self.errors = None if kernel.origin is None else kernel.origin.errors
-        self.kept = Counter(op.site for op in kernel_ops(kernel) if isinstance(op, ops.Raise))
-        captured = () if kernel.origin is None else (kernel.origin.body, *(f.body for f in kernel.origin.functions))
-        self.inserted = {
-            each.site.id for body in captured for each in walk(body) if isinstance(each, Written) and each.generated
-        }
+        self.kept = Counter(op.site for op in walk_ops(kernel.body) if isinstance(op, ops.Raise))
+        captured = () if kernel.origin is None else kernel.origin.body
+        self.inserted = {each.site.id for each in walk(captured) if isinstance(each, Written) and each.generated}
 
     def decisions(self) -> tuple[Decision, ...]:
         """A decision for each registered site, kept or removed, and one for a buffer no raise needs."""
@@ -33,7 +33,10 @@ class Raises:
             written = "the compiler inserted" if site.id in self.inserted else "the kernel writes"
             state, why = ("kept", "so a lane can fail") if self.kept[site.id] else ("removed", "and the passes cut it")
             where = f"{Path(site.file).name}:{site.line} in {site.kernel}"
-            found.append(Decision("raises", f"{name} at {where} {state}", f"{written} this raise, {why}"))
+            span = Span(site.file, site.line, site.column or 1)
+            found.append(
+                Decision("raises", f"{name} at {where} {state}", f"{written} this raise, {why}", span, value=state)
+            )
         if not self.kept:
             found.append(
                 Decision(

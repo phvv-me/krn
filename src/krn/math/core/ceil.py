@@ -1,9 +1,8 @@
 from ..._internals.operation import FLOAT32_64
 from ...compiler.ir import Fn, Math
 from ._base import (
-    CPU,
     F16,
-    NV,
+    LOWERED,
     Apple,
     Expr,
     Services,
@@ -26,7 +25,7 @@ def _ceil(_: Services, operands: tuple[Expr, ...], shape: Shape, span: Span) -> 
 @Unary
 @_elementwise
 @native(Apple, air={F16: "libm.ceil"})
-@compose(_ceil, NV, Apple, CPU, operands=FLOAT32_64)
+@compose(_ceil, *LOWERED, operands=FLOAT32_64)
 @operation
 def ceil[F: fp](x: F) -> F:
     """Round toward positive infinity, returning the float type, never an int or an exception."""

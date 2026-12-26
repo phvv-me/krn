@@ -93,7 +93,7 @@ def _store(row_ptr, offs, hi, value, EVEN: tl.constexpr, FP4: tl.constexpr):
 
 @triton.jit
 def _row(x_ptr, y_ptr, n_cols, BLOCK: tl.constexpr, EVEN: tl.constexpr, FP4: tl.constexpr):
-    row = tl.program_id(0).to(tl.int64) * n_cols  # 2**31 elements and more fit in int64
+    row = tl.program_id(0).to(tl.int64) * n_cols
     cols = tl.arange(0, BLOCK)
     x = _load(x_ptr + row, cols, n_cols, 0.0, EVEN, FP4)
     mean = tl.sum(x, 0) / n_cols

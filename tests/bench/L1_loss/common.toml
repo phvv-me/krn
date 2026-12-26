@@ -303,5 +303,5 @@ loss = "hinge"
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/lib/losses.py",
+    "../../../src/krn/ops/losses.py",
 ]

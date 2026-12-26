@@ -10,7 +10,8 @@ if TYPE_CHECKING:
 
 class Integer(Ordered):
     """Non-generic base of the integer types, which declares every operator the integer types share, so a generic body
-    over `Integer` type-checks; the widths add only their own names."""
+    over `Integer` type-checks; the widths add only their own names. An operator takes an integer of another width and
+    is read here as the left operand's type, as a float's is; the compiler gives the wider of the two."""
 
     bits: ClassVar[int]
     fp: ClassVar[type[FloatingPoint]]
@@ -19,10 +20,10 @@ class Integer(Ordered):
         return int(self.value)
 
     @overload
-    def __add__(self, other: Self | int) -> Self: ...
+    def __add__(self, other: Integer | int) -> Self: ...
     @overload
     def __add__(self, other: float) -> f32: ...
-    def __add__(self, other: Self | float) -> Self | f32:
+    def __add__(self, other: Integer | float) -> Self | f32:
         return host_arithmetic(self)
 
     @overload
@@ -33,10 +34,10 @@ class Integer(Ordered):
         return host_arithmetic(self)
 
     @overload
-    def __sub__(self, other: Self | int) -> Self: ...
+    def __sub__(self, other: Integer | int) -> Self: ...
     @overload
     def __sub__(self, other: float) -> f32: ...
-    def __sub__(self, other: Self | float) -> Self | f32:
+    def __sub__(self, other: Integer | float) -> Self | f32:
         return host_arithmetic(self)
 
     @overload
@@ -47,10 +48,10 @@ class Integer(Ordered):
         return host_arithmetic(self)
 
     @overload
-    def __mul__(self, other: Self | int) -> Self: ...
+    def __mul__(self, other: Integer | int) -> Self: ...
     @overload
     def __mul__(self, other: float) -> f32: ...
-    def __mul__(self, other: Self | float) -> Self | f32:
+    def __mul__(self, other: Integer | float) -> Self | f32:
         return host_arithmetic(self)
 
     @overload
@@ -66,19 +67,19 @@ class Integer(Ordered):
     def __rtruediv__(self, other: float) -> f32:
         return host_arithmetic(self)
 
-    def __floordiv__(self, other: Self | int) -> Self:
+    def __floordiv__(self, other: Integer | int) -> Self:
         return host_arithmetic(self)
 
     def __rfloordiv__(self, other: int) -> Self:
         return host_arithmetic(self)
 
-    def __mod__(self, other: Self | int) -> Self:
+    def __mod__(self, other: Integer | int) -> Self:
         return host_arithmetic(self)
 
     def __rmod__(self, other: int) -> Self:
         return host_arithmetic(self)
 
-    def __divmod__(self, other: Self | int) -> tuple[Self, Self]:
+    def __divmod__(self, other: Integer | int) -> tuple[Self, Self]:
         return host_arithmetic(self)
 
     def __rdivmod__(self, other: int) -> tuple[Self, Self]:
@@ -88,19 +89,19 @@ class Integer(Ordered):
         """The nonnegative exponent must be known at capture."""
         return host_arithmetic(self)
 
-    def __and__(self, other: Self | int) -> Self:
+    def __and__(self, other: Integer | int) -> Self:
         return host_arithmetic(self)
 
     def __rand__(self, other: int) -> Self:
         return host_arithmetic(self)
 
-    def __or__(self, other: Self | int) -> Self:
+    def __or__(self, other: Integer | int) -> Self:
         return host_arithmetic(self)
 
     def __ror__(self, other: int) -> Self:
         return host_arithmetic(self)
 
-    def __xor__(self, other: Self | int) -> Self:
+    def __xor__(self, other: Integer | int) -> Self:
         return host_arithmetic(self)
 
     def __rxor__(self, other: int) -> Self:

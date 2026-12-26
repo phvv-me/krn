@@ -10,7 +10,7 @@ import pytest
 from kbench import setup
 
 TILES = 256
-SPLIT_FROM = 65536  # the shortest sample reduced in tiles
+SPLIT_FROM = 65536
 
 
 @cp.fuse()

@@ -28,12 +28,10 @@ log = logging.getLogger("570_tiles_keep_the_top_k_of_each_row")
 
 @kernel
 def keep_top_k(a: Matrix[T.i32], out: Matrix[T.i32], k: int) -> None:
-    # Kernels read no module variables, so the tile is 8 rows by 32 columns as literals. A sequence rebound inside a
-    # `range` loop is not carried between iterations, so the mates are gathered by looping over the literal tuple.
     tile = a[0:8, 0:32].pad[0, 0](0)
     blocked = tile.relayout("blocked")
     values = blocked.fragment()
-    column = warp.lane() & 3  # the lane holds columns 8 * column to 8 * column + 7 of its row
+    column = warp.lane() & 3
     row = values
     cols = ()
     for e in (0, 1, 2, 3, 4, 5, 6, 7):
@@ -79,9 +77,7 @@ def oracle(a: np.ndarray, k: int) -> np.ndarray:
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
-    if (
-        device.target.vendor == "cpu"
-    ):  # a CPU warp is one lane: the blocked fragment and its shuffles are refused by name
+    if device.target.vendor == "cpu":
         try:
             capture(keep_top_k, np.zeros((8, 32), np.int32), np.zeros((8, 32), np.int32), 3, target=device.target)
         except TargetError as refusal:
@@ -101,7 +97,7 @@ def main() -> None:
         kept[0][kept[0] != 0].tolist(),
     )
 
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     a = rng.permutation(256).astype(np.int32).reshape(8, 32) - 128
     a[0, :2] = (np.iinfo(np.int32).min, np.iinfo(np.int32).max)
     a[1, :4] = 127

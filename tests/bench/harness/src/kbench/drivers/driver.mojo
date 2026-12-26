@@ -17,8 +17,7 @@ The host writes one JSON command per line to stdin and reads one JSON line per c
 - `quit` exits. A failed command replies `{"error": "<message>"}`, which the host raises.
 """
 
-from std.io.io import _fdopen
-from std.sys import argv, stdin
+from std.sys import argv
 from std.time import perf_counter_ns
 
 from _mojo import Job
@@ -30,7 +29,7 @@ def command(line: String) -> String:
 
 
 def calls(line: String) raises -> Int:
-    var tail = String(line[byte = line.find('"calls":') + 8 :])
+    var tail = String(line.split('"calls":')[1])
     return atol(String(String(tail.split("}")[0]).split(",")[0]).strip())
 
 
@@ -54,7 +53,7 @@ def reply(mut job: Job, work: String, line: String, cmd: String) raises -> Strin
     if cmd == "outputs":
         job.write_outputs(work)
         var ran_on = "cpu" if job.ctx.api() == "cpu" else "gpu"
-        return '{"outputs": {"ran_on": "' + ran_on + '", "device": "' + job.ctx.name() + '"}}'
+        return '{"outputs": {"ran_on": "' + ran_on + '", "device": "' + job.ctx.device().get_name() + '"}}'
     raise Error("unknown command " + cmd)
 
 
@@ -66,17 +65,11 @@ def main() raises:
         var pair = String(arg).split("=")
         constants[String(pair[0])] = String(pair[1])
     var job = Job(work, constants)
-    # one stream over stdin for the child's whole life: Mojo 1.2's `input()` opens a stream on a fresh duplicate of
-    # stdin each call and never closes it, so the child ran out of descriptors after about 1000 commands (fixed
-    # upstream by commit 26b974c8c of modular/modular, after 1.2)
-    var commands = _fdopen["r"](stdin)
     while True:
         var line: String
         try:
-            line = commands.readline()
+            line = input()
         except:
-            break
-        if not line:
             break
         var cmd = command(line)
         if cmd == "quit":

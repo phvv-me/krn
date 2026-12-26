@@ -37,7 +37,7 @@ def main() -> None:
     loaded = loaded_by_import()
     for module in VENDOR_MODULES:
         assert module not in loaded, f"import krn loaded {module}"
-    assert "krn.runtime.metal_backend" not in loaded, "import krn loaded the Metal backend module"
+    assert "krn._internals.apple.runtime" not in loaded, "import krn loaded the Apple backend's runtime module"
     log.info("[inspect] a fresh import of krn holds %d modules and none of %s", len(loaded), ", ".join(VENDOR_MODULES))
 
 

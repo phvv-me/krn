@@ -1,6 +1,7 @@
 from enum import StrEnum, auto
+from typing import TypeGuard
 
-from ...compiler.dtypes import I32, U1, Dtype
+from ...compiler.dtypes import I32, PY_INT, U1, Dtype
 from ..dataclass import node
 
 
@@ -44,12 +45,13 @@ class TileLayout(StrEnum):
 
 
 class FragRole(StrEnum):
-    """Which operand of a matrix product a fragment is: the left, the right or the accumulator. `BT` is the right
-    operand read from a stage that holds it transposed (n rows of k), so its element (r, c) is at `c * stride + r`. `SA`
+    """Which operand of a matrix product a fragment is: the left, the right or the accumulator. `AT` and `BT` are the
+    left and right operands read where they lie transposed, so their element (r, c) is at `c * stride + r`. `SA`
     and `SB` are the block scales of the left and right operands: one row of A, or one column of B, a block of k a
     column."""
 
     A = auto()
+    AT = auto()
     B = auto()
     BT = auto()
     C = auto()
@@ -112,15 +114,18 @@ class ViewType:
 @node
 class FragType:
     """Planned: a `rows` by `cols` block of a matrix product held by the lanes of one group. Its lane layout is left
-    open; the legal stage fixes it with a `VendorType`."""
+    open; the legal stage fixes it with a `VendorType`. `space` is the memory an operand is loaded from, which a unit
+    that reads it as it multiplies is told."""
 
     role: FragRole
     rows: int
     cols: int
     dtype: Dtype
+    space: Space | None = None
 
     def __str__(self) -> str:
-        return f"frag<{self.role}, {self.rows}, {self.cols}, {self.dtype}>"
+        origin = "" if self.space is None else f", {self.space}"
+        return f"frag<{self.role}, {self.rows}, {self.cols}, {self.dtype}{origin}>"
 
 
 @node
@@ -162,6 +167,16 @@ def element(type_: Type) -> Dtype:
             raise TypeError(f"{type_} is a compile-time fact and has no element dtype")
         case _:
             return type_.dtype
+
+
+def is_integral(type_: Type) -> TypeGuard[Dtype]:
+    """Whether a type is a scalar integer, a bool and a Python int included, which the folds compute exactly."""
+    return isinstance(type_, Dtype) and (type_.is_int or type_ == PY_INT)
+
+
+def is_shared(type_: Type) -> bool:
+    """Whether a type is a pointer into the memory that a block shares."""
+    return isinstance(type_, PtrType) and type_.space is Space.SHARED
 
 
 def with_dtype(type_: Type, dtype: Dtype) -> Type:

@@ -5,13 +5,13 @@ from .timer import Timer
 
 try:
     import torch
-except ImportError:  # no torch here: the MPS synchronize is not used
+except ImportError:
     torch = None
 
 try:
     import Foundation
     import Metal
-except ImportError:  # no PyObjC Metal on this host: the Metal timer is never selected
+except ImportError:
     Foundation = Metal = None
 
 _FLUSH_BYTES = 512 * 2**20

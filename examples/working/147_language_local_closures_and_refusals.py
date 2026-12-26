@@ -14,12 +14,11 @@ Needs: 145_language_factor_kernels_into_helper_functions
 """
 
 import logging
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import items, kernel
+from krn import items, kernel, testing
 from krn import types as T
 from krn.errors import CaptureError
 
@@ -27,13 +26,13 @@ log = logging.getLogger("147_language_local_closures_and_refusals")
 
 
 @kernel
-def scale_by_runtime_local(x) -> T.vf32:
+def scale_by_runtime_local(x: T.vf32) -> T.vf32:
     scale = x[0] + 1.0
     return x.map(lambda v: v * scale)
 
 
 @kernel
-def add_the_enclosing_shift(x, first, second) -> None:
+def add_the_enclosing_shift(x: T.vf32, first: T.vf32, second: T.vf32) -> None:
     shift = x[0]
 
     def add(v):
@@ -47,7 +46,7 @@ def add_the_enclosing_shift(x, first, second) -> None:
 
 
 @kernel
-def rebind_with_nonlocal(x, out) -> None:
+def rebind_with_nonlocal(x: T.vf32, out: T.vf32) -> None:
     total = 0.0
 
     def accumulate(v):
@@ -60,7 +59,7 @@ def rebind_with_nonlocal(x, out) -> None:
 
 
 @kernel
-def helper_calls_itself(x, out) -> None:
+def helper_calls_itself(x: T.vf32, out: T.vf32) -> None:
     def countdown(n):
         return countdown(n - 1)
 
@@ -68,23 +67,8 @@ def helper_calls_itself(x, out) -> None:
         out[i] = countdown(x[i])
 
 
-def refused(level: str, name: str, fragment: str, launch: Callable[[], None]) -> None:
-    """The launch must raise a CaptureError whose message holds `fragment`."""
-    try:
-        launch()
-    except CaptureError as error:
-        assert fragment in str(error), str(error)
-        log.info("%s %s refused at capture: %s", level, name, fragment)
-    else:
-        raise AssertionError(f"expected CaptureError for {name}")
-
-
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         x = np.array([1.0, 2.0, 3.0, 4.0], np.float32)
@@ -102,21 +86,12 @@ def check(device: krn.host.Device) -> None:
         )
 
         out = np.zeros(4, np.float32)
-        refused(
-            level,
-            "nonlocal",
-            "`nonlocal` is not supported: return the new value and assign it",
-            lambda: rebind_with_nonlocal(x, out),
-        )
-        refused(
-            level,
-            "a helper that calls itself",
-            "recursion is not supported",
-            lambda: helper_calls_itself(x, out),
-        )
+        with testing.refuses(CaptureError, "`nonlocal` is not supported: return the new value and assign it"):
+            rebind_with_nonlocal(x, out)
+        with testing.refuses(CaptureError, "recursion is not supported"):
+            helper_calls_itself(x, out)
         assert not out.any(), "a refused kernel wrote its output"
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

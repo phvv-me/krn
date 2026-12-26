@@ -21,6 +21,7 @@ class CUstreamCaptureMode(IntEnum):
 
 class CUfunction_attribute(IntEnum):
     CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES = 3
+    CU_FUNC_ATTRIBUTE_NUM_REGS = 4
     CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES = 8
 
 class CUdevice_attribute(IntEnum):
@@ -62,14 +63,45 @@ def cuMemAllocAsync(bytesize: int, hStream: CUstream) -> tuple[CUresult, int]: .
 def cuMemFreeAsync(dptr: int, hStream: CUstream) -> tuple[CUresult]: ...
 def cuMemsetD8Async(dstDevice: int, uc: int, N: int, hStream: CUstream) -> tuple[CUresult]: ...
 def cuMemsetD32Async(dstDevice: int, ui: int, N: int, hStream: CUstream) -> tuple[CUresult]: ...
+
+class CUlaunchConfig:
+    gridDimX: int
+    gridDimY: int
+    gridDimZ: int
+    blockDimX: int
+    blockDimY: int
+    blockDimZ: int
+    sharedMemBytes: int
+    hStream: CUstream
+
+def cuLaunchKernelEx(
+    config: CUlaunchConfig, kernel: CUkernel | CUfunction, parameters: int, extra: int
+) -> tuple[CUresult]: ...
 def cuLaunchKernel(
-    kernel: CUkernel, grid_x: int, grid_y: int, grid_z: int, block_x: int, block_y: int, block_z: int,
-    shared: int, stream: CUstream, parameters: int, extra: int,
-) -> tuple[CUresult]: ...  # fmt: skip
+    kernel: CUkernel,
+    grid_x: int,
+    grid_y: int,
+    grid_z: int,
+    block_x: int,
+    block_y: int,
+    block_z: int,
+    shared: int,
+    stream: CUstream,
+    parameters: int,
+    extra: int,
+) -> tuple[CUresult]: ...
 def cuLaunchCooperativeKernel(
-    kernel: CUkernel, grid_x: int, grid_y: int, grid_z: int, block_x: int, block_y: int, block_z: int,
-    shared: int, stream: CUstream, parameters: int,
-) -> tuple[CUresult]: ...  # fmt: skip
+    kernel: CUkernel,
+    grid_x: int,
+    grid_y: int,
+    grid_z: int,
+    block_x: int,
+    block_y: int,
+    block_z: int,
+    shared: int,
+    stream: CUstream,
+    parameters: int,
+) -> tuple[CUresult]: ...
 def cuKernelGetFunction(kernel: CUkernel) -> tuple[CUresult, CUfunction]: ...
 def cuOccupancyMaxActiveBlocksPerMultiprocessor(
     function: CUfunction, block_size: int, dynamic_shared_bytes: int
@@ -91,9 +123,13 @@ def cuGraphDestroy(graph: CUgraph) -> tuple[CUresult]: ...
 class CUcontext:
     def __int__(self) -> int: ...
 
+class CUmemoryPool: ...
+
+def cuMemPoolTrimTo(pool: CUmemoryPool, min_bytes_to_keep: int) -> tuple[CUresult]: ...
 def cuInit(flags: int) -> tuple[CUresult]: ...
 def cuDeviceGetCount() -> tuple[CUresult, int]: ...
 def cuDeviceTotalMem(dev: CUdevice | int) -> tuple[CUresult, int]: ...
+def cuMemGetInfo() -> tuple[CUresult, int, int]: ...
 def cuCtxGetCurrent() -> tuple[CUresult, CUcontext]: ...
 def cuDriverGetVersion() -> tuple[CUresult, int]: ...
 def cuDeviceGetAttribute(attribute: CUdevice_attribute, device: int) -> tuple[CUresult, int]: ...

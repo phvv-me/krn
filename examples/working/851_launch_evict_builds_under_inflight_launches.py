@@ -21,8 +21,8 @@ from krn import empty_like, items, kernel
 from krn import types as T
 
 log = logging.getLogger("851_launch_evict_builds_under_inflight_launches")
-CONSTANTS = 140  # more than the 128 builds the cache keeps
-LARGE = 1 << 22  # long enough that the first launch is still running when the builds start
+CONSTANTS = 140
+LARGE = 1 << 22
 
 
 @kernel
@@ -31,7 +31,7 @@ def scale(x: T.f32, factor: T.f32) -> T.f32:
 
 
 @kernel
-def transform(x, fn: krn.Kernel[[T.f32], T.f32]) -> T.vf32:
+def transform(x: T.vf32, fn: krn.Kernel[[T.f32], T.f32]) -> T.vf32:
     y = empty_like(x)
     for i in items(x):
         y[i] = fn(x[i])
@@ -43,7 +43,7 @@ def main() -> None:
     rng = np.random.default_rng(1)
     big = rng.uniform(0.5, 1.5, LARGE).astype(np.float32)
     small = rng.uniform(0.5, 1.5, 512).astype(np.float32)
-    in_flight = transform(big, fn=functools.partial(scale, factor=1.0))  # not read yet
+    in_flight = transform(big, fn=functools.partial(scale, factor=1.0))
     for k in range(2, CONSTANTS + 1):
         got = transform(small, fn=functools.partial(scale, factor=float(k))).numpy()
         np.testing.assert_array_equal(got, small * np.float32(k))

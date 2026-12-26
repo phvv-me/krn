@@ -14,7 +14,7 @@ def _imports(data: bytes) -> tuple[tuple[str, int], ...]:
     try:
         tree = ast.parse(data)
     except SyntaxError:
-        return ()  # the collector reports invalid source when this language is selected
+        return ()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names.update((item.name, 0) for item in node.names)

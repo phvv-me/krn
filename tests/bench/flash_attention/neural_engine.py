@@ -7,8 +7,9 @@ import numpy as np
 
 import krn
 from krn import T, Tensor
-from krn.lang.apple import npu
-from krn.lib.candidates import Declined
+from krn.lang.apple import mil, npu
+from krn.lang.apple.constants import EXTENT, LANE
+from krn.ops.candidates import Declined
 
 
 def _split(tensor: np.ndarray, bound: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -28,7 +29,7 @@ def _residual(query: np.ndarray, qhigh: np.ndarray, key: np.ndarray, khigh: np.n
 
 
 def prepare(q: Tensor, k: Tensor, v: Tensor, *, npu_rows: int | None) -> Callable[[], mx.array]:
-    """Split FP16 attention products between the M4 GPU and Neural Engine.
+    """Split FP16 attention products between an Apple GPU and its Neural Engine.
 
     In prefill the NPU takes the leading rows of Q; the GPU runs fused SDPA on the other queries.
     For one query the NPU takes the leading rows of K; the GPU scores the remaining keys and
@@ -36,15 +37,15 @@ def prepare(q: Tensor, k: Tensor, v: Tensor, *, npu_rows: int | None) -> Callabl
     Each call reads the current inputs and includes packing, submission, reassembly and synchronization.
     """
     device = q.device
-    if device.target.arch != "apple_m4" or k.device != device or v.device != device:
-        raise Declined("the attention experiment requires M4 GPU tensors sharing the Neural Engine")
+    if "npu" not in device.target.libraries or k.device != device or v.device != device:
+        raise Declined("the attention experiment requires the tensors of one GPU beside a Neural Engine")
     if any(x.dtype != T.f16 for x in (q, k, v)):
         raise Declined("the attention experiment requires native FP16 Q, K and V")
     if any(len(x.shape) != 4 for x in (q, k, v)):
         raise Declined("the attention experiment requires batch, head, sequence and feature dimensions")
     batch, heads, queries, width = q.shape
     keys = k.shape[2]
-    if k.shape != (batch, heads, keys, width) or k.shape[:3] != v.shape[:3] or width % npu.LANE:
+    if k.shape != (batch, heads, keys, width) or k.shape[:3] != v.shape[:3] or width % LANE:
         raise Declined("the Neural Engine score product requires matching heads and a width in whole 32-element lanes")
     if min(batch, heads, queries, keys, width, v.shape[3]) < 1:
         raise Declined("the Neural Engine score product requires nonempty inputs")
@@ -52,22 +53,21 @@ def prepare(q: Tensor, k: Tensor, v: Tensor, *, npu_rows: int | None) -> Callabl
         raise Declined("a split requires at least one score row on each engine")
     ane_queries = npu_rows if npu_rows is not None and queries > 1 else queries
     ane_keys = npu_rows if npu_rows is not None and queries == 1 else keys
-    # Each small input needs its own whole page even for a single query. The score output needs one too.
     minimum = max(ceil(mmap.PAGESIZE / (2 * width)), ceil((mmap.PAGESIZE / 2) ** 0.5))
-    rows, cols = (ceil(max(n, minimum) / npu.LANE) * npu.LANE for n in (ane_queries, ane_keys))
+    rows, cols = (ceil(max(n, minimum) / LANE) * LANE for n in (ane_queries, ane_keys))
     groups = batch * heads
     if width > 2048:
         raise Declined("the exact leading FP16 dot supports at most 2048 features per head")
     products = 3 if npu_rows is None else 1
-    if max(products * groups, rows, cols) > npu.EXTENT:
+    if max(products * groups, rows, cols) > EXTENT:
         raise Declined("the score product exceeds the Neural Engine matrix extent")
     bound = 2 ** floor(log2(sqrt(2048 / width)))
     a, bt, scores = (
         krn.empty((products, groups, m, n), dtype=T.f16, device=device)
         for m, n in ((rows, width), (width, cols), (rows, cols))
     )
-    mil = npu.matmul_mil(rows, width, cols, batches=products * groups)
-    product = npu.program(("attention-scores", mil), mil)
+    text = mil.product(rows, width, cols, batches=products * groups)
+    product = npu.program(("attention-scores", text), text)
     ports = product.bind({"a": npu.surface_of(a), "b": npu.surface_of(bt)}, {"c": npu.surface_of(scores)})
     left, right = np.asarray(a), np.asarray(bt)
     left.fill(0)
@@ -76,10 +76,9 @@ def prepare(q: Tensor, k: Tensor, v: Tensor, *, npu_rows: int | None) -> Callabl
 
     def run() -> mx.array:
         q_host, k_host = np.asarray(q), np.asarray(k)
-        np.asarray(v)  # Wait for the current KRN producer of the shared value buffer.
+        np.asarray(v)
         query, qhigh, qunit = _split(q_host[:, :, :ane_queries], bound)
         key, khigh, kunit = _split(k_host[:, :, :ane_keys], bound)
-        # QK = Qhi Khi + (Q - Qhi) K + Qhi (K - Khi). Only the two small terms round.
         left[0, :, :ane_queries] = qhigh
         right[0, :, :, :ane_keys] = khigh.swapaxes(1, 2)
         if products == 3:

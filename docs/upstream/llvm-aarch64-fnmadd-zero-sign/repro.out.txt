@@ -1,0 +1,3 @@
+llvmlite 0.50.0, LLVM (22, 1, 0), arm64-apple-darwin27.2.0
+O0: -(1 * 1 - 1) = -0.0, expected -0.0, from ['fmadd\ts0, s0, s1, s2', 'fneg\ts0, s0']
+O2: -(1 * 1 - 1) = 0.0, expected -0.0, from ['fnmadd\ts0, s0, s1, s2']

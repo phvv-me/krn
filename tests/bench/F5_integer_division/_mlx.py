@@ -6,7 +6,7 @@ import mlx.core as mx
 import numpy as np
 from kbench import setup
 
-COLUMNS = mx.arange(2)  # the quotient's column, then the remainder's
+COLUMNS = mx.arange(2)
 
 
 @mx.compile

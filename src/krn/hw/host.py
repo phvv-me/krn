@@ -2,6 +2,7 @@ import os
 import platform
 import sys
 import sysconfig
+from contextlib import suppress
 from functools import cached_property
 
 from .._internals.dataclass import value
@@ -232,17 +233,9 @@ otherwise(cgroup_limits, "Darwin")
 
 
 def cpu_affinity() -> frozenset[int] | None:
-    if affinity := getattr(os, "sched_getaffinity", None):
-        try:
-            return frozenset(affinity(0))
-        except OSError:
-            pass
-    if psutil is None:
-        return None
-    try:
-        return frozenset(psutil.Process().cpu_affinity())
-    except AttributeError, OSError, psutil.Error, NotImplementedError:
-        return None
+    """The CPUs this process may run on; None on macOS, which has no CPU affinity."""
+    affinity = getattr(os, "sched_getaffinity", None)
+    return None if affinity is None else frozenset(affinity(0))
 
 
 @value
@@ -317,14 +310,14 @@ class Volume:
 
     @classmethod
     def detect_all(cls) -> tuple[Volume, ...]:
+        """Every writable volume; a sealed system image is always full, and one unmounted while listed is left out."""
         if psutil is None:
             return ()
         result = []
-        for path in dict.fromkeys(["/", *(p.mountpoint for p in psutil.disk_partitions())]):
-            try:
+        writable = (p.mountpoint for p in psutil.disk_partitions() if "ro" not in p.opts.split(","))
+        for path in dict.fromkeys(["/", *writable]):
+            with suppress(OSError):
                 result.append(cls.detect(path))
-            except OSError:
-                continue
         return tuple(result)
 
 

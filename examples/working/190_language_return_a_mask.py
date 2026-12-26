@@ -22,7 +22,7 @@ log = logging.getLogger("190_language_return_a_mask")
 
 
 @kernel
-def positive(x) -> T.vu1:
+def positive(x: T.vf32) -> T.vu1:
     out = empty_like(x, dtype=T.u1)
     for i in items(x):
         out[i] = x[i] > 0.0
@@ -30,7 +30,7 @@ def positive(x) -> T.vu1:
 
 
 @kernel
-def window(x) -> T.vu1:
+def window(x: T.vf32) -> T.vu1:
     out = empty_like(x, dtype=T.u1)
     for i in items(x):
         out[i] = (x[i] > -1.0) & (x[i] < 1.0)
@@ -40,7 +40,7 @@ def window(x) -> T.vu1:
 def main() -> None:
     level = f"[device {krn.device().target.arch}]"
     rng = np.random.default_rng(190)
-    x = rng.standard_normal(1003).astype(np.float32)  # not a multiple of the block, so the last block is ragged
+    x = rng.standard_normal(1003).astype(np.float32)
 
     mask = positive(x).numpy()
     assert mask.dtype == np.bool_, mask.dtype

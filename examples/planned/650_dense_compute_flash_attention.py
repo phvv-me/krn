@@ -77,7 +77,7 @@ def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
     rng = np.random.default_rng(0)
-    heads, seq = 2, 200  # 200 is not a multiple of the 16-row tile: the last key and query tiles are ragged
+    heads, seq = 2, 200
     for d, causal in ((64, False), (128, True)):
         q_host, k_host, v_host = (rng.standard_normal((heads, seq, d)).astype(np.float16) for _ in range(3))
         o = np.zeros((heads, seq, d), np.float16)

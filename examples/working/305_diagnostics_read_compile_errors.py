@@ -62,7 +62,7 @@ def block_sum(x: Vector[T.f32], out: Vector[T.f32]) -> None:
     slots = shared_array(T.f32, 1024 // target.warp_size)
     i = grid.thread_rank()
     total = x[i] if i < x.shape[0] else T.f32(0.0)
-    for step in range(butterfly_steps(target.warp_size)):  # unrolled: 5 rounds for 32 lanes, 6 for 64
+    for step in range(butterfly_steps(target.warp_size)):
         total += warp.shfl_xor(total, 1 << step)
     if warp.lane() == 0:
         slots[warp.index()] = total

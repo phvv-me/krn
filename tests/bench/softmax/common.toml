@@ -1,0 +1,56 @@
+operation = "Softmax"
+title = "Map, normalize each row, then transform"
+seed = 20261212
+decade_axes = ["width"]
+
+[sizes.small]
+rows = 5
+width = 33
+
+[sizes.kb]
+rows = 32
+width = 4096
+
+[inputs.x]
+dtype = "float32"
+shape = ["rows", "width"]
+distribution = "uniform"
+low = 0.25
+high = 1.0
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "3 * rows * width"
+bytes = "8 * rows * width"
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn", "torch"]
+
+[problems.exp_identity]
+title = "Row softmax"
+params = { by = "exp", then = "identity" }
+
+[problems.exp_log]
+title = "Log softmax"
+params = { by = "exp", then = "log" }
+
+[problems.exp_sqrt]
+title = "Square root of softmax"
+params = { by = "exp", then = "sqrt" }
+
+[problems.square_identity]
+title = "Normalized squares"
+params = { by = "square", then = "identity" }
+
+[problems.square_log]
+title = "Log of normalized squares"
+params = { by = "square", then = "log" }
+
+[problems.square_sqrt]
+title = "Normalized magnitudes"
+params = { by = "square", then = "sqrt" }

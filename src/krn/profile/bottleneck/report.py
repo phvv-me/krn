@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 from krn._internals.dataclass import value
 
-from .._constants import BYTES_PER_GB, NANOSECONDS_PER_MILLISECOND
+from ..constants import BYTES_PER_GB, NANOSECONDS_PER_MILLISECOND
 from ..enums import Activity, Bound
 from ..result import DeviceEvidence, Profile
 from ..result.models import known_max, known_mean

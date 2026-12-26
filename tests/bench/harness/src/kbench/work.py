@@ -11,7 +11,7 @@ from .common import Common
 from .data import Data
 
 WORK_ROOT = Path("/tmp")
-FREE_FLOOR = 30 * 2**30  # the bytes the disk keeps free, the workspace's rule: staging that would pass below it refuses
+FREE_FLOOR = 30 * 2**30
 
 
 class Work:
@@ -26,7 +26,7 @@ class Work:
             os.kill(pid, 0)
         except ProcessLookupError:
             return False
-        except PermissionError:  # another user's process
+        except PermissionError:
             return True
         return True
 
@@ -54,9 +54,9 @@ class Work:
         (self.path / "out").mkdir()
         for name, array in zip(common.inputs, data.inputs, strict=True):
             np.ascontiguousarray(array, dtype=np.float32).tofile(self.path / "in" / f"{name}.bin")
-            if array.dtype != np.float32:  # its own type too, for the values float32 rounds (codes past 2^24, float64)
+            if array.dtype != np.float32:
                 np.ascontiguousarray(array).tofile(self.path / "in" / f"{name}.{array.dtype.name}.bin")
-        self.arguments = [f"{key}={value}" for key, value in data.sizes.items()]  # the sizes, as the driver reads them
+        self.arguments = [f"{key}={value}" for key, value in data.sizes.items()]
 
     def close(self) -> None:
         shutil.rmtree(self.path)

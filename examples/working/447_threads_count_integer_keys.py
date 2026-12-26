@@ -16,7 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn.lib.histogram import histogram
+from krn.ops.histogram import histogram
 
 log = logging.getLogger("447_threads_count_integer_keys")
 
@@ -30,8 +30,8 @@ def main() -> None:
     np.testing.assert_array_equal(counts, [1, 0, 2, 1])
     log.info("%s keys [0, 2, 2, 3] into 4 bins: %s", level, counts.tolist())
 
-    rng = np.random.default_rng(3)  # seed 3
-    for size in (1, 257, 1000):  # a single key, a tail of one past 256, and a block-ragged length
+    rng = np.random.default_rng(3)
+    for size in (1, 257, 1000):
         keys = rng.integers(0, 16, size, dtype=np.int32)
         counts = histogram(krn.tensor(keys), 16).numpy()
         np.testing.assert_array_equal(counts, np.bincount(keys, minlength=16))
@@ -41,8 +41,8 @@ def main() -> None:
     np.testing.assert_array_equal(empty, np.zeros(4, np.int32))
     log.info("%s an empty input has zero counts in every bin", level)
 
-    keys = rng.integers(0, 8, 500, dtype=np.int32)  # seed 3
-    weights = rng.integers(1, 5, 500).astype(np.float32)  # integer weights of 1 to 4: every sum is exact in float32
+    keys = rng.integers(0, 8, 500, dtype=np.int32)
+    weights = rng.integers(1, 5, 500).astype(np.float32)
     sums = histogram(krn.tensor(keys), 8, weights=krn.tensor(weights)).numpy()
     np.testing.assert_array_equal(sums, np.bincount(keys, weights=weights, minlength=8).astype(np.float32))
     log.info("%s 500 weighted keys over 8 bins sum to %s", level, sums.tolist())

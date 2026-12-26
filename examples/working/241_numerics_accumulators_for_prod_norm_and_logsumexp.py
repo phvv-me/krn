@@ -14,20 +14,19 @@ Needs: 252_numerics_accumulator_keywords_on_sums_means_and_integers
 """
 
 import logging
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import block, kernel, zeros
+from krn import block, kernel, testing, zeros
 from krn import types as T
-from krn.errors import CaptureError, TargetError
+from krn.errors import CaptureError
 
 log = logging.getLogger("241_numerics_accumulators_for_prod_norm_and_logsumexp")
 
 
 @kernel
-def prod_of_row(x, out) -> None:
+def prod_of_row(x: T.mf16, out: T.mf16) -> None:
     rows, cols = block.tile(1, 8)
     total = zeros(T.f16, 1, 1)
     total += x[rows, cols].prod(axis=1, keepdims=True)
@@ -35,7 +34,7 @@ def prod_of_row(x, out) -> None:
 
 
 @kernel
-def norm_wide(x, out) -> None:
+def norm_wide(x: T.mf16, out: T.mf16) -> None:
     rows, cols = block.tile(1, 2)
     total = zeros(T.f16, 1, 1)
     total += x[rows, cols].norm(axis=1, keepdims=True, Acc=T.f32, D=T.f16)
@@ -43,7 +42,7 @@ def norm_wide(x, out) -> None:
 
 
 @kernel
-def norm_narrow(x, out) -> None:
+def norm_narrow(x: T.mf16, out: T.mf16) -> None:
     rows, cols = block.tile(1, 2)
     total = zeros(T.f16, 1, 1)
     total += x[rows, cols].norm(axis=1, keepdims=True, Acc=T.f16)
@@ -51,7 +50,7 @@ def norm_narrow(x, out) -> None:
 
 
 @kernel
-def logsumexp_wide(x, out) -> None:
+def logsumexp_wide(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 2)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].logsumexp(axis=1, keepdims=True, Acc=T.f32, D=T.f32)
@@ -59,7 +58,7 @@ def logsumexp_wide(x, out) -> None:
 
 
 @kernel
-def sum_u8_into_u8(x, out) -> None:
+def sum_u8_into_u8(x: T.mu8, out: T.mu8) -> None:
     rows, cols = block.tile(1, 3)
     total = zeros(T.u8, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True, Acc=T.u32, D=T.u8)
@@ -67,30 +66,15 @@ def sum_u8_into_u8(x, out) -> None:
 
 
 @kernel
-def sum_u8_default(x, out) -> None:
+def sum_u8_default(x: T.mu8, out: T.mu8) -> None:
     rows, cols = block.tile(1, 3)
     total = zeros(T.u8, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
     out[rows, slice(0, 1)] = total
 
 
-def refused(level: str, name: str, fragment: str, launch: Callable[[], None]) -> None:
-    """The launch must raise a CaptureError or TargetError whose message holds `fragment`, before any write."""
-    try:
-        launch()
-    except (CaptureError, TargetError) as error:
-        assert fragment in str(error), str(error)
-        log.info("%s %s refused: %s", level, name, str(error).splitlines()[0][:150])
-    else:
-        raise AssertionError(f"expected a refusal for {name}")
-
-
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
 
@@ -106,12 +90,8 @@ def check(device: krn.host.Device) -> None:
         assert out.numpy()[0, 0] == 500.0, out.numpy()
         log.info("%s norm with Acc=f32 of [300, 400] is %s; the squares would overflow f16", level, out.numpy()[0, 0])
 
-        refused(
-            level,
-            "a norm with Acc=f16",
-            "sqrt needs f32 or f64",
-            lambda: norm_narrow(krn.tensor(big, device=device), krn.zeros((1, 1), dtype=T.f16, device=device)),
-        )
+        with testing.refuses(CaptureError, "sqrt needs f32 or f64"):
+            norm_narrow(krn.tensor(big, device=device), krn.zeros((1, 1), dtype=T.f16, device=device))
 
         zeros_row = np.zeros((1, 2), np.float32)
         out = krn.zeros((1, 1), dtype=T.f32)
@@ -122,15 +102,14 @@ def check(device: krn.host.Device) -> None:
         full = np.array([[255, 255, 255]], np.uint8)
         out = krn.zeros((1, 1), dtype=T.u8)
         sum_u8_default(krn.tensor(full), out)
-        assert out.numpy()[0, 0] == 253, out.numpy()  # 765 wraps in u8, as integers do
+        assert out.numpy()[0, 0] == 253, out.numpy()
         log.info("%s the default u8 accumulator wraps 765 to %s", level, out.numpy()[0, 0])
 
         out = krn.zeros((1, 1), dtype=T.u8)
         sum_u8_into_u8(krn.tensor(full), out)
-        assert out.numpy()[0, 0] == 253, out.numpy()  # Acc=u32 gives 765, and the explicit D=u8 keeps the low byte
+        assert out.numpy()[0, 0] == 253, out.numpy()
         log.info("%s D=u8 under Acc=u32 converts 765 to %s", level, out.numpy()[0, 0])
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

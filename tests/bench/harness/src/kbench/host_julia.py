@@ -16,7 +16,7 @@ from .work import Work
 
 try:
     from juliapkg import executable as julia
-except ImportError:  # no juliacall here, so no Julia to run the drivers with
+except ImportError:
     julia = None
 
 if TYPE_CHECKING:

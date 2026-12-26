@@ -13,7 +13,7 @@ from krn import types as T
 def convert(x: Vector[T.u16], narrowed: Vector[T.i8], rounded: Vector[T.f16]) -> None:
     for i in items(x):
         narrowed[i] = x[i].to(T.i8)
-        rounded[i] = x[i].to(T.i16).to(T.f16)
+        rounded[i] = x[i].to(T.i16)
 
 
 @setup

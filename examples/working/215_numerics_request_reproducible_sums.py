@@ -33,14 +33,13 @@ log = logging.getLogger("215_numerics_request_reproducible_sums")
 THIS = Path(__file__).resolve()
 ROW = np.array([1e8] + [1.0] * 14 + [-1e8], np.float32)
 ROWS = np.tile(ROW, (300, 1))
-EXACT = sum((Fraction(float(value)) for value in ROW), Fraction(0))  # exact rational sum, independent of krn
+EXACT = sum((Fraction(float(value)) for value in ROW), Fraction(0))
 ABS_SUM = float(sum(abs(Fraction(float(value))) for value in ROW))
-UNIT = 2.0**-24  # unit roundoff of f32 with round to nearest
+UNIT = 2.0**-24
 
 
-# A reduction's type keeps only its rank, so each kernel adds the sum to a zero tile before it stores the result.
 @kernel
-def row_sum(x, out) -> None:
+def row_sum(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -48,7 +47,7 @@ def row_sum(x, out) -> None:
 
 
 @kernel
-def row_sum_wide(x, out) -> None:
+def row_sum_wide(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 32)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)

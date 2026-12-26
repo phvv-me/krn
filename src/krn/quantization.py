@@ -1,6 +1,6 @@
 import math
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum, auto
 from functools import cached_property
 from importlib import import_module
@@ -130,14 +130,6 @@ class Plain(Format):
         return ScalePlacement.NONE
 
 
-class Int4(Plain):
-    """Signed 4-bit integers, two to a byte, low nibble first."""
-
-    name: ClassVar[str] = "int4"
-    elem: IntFormat = IntFormat(4)
-    storage: Storage = Storage.X2
-
-
 class Plain16(Plain):
     """Unscaled float16 stored as is: the last rung of every ladder."""
 
@@ -209,28 +201,39 @@ class NVFP4(BlockFormat):
     tensor_scale: FloatFormat | None = FP32
 
 
+@dataclass(frozen=True, slots=True)
+class Residuals:
+    """Keep plane pairs i + j <= degree. The optional plane count includes the head."""
+
+    format: type[MXFP4 | MXFP8 | NVFP4]
+    degree: int
+    planes: int | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.format not in (MXFP4, MXFP8, NVFP4):
+            raise ValueError("residuals require MXFP4, MXFP8 or NVFP4")
+        if type(self.degree) is not int or self.degree < 1:
+            raise ValueError("residual degree must be a positive integer")
+
+        if self.planes is not None and (
+            type(self.planes) is not int or not self.planes - 1 <= self.degree <= 2 * (self.planes - 1)
+        ):
+            raise ValueError("each plane and degree must contribute at least one product")
+
+    @property
+    def plane_count(self) -> int:
+        return self.planes if self.planes is not None else self.degree + 1
+
+    @property
+    def products(self) -> int:
+        omitted = self.degree + 1 - self.plane_count
+        return (self.degree + 1) * (self.degree + 2) // 2 - omitted * (omitted + 1)
+
+
 mx4 = MXFP4
 mx6 = MXFP6
 mx8 = MXFP8
 nv4 = NVFP4
-
-
-class FP8FN(BlockFormat):
-    """OCP e4m3 with one float32 scale per 1 x 128 block (the DeepSeek recipe). NVIDIA, gfx950 and Apple dialect."""
-
-    name: ClassVar[str] = "fp8-fn"
-    elem: FloatFormat = E4M3FN
-    scale: FloatFormat = FP32
-    block: tuple[int, int] = (1, 128)
-
-
-class FP8FNUZ(BlockFormat):
-    """The same recipe in the FNUZ dialect of gfx942 (Sirius), whose largest value is 240, not 448."""
-
-    name: ClassVar[str] = "fp8-fnuz"
-    elem: FloatFormat = E4M3FNUZ
-    scale: FloatFormat = FP32
-    block: tuple[int, int] = (1, 128)
 
 
 _FRONTEND = {

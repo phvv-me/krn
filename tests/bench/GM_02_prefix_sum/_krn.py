@@ -1,5 +1,5 @@
 """GPU MODE problem 2 in krn: the inclusive prefix sum as the host call `x.cumsum()` on a device vector, the row scan
-of `krn.lib.tensor_scan` over one row: each chunk's total in one launch, then each chunk scanned after the totals
+of `krn.ops.tensor_scan` over one row: each chunk's total in one launch, then each chunk scanned after the totals
 before it in a second."""
 
 from kbench import setup

@@ -6,7 +6,7 @@ line, the function and the repr of every local of the calling frame to `breakpoi
 then returned, and it went with the emulator's debugger. The kernel runs to the end and the agent reads the files; the
 locals are the thread's. `PYTHONBREAKPOINT=0` makes every `breakpoint()` do nothing, which a test run wants.
 
-It is planned and waits on the agentic stop records of #debug-gdb (roadmap/05-profiling/debugging.md): a
+It is planned and waits on stop records an agent can read: a
 `breakpoint()` in a device kernel stops only under cuda-gdb, and no Python hook runs at that stop, so nothing writes
 `breakpoint-N.json` for an agent to read. The emulator and `krn.debug.record` were removed, so `krn.emulate` no longer
 exists. Until then this runs `clip` on the device with `PYTHONBREAKPOINT=0`, which drops the breakpoint at capture, and
@@ -15,7 +15,7 @@ checks the result against NumPy; it runs on the Mac, but it does not write the d
 Milestone: 5
 Topics: breakpoints, agents, PYTHONBREAKPOINT, recorded locals
 Needs: 905_debugging_read_line_info_and_saved_artifacts
-Planned: waits on the agentic stop records of #debug-gdb (roadmap/05-profiling/debugging.md)
+Planned: waits on stop records an agent can read
 """
 
 import logging
@@ -50,13 +50,6 @@ def clip_values(values: list[float], hook: str) -> np.ndarray:
     return y
 
 
-# Cases
-# C1 Input: x = [0.5, 3.0, 1.0, 9.0, 2.0, 7.5] and limit 2.5, run with PYTHONBREAKPOINT=0.
-# C2 Types and levels: f32 values; level device.
-# C3 Oracle: np.minimum(x, 2.5), computed in float32 and exact.
-# C4 Metric: == on the clipped values.
-# C5 Conditioning: none, every value is exact in binary.
-# C6 Boundary: PYTHONBREAKPOINT=0 drops every breakpoint(), so the kernel runs to the end and writes its values.
 def main() -> None:
     x = np.array(VALUES, np.float32)
     y = clip_values(VALUES, "0")

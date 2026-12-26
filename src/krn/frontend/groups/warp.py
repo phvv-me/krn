@@ -1,6 +1,4 @@
 from ..._internals.operation import (
-    NO_SHUFFLE,
-    NO_SHUFFLE_INSTEAD,
     Group,
     collective,
     declaration,
@@ -77,15 +75,15 @@ def ballot(predicate: u1 | bool, mask: Mask | None = None) -> Mask:
     intercepted_by_capture("warp.ballot")
 
 
-def all(predicate: u1 | bool, mask: Mask | None = None) -> u1:
+def all(predicate: u1 | bool, mask: Mask | None = None) -> bool:
     intercepted_by_capture("warp.all")
 
 
-def any(predicate: u1 | bool, mask: Mask | None = None) -> u1:
+def any(predicate: u1 | bool, mask: Mask | None = None) -> bool:
     intercepted_by_capture("warp.any")
 
 
-def eq(predicate: u1 | bool, mask: Mask | None = None) -> u1:
+def eq(predicate: u1 | bool, mask: Mask | None = None) -> bool:
     """Whether `predicate` has the same value in every lane of `mask`."""
     intercepted_by_capture("warp.eq")
 
@@ -169,6 +167,12 @@ def _redux_add[T: Scalar](x: T, mask: u32) -> T:
     native_only("warp._redux_add")
 
 
+@overload(sum)
+def _sum_of_flags(x: u1) -> i32:
+    """The lanes whose flag is set, counted."""
+    return sum(i32(x))
+
+
 @overload(sum, NV, minimum=NV[80])
 def _sum_nv_signed(x: i32):
     """The lanes executing the call, so a partial warp names its own lanes and not the ones it lacks: a full mask names
@@ -215,19 +219,6 @@ def argmin[T: Scalar](value: T, index: u32) -> tuple[T, u32]:
 _SUMMABLE = (INTEGERS - {U1}) | {F16, BF16, F32, F64}
 refuse(
     sum,
-    NV,
-    AMD,
-    Apple,
-    CPU,
-    Intel,
-    operands=frozenset({U1}),
-    reason="warp.sum takes integers and floats, not bool: the operand is u1 (bool) on this target",
-    instead="convert the operand to an integer first and sum that, `warp.sum(x.to(T.u32))`, or count the set lanes "
-    "with `popc(warp.ballot(x))`",
-)
-refuse(sum, Intel, operands=_SUMMABLE, reason=NO_SHUFFLE, instead=NO_SHUFFLE_INSTEAD)
-refuse(
-    sum,
     CPU,
     operands=_SUMMABLE,
     reason="warp.sum over the CPU's one-lane warp is each lane's own value, but the sum of every other target is the "
@@ -235,9 +226,6 @@ refuse(
     instead="sum the tensor with `x.sum()` under reproducibility=portable, which runs the canonical 32-lane tree on "
     "the CPU, or launch the kernel on a GPU",
 )
-refuse(exclusive_sum, Intel, reason=NO_SHUFFLE, instead=NO_SHUFFLE_INSTEAD)
-refuse(argmax, Intel, reason=NO_SHUFFLE, instead=NO_SHUFFLE_INSTEAD)
-refuse(argmin, Intel, reason=NO_SHUFFLE, instead=NO_SHUFFLE_INSTEAD)
 ONE_LANE = (
     "warp.{} over the CPU's one-lane warp is each lane's own value, but on every other target it combines 32 lanes, "
     "and the CPU has no 32-lane warp to combine"

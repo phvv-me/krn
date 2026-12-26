@@ -7,6 +7,8 @@ from types import MappingProxyType
 from .._internals.dataclass import value
 from ..facts.peaks import DEVICE_RATES, MEMORY_BANDWIDTH_GBS, RATES
 
+GIGA = 1e9
+
 
 class PeakSource(StrEnum):
     LIBRARY = auto()
@@ -38,8 +40,20 @@ class PeakRates:
         self.__dict__["flops"] = MappingProxyType(dict(self.flops))
         self.__dict__["flops_sources"] = MappingProxyType(dict(self.flops_sources))
 
+    def seconds(self, flops: float = 0.0, dtype: str = "f32", nbytes: float = 0.0) -> float | None:
+        """The least seconds the device takes for `flops` operations of `dtype` and `nbytes` moved in memory.
+
+        None where a rate it needs is unknown. It is the size of a problem in the device's own time, which a route's
+        rule compares with a launch (a problem under a few microseconds is its launch, whatever body runs it)."""
+        rate, memory = self.flops.get(dtype), self.memory_bandwidth_gbs
+        if (flops and rate is None) or (nbytes and memory is None):
+            return None
+        return (flops / (rate * GIGA) if flops and rate else 0.0) + (
+            nbytes / (memory * GIGA) if nbytes and memory else 0.0
+        )
+
     def raised_by(self, measured: PeakRates) -> PeakRates:
-        """These rates, each replaced by the measured one where that is larger or these have none, with its source.
+        """These rates, each replaced with its source by a measured one that is larger or fills a gap.
 
         A measurement only raises a peak: a stack that reaches 80% of a published rate has not shown the device cannot
         do the rest, and a lowered ceiling would call a faster library's row impossible."""

@@ -34,7 +34,6 @@ def matmul_kernel(
     offs_am = (pid_m * BLOCK_M + tl.arange(0, BLOCK_M)) % M
     offs_bn = (pid_n * BLOCK_N + tl.arange(0, BLOCK_N)) % N
     offs_k = tl.arange(0, BLOCK_K)
-    # A legal tile can start beyond 2**31 elements in a matrix that fits on Hopper.
     stride_am = tl.cast(stride_am, tl.int64)
     stride_ak = tl.cast(stride_ak, tl.int64)
     stride_bk = tl.cast(stride_bk, tl.int64)

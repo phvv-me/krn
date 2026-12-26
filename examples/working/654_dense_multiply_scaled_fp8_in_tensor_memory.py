@@ -30,8 +30,8 @@ M, N, K, RUN = 128, 64, 64, 32
 
 
 @kernel
-def multiply_scaled(a, sa, b, sb, out, idesc: T.u32) -> None:
-    a_tile = shared_array(T.u8, 2 * 4096)  # 2 steps of k: 16 groups of 8 rows, 2 core matrices of 8 rows by 16 bytes
+def multiply_scaled(a: T.mu8, sa: T.mu8, b: T.mu8, sb: T.mu8, out: T.mf32, idesc: T.u32) -> None:
+    a_tile = shared_array(T.u8, 2 * 4096)
     b_tile = shared_array(T.u8, 2 * 2048)
     slot = shared_array(T.u32, 1)
     bar = shared_array(T.u64, 1)
@@ -42,13 +42,12 @@ def multiply_scaled(a, sa, b, sb, out, idesc: T.u32) -> None:
         tcgen05.relinquish()
     if t == 0:
         mbarrier.init(bar[0], 1)
-    row, e = t // 16, t % 16  # a thread's row of a core matrix and its byte of that row
-    for n in range(
-        64
-    ):  # round n fills the 128 bytes from n * 128: core matrix n % 2 of group n % 32 // 2, step n // 32
+    row, e = t // 16, t % 16
+    for n in range(64):
         a_tile[t + T.u32(n) * block.num_threads()] = a[n % 32 // 2 * 8 + row, n // 32 * 32 + n % 2 * 16 + e]
     for n in range(32):
         b_tile[t + T.u32(n) * block.num_threads()] = b[n % 16 // 2 * 8 + row, n // 16 * 32 + n % 2 * 16 + e]
+    block.sync()
     taddr = slot[0]
     for c in range(4):
         word = sa[c * 32 + lane, 0].to(T.u32) | sa[c * 32 + lane, 1].to(T.u32) << 8
@@ -64,7 +63,8 @@ def multiply_scaled(a, sa, b, sb, out, idesc: T.u32) -> None:
         for first in range(2):
             left = tcgen05.descriptor(a_tile[first * 4096], 128, 256)
             right = tcgen05.descriptor(b_tile[first * 2048], 128, 256)
-            tcgen05.mma_scaled(taddr, left, right, idesc + T.u32(first) * 0x20000010, taddr + 64, taddr + 72, first > 0)
+            which = idesc + T.u32(first) * 0x20000010
+            tcgen05.mma_scaled(taddr, left, right, which, taddr + 64, taddr + 72, first > 0, 1)
         tcgen05.commit(bar[0])
     mbarrier.wait_parity(bar[0], 0)
     tcgen05.fence_after()

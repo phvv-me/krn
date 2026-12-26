@@ -26,8 +26,7 @@ log = logging.getLogger("125_language_view_a_transpose_without_copying")
 
 
 @kernel
-def copy_matrix(x, out) -> None:
-    # The kernel reads `x` and writes `out` by index; it does not know that `x` is a view.
+def copy_matrix(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(16, 16)
     out[rows, cols] = x[rows, cols]
 

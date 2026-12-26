@@ -40,8 +40,6 @@ def main() -> None:
     log.info("%s %d device instructions name a line of this file", level, lined.count(", !dbg "))
 
     if target.vendor in ("apple", "cpu"):
-        # Metal and the host have no PTX, CUBIN or SASS: their builds keep the device text (AIR, or the host's LLVM IR),
-        # which carries the same line tables.
         marker = "!air.kernel" if target.vendor == "apple" else "define void @scale_and_shift("
         assert lined.startswith("target datalayout") and marker in lined, lined[:200]
         kept = frozenset({Artifact.IR, Artifact.SOURCE})

@@ -12,8 +12,6 @@ from kbench import setup
 from kbench.tensors import hold, to_numpy
 
 
-# In-process candidates, as Triton's autotuner has them: a subprocess per candidate copies the kb input and runs out of
-# memory on a 24 GB card.
 @helion.kernel(autotune_effort="quick", autotune_benchmark_subprocess=False)
 def sum_kernel(x: torch.Tensor) -> torch.Tensor:
     hl.register_tunable("_triton_config_enable_fp_fusion", EnumFragment(choices=(False,)))

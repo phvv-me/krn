@@ -2,18 +2,17 @@
 
 import operator
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
-from krn.compiler.ir import Op as Arith
-
+from ...compiler.ir import Op as Arith
 from ...facts.targets import Target
 from . import ops
 from .ops import Axis, IndexKind
-from .regions import Decision, Kernel, kernel_ops
-from .types import PtrType, Space, VecType, element
+from .regions import Decision, Kernel, walk
+from .types import VecType, element, is_shared
 from .values import Value
 
-WORD_BYTES = 4  # the width of a bank; a warp's access is served in phases of one word a bank
+WORD_BYTES = 4
 
 ARITH: Mapping[Arith, Callable[[int, int], int]] = {
     Arith.ADD: operator.add,
@@ -37,58 +36,55 @@ class Banks:
 
     def __init__(self, kernel: Kernel, target: Target) -> None:
         self.target = target
-        self.ops = list(kernel_ops(kernel))
+        self.ops = list(walk(kernel.body))
         self.producer = {result.id: op for op in self.ops for result in op.results}
         self.starts = {op.body.args[0].id: op.start for op in self.ops if isinstance(op, ops.For)}
         self.block = kernel.launch.block
         self.memo: dict[tuple[int, int], int | None] = {}
 
     def decisions(self) -> tuple[Decision, ...]:
-        """A decision for each access whose lanes take more than one turn, naming the turns and the busiest bank."""
+        """A decision for each access whose lanes take more than one turn, naming the turns."""
         if not self.target.shared_banks:
             return ()
         found = []
         for op in self.ops:
-            if isinstance(op, ops.Load | ops.Store) and self._shared(op.ptr) and (busiest := self._busiest(op)):
-                turns, bank = busiest
+            if isinstance(op, ops.Load | ops.Store) and is_shared(op.ptr.type) and (turns := self._turns(op)) > 1:
                 where = "" if op.span is None else f" at line {op.span.line}"
                 found.append(
                     Decision(
                         "banks",
                         f"{op.mnemonic} of block-shared memory in {turns} turns{where}",
-                        f"the {self.target.warp_size} lanes of the first warp meet {turns} words of bank {bank} on "
-                        f"the first trip, where one turn needs each bank's words at most once",
+                        f"the {self.target.warp_size} lanes of the first warp meet {turns} words of one bank on the "
+                        "first trip, where one turn needs each bank's words at most once",
                         op.span,
                         value=str(turns),
                     )
                 )
         return tuple(found)
 
-    def _busiest(self, op: ops.Load | ops.Store) -> tuple[int, int] | None:
-        """The turns the access takes and its busiest bank, where it takes more than one: a lane moving `width` bytes
-        takes `width / 4` words, and a phase serves the lanes whose words fill the banks once."""
+    def _turns(self, op: ops.Load | ops.Store) -> int:
+        """The turns the access takes: the most words that a phase of it meets in one bank.
+
+        It is 1 where an index is not known. A lane moving `width` bytes takes `width / 4` words, and a phase serves the
+        lanes whose words fill the banks once."""
         found = [self._lane(op.index, lane) for lane in range(self.target.warp_size)]
         indices = [index for index in found if index is not None]
         if len(indices) < len(found):
-            return None
+            return 1
         kind = op.results[0].type if isinstance(op, ops.Load) else op.value.type
         count = kind.n if isinstance(kind, VecType) else 1
         size = max(element(op.ptr.type).storage_bytes, 1)
         words = max(1, size * count // WORD_BYTES)
         phase = max(1, self.target.shared_banks // words)
-        worst = (1, 0)
-        for first in range(0, len(indices), phase):
-            banks: defaultdict[int, set[int]] = defaultdict(set)
-            for index in indices[first : first + phase]:
-                start = index * size // WORD_BYTES
-                for word in range(start, start + words):
-                    banks[word % self.target.shared_banks].add(word)
-            bank, held = max(banks.items(), key=lambda pair: len(pair[1]))
-            worst = max(worst, (len(held), bank))
-        return worst if worst[0] > 1 else None
+        starts = [index * size // WORD_BYTES for index in indices]
+        return max(self._busiest(starts[first : first + phase], words) for first in range(0, len(starts), phase))
 
-    def _shared(self, ptr: Value) -> bool:
-        return isinstance(ptr.type, PtrType) and ptr.type.space is Space.SHARED
+    def _busiest(self, starts: Sequence[int], words: int) -> int:
+        """The most distinct words one bank serves, for lanes that take `words` words from each of `starts`."""
+        banks: defaultdict[int, set[int]] = defaultdict(set)
+        for word in {start + offset for start in starts for offset in range(words)}:
+            banks[word % self.target.shared_banks].add(word)
+        return max(map(len, banks.values()))
 
     def _lane(self, value: Value, lane: int) -> int | None:
         key = (value.id, lane)
@@ -104,11 +100,11 @@ class Banks:
         match self.producer.get(value.id):
             case ops.Const(value=int() as number):
                 return number
-            case ops.Index(kind=IndexKind.THREAD_RANK):
+            case ops.Index(kind=IndexKind.THREAD_RANK | IndexKind.LANE_ID):
                 return lane
             case ops.Index(kind=IndexKind.THREAD_ID, axis=axis):
                 return self._coordinate(lane, list(Axis).index(axis))
-            case ops.Index(kind=IndexKind.BLOCK_ID | IndexKind.BLOCK_RANK):
+            case ops.Index(kind=IndexKind.BLOCK_ID | IndexKind.BLOCK_RANK | IndexKind.GROUP_ID):
                 return 0
             case ops.Cast(x=x):
                 return self._lane(x, lane)

@@ -12,36 +12,19 @@ Needs: 100_language_write_saxpy_in_the_simt_style
 """
 
 import logging
-from collections.abc import Callable
 
 import krn
-from krn import full
+from krn import full, testing
 from krn import types as T
 
 log = logging.getLogger("307_diagnostics_refuse_a_placeholder_on_the_host")
 
 
-def refused(level: str, fragment: str, launch: Callable[[], object]) -> None:
-    """The host call must raise TypeError whose message holds `fragment`."""
-    try:
-        launch()
-    except TypeError as error:
-        assert fragment in str(error), str(error)
-        log.info("%s full(...) on the host is refused: %s", level, fragment)
-    else:
-        raise AssertionError("expected TypeError for full on the host")
-
-
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
-    level = f"[device {device.target.arch}]"
-    refused(level, "`full(dtype, value, *extent)` makes a register tile", lambda: full(T.f32, 1.0, 2, 2))
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
+    with testing.refuses(TypeError, "`full(dtype, value, *extent)` makes a register tile"):
+        full(T.f32, 1.0, 2, 2)
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

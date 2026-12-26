@@ -1,12 +1,12 @@
-from ...fast import math as fast
 from ...types.numbers.floating import c64, c128, cfp
 from ...types.numbers.rational import frac
-from ._angle_f64_lanes import _angle_f64_lanes
-from ._base import CPU, NV, Integer, Versioned, _libm, bf16, f16, f32, f64, fp, kernel, math, operation
+from ._base import AMD, CPU, NV, Apple, Integer, Versioned, _libm, f32, f64, fp, kernel, math, operation
 from ._dyadic import _dyadic
-from ._log_lanes import _log_lanes
 from ._whole import _log_whole
+from .functions import _angle_f64_lanes, _log_lanes
 from .log2 import log2
+
+LN_2 = 0.6931471805599453
 
 
 @Versioned
@@ -15,31 +15,22 @@ from .log2 import log2
 def log[F: fp](x: F) -> F:
     """Natural logarithm; zero gives minus infinity, a negative argument and NaN give NaN, and infinity gives
     infinity."""
-    return log2(x) * 0.6931471805599453
+    return log2(x) * LN_2
 
 
-@log.on(NV, method="approx")
+log.within(f32, approx={Apple: 4.1}, precise={NV: 0.87, Apple: 2.7, CPU: 0.86})
+
+
+@log.on(NV | Apple | AMD, method="approx")
 def _(x: f32):
-    """The approximate natural logarithm of an f32 on an NVIDIA GPU: `lg2.approx.f32` times ln 2."""
-    return fast.log(x)
-
-
-@log.on
-def _(x: f16 | bf16):
-    """The natural logarithm of a half through f32, rounded once, where its device has no half function of its own."""
-    return log(x.to(f32)).to(x.dtype)
+    """The approximate natural logarithm on a GPU: the approximate base-two one, times ln 2."""
+    return log2(x) * LN_2
 
 
 @log.on(CPU)
 def _(x: f32):
     """The natural logarithm of an f32 on a CPU: the branch-free kernel, which runs in SIMD lanes."""
     return _log_lanes(x)
-
-
-@log.on(CPU)
-def _(x: f16 | bf16):
-    """The natural logarithm of a half on a CPU: a branch-free f32 kernel that runs in SIMD lanes, rounded once."""
-    return _log_lanes(x.to(f32)).to(x.dtype)
 
 
 @kernel

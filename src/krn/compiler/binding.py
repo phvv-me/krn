@@ -1,11 +1,33 @@
 import ast
+import copy
 from collections.abc import Sequence
+from functools import lru_cache
+
+from ..constants import SYNTAX
 
 type Source = int | str
 
 
 class BindingError(Exception):
     """A call that Python's argument rules refuse. The message names the callee and the argument."""
+
+
+@lru_cache(maxsize=SYNTAX)
+def own_nodes(scope: ast.FunctionDef | ast.For | ast.While) -> tuple[ast.AST, ...]:
+    """The nodes of a body, not those of the functions and classes it defines, which run where called."""
+    found: list[ast.AST] = []
+    pending: list[ast.AST] = list(scope.body)
+    while pending:
+        found.append(node := pending.pop())
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            pending.extend(ast.iter_child_nodes(node))
+    return tuple(found)
+
+
+@lru_cache(maxsize=SYNTAX)
+def walked(fn: ast.FunctionDef) -> tuple[ast.AST, ...]:
+    """Every node of `fn`, kept, since a kernel may call one helper thousands of times."""
+    return tuple(ast.walk(fn))
 
 
 def parameters(fn: ast.FunctionDef) -> list[ast.arg]:
@@ -25,9 +47,44 @@ def unsupported_call(node: ast.Call) -> str | None:
         return "unpacking with `*` in a call to a device function is not supported: pass each argument"
     if any(keyword.arg is None for keyword in node.keywords):
         return "unpacking with `**` in a call to a device function is not supported: pass each argument by name"
-    if any(isinstance(value, ast.Constant) and value.value is ... for value in _values(node)):
+    if any(isinstance(value, ast.Constant) and value.value is ... for value in arguments(node)):
         return "`...` is a placeholder, not an argument: pass a value, or leave a defaulted parameter out"
     return None
+
+
+def _forwarded(expr: ast.expr, name: str, slots: Sequence[ast.arg]) -> list[ast.expr]:
+    if isinstance(expr, ast.Starred) and isinstance(expr.value, ast.Name) and expr.value.id == name:
+        return [ast.copy_location(ast.Name(id=slot.arg, ctx=ast.Load()), expr.value) for slot in slots]
+    return [expr]
+
+
+@lru_cache(maxsize=SYNTAX)
+def forward(fn: ast.FunctionDef, positional: int) -> ast.FunctionDef:
+    """Expand positional forwarding in a callback with a known call arity."""
+    param = fn.args.vararg
+    assert param is not None
+    result = copy.deepcopy(fn)
+    args = result.args
+    count = positional - len(args.posonlyargs) - len(args.args)
+    slots = [
+        ast.copy_location(ast.arg(arg=f"<{param.arg}.{i}>", annotation=param.annotation), param) for i in range(count)
+    ]
+    args.vararg = None
+    if slots:
+        args.defaults.clear()
+        args.args.extend(slots)
+    _forward_calls(result, param.arg, slots)
+    return result
+
+
+def _forward_calls(body: ast.FunctionDef, name: str, slots: Sequence[ast.arg]) -> None:
+    for node in ast.walk(body):
+        if isinstance(node, ast.arg) and node.arg == name:
+            raise BindingError(f"`{body.name}` shadows forwarded arguments `*{name}`")
+        if isinstance(node, ast.Call):
+            node.args = [value for arg in node.args for value in _forwarded(arg, name, slots)]
+    if any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(body)):
+        raise BindingError(f"`{body.name}` may only forward `*{name}` to a device call")
 
 
 def assign(
@@ -59,5 +116,6 @@ def assign(
     return [sources.get(name) for name in names]
 
 
-def _values(node: ast.Call) -> list[ast.expr]:
+def arguments(node: ast.Call) -> list[ast.expr]:
+    """What a call passes, by position and by name."""
     return [*node.args, *(keyword.value for keyword in node.keywords)]

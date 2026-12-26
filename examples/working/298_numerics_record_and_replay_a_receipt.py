@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import block, kernel, math
+from krn import T, block, kernel, math
 from krn.la import normalize
 from krn.trees import Tree
 
@@ -31,13 +31,13 @@ ROWS, COLS = 8, 4096
 
 
 @kernel
-def row_sums(x, out) -> None:
+def row_sums(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(4), slice(0, 4096)
     out[rows, 0:1] = x[rows, cols].sum(axis=1, keepdims=True)
 
 
 @kernel
-def layer_norm(x, out) -> None:
+def layer_norm(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(4, 256)
     values = x[rows, cols]
     moved = values - values.mean(axis=1, keepdims=True)

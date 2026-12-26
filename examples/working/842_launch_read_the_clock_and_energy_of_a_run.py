@@ -38,7 +38,7 @@ log = logging.getLogger("842_launch_read_the_clock_and_energy_of_a_run")
 
 
 @kernel
-def scale(x, out) -> None:
+def scale(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = 2 * x[i]
 
@@ -65,7 +65,7 @@ def _report(level: str, name: str, device: Device, size: int) -> None:
     def call() -> None:
         launch(x, out)
 
-    call()  # the first call compiles, outside the reading
+    call()
     device.sync()
     calls: list[int] = []
     reading = device.readings(during=_repeated(call, device.sync, calls), every=SLICE)
@@ -78,7 +78,7 @@ def _report(level: str, name: str, device: Device, size: int) -> None:
     except TargetError as unavailable:
         log.info("%s %s: %d calls; %s", level, name, len(calls), unavailable)
         return
-    assert abs(sum(share for _, share in shares) - 1) < TIGHT  # the shares cover the whole window
+    assert abs(sum(share for _, share in shares) - 1) < TIGHT
     assert energy >= 0
     spent = ", ".join(f"{clock:.0f} MHz {share:.0%}" if clock else f"off {share:.0%}" for clock, share in shares)
     log.info(
@@ -90,7 +90,7 @@ def _report(level: str, name: str, device: Device, size: int) -> None:
         reading.power_w,
     )
     log.info("%s %s: time at each clock: %s", level, name, spent)
-    assert abs(sum(part.interval or 0.0 for part in slices) - reading.interval) < TIGHT  # the slices cover the run
+    assert abs(sum(part.interval or 0.0 for part in slices) - reading.interval) < TIGHT
     climb = [max(part.clock_residency, key=lambda pair: pair[1], default=(0.0, 0.0))[0] for part in slices[:SHOWN]]
     log.info("%s %s: main clock of the first slices, MHz: %s", level, name, " ".join(f"{clock:.0f}" for clock in climb))
 

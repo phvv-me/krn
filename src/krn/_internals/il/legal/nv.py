@@ -1,18 +1,19 @@
 from ....compiler.dtypes import I32, U1, U32
 from ....compiler.ir import Op as Arith
 from ....facts.targets import NV
-from ...nvvm.math_functions import ROUNDED, ROUNDED_MODE
 from .. import ops
 from ..builder import Builder
+from ..llvm.math_functions import ROUNDED, ROUNDED_MODE
 from ..ops import CombineOp, IndexKind, Op, ShuffleMode, VoteKind
+from ..types import INDEX
 from ..values import Value
 from .nodes import (
     BarrierCountOp,
     NVActiveMask,
     NVBarrierCount,
     NVBarWarpSync,
-    NVFast,
     NVLibdevice,
+    NVMatchAny,
     NVRedux,
     NVReduxSync,
     NVRounded,
@@ -23,7 +24,7 @@ from .nodes import (
     RoundedOp,
     Rounding,
 )
-from .shared import FAST_NAMES, convert, emit, emit_void, flag, join, member_mask, precise, words
+from .shared import convert, emit, emit_void, flag, join, member_mask, shuffle_source, words
 from .table import Site, row
 
 SM80 = NV[80]
@@ -42,19 +43,40 @@ def _mask(b: Builder, op: Op, site: Site) -> Value:
     """The member mask of a collective: the one it names, as an i32, else the lanes of the block's warp. A block under
     one warp has no lanes above it, and PTX leaves a mask that names an absent lane undefined."""
     named = getattr(op, "mask", None)
-    return member_mask(b, site.threads, site.target.warp_size) if named is None else convert(b, named, I32)
+    if named is not None:
+        return convert(b, named, I32)
+    warp = site.target.warp_size
+    full, tail = divmod(site.threads, warp)
+    mask = member_mask(b, site.threads, warp)
+    if full and tail:
+        last = b.eq(b.index(IndexKind.GROUP_ID), b.const(full, INDEX))
+        return b.select(last, member_mask(b, tail, warp), mask)
+    return mask
+
+
+@row(ops.Match, "nv.match_any", NV, note="match.any.sync per 32-bit word")
+def _match(b: Builder, op: ops.Match, site: Site) -> tuple[Value, ...]:
+    """Intersect peer sets so wider scalars must agree in every word."""
+    mask = _mask(b, op, site)
+    first, *rest = words(b, op.x)
+    peers = emit(b, NVMatchAny, U32, mask, first)
+    for word in rest:
+        peers = b.binary(Arith.AND, peers, emit(b, NVMatchAny, U32, mask, word))
+    if op.kind is ops.MatchKind.ALL:
+        same = b.eq(peers, convert(b, mask, U32))
+        if op.results[0].type == U1:
+            return (same,)
+        peers = b.select(same, peers, b.const(0, U32))
+    return (convert(b, peers, op.results[0].type),)
 
 
 @row(ops.Shuffle, "nv.shfl_sync", NV, note="shfl.sync by words; the clamp is CUDA's encoding of the width")
 def _shuffle(b: Builder, op: ops.Shuffle, site: Site) -> tuple[Value, ...]:
-    """Each 32-bit word of `x` is one `shfl.sync`. The clamp keeps the lanes of one width-segment together: the spare
-    lanes of the warp in bits 8 up, and the segment's last lane (31 for a whole warp) below, which `up` does not take.
-    """
+    """Each 32-bit word of `x` is one `shfl.sync`."""
     warp = site.target.warp_size
     width = op.width or warp
     mask = _mask(b, op, site)
-    lane = convert(b, op.lane, I32)
-    clamp = b.const(((warp - width) << 8) | (0 if op.mode is ShuffleMode.UP else warp - 1), I32)
+    lane, clamp = shuffle_source(b, op, site)
     own = words(b, op.x)
     moved = tuple(emit(b, NVShflSync, I32, SHUFFLE_MODES[op.mode], mask, word, lane, clamp) for word in own)
     if op.mode is ShuffleMode.XOR and width < warp:
@@ -113,10 +135,8 @@ def _redux(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
     undefined."""
     named = getattr(op, "mask", None)
     mask = emit(b, NVActiveMask, I32) if named is None else convert(b, named, I32)
-    (x,) = op.xs
-    combine = op.kinds[0].combine
-    assert combine is not None
-    return (emit(b, NVReduxSync, x.type, NVRedux.of(combine, unsigned=x.type == U32), x, mask),)
+    kind = NVRedux.of(op.op, unsigned=op.x.type == U32)
+    return (emit(b, NVReduxSync, op.x.type, kind, op.x, mask),)
 
 
 @row(ops.Barrier, "nv.bar_warp_sync", NV, variants={"group"})
@@ -125,7 +145,7 @@ def _warp_barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
     return ()
 
 
-@row(ops.Math, "nv.libdevice", NV, variants={"exp", "log"}, guard=precise, note="the precise version only")
+@row(ops.Math, "nv.libdevice", NV, variants={"exp", "log"})
 def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
     return (emit(b, NVLibdevice, op.results[0].type, op.fn.value, op.args),)
 
@@ -134,16 +154,6 @@ def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
 def _libm(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     """A libm function by libdevice, `__nv_<name>f`: every name has one."""
     return (emit(b, NVLibdevice, op.results[0].type, op.name.removeprefix("libm."), op.args),)
-
-
-@row(ops.Intrinsic, "nv.fast", NV, variants={"fast"})
-def _fast(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...] | None:
-    """A fast row: NVIDIA's approximate instruction (`sqrt.approx`, `rcp.approx.ftz`, `tanh.approx`, `ex2.approx`,
-    `rsqrt.approx`, `fdividef`) or libdevice's `__nv_fast_*` form. A name outside the fast rows stays as it is."""
-    function = op.name.removeprefix("fast.")
-    if function not in FAST_NAMES:
-        return None
-    return (emit(b, NVFast, op.results[0].type, function, op.args),)
 
 
 @row(ops.Intrinsic, "nv.rounded", NV, variants={"rounded"})

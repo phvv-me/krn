@@ -1,10 +1,10 @@
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from statistics import fmean, median
 
 from .._internals.dataclass import value
-from ._constants import MICROSECONDS_PER_SECOND, STEADY_CALLS
 from ._logging import logger
+from .constants import MICROSECONDS_PER_SECOND, STEADY_CALLS
 
 
 @value
@@ -13,6 +13,20 @@ class BenchSample:
 
     label: str
     samples: tuple[float, ...]
+    submit_us: tuple[float, ...] = ()
+
+    @property
+    def drain_us(self) -> tuple[float, ...]:
+        """Time per call inside the final barrier of each batch, in sample order."""
+        if not self.submit_us:
+            return ()
+        return tuple(total - sent for total, sent in zip(self.samples, self.submit_us, strict=True))
+
+    def phases(self) -> str:
+        """Median wall times, with any backpressure included in submission."""
+        if not self.submit_us:
+            return ""
+        return f"submit {median(self.submit_us):.2f} us, drain {median(self.drain_us):.2f} us"
 
     @property
     def mean_us(self) -> float:
@@ -31,20 +45,40 @@ class BenchSample:
         return len(self.samples)
 
 
-def noop() -> None:
-    pass
-
-
-def timed[T, S](fn: Callable[[], T], barrier: Callable[[], S | None], iters: int, gap: float) -> tuple[float, ...]:
-    """The microseconds of `iters` runs of `fn` with its barrier, each after `gap` seconds of idle."""
-    samples: list[float] = []
-    for _ in range(iters):
+def idle(count: int, gap: float) -> Iterator[None]:
+    """Yield once per sample after giving the device a rest."""
+    for _ in range(count):
         time.sleep(gap)
+        yield
+
+
+def timed[T, S](
+    fn: Callable[[], T],
+    sync: Callable[[], S] | None,
+    label: str,
+    batches: Iterable[int | None],
+    calls: int = 1,
+) -> BenchSample:
+    """Sample both sides of each barrier without timing individual calls in a batch."""
+
+    def repeat() -> None:
+        for _ in range(calls):
+            fn()
+
+    batch = fn if calls == 1 else repeat
+    samples, submitted = [], []
+    scale = MICROSECONDS_PER_SECOND / calls
+    for _ in batches:
         start = time.perf_counter()
-        fn()
-        barrier()
-        samples.append((time.perf_counter() - start) * MICROSECONDS_PER_SECOND)
-    return tuple(samples)
+        batch()
+        sent = time.perf_counter()
+        end = sent
+        if sync is not None:
+            sync()
+            end = time.perf_counter()
+            submitted.append((sent - start) * scale)
+        samples.append((end - start) * scale)
+    return BenchSample(label=label, samples=tuple(samples), submit_us=tuple(submitted))
 
 
 def benchmark[T, S](
@@ -58,11 +92,11 @@ def benchmark[T, S](
     """Time zero-arg `fn` over `iters` runs after `warmup` untimed calls."""
     if iters < 1 or warmup < 0:
         raise ValueError("benchmark requires iters >= 1 and warmup >= 0")
-    barrier: Callable[[], S | None] = sync or noop
     for _ in range(warmup):
         fn()
-    barrier()
-    return BenchSample(label=label, samples=timed(fn, barrier, iters, 0.0))
+    if sync is not None:
+        sync()
+    return timed(fn, sync, label, idle(iters, 0.0))
 
 
 def steady[T, S](
@@ -79,17 +113,10 @@ def steady[T, S](
     best batch."""
     if calls < 1 or batches < 1:
         raise ValueError("steady requires calls >= 1 and batches >= 1")
-    barrier: Callable[[], S | None] = sync or noop
     fn()
-    barrier()
-    samples = []
-    for _ in range(batches):
-        start = time.perf_counter()
-        for _ in range(calls):
-            fn()
-        barrier()
-        samples.append((time.perf_counter() - start) * MICROSECONDS_PER_SECOND / calls)
-    return BenchSample(label=label, samples=tuple(samples))
+    if sync is not None:
+        sync()
+    return timed(fn, sync, label, range(batches), calls)
 
 
 def compare[T, S](

@@ -10,9 +10,6 @@ import numpy as np
 
 from tests.bench.common.py.same_size_inputs import prepare as prepare
 
-# The ULP bound each device states for its approximate fast.rsqrt, by vendor. Apple's form is measured at 0.75 ULP and
-# states 0.82 (krn's fast.rsqrt docstring and the N4 tests in tests/integration/test_ulp_accuracy.py). A vendor with no
-# entry states no bound, so its maximum is not claimed.
 STATED_ULP = {"apple": 0.82}
 
 

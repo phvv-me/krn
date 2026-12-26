@@ -5,7 +5,9 @@ other module calls the private classes (CONTRIBUTING rules 22 and 24).
 
 A program is MIL text that `_ANEInMemoryModel` compiles and loads through the `aned` daemon, and evaluates on IOSurface
 buffers. An IOSurface made with the `IOSurfaceAddress` property wraps the pages of a Metal buffer, so a tensor is never
-copied. A process holds about 128 loaded programs, so `Programs` keeps the most recently used `LOADED` of them.
+copied. A process holds about 128 loaded programs, so `Programs` keeps the most recently used `LOADED` of them. The
+daemon runs the requests of one program in turn on one engine, and gives programs that run at once an engine each. It
+cancels the first request of one of two programs with the same text, so programs that run at once differ in a name.
 """
 
 import ctypes
@@ -18,61 +20,59 @@ import threading
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from functools import cache
 from importlib.util import find_spec
+from math import gcd
 from typing import TYPE_CHECKING
 
 from ...frontend.tensor import Tensor
 from ...layout import layout_of
-from ...lib.candidates import LayoutDeclined
+from ...ops.candidates import Declined, LayoutDeclined
 from ...runtime.permission import Permission, check_write
-from ..metal_guards import metal_tensor
+from .guards import metal_tensor
 
 if TYPE_CHECKING:
     import Metal
     from objc import _ANEInMemoryModel, _ANEInMemoryModelDescriptor, _ANERequest
 
-    from ...backends._metal import MetalStorage
+    from .backend import MetalStorage
 
 log = logging.getLogger(__name__)
 FRAMEWORK = "/System/Library/PrivateFrameworks/AppleNeuralEngine.framework"
 IOSURFACE = "/System/Library/Frameworks/IOSurface.framework/IOSurface"
 QOS = 21
-LOADED = 100  # the programs kept loaded: the process holds about 128, and the daemon counts every one
+LOADED = 100
 PAGE = mmap.PAGESIZE
-# the requests a program keeps, one for each set of surfaces it ran on, and with them the buffers of the set: a call
-# that allocates its result makes a new set each time, so more would hold that many results alive
 REQUESTS = 2
-MIL_HEADER = (
-    "program(1.3)\n"
-    '[buildInfo = dict<string, string>({{"coremlc-component-MIL", "3510.2.1"}, {"coremlc-version", "3505.4.1"}, '
-    '{"coremltools-component-milinternal", ""}, {"coremltools-version", "9.0"}})]\n{\n'
-)
 
 
-class Compilation(RuntimeError):
+class Compilation(Declined):
     """The daemon refused a program at compile, load or evaluation; the message is its error text."""
 
 
 @dataclass(frozen=True)
 class Runtime:
-    """The classes of the private framework and the C functions that make and release surfaces, loaded once."""
+    """The classes of the private framework and the C functions that make and release surfaces, loaded once.
+
+    drained: a block that releases at its end what its calls autoreleased, which their thread never does."""
 
     model: type[_ANEInMemoryModel]
     descriptor: type[_ANEInMemoryModelDescriptor]
     request: type[_ANERequest]
-    surface: int  # the class `_ANEIOSurfaceObject` as a pointer, which `objectWithIOSurface:` is sent to
+    surface: int
     send: ctypes.CDLL
     io: ctypes.CDLL
     foundation: ctypes.CDLL
+    drained: Callable[[], AbstractContextManager[None]]
 
 
 @cache
 def runtime() -> Runtime:
     """Load AppleNeuralEngine and tell PyObjC which arguments of its calls are error outputs."""
     import objc
-    from Foundation import NSObject  # noqa: F401  (loaded before the private classes, which subclass it)
 
     objc.loadBundle("AppleNeuralEngine", {}, bundle_path=FRAMEWORK)
     out = {"type": b"^@", "type_modifier": objc._C_OUT, "null_accepted": True}
@@ -101,16 +101,18 @@ def runtime() -> Runtime:
         send=send,
         io=io,
         foundation=foundation,
+        drained=objc.autorelease_pool,
     )
 
 
+@cache
 def unavailable_reason() -> str | None:
     """Why the engine cannot run a program on this machine, or None where it can: PyObjC and the private framework."""
     if find_spec("objc") is None or find_spec("Foundation") is None:
         return "PyObjC is not installed on this machine"
     try:
         runtime()
-    except (ImportError, OSError, ValueError) as failure:  # the framework is private: how its load fails is its own
+    except (ImportError, OSError, ValueError) as failure:
         return f"the AppleNeuralEngine framework did not load: {failure}"
     return None
 
@@ -118,6 +120,12 @@ def unavailable_reason() -> str | None:
 class Surface:
     """An IOSurface over `nbytes` of memory that starts at `address` (a page), which the engine reads and writes. The
     surface does not own the memory: `owner` is the buffer and its mapping, held as long as the surface lives."""
+
+    reference: int | None = None
+
+    def __del__(self) -> None:
+        if self.reference:
+            self._release(self.reference)
 
     def __init__(
         self,
@@ -132,6 +140,7 @@ class Surface:
         from Foundation import NSDictionary, NSNumber
 
         classes = runtime()
+        self._release = classes.foundation.CFRelease
         if address % PAGE:
             raise ValueError(f"an IOSurface wraps whole pages, and {address:#x} is not one")
         size = -(-nbytes // PAGE) * PAGE
@@ -151,36 +160,43 @@ class Surface:
         self.owner = owner
         self.permission = permission if permission is not None else Permission()
         self.arch = arch
-        self._release = classes.foundation.CFRelease
-
-    def __del__(self) -> None:
-        self._release(self.reference)
 
 
-_surfaces: weakref.WeakKeyDictionary[MetalStorage, Surface] = weakref.WeakKeyDictionary()
+_surfaces: weakref.WeakKeyDictionary[MetalStorage, dict[int, Surface]] = weakref.WeakKeyDictionary()
 _lock = threading.Lock()
 
 
-def surface_of(tensor: Tensor) -> Surface:
-    """The surface over the buffer of `tensor`, made once for the buffer and released with it. The engine reads a tensor
-    from the start of the surface in dense rows, so one that is a view, strided, or in a buffer that does not start on
-    a page is refused by name."""
+def rows_a_page(tensor: Tensor) -> int:
+    """The rows between two of `tensor` that start on a page, the first of them its row 0."""
+    return PAGE // gcd(PAGE, tensor.view.byte_strides[0])
+
+
+def surface_of(tensor: Tensor, row: int = 0) -> Surface:
+    """The surface over the buffer of `tensor` from row `row`, made once and released with the buffer.
+
+    The engine reads dense rows from the start of a surface, so a tensor that is a view or strided, and a row that does
+    not start on a page, are refused by name."""
     held = metal_tensor(tensor)
     layout = layout_of(tensor)
     if held is None or not (layout.contiguous and layout.row_major) or tensor.view.byte_offset:
         raise LayoutDeclined(f"the NPU reads a dense tensor from the start of its buffer, and {tensor.view} is not")
     buffer = held.buffer
     view = buffer.contents().as_buffer(buffer.length())
-    address = ctypes.addressof(ctypes.c_char.from_buffer(view))
+    offset = row * tensor.view.byte_strides[0]
+    address = ctypes.addressof(ctypes.c_char.from_buffer(view)) + offset
     if address % PAGE:
-        raise LayoutDeclined(f"the NPU reads pages, and the buffer of {tensor.view} starts at {address:#x}")
+        raise LayoutDeclined(f"the NPU reads pages, and row {row} of {tensor.view} starts at {address:#x}")
     with _lock:
-        key = held._storage
-        if (found := _surfaces.get(key)) is None:
-            found = _surfaces[key] = Surface(
-                address, buffer.length(), (buffer, view), permission=tensor.permission, arch=tensor.device.target.arch
+        made = _surfaces.setdefault(held._storage, {})
+        if offset not in made:
+            made[offset] = Surface(
+                address,
+                buffer.length() - offset,
+                (buffer, view),
+                permission=tensor.permission,
+                arch=tensor.device.target.arch,
             )
-        return found
+        return made[offset]
 
 
 class Program:
@@ -223,7 +239,7 @@ class Program:
         it has finished."""
         surfaces = (*inputs, *outputs)
         key = tuple(id(each) for each in surfaces)
-        with self.lock:
+        with self.lock, runtime().drained():
             if key not in self._requests:
                 if len(self._requests) >= REQUESTS:
                     self._requests.popitem(last=False)
@@ -286,3 +302,21 @@ class Programs:
 
 
 programs = Programs(LOADED)
+
+
+@cache
+def _helpers() -> ThreadPoolExecutor:
+    return ThreadPoolExecutor(thread_name_prefix="krn-npu")
+
+
+def evaluate_together(calls: Sequence[Callable[[], None]]) -> None:
+    """Run evaluations of different programs at once, one an engine, and return when all are done.
+
+    calls: the first runs on the calling thread and the others on helper threads."""
+    waiting = [_helpers().submit(call) for call in calls[1:]]
+    try:
+        calls[0]()
+    finally:
+        wait(waiting)
+    for each in waiting:
+        each.result()

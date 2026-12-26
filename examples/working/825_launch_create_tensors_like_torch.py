@@ -47,10 +47,13 @@ class ArrayProducer:
         return self.array.__dlpack_device__()
 
 
-def refused(call: Callable[[], object], error: type[Exception]) -> str:
-    """The message of the `error` that `call` raises; a call that returns instead fails the example."""
+def _refused(call: Callable[..., object], error: type[Exception], *args, **kwargs) -> str:
+    """The message of the `error` that `call(*args, **kwargs)` raises.
+
+    A call that returns instead fails the example. The arguments travel apart from the call, so one a type checker
+    refuses reaches krn, which refuses it too."""
     try:
-        call()
+        call(*args, **kwargs)
     except error as caught:
         return str(caught)
     raise AssertionError(f"{call} did not raise {error.__name__}")
@@ -105,11 +108,11 @@ def main(device: krn.host.Device) -> None:
     check(level, "zeros_like", krn.zeros_like(krn.tensor(a, device=device)), np.zeros_like(a))
     check(level, "full_like", krn.full_like(a, 2, device=device), np.full_like(a, 2))
 
-    strided = refused(lambda: krn.tensor(a[:, ::2], device=device, copy=False), TargetError)
+    strided = _refused(lambda: krn.tensor(a[:, ::2], device=device, copy=False), TargetError)
     log.info("%s copy=False on a strided view: %s", level, strided)
-    no_protocol = refused(lambda: krn.tensor(object(), device=device), TypeError)
+    no_protocol = _refused(krn.tensor, TypeError, object(), device=device)
     log.info("%s an object with no protocol: %s", level, no_protocol)
-    host_form = refused(lambda: krn.zeros(T.f32, 3), TypeError)
+    host_form = _refused(lambda: krn.zeros(T.f32, 3), TypeError)
     log.info("%s the device-first form on the host: %s", level, host_form)
 
 

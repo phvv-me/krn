@@ -3,19 +3,19 @@ from functools import partial
 from kbench import setup
 
 import krn
-from krn import T, arange, kernel, math
-from krn.lib.losses import mean_of, mean_rows
+from krn import Matrix, T, Tile, arange, kernel, math
+from krn.ops.losses import mean_of, mean_rows
 from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 @kernel
-def squared_error(predictions, targets):
+def squared_error(predictions: Tile[T.f32], targets: Tile[T.f32]) -> Tile[T.f32]:
     difference = predictions - targets
     return difference * difference
 
 
 @kernel
-def cross_entropy_term(logits, targets, row, classes: int):
+def cross_entropy_term(logits: Matrix[T.fp], targets: Matrix[T.fp], row: T.Integer, classes: int) -> T.f32:
     values = logits[row, :].to(T.f32)
     target = targets[row, :].to(T.f32).sum()
     label = math.min((target * classes).to(T.i32), T.i32(classes - 1))
@@ -24,14 +24,14 @@ def cross_entropy_term(logits, targets, row, classes: int):
 
 
 @kernel
-def huber_term(predictions, targets):
+def huber_term(predictions: Tile[T.f32], targets: Tile[T.f32]) -> Tile[T.f32]:
     difference = predictions - targets
     size = abs(difference)
     return math.where(size < 1.0, 0.5 * difference * difference, size - 0.5)
 
 
 @kernel
-def kl_term(predictions, targets, row):
+def kl_term(predictions: Matrix[T.fp], targets: Matrix[T.fp], row: T.Integer) -> T.f32:
     p = predictions[row, :].to(T.f32)
     t = targets[row, :].to(T.f32)
     p = p / p.sum()
@@ -40,7 +40,7 @@ def kl_term(predictions, targets, row):
 
 
 @kernel
-def triplet_term(anchor, positive, row, negative):
+def triplet_term(anchor: Matrix[T.fp], positive: Matrix[T.fp], row: T.Integer, negative: Matrix[T.fp]) -> T.f32:
     a = anchor[row, :].to(T.f32)
     to_positive = a - positive[row, :].to(T.f32) + 0.000001
     to_negative = a - negative[row, :].to(T.f32) + 0.000001
@@ -50,7 +50,7 @@ def triplet_term(anchor, positive, row, negative):
 
 
 @kernel
-def hinge_term(predictions, targets):
+def hinge_term(predictions: Tile[T.f32], targets: Tile[T.f32]) -> Tile[T.f32]:
     margin = 1.0 - predictions * targets
     return math.where(margin > 0.0, margin, 0.0)
 

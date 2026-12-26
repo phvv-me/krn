@@ -41,29 +41,27 @@ def gemm[F: T.fp](a: Matrix[F], b: Matrix[F], bm=128, bn=128, bk=32) -> Matrix[F
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
 
     a_host = rng.standard_normal((128, 96)).astype(np.float16)
     b_host = rng.standard_normal((96, 128)).astype(np.float16)
-    c = gemm(a_host, b_host).numpy()  # the defaults: one 128 by 128 tile, three steps of 32 along K
+    c = gemm(a_host, b_host).numpy()
     want = a_host.astype(np.float32) @ b_host.astype(np.float32)
     np.testing.assert_allclose(c.astype(np.float32), want, rtol=2**-10, atol=1e-3)
     log.info("%s float16 gemm with the default tile sizes agrees with numpy", level)
 
-    a_host = rng.standard_normal((130, 70)).astype(np.float32)  # ragged against 64 by 64 tiles
+    a_host = rng.standard_normal((130, 70)).astype(np.float32)
     b_host = rng.standard_normal((70, 66)).astype(np.float32)
     c = gemm[64, 64, 16](a_host, b_host).numpy()
     want = a_host.astype(np.float64) @ b_host.astype(np.float64)
-    tolerance = (
-        70 * np.finfo(np.float32).eps * np.abs(want).max()
-    )  # 70 additions, each rounded once at the result's scale
+    tolerance = 70 * np.finfo(np.float32).eps * np.abs(want).max()
     error = np.abs(c - want).max()
     assert error <= tolerance, f"max abs error {error:.3g} > {tolerance:.3g}"
     log.info("%s float32 gemm 130x70x66 with 64 by 64 tiles: max abs error %.3g <= %.3g", level, error, tolerance)
 
     try:
         resolved = T.name(T.fp.mmax(16).resolve(device.target))
-    except TargetError as refusal:  # the CPU stores no 16-bit float, so the selector has nothing to pick
+    except TargetError as refusal:
         assert device.target.vendor == "cpu" and f"not available on {device.target.arch}" in str(refusal), str(refusal)
         log.info("%s T.fp.mmax(16) is refused by name: %s", level, refusal.instead)
     else:

@@ -1,8 +1,8 @@
-"""Sparse matrices in four layouts multiplied by `lib.spmv`, `lib.spmm`, a warp-per-row kernel and a sampled product
+"""Sparse matrices in four layouts multiplied by `la.spmv`, `la.spmm`, a warp-per-row kernel and a sampled product
 
-`lib.spmv(matrix, x)` is SpMV whatever the layout: a matrix is a struct of dense vectors, and the class of the argument
+`la.spmv(matrix, x)` is SpMV whatever the layout: a matrix is a struct of dense vectors, and the class of the argument
 picks the layout at launch. The dispatcher picks a route, and a vendor library is one more candidate next to our
-kernels, which run every format. `configure(lib=Lib(mode=...))` pins the route, so each layout runs on the krn kernels
+kernels, which run every format. `configure(dispatch=Dispatch(mode=...))` selects a route. Try each layout on krn
 and on the vendor library, where the vendor takes the layout, and a refusal is logged with its reason. `spmv_vector`
 puts a warp of 32 lanes on each row, and its lanes exchange values in hardware. `sddmm` samples the product of two dense
 matrices at the nonzeros of a pattern. Every result is checked against NumPy on the device with a tolerance of 1e-4 for
@@ -18,14 +18,14 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, Lib, configure, lib
+from krn import Dispatch, Items, configure, la
 from krn.errors import TargetError
 from krn.la.sparse import sddmm, spmv_vector
-from krn.la.sparse_build import bsr, coo, csr, ell, floats
-from krn.la.sparse_build import dense as dense_layout
+from krn.la.sparse.build import bsr, coo, csr, ell, floats
+from krn.la.sparse.build import dense as dense_layout
 
 log = logging.getLogger("700_workloads_multiply_sparse_formats")
-ROUTES = {"krn kernels": Lib(mode="ours"), "vendor library": Lib(mode="vendor")}
+ROUTES = {"krn kernels": Dispatch(mode="ours"), "vendor library": Dispatch(mode="vendor")}
 
 
 def random_dense(rng: np.random.Generator, rows: int, columns: int, density: float) -> np.ndarray:
@@ -60,17 +60,17 @@ def main() -> None:
 
     for name, matrix in (*layouts.items(), ("coo", coo(device, dense))):
         for route, setting in ROUTES.items():
-            with configure(lib=setting):
+            with configure(dispatch=setting):
                 try:
-                    y = lib.spmv(matrix, xs)
+                    y = la.spmv(matrix, xs)
                 except TargetError as refusal:
-                    log.info("%s lib.spmv %s on the %s route refused: %s", level, name, route, refusal)
+                    log.info("%s la.spmv %s on the %s route refused: %s", level, name, route, refusal)
                     continue
-            check(f"lib.spmv {name} {route}", y.numpy(), dense @ x)
+            check(f"la.spmv {name} {route}", y.numpy(), dense @ x)
 
     for name, matrix in layouts.items():
         if name != "coo":
-            check(f"lib.spmm {name}", lib.spmm(matrix, tb).numpy(), dense @ b)
+            check(f"la.spmm {name}", la.spmm(matrix, tb).numpy(), dense @ b)
 
     for name, matrix in layouts.items():
         y = np.zeros(rows, np.float32)
@@ -81,7 +81,7 @@ def main() -> None:
     right = rng.standard_normal((5, columns)).astype(np.float32)
     pattern = layouts["csr"]
     out = np.zeros(pattern.values.shape[0], np.float32)
-    sddmm(pattern, left, right, out)  # the pattern lives on the card, so the NumPy operands go to that card
+    sddmm(pattern, left, right, out)
     check("sddmm csr", out, (left @ right)[np.nonzero(dense)])
     log.info(
         "%s every product agrees with numpy across four layouts, both routes, warp rows and a sampled product", level

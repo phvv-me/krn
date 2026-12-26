@@ -1,11 +1,11 @@
 """KernelBench level 1, problem 87 in krn: the convolution family.
 
-`krn.lib.convolution.Conv` sums, over the kernel's taps, matrix products of tiles read straight from the input and the
+`krn.ops.convolution.Conv` sums, over the kernel's taps, matrix products of tiles read straight from the input and the
 weights."""
 
 from kbench import setup
 
-from krn.lib.convolution import Conv
+from krn.ops.convolution import Conv
 from tests.bench.common.py.block_operands import measure, place_inputs
 
 

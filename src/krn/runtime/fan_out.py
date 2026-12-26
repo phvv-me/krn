@@ -1,7 +1,7 @@
 """How a CPU launch runs the chunks of its grid at once on the host's cores.
 
-A chunk entry takes a launch's frame and a chunk's index (`krn._internals.nvvm.module.CHUNK`). Each call allocates its
-own block-shared arrays, so no two chunks share one, and a fan-out returns once every chunk has run."""
+A chunk entry takes a launch's frame and a chunk's index (`krn._internals.il.llvm.module.CHUNK`). Each call allocates
+its own block-shared arrays, so no two chunks share one, and a fan-out returns once every chunk has run."""
 
 import ctypes
 import threading

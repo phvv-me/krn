@@ -58,6 +58,14 @@ high = 1.0
 rtol = 0.001
 atol = 0.00001
 
+# Attention over halves rounds each weight once to the type of V (owner, 2026-12-23), so a result errs by at most that
+# rounding of the largest value: 2**-11, and 2**-8 for bfloat16, however close to zero the mean comes out.
+[tolerance.float16]
+atol = 0.00049
+
+[tolerance.bfloat16]
+atol = 0.0039
+
 # Two matrix products of 2 seq seq emb FLOP per head, and a softmax over each score row.
 [work]
 unit = "FLOP"
@@ -65,7 +73,7 @@ ops = "4 * batch * heads * seq * seq * emb"
 bytes = "16 * batch * heads * seq * emb + 8 * batch * heads * seq * seq"
 
 [provenance.krn]
-source = "krn.lib.attention computes unmasked scaled dot-product attention. The timed call includes both products, online softmax and any input unpacking. The runtime selects row or tiled kernels for the device and shape."
+source = "krn.nn.attention computes unmasked scaled dot-product attention. The timed call includes both products, online softmax and any input unpacking. The runtime selects row or tiled kernels for the device and shape."
 
 [provenance.torch]
 source = "KernelBench level1/97_ScaledDotProductAttention.py, Model.forward: F.scaled_dot_product_attention(Q, K, V)"
@@ -95,6 +103,6 @@ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/lib/attention.py",
-    "../../../src/krn/lib/tiles.py",
+    "../../../src/krn/ops/attention/*.py",
+    "../../../src/krn/ops/tiles.py",
 ]

@@ -29,7 +29,6 @@ DEEPSEEK = (
     "tokenizer.json",
 )
 KIMI = ("moonshotai/Kimi-K3.1-Pro", "d9e99b0792a5e93b78ea9bea62a68167e36ddd9e", "tiktoken.model")
-# Kimi's split pattern, copied from its tokenization_kimi.py, which is read and never executed (no trust_remote_code).
 KIMI_PATTERN = "|".join(
     [
         r"""[\p{Han}]+""",
@@ -49,7 +48,7 @@ KIMI_PATTERN = "|".join(
     ]
 )
 ZSTD_LEVEL = 19
-ZSTD_EMPTY = len(zstd.compress(b"", level=ZSTD_LEVEL))  # the frame every compressed text carries, subtracted
+ZSTD_EMPTY = len(zstd.compress(b"", level=ZSTD_LEVEL))
 
 
 @value
@@ -79,6 +78,8 @@ class Tokens:
     zstd_bytes: int | None
     lexical: int
     unavailable: str | None = None
+    cyclomatic_kernel: int | None = None
+    cyclomatic_implementation: int | None = None
 
 
 def measure(path: Path) -> Tokens:
@@ -89,13 +90,21 @@ def measure(path: Path) -> Tokens:
     reduced = reduce(path)
     if (unavailable := _unavailable()) is not None:
         return Tokens(
-            kernel=None, implementation=None, zstd_bytes=None, lexical=reduced.lexical, unavailable=unavailable
+            kernel=None,
+            implementation=None,
+            zstd_bytes=None,
+            lexical=reduced.lexical,
+            cyclomatic_kernel=reduced.cyclomatic_kernel,
+            cyclomatic_implementation=reduced.cyclomatic_implementation,
+            unavailable=unavailable,
         )
     return Tokens(
         kernel=_size(reduced.kernel),
         implementation=_size(reduced.implementation),
         zstd_bytes=len(zstd.compress(reduced.implementation.encode(), level=ZSTD_LEVEL)) - ZSTD_EMPTY,
         lexical=reduced.lexical,
+        cyclomatic_kernel=reduced.cyclomatic_kernel,
+        cyclomatic_implementation=reduced.cyclomatic_implementation,
     )
 
 

@@ -6,7 +6,7 @@ Kernel methods translates the linked sources into a proposed krn contract.
 This desired API is not runnable yet. Syntax and mathematical fixtures can be checked independently; compilation, type-checking, device support and performance remain unverified.
 :::
 
-Waits on: kernel values passed as host arguments. `map_values(x, ShiftedGain(...).apply)` still raises `` `fn` is a kernel, and a kernel is not a host argument `` at `src/krn/runtime/launcher.py:180` (#callable-binding, which is marked blocked). The method part works now: `Kernel.__get__` binds a struct kernel's receiver as `self`, so `Scale(factor=2.0).apply(x, out)` runs (`tests/integration/test_bound_kernels.py`). The sketch's `Gain.apply` returns a value, and an entry kernel that returns a value waits on #return-contract; `super().apply` in an override is not checked. `memory.empty` is also not exported at the root; `empty_like` is the current spelling.
+Waits on: kernel values passed as host arguments. `map_values(x, ShiftedGain(...).apply)` still raises `` `fn` is a kernel, and a kernel is not a host argument `` at `src/krn/runtime/launcher.py:180` (#callable-binding, which is marked blocked). The method part works now: `Kernel.__get__` binds a struct kernel's receiver as `self`, so `Scale(factor=2.0).apply(x, out)` runs (`examples/working/668_dense_call_a_kernel_method_on_a_struct.py`). The sketch's `Gain.apply` returns a value, and an entry kernel that returns a value waits on #return-contract; `super().apply` in an override is not checked. `memory.empty` is also not exported at the root; `empty_like` is the current spelling.
 
 ```python
 import krn

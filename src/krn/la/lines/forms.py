@@ -6,19 +6,17 @@ from ... import types as T
 from .constants import AT_HIGHEST, AT_LOWEST, AT_MEAN, AT_ZERO, Center
 from .defaults import origin, unit
 from .kinds import Scale
-from .mean_abs import MeanAbs
 from .norm import Norm
 from .range import Range
-from .rms import Rms
 from .unit import Unit
 from .vector_norm import norm
 
 CENTERS: Mapping[Statistic, Center] = {origin: AT_ZERO, math.mean: AT_MEAN, math.amin: AT_LOWEST, math.amax: AT_HIGHEST}
-SCALES: Mapping[Statistic, type[Scale]] = {
+SCALES: Mapping[Statistic, Callable[..., Scale]] = {
     unit: Unit,
-    math.rms: Rms,
+    math.rms: partial(Norm, mean=True),
     norm: Norm,
-    math.mean_abs: MeanAbs,
+    math.mean_abs: partial(Norm, ord=1.0, mean=True),
     math.ptp: Range,
 }
 
@@ -30,7 +28,7 @@ def chunk_forms(center: Statistic, scale: Statistic) -> tuple[Center, Scale]:
     middle = _listed(center, CENTERS)
     base, keywords = _keywords(scale)
     spread = _listed(base, SCALES)(**keywords)
-    if middle == AT_MEAN and (isinstance(spread, MeanAbs) or (isinstance(spread, Norm) and spread.ord == 1)):
+    if middle == AT_MEAN and isinstance(spread, Norm) and spread.ord == 1:
         raise ValueError(
             "on a long line, the magnitudes about the mean need the mean before a second read, not built yet"
         )

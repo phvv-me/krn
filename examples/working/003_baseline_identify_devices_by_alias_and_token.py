@@ -24,7 +24,7 @@ log = logging.getLogger("003_baseline_identify_devices_by_alias_and_token")
 
 
 @kernel
-def add_two(x, out) -> None:
+def add_two(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] + 2
 

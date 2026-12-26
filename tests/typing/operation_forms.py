@@ -1,6 +1,6 @@
 """The call forms of `@Unary` and `@Binary` operations, which both checkers must accept with the exact result type: a
 float scalar, a Tile and a Tensor keep their type through `tanh`, `atanh` and `cos`, and `copysign` takes the same
-kinds of operand beside a literal. `operation_forms_bad.py` holds the rejections."""
+kinds of operand beside a literal."""
 
 from typing import assert_type
 

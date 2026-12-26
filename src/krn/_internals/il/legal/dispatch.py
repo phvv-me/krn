@@ -3,26 +3,16 @@ from dataclasses import replace
 from .. import ops
 from ..context import Refusal
 from ..ops import BarrierScope, Op
-from ..regions import Kernel, Region
+from ..regions import Kernel, Region, walk
 from ..values import Value
 
 PURE = (ops.Const, ops.Binary, ops.Unary, ops.Cast, ops.Select, ops.Math, ops.Index)
 DECLARED = (ops.AllocShared, ops.AllocLocal)
 
 
-def _walk(found: tuple[Op, ...]) -> list[Op]:
-    """Every operation of `found` and of the regions inside them."""
-    walked: list[Op] = []
-    for op in found:
-        walked.append(op)
-        for region in op.regions():
-            walked.extend(_walk(region.ops))
-    return walked
-
-
 def _free(phase: tuple[Op, ...], extra: tuple[Value, ...]) -> list[Value]:
     """The values `phase` reads (and `extra`, the launch and workspace counts) that it does not define, in order."""
-    walked = _walk(phase)
+    walked = [*walk(Region((), phase))]
     defined = {result for op in walked for result in op.results}
     defined.update(arg for op in walked for region in op.regions() for arg in region.args)
     seen: dict[Value, None] = {}

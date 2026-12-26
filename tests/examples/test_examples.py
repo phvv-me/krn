@@ -37,7 +37,7 @@ GROUPS = (
     "launch",
     "debugging",
 )
-HOST_ONLY = {  # the examples that run no kernel on a device, by the tag their report holds instead
+HOST_ONLY = {
     "008_baseline_import_krn_in_a_fresh_interpreter.py": "[inspect]",
     "022_baseline_catalog_spellings_and_float_selectors.py": "[inspect]",
     "027_baseline_family_audit_picks_and_refuses_ties.py": "[inspect]",
@@ -45,7 +45,7 @@ HOST_ONLY = {  # the examples that run no kernel on a device, by the tag their r
     "315_diagnostics_render_errors_with_rich.py": "[capture]",
     "808_launch_import_surface_in_a_fresh_interpreter.py": "[inspect]",
 }
-TIMEOUT = 840  # seconds per example, under the row's pytest timeout
+TIMEOUT = 840
 NAME = re.compile(r"(\d{3})_([a-z]+)_[a-z0-9_]+\.(py|ipynb|md)")
 FIELD = re.compile(r"^(Milestone|Topics|Needs): (.+)$", re.MULTILINE)
 DEVICE_LINE = re.compile(r"^\[device ", re.MULTILINE)
@@ -105,16 +105,13 @@ def test_every_example_states_its_header_and_its_number() -> None:
 
 
 @pytest.mark.hardware
-@pytest.mark.requires(backend="cuda")
 @pytest.mark.timeout(TIMEOUT + 60)
 @pytest.mark.parametrize("example", RUNNABLE, ids=lambda path: path.name)
 def test_the_example_runs_on_a_card(example: Path, tmp_path: Path, pytestconfig: pytest.Config) -> None:
     """Run one example as a user does, from an empty directory, and read the device its report names."""
     command = _command(example, pytestconfig)
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
-    environment.pop(
-        "PYTHONBREAKPOINT", None
-    )  # the session sets it to 0; a `breakpoint()` in an example keeps its default
+    environment.pop("PYTHONBREAKPOINT", None)
     done = subprocess.run(
         command,
         cwd=tmp_path,

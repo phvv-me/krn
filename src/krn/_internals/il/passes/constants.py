@@ -1,131 +1,29 @@
-import operator
+import math
 from collections.abc import Collection, Mapping
 from dataclasses import replace
 
-from krn.compiler.dtypes import U1, Dtype, Kind
-from krn.compiler.ir import Op as Arith
-from krn.errors import CaptureError
-
+from ....compiler.dtypes import BF16, F16, F32
+from ....compiler.ir import Fn
+from ....compiler.ir import Op as Arith
+from ....errors import CaptureError
 from .. import ops
+from ..arithmetic import Arithmetic
 from ..builder import Builder, Rewriter
 from ..context import Context, Pass, Refusal
-from ..ops import ARITH_NAMES, CastKind, Op, argument_constants
-from ..regions import Decision, Function, Kernel, Launch, Region, defs, kernel_ops, max_id, remap_region, walk
-from ..types import Type
+from ..ops import ARITH_NAMES, Op, argument_constants
+from ..regions import Decision, Kernel, Launch, Region, defs, max_id, remap_region, walk, without_unread
+from ..types import TileType, Type, element, is_integral, with_dtype
 from ..values import ConstValue, Ids, Provenance, ProvenanceKind, Value
 
-_COMPARE = {
-    Arith.LT: operator.lt,
-    Arith.LE: operator.le,
-    Arith.GT: operator.gt,
-    Arith.GE: operator.ge,
-    Arith.EQ: operator.eq,
-    Arith.NE: operator.ne,
-}
-_BITWISE = {Arith.AND: operator.and_, Arith.OR: operator.or_, Arith.XOR: operator.xor}
-_WRAPPING = {
-    Arith.ADD: operator.add,
-    Arith.WADD: operator.add,
-    Arith.SUB: operator.sub,
-    Arith.WSUB: operator.sub,
-    Arith.MUL: operator.mul,
-    Arith.WMUL: operator.mul,
-}
+ELEMENTWISE = (ops.Unary, ops.Binary, ops.Math, ops.Select, ops.Cast, ops.Intrinsic)
 POWERS = frozenset({"pow", "powi", "pown"})
 _PURE = (ops.Binary, ops.Unary, ops.Select, ops.Cast, ops.Const)
-
-
-def _integral(type_: Type) -> bool:
-    """Whether a type is a scalar integer, a bool included, which the folds compute exactly."""
-    return isinstance(type_, Dtype) and (type_.is_int or type_.kind is Kind.PY_INT)
-
-
-def _wrap(dtype: Dtype, number: int) -> int:
-    """`number` as `dtype` holds it, modulo 2**bits; a Python int has no width."""
-    if dtype.kind is Kind.PY_INT:
-        return number
-    span = 1 << dtype.bits
-    wrapped = number % span
-    return wrapped - span if dtype.kind is Kind.SINT and wrapped >= span >> 1 else wrapped
 
 
 def _identifier(name: str) -> str:
     """A value's name as the text prints it: letters, digits and underscores (a struct field `spans.starts` is
     `spans_starts`). The provenance of an argument keeps the dotted name."""
     return "".join(c if c.isalnum() or c == "_" else "_" for c in name)
-
-
-def _as_type(dtype: Dtype, number: int) -> ConstValue:
-    """A computed integer as the constant of `dtype`: a bool for `u1`."""
-    return bool(number & 1) if dtype == U1 else _wrap(dtype, number)
-
-
-class Arithmetic:
-    """The compile-time value of an operation over constants, or None where it is not computed here: a float result
-    (rounding belongs to the device), a division by zero, an overflow of a checked conversion."""
-
-    @staticmethod
-    def binary(op: Arith, lhs: ConstValue, rhs: ConstValue, operand: Type, result: Type) -> ConstValue | None:
-        if op in _COMPARE:
-            if isinstance(lhs, str) != isinstance(rhs, str) or (
-                isinstance(lhs, str) and op not in (Arith.EQ, Arith.NE)
-            ):
-                return None
-            return bool(_COMPARE[op](lhs, rhs))
-        if op is Arith.LAND:
-            return bool(lhs and rhs)
-        if op is Arith.LOR:
-            return bool(lhs or rhs)
-        if not (isinstance(result, Dtype) and _integral(result) and isinstance(lhs, int) and isinstance(rhs, int)):
-            return None
-        a, b = int(lhs), int(rhs)
-        bits = None if result.kind is Kind.PY_INT else result.bits
-        match op:
-            case _ if op in _WRAPPING:
-                number = _WRAPPING[op](a, b)
-            case _ if op in _BITWISE:
-                number = _BITWISE[op](a, b)
-            case Arith.DIV | Arith.MOD:
-                if b == 0:
-                    return None
-                number = a // b if op is Arith.DIV else a % b
-            case Arith.SHL:
-                if b < 0:
-                    return None
-                number = 0 if bits is not None and b >= bits else a << b
-            case Arith.SHR:
-                if b < 0:
-                    return None
-                number = (-1 if a < 0 else 0) if bits is not None and b >= bits else a >> b
-            case Arith.MUL_OVERFLOWS:
-                return isinstance(operand, Dtype) and operand.kind is not Kind.PY_INT and a * b != _wrap(operand, a * b)
-            case _:
-                return None
-        return _as_type(result, number)
-
-    @staticmethod
-    def unary(op: Arith, x: ConstValue, result: Type) -> ConstValue | None:
-        if op is Arith.NOT:
-            return not x
-        if isinstance(x, float) and op is Arith.NEG:
-            return -x
-        if not (isinstance(result, Dtype) and _integral(result) and isinstance(x, int)):
-            return None
-        return _as_type(result, -int(x) if op is Arith.NEG else ~int(x))
-
-    @staticmethod
-    def cast(x: ConstValue, kind: CastKind, result: Type) -> ConstValue | None:
-        """An integer in another integer type: a conversion keeps the value and refuses to fold one that does not fit
-        (the device raises or saturates), a wrapping cast keeps the low bits."""
-        if not (isinstance(result, Dtype) and _integral(result) and isinstance(x, int) and result != U1):
-            return None
-        match kind:
-            case CastKind.WRAP:
-                return _wrap(result, int(x))
-            case CastKind.CONVERT:
-                return int(x) if _wrap(result, int(x)) == int(x) else None
-            case CastKind.BITCAST:
-                return None
 
 
 def assigned(*regions: Region) -> list[str]:
@@ -158,11 +56,11 @@ def definite(region: Region) -> set[str]:
 def demanded_arguments(kernel: Kernel) -> dict[str, str]:
     """The integer entry arguments that reach a place where a constant pays, by the name of that place."""
     table = defs(kernel)
-    places = [(op.step, "a loop step") for op in kernel_ops(kernel) if isinstance(op, ops.For)]
+    places = [(op.step, "a loop step") for op in walk(kernel.body) if isinstance(op, ops.For)]
     places += [(extent, "the block's threads") for extent in kernel.launch.block]
     places += [
         (op.args[1], "an exponent")
-        for op in kernel_ops(kernel)
+        for op in walk(kernel.body)
         if isinstance(op, ops.Intrinsic) and op.name.rsplit(".", 1)[-1] in POWERS and len(op.args) == 2
     ]
     found: dict[str, str] = {}
@@ -175,7 +73,7 @@ def demanded_arguments(kernel: Kernel) -> dict[str, str]:
             seen.add(value)
             definition = table.get(value)
             if definition is None:
-                if value in kernel.params and _integral(value.type) and value.name:
+                if value in kernel.params and is_integral(value.type) and value.name:
                     found.setdefault(value.name, place)
             elif isinstance(definition, _PURE):
                 pending.extend(definition.operands())
@@ -217,18 +115,19 @@ class Folder(Rewriter):
         self.keyed = keyed
         self.reasons = reasons
         self.pins = pins
-        self.in_function = False
         self.decisions: list[Decision] = []
         self.hints: dict[int, str] = {}
         self._reset()
 
     def _reset(self) -> None:
-        """The state of one body: the kernel's, or one IL function's."""
+        """The state of one kernel's body."""
         self.names: dict[str, Value] = {}
         self.known: dict[Value, ConstValue] = {}
+        self.widened: set[Value] = set()
         self.provenance: dict[Value, Provenance] = {}
         self.texts: dict[Value, str] = {}
         self.interned: dict[tuple[type, str, Type, Provenance, str | None], Value] = {}
+        self.numbers: dict[Value, Value] = {}
         self.constants: list[ops.Const] = []
 
     def run(self, kernel: Kernel) -> Kernel:
@@ -239,23 +138,28 @@ class Folder(Rewriter):
         self.hints = {}
         self._reset()
         runtime = self._key(kernel)
-        body = self.rewrite_region(kernel.body)
+        body = self._body(kernel.body)
         launch = Launch(tuple(map(self.lookup, kernel.launch.grid)), tuple(map(self.lookup, kernel.launch.block)))
         body = self._with_constants(body, (*launch.grid, *launch.block))
-        functions = tuple(self._function(f) for f in kernel.functions)
         done = replace(
             kernel,
             params=runtime,
             launch=launch,
             body=body,
-            functions=functions,
             decisions=(*kernel.decisions, *self.decisions),
         )
         return self._named(done)
 
     def _key(self, kernel: Kernel) -> tuple[Value, ...]:
-        """Bind each keyed argument to a constant, and return the parameters that stay runtime values."""
+        """Bind each keyed argument to a constant, and return the parameters that stay runtime values.
+
+        A keyed extent of a tensor is a constant too, and the launch still passes it with its tensor."""
         folded = {_identifier(name): value for name, value in argument_constants(kernel).items()}
+        extents = {
+            f"{each.name}_n{axis}": (f"{each.name}.shape[{axis}]", extent)
+            for each in self.context.facts
+            for axis, extent in each.extents
+        }
         runtime = []
         for param in kernel.params:
             if (name := param.name) is None:
@@ -267,20 +171,52 @@ class Folder(Rewriter):
                 value, why = folded[_identifier(name)], "the capture folded it to a constant of its launch value"
             else:
                 runtime.append(param)
+                if name in extents:
+                    source, extent = extents[name]
+                    self.bind(param, self._const(extent, param.type, Provenance.derived(source)))
                 continue
             self.bind(param, self._const(value, param.type, Provenance.argument(name), _identifier(name)))
             reason = f"keyed by value, so it leaves the entry signature: {why}"
             self.decisions.append(Decision("constants", f"argument {name} = {value}", reason))
         return tuple(runtime)
 
-    def _function(self, function: Function) -> Function:
-        """An IL function's body, in a scope of its own: its parameters are locals of its own, so a pin of the kernel
-        entry is not stored by a store to a parameter of the same name here."""
-        self._reset()
-        self.in_function = True
-        body = self._with_constants(self.rewrite_region(function.body), ())
-        self.in_function = False
-        return replace(function, body=body)
+    def _body(self, region: Region) -> Region:
+        """A body rewritten, without the tiles of one lane that only their numbers' readers read."""
+        return without_unread(self.rewrite_region(region), set(), may_go=lambda op: op.results[0] in self.numbers)
+
+    def _hold(self, op: Op, number: Value) -> None:
+        """Define the result of `op`, a tile of one lane, as a tile of `number`, which its readers take."""
+        self.builder.emit(ops.Fill(number, results=op.results, span=op.span))
+        self.numbers[op.results[0]] = number
+
+    def copy(self, op: Op) -> None:
+        """`op` over the values that stand for its operands: for tiles of one lane, their numbers."""
+        operands = tuple(map(self.lookup, op.operands()))
+        tiles = [value for value in operands if isinstance(value.type, TileType)]
+        if not (isinstance(op, ELEMENTWISE) and len(op.results) == 1 and tiles and self.numbers.keys() >= {*tiles}):
+            super().copy(op)
+            return
+        number = self.builder.value(element(op.results[0].type), op.results[0].name)
+        mapped = op.map_operands(lambda value: self.numbers.get(self.lookup(value), self.lookup(value)))
+        self.builder.emit(replace(mapped, results=(number,)))
+        self._hold(op, number)
+
+    def visit_TileReduce(self, op: ops.TileReduce) -> None:
+        """A fold of a whole row that keeps its axis gives one number."""
+        x, result = self.lookup(op.x), op.results[0]
+        if not op.keepdims or op.acc is not None or not isinstance(x.type, TileType) or len(x.type.shape) > 1:
+            self.copy(op)
+            return
+        number = self.builder.value(element(result.type), result.name)
+        self.builder.emit(replace(op, x=x, keepdims=False, results=(number,)))
+        self._hold(op, number)
+
+    def visit_Broadcast(self, op: ops.Broadcast) -> None:
+        """A tile of one lane stretched over a wider one fills it with its number."""
+        if (number := self.numbers.get(self.lookup(op.x))) is None:
+            self.copy(op)
+            return
+        self.builder.emit(ops.Fill(number, results=op.results, span=op.span))
 
     def _with_constants(self, body: Region, roots: tuple[Value, ...]) -> Region:
         """`body` with the constants it reads, those a name or an argument keeps, and the keyed arguments on top."""
@@ -313,10 +249,6 @@ class Folder(Rewriter):
             params=tuple(map(rename, kernel.params)),
             launch=Launch(tuple(map(rename, kernel.launch.grid)), tuple(map(rename, kernel.launch.block))),
             body=remap_region(kernel.body, rename),
-            functions=tuple(
-                replace(f, params=tuple(map(rename, f.params)), body=remap_region(f.body, rename))
-                for f in kernel.functions
-            ),
         )
 
     def _const(self, value: ConstValue, type_: Type, provenance: Provenance, name: str | None = None) -> Value:
@@ -363,7 +295,39 @@ class Folder(Rewriter):
                 text = f"{left} {sign} {right}" if not sign.isidentifier() else f"{ARITH_NAMES[op.op]}({left}, {right})"
                 self._derived(result, value, text)
                 return
+        if op.op is Arith.DIV and rhs in self.known and (quotient := self._divided(lhs, rhs)) is not None:
+            self.bind(result, quotient)
+            return
         self.copy(op)
+
+    def _divided(self, x: Value, divisor: Value) -> Value | None:
+        """The half `x` over a constant as the f32 product with the reciprocal, rounded once.
+
+        It has the bits of the division, and serves an f16 widened to f32 over a constant an f16 holds too. None for any
+        other quotient, and where the reciprocal is a half itself, which every compiler multiplies by. Apple's compiler
+        multiplies by a rounded half reciprocal instead, and narrows an f32 division to that
+        (docs/upstream/apple-half-constant-division)."""
+        dtype = element(x.type)
+        half = F16 if x in self.widened else dtype
+        if half not in (F16, BF16) or not math.isfinite(value := float(self.known[divisor])):
+            return None
+        held = Arithmetic.nearest(half, value)
+        if (
+            held in (0, math.inf, -math.inf)
+            or (dtype == F32 and held != value)
+            or (parts := Arithmetic.reciprocal(half, held)) is None
+            or Arithmetic.nearest(half, parts[0]) == parts[0]
+        ):
+            return None
+        first, rest = parts
+        text, wide = f"1 / {self._label(divisor)}", self.builder.cast(x, with_dtype(x.type, F32)) if dtype != F32 else x
+        scale = self._const(first, F32, Provenance.derived(text))
+        if rest:
+            tail = self.builder.mul(wide, self._const(rest, F32, Provenance.derived(f"{text} - {first}")))
+            product = self.builder.math(Fn.FMA, wide, scale, tail)
+        else:
+            product = self.builder.mul(wide, scale)
+        return product if dtype == F32 else self.builder.cast(product, x.type)
 
     def visit_Unary(self, op: ops.Unary) -> None:
         x = self.lookup(op.x)
@@ -384,6 +348,8 @@ class Folder(Rewriter):
                 self._derived(result, value, f"{result.type}({self._label(x)})")
             return
         self.copy(op)
+        if element(x.type) == F16 and element(result.type) == F32:
+            self.widened.add(self.lookup(result))
 
     def visit_Select(self, op: ops.Select) -> None:
         cond = self.lookup(op.cond)
@@ -403,7 +369,7 @@ class Folder(Rewriter):
         self.bind(op.results[0], found)
 
     def visit_LocalSet(self, op: ops.LocalSet) -> None:
-        if op.name in self.pins and not self.in_function:
+        if op.name in self.pins:
             raise CaptureError(
                 op.span,
                 f"parameter `{op.name}` is keyed as a constant and stored here, but a constant has one value on "
@@ -433,20 +399,25 @@ class Folder(Rewriter):
         """An `if` arm, ending in the values of its own yield and of the exposed names; its other names stay its own.
         An arm that ends in a raise yields nothing, and its values are None."""
         saved = dict(self.names)
-        existing: tuple[Value, ...] = ()
         extra: tuple[Value, ...] | None = None
         with self.builder.region() as scope:
-            for inner in region.ops:
-                if isinstance(inner, ops.Yield):
-                    existing = tuple(map(self.lookup, inner.values))
-                else:
-                    self.visit(inner)
+            existing = self._opened(region)
             if not self._ended():
                 extra = tuple(self.names[name] for name in exposed)
                 if existing or extra:
                     self.builder.yield_(*existing, *extra)
         self.names = saved
         return scope.region, extra
+
+    def _opened(self, region: Region) -> tuple[Value, ...]:
+        """Rewrite the operations of a region where the builder is, and return the values of its `Yield`."""
+        passed: tuple[Value, ...] = ()
+        for inner in region.ops:
+            if isinstance(inner, ops.Yield):
+                passed = tuple(map(self.lookup, inner.values))
+            else:
+                self.visit(inner)
+        return passed
 
     def visit_If(self, op: ops.If) -> None:
         cond = self.lookup(op.cond)
@@ -460,26 +431,19 @@ class Folder(Rewriter):
         then, then_values = self._arm(op.then, exposed)
         orelse, else_values = self._arm(op.orelse, exposed)
         values = then_values if then_values is not None else else_values
-        old = tuple(self.fresh(r) for r in op.results)
+        old = self.renewed(op.results)
         new = (
             ()
             if values is None
             else tuple(self.builder.value(value.type, name) for name, value in zip(exposed, values, strict=True))
         )
-        for was, now in zip(op.results, old, strict=True):
-            self.bind(was, now)
         self.builder.emit(ops.If(cond, then, orelse, results=(*old, *new), span=op.span, attrs=op.attrs))
         self.names.update(zip(exposed, new, strict=False))
 
     def _inline(self, op: ops.If, cond: Value) -> None:
         """An `if` on a constant: the taken arm stands in its place, its names flow on, the other arm is gone."""
         taken = bool(self.known[cond])
-        results: tuple[Value, ...] = ()
-        for inner in (op.then if taken else op.orelse).ops:
-            if isinstance(inner, ops.Yield):
-                results = tuple(map(self.lookup, inner.values))
-            else:
-                self.visit(inner)
+        results = self._opened(op.then if taken else op.orelse)
         for was, now in zip(op.results, results, strict=not self._ended()):
             self.bind(was, now)
         why = f"{self._label(cond)} is {str(taken).lower()}, so only the {'then' if taken else 'else'} arm stays"
@@ -518,27 +482,17 @@ class Folder(Rewriter):
         index, *old_carried = op.body.args
         new_index = self.fresh(index)
         self.bind(index, new_index)
-        old = tuple(self.fresh(a) for a in old_carried)
-        for was, now in zip(old_carried, old, strict=True):
-            self.bind(was, now)
+        old = self.renewed(old_carried)
         named = tuple(self.builder.value(before[n].type, n) for n in carried)
         self.names.update(zip(carried, named, strict=True))
         index_names = [value for key, value in op.attrs if key == "index" and isinstance(value, str)]
         self.names.update({name: new_index for name in index_names})
         with self.builder.region((new_index, *old, *named)) as scope:
-            existing: tuple[Value, ...] = ()
-            for inner in op.body.ops:
-                if isinstance(inner, ops.Yield):
-                    existing = tuple(map(self.lookup, inner.values))
-                else:
-                    self.visit(inner)
-            values = (*existing, *(self.names[n] for n in carried))
+            values = (*self._opened(op.body), *(self.names[n] for n in carried))
             if values and not self._ended():
                 self.builder.yield_(*values)
         self.names = before
-        results_old = tuple(self.fresh(r) for r in op.results)
-        for was, now in zip(op.results, results_old, strict=True):
-            self.bind(was, now)
+        results_old = self.renewed(op.results)
         results_new = tuple(self.builder.value(before[n].type, n) for n in carried)
         self.builder.emit(
             ops.For(
@@ -563,9 +517,7 @@ class Folder(Rewriter):
         cond = self._loop_region(op.cond, carried, before, ops.Condition)
         body = self._loop_region(op.body, carried, before, ops.Yield)
         self.names = before
-        results_old = tuple(self.fresh(r) for r in op.results)
-        for was, now in zip(op.results, results_old, strict=True):
-            self.bind(was, now)
+        results_old = self.renewed(op.results)
         results_new = tuple(self.builder.value(before[n].type, n) for n in carried)
         self.builder.emit(
             ops.While((*inits, *start), cond, body, results=(*results_old, *results_new), span=op.span, attrs=op.attrs)
@@ -576,9 +528,7 @@ class Folder(Rewriter):
         self, region: Region, carried: list[str], before: dict[str, Value], terminator: type[ops.Condition | ops.Yield]
     ) -> Region:
         """The `cond` or `body` of a `while` with its carried names as arguments, ending in `terminator`."""
-        old = tuple(self.fresh(a) for a in region.args)
-        for was, now in zip(region.args, old, strict=True):
-            self.bind(was, now)
+        old = self.renewed(region.args)
         named = tuple(self.builder.value(before[n].type, n) for n in carried)
         self.names = dict(before)
         self.names.update(zip(carried, named, strict=True))
@@ -596,8 +546,3 @@ class Folder(Rewriter):
             elif values and not self._ended():
                 self.builder.yield_(*values)
         return scope.region
-
-
-def fold(kernel: Kernel, context: Context) -> Kernel:
-    """`kernel` with its constants folded and the branches on them taken: what a pass that mints constants reruns."""
-    return ConstantsPass().run(kernel, context)

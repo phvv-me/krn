@@ -20,16 +20,16 @@ import krn
 from krn import block, kernel
 from krn import types as T
 
-SIGMOID_SCALE = 1.702  # gelu(x) is close to x * sigmoid(1.702 x)
+SIGMOID_SCALE = 1.702
 
 log = logging.getLogger("110_language_write_gelu_with_a_bias_in_tile_style")
 
 
 @kernel
-def gelu_bias(x, bias, y, height=32, width=256) -> None:
+def gelu_bias(x: T.mf16, bias: T.vf16, y: T.mf16, height=32, width=256) -> None:
     """y = gelu(x + bias) with the sigmoid approximation x * sigmoid(1.702 x), computed in float32."""
     rows, cols = block.tile(height, width)
-    v = x[rows, cols].to(T.f32).add(bias[cols].to(T.f32))  # the 1-D bias tile broadcasts along rows
+    v = x[rows, cols].to(T.f32).add(bias[cols].to(T.f32))
     y[rows, cols] = v.div(v.mul(-SIGMOID_SCALE).exp().add(1.0))
 
 
@@ -44,10 +44,8 @@ def main() -> None:
         krn.tensor(bias_host),
         krn.empty((100, 300), dtype=T.f16),
     )
-    gelu_bias(x, bias, y)  # the geometry is inferred from y and the tile: 4 x 2 blocks, the edges ragged
+    gelu_bias(x, bias, y)
     v = x_host.astype(np.float32) + bias_host.astype(np.float32)
-    # float16 keeps 10 fraction bits, so a stored value is within 2**-11 relative of the exact one, and rtol is 2**-10.
-    # Below 2**-14 float16 is subnormal and its spacing is 2**-24, which the absolute tolerance covers.
     np.testing.assert_allclose(
         y.numpy().astype(np.float32), v / (1 + np.exp(-SIGMOID_SCALE * v)), rtol=2**-10, atol=2**-24
     )

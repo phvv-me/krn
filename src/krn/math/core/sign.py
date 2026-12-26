@@ -18,3 +18,9 @@ def sign[X: ℝ](
 def _[I: Integer](x: I):
     """-1, 0 or 1 of an integer in its own type: the difference of 2 flags."""
     return u1(x > 0).to(x.dtype) - u1(x < 0).to(x.dtype)
+
+
+@sign.on
+def _(x: u1):
+    """A flag is never negative, so it is its own sign."""
+    return x

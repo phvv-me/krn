@@ -1,0 +1,2 @@
+one key of 4,096 values, 64 query rows, as written:
+.../MetalPerformanceShaders/MPSNDArray/Kernels/MPSNDArrayScaledDotProductAttention.mm:1591: failed assertion `available threadgroup memory exceeded, please reduce the feature length (dims per head) of Q,K,V'

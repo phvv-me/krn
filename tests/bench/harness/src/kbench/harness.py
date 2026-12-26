@@ -110,11 +110,11 @@ def source_digest() -> str:
     return digest.hexdigest()
 
 
-# the modules a sample's timing runs through: the protocol, the callees, the timers, the hosts, the clock of each
-# language, the child processes and the drivers that time inside them, and the plugin that drives them
 TIMING_SOURCES = (
     "callee.py",
     "child.py",
+    "data.py",
+    "sparsity.py",
     "derive.py",
     "drivers/child.jl",
     "drivers/driver.jl",

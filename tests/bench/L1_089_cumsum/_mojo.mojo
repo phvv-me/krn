@@ -18,7 +18,7 @@ comptime CHUNK = BLOCK * PER_THREAD
 
 
 def cumsum_rows(length: Int64, x: Pointer[Float32, MutAnyOrigin], y: Pointer[Float32, MutAnyOrigin]):
-    var totals = stack_allocation[dtype=DType.float32, address_space=.SHARED](row_major[2 * WARPS]())
+    var totals = stack_allocation[dtype=DType.float32, address_space=.shared](row_major[2 * WARPS]())
     var lane = Int(lane_id())
     var w = Int(warp_id())
     var n = Int(length)
@@ -53,7 +53,7 @@ def cumsum_rows(length: Int64, x: Pointer[Float32, MutAnyOrigin], y: Pointer[Flo
 
 
 struct Job:
-    var ctx: DeviceContext
+    var ctx: DeviceContext[]
     var batch: Int
     var length: Int
     var y: List[Float32]
@@ -61,7 +61,7 @@ struct Job:
     var dev_y: DeviceBuffer[DType.float32]
 
     def __init__(out self, work: String, constants: Dict[String, String]) raises:
-        self.ctx = DeviceContext()
+        self.ctx = DeviceContext[]()
         self.batch = Int(String(constants["batch"]))
         self.length = Int(String(constants["length"]))
         var n = self.batch * self.length

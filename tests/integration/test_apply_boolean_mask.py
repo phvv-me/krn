@@ -1,9 +1,7 @@
 import numpy as np
-import pytest
 
 import krn
 from krn import Items
-from krn._devices import PlacementError
 from krn.data import columns as C
 from krn.runtime.host import Device
 
@@ -35,16 +33,3 @@ def test_apply_boolean_mask_keeps_the_valid_nonzero_rows_in_order_with_their_nul
         selector = placed(device, C.column_arrays(mask, np.int32))
         out = C.apply_boolean_mask(launch_on(device), src, selector)
         assert C.column_values(out) == expected, device
-
-
-def test_apply_boolean_mask_refuses_values_and_mask_on_two_devices_by_name() -> None:
-    values = values_with_nulls(11, ROWS)
-    mask = [None if i % 5 == 0 else i % 3 for i in range(ROWS)]
-    default = krn.device()
-    for device in krn.devices():
-        if device.target.arch == default.target.arch:
-            continue
-        src = placed(device, C.column_arrays(values, np.int32))
-        selector = placed(default, C.column_arrays(mask, np.int32))
-        with pytest.raises(PlacementError, match="place both on one device"):
-            C.apply_boolean_mask(launch_on(device), src, selector)

@@ -25,7 +25,7 @@ log = logging.getLogger("013_baseline_choose_the_device_a_launch_runs_on")
 
 
 @kernel
-def add_two(x, out) -> None:
+def add_two(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] + 2
 
@@ -44,7 +44,7 @@ def main() -> None:
     np.testing.assert_array_equal(out.numpy(), source + 2)
     log.info("[inspect] one resident on %s: the launch runs there", gpu.token)
 
-    if gpu.token == cpu.token:  # a CPU target pin makes the CPU the default, so both residents sit on one device
+    if gpu.token == cpu.token:
         log.info(
             "[inspect] the default is the CPU %s: both residents are on it, the cross-device refusals do not apply",
             gpu.token,

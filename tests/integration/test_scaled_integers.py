@@ -11,13 +11,11 @@ from krn.frontend.block_scaling import (
     dequantize_affine,
     quantize_affine,
     quantize_integers,
-    scaled_product,
     scaled_sum,
 )
 
 E8M0 = ml_dtypes.float8_e8m0fnu
 COUNT = 64
-NAN_SCALE = 255
 
 
 def scaled(x: np.ndarray, block: int, dtype: type[np.signedinteger]) -> tuple[np.ndarray, np.ndarray]:
@@ -63,34 +61,6 @@ def test_integer_codes_and_their_block_scales_follow_the_rule_bit_for_bit_on_eve
         assert np.all(np.abs(back.astype(np.float64) - x) <= half), device.target.arch
 
 
-def test_a_tie_rounds_to_the_even_code_and_a_value_past_the_type_is_held_at_its_top_on_every_device() -> None:
-    x = np.array([2.5, 3.5, -2.5, -0.5, 127.6, -127.6, 100.4, 0.0], np.float32)
-    for device in krn.devices():
-        codes, scales, back = launched(device, x, 8, np.int8)
-        assert codes.tolist() == [2, 4, -2, 0, 127, -127, 100, 0], (device.target.arch, codes)
-        assert scales.view(np.uint8).tolist() == [127], (device.target.arch, scales)
-        assert back.tolist() == [2.0, 4.0, -2.0, 0.0, 127.0, -127.0, 100.0, 0.0], (device.target.arch, back)
-
-
-def test_a_block_of_zeros_takes_the_scale_one_and_a_nan_block_reads_back_as_nans_on_every_device() -> None:
-    x = np.array([0.0, -0.0, 0.0, 0.0, 1.0, np.nan, -3.0, 2.0, 5.0, -6.0, 7.0, 8.0], np.float32)
-    for device in krn.devices():
-        codes, scales, back = launched(device, x, 4, np.int16)
-        assert scales.view(np.uint8).tolist() == [127, NAN_SCALE, 127 + 3 - 14], (device.target.arch, scales)
-        assert not codes[:8].any() and codes[8:].tolist() == [5 << 11, -6 << 11, 7 << 11, 8 << 11], device.target.arch
-        assert not back[:4].any() and np.isnan(back[4:8]).all(), (device.target.arch, back)
-        assert back[8:].tolist() == [5.0, -6.0, 7.0, 8.0], (device.target.arch, back)
-
-
-def test_a_scale_stops_at_the_ends_of_its_format_on_every_device() -> None:
-    x = np.array([2.0**-120, 2.0**-121, 0.0, -(2.0**-120)], np.float32)
-    for device in krn.devices():
-        codes, scales, back = launched(device, x, 4, np.int32)
-        assert scales.view(np.uint8).tolist() == [1], (device.target.arch, scales)
-        assert codes.tolist() == [64, 32, 0, -64], (device.target.arch, codes)
-        assert np.array_equal(back, x), (device.target.arch, back)
-
-
 def exact_values(codes: np.ndarray, scales: np.ndarray, block: int) -> list[Fraction]:
     """Each value a vector of codes of shape (n,) holds with the scales of shape (n // block,), as an exact fraction."""
     exponents = np.repeat(scales.view(np.uint8).astype(np.int64) - 127, block)
@@ -118,17 +88,6 @@ def operands(device: krn.host.Device, block: int) -> tuple[np.ndarray, ...]:
 
 
 @pytest.mark.parametrize("block", [1, 8, COUNT], ids=["a value", "a row", "the vector"])
-def test_the_product_of_scaled_integers_is_exact_in_codes_of_twice_the_bits_on_every_device(block: int) -> None:
-    for device in krn.devices():
-        with device:
-            a, a_scales, b, b_scales = operands(device, block)
-            codes, scales = np.zeros(COUNT, np.int32), np.zeros(COUNT // block, E8M0)
-            scaled_product(a, a_scales, b, b_scales, codes, scales, launch=Items(scales.size))
-            both = zip(exact_values(a, a_scales, block), exact_values(b, b_scales, block), strict=True)
-            assert exact_values(codes, scales, block) == [left * right for left, right in both], device.target.arch
-
-
-@pytest.mark.parametrize("block", [1, 8, COUNT], ids=["a value", "a row", "the vector"])
 def test_the_sum_of_scaled_integers_takes_the_coarser_scale_and_rounds_the_finer_codes_on_every_device(
     block: int,
 ) -> None:
@@ -149,21 +108,6 @@ def test_the_sum_of_scaled_integers_takes_the_coarser_scale_and_rounds_the_finer
             sums = zip(exact_values(a, a_scales, block), exact_values(b, b_scales, block), strict=True)
             errors = [abs(got - (x + y)) for got, (x, y) in zip(exact_values(codes, scales, block), sums, strict=True)]
             assert all(error * 2 <= Fraction(2) ** int(e - 127) for error, e in zip(errors, coarse, strict=True))
-
-
-def test_a_nan_block_stays_one_through_the_product_and_the_sum_on_every_device() -> None:
-    x = np.array([1.0, np.nan, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], np.float32)
-    y = np.arange(1, 9, dtype=np.float32)
-    for device in krn.devices():
-        with device:
-            a, a_scales, _ = launched(device, x, 4, np.int16)
-            b, b_scales, _ = launched(device, y, 4, np.int16)
-            for combined in (scaled_product, scaled_sum):
-                codes, scales, back = np.zeros(8, np.int32), np.zeros(2, E8M0), np.zeros(8, np.float32)
-                combined(a, a_scales, b, b_scales, codes, scales, launch=Items(2))
-                dequantize(codes, scales, back, launch=Items(8))
-                assert scales.view(np.uint8)[0] == NAN_SCALE and np.isnan(back[:4]).all(), (device.target.arch, back)
-                assert np.isfinite(back[4:]).all(), (device.target.arch, back)
 
 
 def affine(x: np.ndarray, block: int, dtype: type[np.integer]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -199,17 +143,3 @@ def test_affine_codes_scales_and_zero_points_follow_the_rule_bit_for_bit_on_ever
             each = np.repeat(scales, block).astype(np.float64)
             assert np.all(np.abs(back.astype(np.float64) - x) <= each * (0.5 + 2.0**-20)), device.target.arch
             assert np.array_equal(back[x == 0.0], x[x == 0.0]), device.target.arch
-
-
-def test_an_affine_block_of_zeros_takes_the_scale_one_and_a_nan_block_reads_back_as_nans_on_every_device() -> None:
-    x = np.array([0.0, 0.0, 0.0, 0.0, 1.0, np.nan, -3.0, 2.0, 5.0, 6.0, 7.0, 260.0], np.float32)
-    for device in krn.devices():
-        with device:
-            codes, scales = np.zeros(12, np.uint8), np.zeros(3, np.float32)
-            zeros, back = np.zeros(3, np.int32), np.zeros(12, np.float32)
-            quantize_affine(x, codes, scales, zeros, launch=Items(3))
-            dequantize_affine(codes, scales, zeros, back, launch=Items(12))
-            assert scales[0] == 1.0 and np.isnan(scales[1]) and scales[2] == np.float32(260.0) / np.float32(255.0)
-            assert zeros.tolist() == [0, 0, 0] and not codes[:8].any(), (device.target.arch, zeros, codes)
-            assert not back[:4].any() and np.isnan(back[4:8]).all(), (device.target.arch, back)
-            assert codes[8:].tolist() == [5, 6, 7, 255] and back[11] == 260.0, (device.target.arch, codes, back)

@@ -34,7 +34,6 @@ def directed(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     (a_high, a_low), (b_high, b_low) = split(a), split(b)
     product_error = (((a_high * b_high - product) + a_high * b_low) + a_low * b_high) + a_low * b_low
     sums = directions(total, total_error)
-    # an exact zero sum rounds down to -0 when either term is negative (IEEE 754, 6.3); nearest gave +0
     sums[0] = torch.where(total == 0, torch.where(a.signbit() | b.signbit(), -0.0, 0.0), sums[0])
     return torch.stack(sums + directions(product, product_error), dim=1)
 

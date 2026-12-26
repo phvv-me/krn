@@ -1,24 +1,20 @@
-from typing import overload
-
-from ._base import Rank, Tensor, Tile, fp, operation
+from ..._internals.forms import RealVersioned
+from ._base import AMD, CPU, NV, Apple, f32, fp, operation
 from .exp import exp
+from .recip import recip
 
 
-@overload
-def sigmoid[F: fp](x: F) -> F: ...
-
-
-@overload
-def sigmoid[F: fp, D: Rank](x: Tile[F, D]) -> Tile[F, D]: ...
-
-
-@overload
-def sigmoid[F: fp, D: Rank](x: Tensor[F, D]) -> Tensor[F, D]: ...
-
-
+@RealVersioned
 @operation
-def sigmoid[F: fp](
-    x: F | Tile[F] | Tensor[F],
-) -> F | Tile[F] | Tensor[F]:
+def sigmoid[F: fp](x: F) -> F:
     """1 / (1 + e^-x)."""
     return 1.0 / (1.0 + exp(-x))
+
+
+sigmoid.within(f32, approx={NV: 64, Apple: 64}, precise={NV: 3.5, Apple: 4, CPU: 2.5})
+
+
+@sigmoid.on(NV | Apple | AMD, method="approx")
+def _(x: f32):
+    """The approximate sigmoid on a GPU: the approximate exponential and reciprocal."""
+    return recip(1.0 + exp(-x))

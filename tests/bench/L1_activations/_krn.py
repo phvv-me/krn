@@ -2,7 +2,7 @@
 
 from kbench import setup
 
-from krn import kernel, math
+from krn import T, Tile, kernel, math
 from tests.bench.common.py.elementwise import check_each
 
 SCALE = 1.0507009873554805
@@ -10,49 +10,44 @@ ALPHA = 1.6732632423543772
 
 
 @kernel
-def leaky_relu(v):
+def leaky_relu[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
     return v if v > 0.0 else v * 0.01
 
 
 @kernel
-def sigmoid(v):
-    return math.sigmoid(v)
-
-
-@kernel
-def swish(v):
+def swish[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
     return v * math.sigmoid(v)
 
 
 @kernel
-def selu(v):
+def selu[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
     return SCALE * v if v > 0.0 else SCALE * ALPHA * (math.exp(v) - 1.0)
 
 
 @kernel
-def hard_sigmoid(v):
-    return min(max(v / 6.0 + 0.5, 0.0), 1.0)
+def hard_sigmoid[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
+    return math.min(math.max(v / 6.0 + 0.5, 0.0), 1.0)
 
 
 @kernel
-def softsign(v):
-    return v / (1.0 + abs(v))
+def softsign[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
+    return v / (1.0 + math.abs(v))
 
 
 @kernel
-def elu(v):
+def elu[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
     return v if v > 0.0 else math.exp(v) - 1.0
 
 
 @kernel
-def hardtanh(v):
-    return min(max(v, -1.0), 1.0)
+def hardtanh[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
+    return math.min(math.max(v, -1.0), 1.0)
 
 
 FUNCTIONS = {
     "relu": math.relu,
     "leaky_relu": leaky_relu,
-    "sigmoid": sigmoid,
+    "sigmoid": math.sigmoid,
     "tanh": math.tanh,
     "swish": swish,
     "selu": selu,

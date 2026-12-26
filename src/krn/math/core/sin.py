@@ -1,12 +1,13 @@
+from ..._internals.forms import Periodic
 from ...types.numbers.floating import c64, c128, cfp
 from ...types.numbers.integer import i64
 from ...types.numbers.rational import frac
 from ._base import (
     CPU,
+    F32,
     NV,
     Apple,
     Integer,
-    Versioned,
     _libm,
     bf16,
     f16,
@@ -16,43 +17,33 @@ from ._base import (
     intercepted_by_capture,
     kernel,
     math,
+    native,
     operation,
     u64,
 )
-from ._cos_dd import _cos_dd
 from ._dyadic import _dyadic
 from ._native_row import _native_row
-from ._reduce import _reduce
 from ._sin_cos_f64_lanes import _sin_cos_f64_quick
 from ._sin_cos_lanes import _sin_cos_lanes
 from ._sin_cos_wide import _sin_cos_wide
-from ._sin_dd import _sin_dd
-from ._sin_f64_lanes import _sin_f64_lanes
-from ._sin_lanes import _sin_lanes
-from ._sin_wide import _sin_wide
-from ._sinh_cosh_f64_lanes import _sinh_cosh_f64_lanes
-from ._sinh_cosh_wide import _sinh_cosh_wide
 from ._whole import _turn
 from .abs import abs
+from .functions import _sin_f64_lanes, _sin_lanes, _sin_wide, _sinh_cosh_f64_lanes, _sinh_cosh_wide
 
 
-@kernel
-def _sin_composed[F: fp](x: F) -> F:
-    """sin(x) for |x| > 2**13 (the guard's composed body): the quadrant selects sin or cos of the remainder."""
-    size = -x if x < 0 else x
-    n, rh, rl = _reduce(size)
-    sh, _ = _sin_dd(rh, rl)
-    ch, _ = _cos_dd(rh, rl)
-    res = sh if n == 0 else ch if n == 1 else -sh if n == 2 else -ch
-    return -res if x < 0 else res
-
-
-@Versioned
+@Periodic
 @_libm
+@native(NV, Apple, method="approx", nvvm={F32: "nv.fast_sin"}, air={F32: "apple.fast_sin"})
 @operation
 def sin[F: fp](x: F) -> F:
-    """Sine; an infinite argument and a NaN argument give NaN."""
+    """Sine; an infinite argument and a NaN argument give NaN.
+
+    Its `approx` version is for small angles: its absolute error is below 2**-14.7 up to 100 pi.
+    """
     intercepted_by_capture("math.sin")
+
+
+sin.within(f32, precise={NV: 1.51, Apple: 3.5, CPU: 0.85})
 
 
 @sin.on(CPU)
@@ -84,12 +75,6 @@ def _(x: bf16):
 def _(x: f16):
     """The sine of an `f16` on a CPU: a branch-free f32 kernel that runs in SIMD lanes, rounded once."""
     return _sin_lanes(x.to(f32)).to(f16)
-
-
-@sin.on
-def _(x: f16 | bf16):
-    """The sine of a half through f32, rounded once, where its device has no half function of its own."""
-    return sin(x.to(f32)).to(x.dtype)
 
 
 @kernel

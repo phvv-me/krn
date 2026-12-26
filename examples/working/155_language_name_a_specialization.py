@@ -29,13 +29,13 @@ def square(v: T.f32) -> T.f32:
 
 
 @kernel
-def scale(v: T.f32, factor):
-    """`factor` is unannotated: the partial binds a Python number, which the body reads as a constant of its kind."""
+def scale(v: T.f32, factor: float) -> T.f32:
+    """The partial binds `factor` to a Python number, which the body reads as a constant of its kind."""
     return v * factor
 
 
 @kernel
-def transform(x, fn: Kernel[[T.f32], T.f32], passes: int = 1) -> T.vf32:
+def transform(x: T.vf32, fn: Kernel[[T.f32], T.f32], passes: int = 1) -> T.vf32:
     """Apply `fn` to each element `passes` times, so `passes=0` returns a copy of x."""
     static_assert(passes >= 0, "passes must be nonnegative")
     y = empty_like(x)
@@ -64,7 +64,7 @@ def main() -> None:
     unchanged = transform(x, fn=square, passes=0).numpy()
     np.testing.assert_array_equal(unchanged, x)
 
-    fresh = rng.uniform(0.5, 1.5, 1000).astype(np.float32)  # new contents reuse the specialization of `square`
+    fresh = rng.uniform(0.5, 1.5, x.size).astype(np.float32)
     np.testing.assert_array_equal(transform(fresh, fn=square, passes=2).numpy(), (fresh * fresh) * (fresh * fresh))
     log.info("%s transform agrees with numpy for two functions, two constants and a reused specialization", level)
 

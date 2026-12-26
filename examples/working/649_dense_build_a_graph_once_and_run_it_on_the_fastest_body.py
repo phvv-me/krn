@@ -19,13 +19,13 @@ import math
 import numpy as np
 
 import krn
-from krn import Lib, T, configure
-from krn.lib.candidates import NoCandidate
-from krn.lib.graph import Graph
+from krn import Dispatch, T, configure
+from krn.ops.candidates import NoCandidate
+from krn.ops.graph import Graph
 
 log = logging.getLogger("649_dense_build_a_graph_once_and_run_it_on_the_fastest_body")
 M, K, N = 512, 256, 512
-BOUND = 4e-3  # of the largest entry of the result: every body rounds each operation's result to float16
+BOUND = 4e-3
 
 
 def gelu(values: np.ndarray) -> np.ndarray:
@@ -49,7 +49,7 @@ def main() -> None:
         level = f"[device {device.target.arch}]"
         tensors = [krn.tensor(each, device=device) for each in hosts]
         for body in ("ours", "mpsgraph", "npu", "auto"):
-            with configure(lib=Lib(mode=body)):
+            with configure(dispatch=Dispatch(mode=body)):
                 try:
                     (out,) = block(*tensors)
                 except NoCandidate as refused:

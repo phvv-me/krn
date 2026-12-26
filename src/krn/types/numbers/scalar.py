@@ -32,9 +32,8 @@ class Scalar:
     def __init__(self, value: Scalar | int | float) -> None:
         self.value = value.value if isinstance(value, Scalar) else value
 
-    def __eq__(self, other: object) -> bool:
-        """Two boxes are equal when their types and values are; a box equals a Python number of its value. The `object`
-        annotation is the Liskov contract of `__eq__`: the checkers reject a narrower parameter."""
+    def __eq__[V](self, other: V) -> bool:
+        """Two boxes are equal when their types and values are; a box equals a Python number of its value."""
         if isinstance(other, Scalar):
             return self.dtype == other.dtype and self.value == other.value
         return self.value == other
@@ -98,16 +97,16 @@ class Ordered(Scalar, ABC):
     def __neg__(self) -> Self:
         return host_arithmetic(self)
 
-    def __lt__(self, other: Self | float) -> bool:
+    def __lt__(self, other: Ordered | float) -> bool:
         return host_arithmetic(self)
 
-    def __le__(self, other: Self | float) -> bool:
+    def __le__(self, other: Ordered | float) -> bool:
         return host_arithmetic(self)
 
-    def __gt__(self, other: Self | float) -> bool:
+    def __gt__(self, other: Ordered | float) -> bool:
         return host_arithmetic(self)
 
-    def __ge__(self, other: Self | float) -> bool:
+    def __ge__(self, other: Ordered | float) -> bool:
         return host_arithmetic(self)
 
     def __pos__(self) -> Self:

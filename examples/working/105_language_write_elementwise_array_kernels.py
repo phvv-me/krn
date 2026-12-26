@@ -64,7 +64,7 @@ def main() -> None:
     log.info("%s add([1, 2, 3], [4, 5, 6]) = %s; square_root([0, 1, 4, 9]) = %s", level, total.tolist(), roots.tolist())
 
     rng = np.random.default_rng(0)
-    n = 1003  # not a multiple of the block, so the last block is ragged
+    n = 1003
     x, y = rng.random(n, dtype=np.float32), rng.random(n, dtype=np.float32)
     np.testing.assert_array_equal(add(x, y).numpy(), x + y)
     np.testing.assert_array_equal(square_root(x).numpy(), np.sqrt(x))

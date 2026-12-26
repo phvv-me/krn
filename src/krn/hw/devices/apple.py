@@ -86,7 +86,8 @@ class AppleAdapter(ReadingAdapter):
         return self.during(lambda: time.sleep(interval))
 
     @cached_property
-    def target(self) -> Target | None:
+    def row(self) -> Target | None:
+        """The row of the chip's generation, which its name says."""
         generation = next(iter(self.name.partition("Apple M")[2].split()), "")
         try:
             return Target.of(f"apple_m{generation}")

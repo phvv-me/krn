@@ -1,0 +1,4 @@
+32 elements level 0 exit 1 LLVM ERROR: unable to legalize instruction: %14:vid(<32 x s8>) = G_BUILD_VECTOR %17:_(s8), %19:_(s8), %17:_(s8), %19:_(s8), %17:_(s8), %19:_(s8), %17:_(s8), %19:_(s8), %17:_
+32 elements level 2 exit 1 LLVM ERROR: unable to legalize instruction: %14:vid(<32 x s8>) = G_BUILD_VECTOR %17:_(s8), %19:_(s8), %17:_(s8), %19:_(s8), %17:_(s8), %19:_(s8), %17:_(s8), %19:_(s8), %17:_
+16 elements level 0 exit 0 500 bytes of SPIR-V (22, 1, 0)
+16 elements level 2 exit 0 500 bytes of SPIR-V (22, 1, 0)

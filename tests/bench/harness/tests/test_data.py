@@ -1,8 +1,10 @@
+from contextlib import nullcontext
 from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from kbench.common import Common
 from kbench.data import SETS, Data
@@ -42,8 +44,8 @@ def reference(x):
 """
 
 
-def example(folder: Path) -> Common:
-    (folder / "common.toml").write_text(COMMON)
+def example(folder: Path, common: str = COMMON) -> Common:
+    (folder / "common.toml").write_text(common)
     (folder / "common.py").write_text(REFERENCE)
     return Common.load(folder)
 
@@ -62,3 +64,20 @@ def test_the_rows_a_check_samples_follow_the_seed_and_the_set(tmp_path: Path):
         for seed, index in product((7, 8), range(SETS))
     }
     assert len(set(sampled.values())) == len(sampled)
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "finite", "infinite"),
+    ((32750.0, 32765.0, True, True), (30000.0, 30001.0, True, False), (40000.0, 40001.0, False, True)),
+)
+def test_a_half_near_its_overflow_may_come_out_finite_or_infinite(
+    tmp_path: Path, low: float, high: float, finite: bool, infinite: bool
+):
+    """Twice 32,757 rounds to the largest half or to infinity by one rounding, twice 30,000 and 40,000 do not."""
+    ranged = COMMON.replace("low = 0.0\nhigh = 1.0", f"low = {low}\nhigh = {high}")
+    common = example(tmp_path, ranged.replace("rtol = 0.0\natol = 0.0", "rtol = 0.001\natol = 0.0"))
+    data = Data(common, "small", dtype="float16")
+    exact = 2.0 * data.inputs[0].astype(np.float64)
+    for output, fits in ((np.minimum(exact, 65504.0), finite), (np.full(exact.shape, np.inf), infinite)):
+        with nullcontext() if fits else pytest.raises(AssertionError):
+            data.check(output.astype(np.float16))

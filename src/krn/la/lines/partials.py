@@ -9,13 +9,9 @@ SUM = 0
 SQUARES = 1
 HIGHEST = 2
 LOWEST = 3
-FIRST_MOMENT = 4  # signed for mean centering, absolute for magnitude reductions
+FIRST_MOMENT = 4
 SHIFT = 5
 PARTS = 6
-# The values a block of one lane sums apart before it adds them to its totals, since it has no tree of lanes to meet its
-# values in: a CPU's one float32 sum of a chunk of 8,192 moved a layer norm's center by 2e-6 of a deviation on lines of
-# 20,000 (test_normalize, M4 Pro CPU). The lanes of a GPU block keep one run each, since runs in them took the float16
-# and bfloat16 layer norm of 100 lines of 10**6 from 0.82 ms to 1.15 ms on GH200 (krn-check-1206-cpu-line-chunks).
 RUN = 64
 
 
@@ -73,11 +69,14 @@ def chunk_sums[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None:
 
 
 @kernel
-def lane_sums(x, row, start, stop, shift, plan):
-    """A lane's shifted sum, sum of squares, sum of values or magnitudes, largest and smallest value over the columns
-    of `row` from `start` to `stop`, a block's lanes apart, each only where the plan reads it."""
-    total, squares, first = 0.0, 0.0, 0.0
-    top, low = -math.inf, math.inf
+def lane_sums(
+    x: Matrix[T.fp], row: T.Integer, start: T.Integer, stop: T.Integer, shift: T.f32, plan: Plan
+) -> tuple[T.f32, ...]:
+    """A lane's partials over the columns of `row` from `start` to `stop`, a block's lanes apart.
+    They are the shifted sum, sum of squares, sum of values or magnitudes, largest and smallest value, each only where
+    the plan reads it."""
+    total, squares, first = T.f32(0), T.f32(0), T.f32(0)
+    top, low = T.f32(-math.inf), T.f32(math.inf)
     for column in range(start, stop, plan.lanes):
         value = x[row, column].to(T.f32)
         if plan.moments:
@@ -111,13 +110,14 @@ def chunk_peaks[E: T.fp](x: Matrix[E], parts: Matrix[T.f32], plan: Plan) -> None
 
 
 @kernel
-def totals(parts, row, plan):
-    """A line's totals, met over the block from its chunks' partials in one pass, each only where the plan reads it:
-    the shifted sum and sum of squares, the sum of values or magnitudes, the largest and smallest value, and the
-    shift. Every load of the pass is in flight at once, and no total is folded twice."""
+def totals(parts: Matrix[T.f32], row: T.Integer, plan: Plan) -> tuple[T.f32, ...]:
+    """A line's totals, met over the block from its chunks' partials in one pass.
+    Each is computed only where the plan reads it: the shifted sum and sum of squares, the sum of values or
+    magnitudes, the largest and smallest value, and the shift. Every load of the pass is in flight at once, and no
+    total is folded twice."""
     shift = parts[row, SHIFT]
-    total, squares, first = 0.0, 0.0, 0.0
-    top, low = -math.inf, math.inf
+    total, squares, first = T.f32(0), T.f32(0), T.f32(0)
+    top, low = T.f32(-math.inf), T.f32(math.inf)
     for part in range(cg.this_thread_block().thread_rank(), parts.shape[1] // PARTS, plan.lanes):
         if plan.moments:
             total += parts[row, PARTS * part + SUM]
@@ -141,7 +141,7 @@ def totals(parts, row, plan):
 
 
 @kernel
-def squares_about(sums, middle, plan):
+def squares_about(sums: tuple[T.f32, ...], middle: T.f32, plan: Plan) -> T.f32:
     """The sum of squares of a line's distances from `middle`, q - 2 d t + n d^2 from the shifted sums."""
     total, squares, _, _, _, shift = sums
     moved = middle - shift
@@ -151,7 +151,7 @@ def squares_about(sums, middle, plan):
 
 
 @kernel
-def magnitudes_about(sums, middle, plan):
+def magnitudes_about(sums: tuple[T.f32, ...], middle: T.f32, plan: Plan) -> T.f32:
     """The sum of magnitudes of a line's distances from `middle`."""
     total, _, magnitudes, top, low, shift = sums
     moved = total - plan.length * (middle - shift)
@@ -159,7 +159,7 @@ def magnitudes_about(sums, middle, plan):
 
 
 @kernel
-def center_parts(sums, plan):
+def center_parts(sums: tuple[T.f32, ...], plan: Plan) -> tuple[T.f32, T.f32]:
     """Keep a large common offset separate. Use the raw mean near zero where adding back the shift loses precision."""
     total, _, first, top, low, shift = sums
     anchor, offset = T.f32(0), T.f32(0)
@@ -167,7 +167,7 @@ def center_parts(sums, plan):
         raw = first / plan.length
         delta = total / plan.length
         shifted = math.abs(delta) < math.abs(raw)
-        anchor = shift if shifted else 0.0
+        anchor = shift if shifted else T.f32(0)
         offset = delta if shifted else raw
     elif plan.center == AT_LOWEST:
         offset = low
@@ -177,9 +177,9 @@ def center_parts(sums, plan):
 
 
 @kernel
-def exponentials_about(parts, row, middle, plan):
+def exponentials_about(parts: Matrix[T.f32], row: T.Integer, middle: T.f32, plan: Plan) -> T.f32:
     """The sum of exp(x - middle) over a line, from its chunks' sums each scaled to its own maximum."""
-    total = 0.0
+    total = T.f32(0)
     for part in range(cg.this_thread_block().thread_rank(), parts.shape[1] // PARTS, plan.lanes):
         total += parts[row, PARTS * part + SUM] * math.exp(parts[row, PARTS * part + HIGHEST] - middle)
     return cg.this_thread_block().reduce(total, cg.plus)

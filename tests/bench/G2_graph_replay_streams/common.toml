@@ -71,14 +71,14 @@ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/backends/_cpu.py",
+    "../../../src/krn/_internals/cpu/backend.py",
     "../../../src/krn/compiler/plan.py",
-    "../../../src/krn/runtime/cpu_graph.py",
-    "../../../src/krn/runtime/cpu_backend.py",
+    "../../../src/krn/_internals/cpu/graph.py",
+    "../../../src/krn/_internals/cpu/runtime.py",
     "../../../src/krn/runtime/recorded_graph.py",
-    "../../../src/krn/runtime/metal_graph.py",
-    "../../../src/krn/runtime/cuda_backend.py",
-    "../../../src/krn/backends/_cuda_python.py",
-    "../../../src/krn/backends/_metal.py",
+    "../../../src/krn/_internals/apple/graph.py",
+    "../../../src/krn/_internals/nv/runtime.py",
+    "../../../src/krn/_internals/nv/backend.py",
+    "../../../src/krn/_internals/apple/backend.py",
     "../../../src/krn/runtime/launcher.py",
 ]

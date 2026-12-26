@@ -1,0 +1,510 @@
+about = "statistics, signals, numerical analysis, geometry, counting and images"
+
+[[computation]]
+title = "the mean of each row"
+operands = { a = "n, m" }
+sizes = [{ n = 4, m = 200000 }, { n = 800, m = 800 }, { n = 60000, m = 12 }]
+reference = "a.mean(1)"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    total = 0.0
+    for j in range(a.shape[1]):
+        total += a[i, j]
+    out[i] = total / a.shape[1]
+'''
+"method" = '''
+for i in items(out):
+    out[i] = a[i].mean()
+'''
+"augmented" = '''
+for i in items(out):
+    for j in range(a.shape[1]):
+        out[i] += a[i, j]
+    out[i] /= a.shape[1]
+'''
+"whole" = '''
+out[:] = a.mean(1)
+'''
+
+[[computation]]
+title = "the largest value in each column"
+operands = { a = "n, m" }
+sizes = [{ n = 3, m = 300000 }, { n = 800, m = 800 }, { n = 12, m = 60000 }]
+reference = "a.max(0)"
+
+[computation.programs]
+"running" = '''
+for j in items(out):
+    out[j] = a[0, j]
+    for i in range(1, a.shape[0]):
+        if a[i, j] > out[j]:
+            out[j] = a[i, j]
+'''
+"generator" = '''
+for j in items(out):
+    out[j] = max(a[i, j] for i in range(a.shape[0]))
+'''
+"method" = '''
+for j in items(out):
+    out[j] = a[:, j].max()
+'''
+"whole" = '''
+out[:] = a.max(0)
+'''
+
+[[computation]]
+title = "the count of positive values in each row"
+operands = { a = "n, m" }
+sizes = [{ n = 4, m = 200000 }, { n = 800, m = 800 }, { n = 60000, m = 12 }]
+result = "i32"
+reference = "(a > 0.0).sum(1)"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    count = 0
+    for j in range(a.shape[1]):
+        if a[i, j] > 0.0:
+            count += 1
+    out[i] = count
+'''
+"generator" = '''
+for i in items(out):
+    out[i] = sum(1 for j in range(a.shape[1]) if a[i, j] > 0.0)
+'''
+"method" = '''
+for i in items(out):
+    out[i] = (a[i] > 0.0).sum()
+'''
+"whole" = '''
+out[:] = (a > 0.0).sum(1)
+'''
+
+[[computation]]
+title = "a moving average with window three"
+operands = { x = "n" }
+sizes = [{ n = 9 }, { n = 4000 }, { n = 800000 }]
+reference = "(x[:-2] + x[1:-1] + x[2:]) / 3.0"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    total = 0.0
+    for k in range(3):
+        total += x[i + k]
+    out[i] = total / 3.0
+'''
+"explicit" = '''
+for i in items(out):
+    out[i] = (x[i] + x[i + 1] + x[i + 2]) / 3.0
+'''
+"generator" = '''
+for i in items(out):
+    out[i] = sum(x[i + k] for k in range(3)) / 3.0
+'''
+"rolling" = '''
+window = x[0] + x[1] + x[2]
+out[0] = window / 3.0
+for i in range(1, out.shape[0]):
+    window += x[i + 2] - x[i - 1]
+    out[i] = window / 3.0
+'''
+"whole" = '''
+out[:] = (x[:-2] + x[1:-1] + x[2:]) / 3.0
+'''
+
+[[computation]]
+title = "first differences"
+operands = { x = "n" }
+sizes = [{ n = 2 }, { n = 4000 }, { n = 800000 }]
+reference = "x[1:] - x[:-1]"
+
+[computation.programs]
+"items" = '''
+for i in items(out):
+    out[i] = x[i + 1] - x[i]
+'''
+"locals" = '''
+for i in items(out):
+    previous = x[i]
+    following = x[i + 1]
+    out[i] = following - previous
+'''
+"augmented" = '''
+for i in items(out):
+    out[i] += x[i + 1]
+    out[i] -= x[i]
+'''
+"whole" = '''
+out[:] = x[1:] - x[:-1]
+'''
+
+[[computation]]
+title = "autocorrelation at four lags"
+operands = { x = "n" }
+sizes = [{ n = 6 }, { n = 1000 }, { n = 800000 }]
+reference = "np.array([np.dot(x[:len(x) - k], x[k:]) for k in range(4)])"
+
+[computation.programs]
+"loop" = '''
+for k in items(out):
+    total = 0.0
+    for i in range(x.shape[0] - k):
+        total += x[i] * x[i + k]
+    out[k] = total
+'''
+"range" = '''
+for k in range(out.shape[0]):
+    total = 0.0
+    for i in range(x.shape[0] - k):
+        total += x[i] * x[i + k]
+    out[k] = total
+'''
+"generator" = '''
+for k in items(out):
+    out[k] = sum(x[i] * x[i + k] for i in range(len(x) - k))
+'''
+"method" = '''
+for k in items(out):
+    out[k] = (x[: len(x) - k] * x[k:]).sum()
+'''
+
+[[computation]]
+title = "every second pair averaged"
+operands = { x = "n" }
+sizes = [{ n = 2 }, { n = 1000 }, { n = 800000 }]
+reference = "(x[0::2] + x[1::2]) * 0.5"
+
+[computation.programs]
+"items" = '''
+for i in items(out):
+    out[i] = (x[2 * i] + x[2 * i + 1]) * 0.5
+'''
+"locals" = '''
+for i in items(out):
+    first = x[2 * i]
+    second = x[2 * i + 1]
+    out[i] = 0.5 * (first + second)
+'''
+"running" = '''
+j = 0
+for i in range(0, x.shape[0], 2):
+    out[j] = 0.5 * (x[i] + x[i + 1])
+    j += 1
+'''
+"whole" = '''
+out[:] = (x[0::2] + x[1::2]) * 0.5
+'''
+
+[[computation]]
+title = "trapezoid rule over each row"
+operands = { a = "n, m" }
+sizes = [{ n = 4, m = 200000 }, { n = 700, m = 700 }, { n = 60000, m = 10 }]
+reference = "0.25 * (a[:, 1:-1].sum(1) + 0.5 * (a[:, 0] + a[:, -1]))"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    total = 0.5 * (a[i, 0] + a[i, a.shape[1] - 1])
+    for j in range(1, a.shape[1] - 1):
+        total += a[i, j]
+    out[i] = 0.25 * total
+'''
+"weights" = '''
+for i in items(out):
+    total = 0.0
+    for j in range(a.shape[1]):
+        if j == 0 or j == a.shape[1] - 1:
+            total += 0.5 * a[i, j]
+        else:
+            total += a[i, j]
+    out[i] = 0.25 * total
+'''
+"method" = '''
+for i in items(out):
+    out[i] = 0.25 * (a[i, 1:-1].sum() + 0.5 * (a[i, 0] + a[i, -1]))
+'''
+"whole" = '''
+out[:] = 0.25 * (a[:, 1:-1].sum(1) + 0.5 * (a[:, 0] + a[:, -1]))
+'''
+
+[[computation]]
+title = "polynomial evaluation"
+operands = { x = "n", c = "d" }
+sizes = [{ n = 1000, d = 6 }, { n = 500000, d = 4 }, { n = 3, d = 30 }]
+reference = "np.polyval(c, x)"
+
+[computation.programs]
+"horner" = '''
+for i in items(out):
+    acc = c[0]
+    for k in range(1, c.shape[0]):
+        acc = acc * x[i] + c[k]
+    out[i] = acc
+'''
+"powers" = '''
+for i in items(out):
+    total = 0.0
+    power = 1.0
+    for k in range(len(c) - 1, -1, -1):
+        total += c[k] * power
+        power *= x[i]
+    out[i] = total
+'''
+"generator" = '''
+for i in items(out):
+    out[i] = sum(c[k] * x[i] ** (len(c) - 1 - k) for k in range(len(c)))
+'''
+"whole" = '''
+out[:] = c[0]
+for k in range(1, c.shape[0]):
+    out[:] = out * x + c[k]
+'''
+
+[[computation]]
+title = "one step of a heat equation"
+operands = { u = "n" }
+sizes = [{ n = 5 }, { n = 1000 }, { n = 800000 }]
+reference = "np.concatenate([u[:1], u[1:-1] + 0.25 * (u[:-2] - 2.0 * u[1:-1] + u[2:]), u[-1:]])"
+
+[computation.programs]
+"branch" = '''
+for i in items(out):
+    if i == 0 or i == u.shape[0] - 1:
+        out[i] = u[i]
+    else:
+        out[i] = u[i] + 0.25 * (u[i - 1] - 2.0 * u[i] + u[i + 1])
+'''
+"copy" = '''
+out[:] = u
+for i in items(out):
+    if i > 0 and i < u.shape[0] - 1:
+        out[i] += 0.25 * (u[i - 1] - 2.0 * u[i] + u[i + 1])
+'''
+"whole" = '''
+out[:] = u
+out[1:-1] += 0.25 * (u[:-2] - 2.0 * u[1:-1] + u[2:])
+'''
+
+[[computation]]
+title = "second difference"
+operands = { f = "n" }
+sizes = [{ n = 6 }, { n = 4000 }, { n = 800000 }]
+reference = "(f[:-2] - 2.0 * f[1:-1] + f[2:]) / 0.01"
+
+[computation.programs]
+"items" = '''
+for i in items(out):
+    out[i] = (f[i] - 2.0 * f[i + 1] + f[i + 2]) / 0.01
+'''
+"locals" = '''
+for i in items(out):
+    left = f[i]
+    middle = f[i + 1]
+    right = f[i + 2]
+    out[i] = (left - 2.0 * middle + right) / 0.01
+'''
+"range" = '''
+for i in range(out.shape[0]):
+    out[i] = (f[i] - 2.0 * f[i + 1] + f[i + 2]) / 0.01
+'''
+"whole" = '''
+out[:] = (f[:-2] - 2.0 * f[1:-1] + f[2:]) / 0.01
+'''
+
+[[computation]]
+title = "pairwise distances between points"
+operands = { p = "n, d" }
+sizes = [{ n = 40, d = 2 }, { n = 500, d = 2 }, { n = 900, d = 2 }]
+reference = "np.sqrt(((p[:, None, :] - p[None, :, :]) ** 2).sum(2))"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    total = 0.0
+    for k in range(p.shape[1]):
+        difference = p[i, k] - p[j, k]
+        total += difference * difference
+    out[i, j] = math.sqrt(total)
+'''
+"generator" = '''
+for i, j in items(out):
+    out[i, j] = math.sqrt(sum((p[i, k] - p[j, k]) * (p[i, k] - p[j, k]) for k in range(p.shape[1])))
+'''
+"rows" = '''
+for i, j in items(out):
+    difference = p[i] - p[j]
+    out[i, j] = math.sqrt((difference * difference).sum())
+'''
+"whole" = '''
+out[:] = ((p[:, None, :] - p[None, :, :]) ** 2).sum(2) ** 0.5
+'''
+
+[[computation]]
+title = "centroid of each group of points"
+operands = { p = "n, k, d" }
+sizes = [{ n = 30000, k = 4, d = 2 }, { n = 300, k = 300, d = 2 }, { n = 4, k = 20000, d = 2 }]
+reference = "p.mean(1)"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    total = 0.0
+    for k in range(p.shape[1]):
+        total += p[i, k, j]
+    out[i, j] = total / p.shape[1]
+'''
+"method" = '''
+for i in items(out):
+    out[i] = p[i].mean(0)
+'''
+"accumulate" = '''
+for i, j in items(out):
+    for k in range(p.shape[1]):
+        out[i, j] += p[i, k, j]
+out[:] = out / p.shape[1]
+'''
+"whole" = '''
+out[:] = p.mean(1)
+'''
+
+[[computation]]
+title = "how often each key occurs"
+operands = { keys = "n" }
+sizes = [{ n = 1000 }, { n = 300000 }, { n = 700000 }]
+make = "[rng.integers(0, 16, n).astype('int32')]"
+result = "i32"
+reference = "np.bincount(keys.astype(int), minlength=16).astype('int32')"
+
+[computation.programs]
+"scatter" = '''
+for i in items(keys):
+    out[keys[i]] += 1
+'''
+"sequential" = '''
+for i in range(keys.shape[0]):
+    out[keys[i]] += 1
+'''
+"per_key" = '''
+for k in items(out):
+    out[k] = sum(1 for i in range(keys.shape[0]) if keys[i] == k)
+'''
+"vector" = '''
+for k in items(out):
+    out[k] = (keys == k).sum()
+'''
+
+[[computation]]
+title = "the last position of each key"
+operands = { keys = "n" }
+sizes = [{ n = 1000 }, { n = 60000 }, { n = 800000 }]
+make = "[rng.integers(0, 16, n).astype('int32')]"
+result = "i32"
+reference = "np.array([max([0] + [i for i, key in enumerate(keys) if key == k]) for k in range(16)], dtype='int32')"
+
+[computation.programs]
+"overwrite" = '''
+for i in range(keys.shape[0]):
+    out[keys[i]] = i
+'''
+"maximum" = '''
+for i in range(keys.shape[0]):
+    out[keys[i]] = max(out[keys[i]], i)
+'''
+"reverse_scan" = '''
+for k in items(out):
+    for i in range(keys.shape[0] - 1, -1, -1):
+        if keys[i] == k:
+            out[k] = i
+            break
+'''
+"forward_scan" = '''
+for k in items(out):
+    for i in range(keys.shape[0]):
+        if keys[i] == k:
+            out[k] = i
+'''
+
+[[computation]]
+title = "the rank of each value within its row"
+operands = { a = "n, m" }
+sizes = [{ n = 4, m = 1000 }, { n = 1000, m = 100 }, { n = 100000, m = 4 }]
+result = "i32"
+reference = "(a[:, None, :] < a[:, :, None]).sum(2).astype('int32')"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    count = 0
+    for k in range(a.shape[1]):
+        if a[i, k] < a[i, j]:
+            count += 1
+    out[i, j] = count
+'''
+"generator" = '''
+for i, j in items(out):
+    out[i, j] = sum(1 for k in range(a.shape[1]) if a[i, k] < a[i, j])
+'''
+"method" = '''
+for i, j in items(out):
+    out[i, j] = (a[i] < a[i, j]).sum()
+'''
+"whole" = '''
+out[:] = (a[:, None, :] < a[:, :, None]).sum(2)
+'''
+
+[[computation]]
+title = "box blur of a pixel matrix"
+refused = ["patch"]
+operands = { img = "h, w" }
+sizes = [{ h = 3, w = 200000 }, { h = 800, w = 800 }, { h = 100000, w = 4 }]
+reference = "sum((img[dy:img.shape[0] - 2 + dy, dx:img.shape[1] - 2 + dx] for dy in range(3) for dx in range(3))) / 9.0"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    total = 0.0
+    for dy in range(3):
+        for dx in range(3):
+            total += img[i + dy, j + dx]
+    out[i, j] = total / 9.0
+'''
+"generator" = '''
+for i, j in items(out):
+    out[i, j] = sum(img[i + dy, j + dx] for dy in range(3) for dx in range(3)) / 9.0
+'''
+"patch" = '''
+for i, j in items(out):
+    out[i, j] = img[i : i + 3, j : j + 3].mean()
+'''
+"whole" = '''
+out[:] = (img[:-2, :-2] + img[:-2, 1:-1] + img[:-2, 2:]
+    + img[1:-1, :-2] + img[1:-1, 1:-1] + img[1:-1, 2:]
+    + img[2:, :-2] + img[2:, 1:-1] + img[2:, 2:]) / 9.0
+'''
+
+[[computation]]
+title = "rotation by a quarter turn clockwise"
+operands = { img = "h, w" }
+sizes = [{ h = 4, w = 100000 }, { h = 500, w = 500 }, { h = 100000, w = 4 }]
+reference = "np.rot90(img, -1)"
+
+[computation.programs]
+"scatter" = '''
+for i, j in items(img):
+    out[j, img.shape[0] - 1 - i] = img[i, j]
+'''
+"loops" = '''
+for i in range(img.shape[0]):
+    for j in range(img.shape[1]):
+        out[j, img.shape[0] - 1 - i] = img[i, j]
+'''
+"column" = '''
+for j in items(out):
+    out[j] = img[::-1, j]
+'''
+"whole" = '''
+out[:] = img[::-1].T
+'''

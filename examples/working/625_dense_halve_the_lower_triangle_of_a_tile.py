@@ -25,7 +25,7 @@ log = logging.getLogger("625_dense_halve_the_lower_triangle_of_a_tile")
 
 
 @kernel
-def halve_lower(a, size: int) -> Matrix[T.f32]:
+def halve_lower(a: T.mf32, size: int) -> Matrix[T.f32]:
     y = empty_like(a)
     rows, cols = block.tile(size, size)
     y[rows, cols] = tril_half_diagonal(a[rows, cols])
@@ -38,7 +38,7 @@ def reference(a: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     level = f"[device {krn.device().target.arch}]"
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     for n in (1, 5, 7, 13):
         a = rng.standard_normal((n, n)).astype(np.float32)
         y = halve_lower(a, n).numpy()

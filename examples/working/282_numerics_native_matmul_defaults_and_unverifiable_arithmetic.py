@@ -21,31 +21,28 @@ import warnings
 import numpy as np
 
 import krn
-from krn import lib
-from krn.compiler.arithmetic_spec import ArithmeticSpec, Family, Format
+from krn import la, testing
+from krn.compiler.arithmetic_spec import ArithmeticSpec
+from krn.compiler.enums import Family, Format
 from krn.compiler.resolve import OperationRequirement
 from krn.errors import PrecisionWarning, TargetError
 
 log = logging.getLogger("282_numerics_native_matmul_defaults_and_unverifiable_arithmetic")
 
 
-def product_warnings(x: krn.Matrix, precision: lib.Compute | None = None) -> tuple[list[str], krn.Tensor]:
+def product_warnings(x: krn.Matrix, precision: la.Compute | None = None) -> tuple[list[str], krn.Tensor]:
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
-        result = lib.matmul(x, x) if precision is None else lib.matmul(x, x, precision=precision)
+        result = la.matmul(x, x) if precision is None else la.matmul(x, x, precision=precision)
     return [item.category.__name__ for item in seen if issubclass(item.category, PrecisionWarning)], result
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     level = f"[device {device.target.arch}]"
     x: krn.Matrix = krn.tensor(np.full((8, 8), 1.0, np.float32), device=device)
 
-    for precision in (lib.Compute.EXACT, lib.Compute.STRICT):
+    for precision in (la.Compute.EXACT, la.Compute.STRICT):
         flagged, result = product_warnings(x, precision)
         assert not flagged, flagged
         np.testing.assert_array_equal(result.numpy(), np.full((8, 8), 8.0, np.float32))
@@ -54,12 +51,12 @@ def check(device: krn.host.Device) -> None:
     default_flagged, _ = product_warnings(x)
     assert not default_flagged, default_flagged
 
-    plan = lib.explain_matmul(x, x)
+    plan = la.explain_matmul(x, x)
     assert plan.guarantee is krn.Reproducibility.NATIVE, plan
     assert plan.effective is not None, plan
-    if plan.algorithm == "ours":  # ours states no arithmetic, so every field is unknown
+    if plan.algorithm == "ours":
         assert plan.effective.accumulate is None and plan.effective.environment is None, plan.effective
-    else:  # cuBLASLt states its accumulator, and the variables it ran under (an empty tuple when none is set)
+    else:
         assert plan.effective.accumulate is Format.F32 and plan.effective.environment is not None, plan.effective
     log.info(
         "%s the plan runs %s with a %s guarantee, accumulate %s and environment %s",
@@ -72,7 +69,7 @@ def check(device: krn.host.Device) -> None:
 
     request = OperationRequirement(arithmetic=ArithmeticSpec(family=Family.MATRIX, accumulate=Format.F32))
     try:
-        confirmed = lib.explain_matmul(x, x, requirement=request)
+        confirmed = la.explain_matmul(x, x, requirement=request)
     except TargetError as error:
         assert "accumulate" in str(error) and "does not confirm" in str(error), str(error)
         log.info("%s an accumulator the route cannot confirm is refused: %s", level, error)
@@ -83,5 +80,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

@@ -25,7 +25,7 @@ log = logging.getLogger("100_language_write_saxpy_in_the_simt_style")
 
 
 @kernel
-def saxpy(a, x, y):
+def saxpy(a: T.f32, x: T.vf32, y: T.vf32) -> T.vf32:
     """out = a * x + y, rounded twice: strict arithmetic never fuses the multiply and the add on its own."""
     out = empty_like(x)
     i = grid.thread_rank()
@@ -35,7 +35,7 @@ def saxpy(a, x, y):
 
 
 @kernel
-def byte_checksum(data):
+def byte_checksum(data: T.vu8) -> T.vu32:
     """A position-weighted checksum: `T.u32(...)` widens each byte, and the operators keep it modulo 2**32."""
     out = empty_like(data, T.u32)
     i = grid.thread_rank()

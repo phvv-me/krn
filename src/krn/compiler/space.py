@@ -1,17 +1,18 @@
 import dataclasses
-import operator
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from fractions import Fraction
+from functools import partial
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .. import Tensor
 from .._internals.arithmetic import ceildiv
 from ..frontend.geometry import Blocks, Items, Tiles
 from ..frontend.memory import Space
+from ..frontend.tensor import Tensor
 from ..types.numbers.scalar import Scalar
+from .constants import PHYSICAL
 from .dtypes import I64, PY_INT
 from .ir import (
     Assign,
@@ -37,48 +38,28 @@ from .ir import (
     TensorRef,
     TileLoad,
     TileStore,
+    TileType,
     Unary,
     Var,
     While,
 )
+from .operators import BINARY, UNARY
 from .signature import collective
 from .validity import EmptyMean, bodies, children, walk
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
+    from ..frontend.kernel import Kernel as Source
+
 ITEM_GRID = "items().grid"
+SHORT_LINE = 8
 
 type Branches = tuple[tuple[Expr, bool], ...]
 
 type Number = np.generic | Scalar | int | float | complex | Fraction
-type Operand = Tensor | np.ndarray | Number | Mapping[str, Operand] | DataclassInstance
+type Operand = Tensor | np.ndarray | Number | Mapping[str, Operand] | DataclassInstance | Source | partial | str | None
 
-BINARY: dict[Op, Callable[[int, int], int | bool]] = {
-    Op.ADD: operator.add,
-    Op.SUB: operator.sub,
-    Op.MUL: operator.mul,
-    Op.DIV: operator.floordiv,
-    Op.MOD: operator.mod,
-    Op.AND: operator.and_,
-    Op.OR: operator.or_,
-    Op.XOR: operator.xor,
-    Op.SHL: operator.lshift,
-    Op.SHR: operator.rshift,
-    Op.LT: operator.lt,
-    Op.LE: operator.le,
-    Op.GT: operator.gt,
-    Op.GE: operator.ge,
-    Op.EQ: operator.eq,
-    Op.NE: operator.ne,
-    Op.LAND: lambda a, b: a and b,
-    Op.LOR: lambda a, b: a or b,
-}
-UNARY: dict[Op, Callable[[int], int | bool]] = {
-    Op.NEG: operator.neg,
-    Op.NOT: operator.not_,
-    Op.INVERT: operator.invert,
-}
 FIXES = (
     "write the loop as `for i in items(n)`, or slice the tensors with `block.tile`, so the body says how big the work "
     "is; or pass `launch=Items(n)` or `launch=Blocks(...)` to the call"
@@ -106,23 +87,14 @@ class SingleBlockError(ValueError):
 
 
 class ShapeError(ValueError):
-    """An `items` loop indexes a tensor shorter than the loop covers, so an access would run past its end; an exact
-    loop (a whole-array return) also refuses a tensor longer than it covers, as NumPy does."""
+    """An `items` loop indexes a tensor shorter than the loop covers, so an access would run past its end."""
 
-    def __init__(
-        self, kernel: Kernel, count: Expr, covered: int, short: Sequence[tuple[Expr, int]], *, exact: bool = False
-    ) -> None:
+    def __init__(self, kernel: Kernel, count: Expr, covered: int, short: Sequence[tuple[Expr, int]]) -> None:
         mismatch = ", ".join(f"{spelled(each)} is {length}" for each, length in short)
-        if exact:
-            reason = (
-                f"these tensors it reads have other lengths: {mismatch}; a whole-array expression takes operands of "
-                "the same length"
-            )
-        else:
-            reason = (
-                f"these tensors it indexes are shorter: {mismatch}; each must hold every item, so the shapes do not fit"
-            )
-        super().__init__(f"{kernel.name}: the `items` loop covers {covered} items from {spelled(count)}, but {reason}")
+        super().__init__(
+            f"{kernel.name}: the `items` loop covers {covered} items from {spelled(count)}, but these tensors it "
+            f"indexes are shorter: {mismatch}; each must hold every item, so the shapes do not fit"
+        )
 
 
 class Unreadable(Exception):
@@ -149,25 +121,19 @@ def spelled(value: Expr) -> str:
 
 def iteration_space(
     body: tuple[Stmt, ...],
-    loops: Sequence[tuple[Expr, Var, tuple[tuple[Var, Expr], ...], tuple[Expr, ...], int]],
+    loops: Sequence[tuple[Expr, Var, tuple[tuple[Var, Expr], ...], tuple[Expr, ...], int, bool]],
     parameters: Collection[str],
     shapes: Mapping[str, tuple[Expr, ...]],
-    exact: Collection[str] = (),
-    carried: Collection[str] = (),
 ) -> tuple[Axis, ...]:
     """The axes of a captured body: one strided axis for each `items` loop, as long as its count and the parameter
     tensors its variable indexes whole, one tile axis for each grid axis and tile size that slices a tensor."""
     definitions = single_assignments(body)
     indexed: defaultdict[str, dict[Expr, None]] = defaultdict(dict)
     if loops:
-        owners = {
-            var: (var, *(coordinate for coordinate, _ in components))
-            for _, var, components, _, _ in loops
-            if var.name not in exact
-        }
+        owners = {var: (var, *(coordinate for coordinate, _ in components)) for _, var, components, *_ in loops}
         limits = {
             index: closed(limit, definitions)
-            for count, item, components, _, _ in loops
+            for count, item, components, *_ in loops
             for index, limit in ((item, count), *components)
         }
         for index, dim, branches in item_indexes(body, parameters, owners):
@@ -175,7 +141,7 @@ def iteration_space(
                 continue
             required: Expr = dim
             limit = limits[index]
-            if dim != limit and index.name not in exact:
+            if dim != limit:
                 for cond, truth in reversed(branches):
                     first, second = (required, limit) if truth else (limit, required)
                     required = Select(PY_INT, cond, first, second, span=dim.span)
@@ -186,17 +152,16 @@ def iteration_space(
             1,
             tuple(dict.fromkeys((closed(count, definitions), *indexed[var.name]))),
             strided=True,
-            exact=var.name in exact,
-            carried=var.name in carried,
             counts=tuple(closed(each, definitions) for each in counts),
             run=run,
+            apart=apart,
             component_extents=tuple(
                 (closed(limit, definitions), *other)
                 for coordinate, limit in components
                 if (other := tuple(dim for dim in indexed[coordinate.name] if dim != limit))
             ),
         )
-        for count, var, components, counts, run in loops
+        for count, var, components, counts, run, apart in loops
     )
     stored: defaultdict[tuple[str, int], dict[Expr, None]] = defaultdict(dict)
     loaded: defaultdict[tuple[str, int], dict[Expr, None]] = defaultdict(dict)
@@ -214,12 +179,13 @@ def iteration_space(
 
 def synchronizes(body: tuple[Stmt, ...]) -> bool:
     """Whether the body calls `grid.sync()`, which needs a cooperative launch."""
-    return any(
-        isinstance(found, Intrinsic) and found.name == "grid.sync"
-        for statement in walk(body)
-        for expression in expressions(statement)
-        for found in nested(expression)
-    )
+    return "grid.sync" in _intrinsics(body)
+
+
+def _intrinsics(body: tuple[Stmt, ...]) -> set[str]:
+    """The names of the intrinsics that a body reads or calls."""
+    found = (each for statement in walk(body) for expression in expressions(statement) for each in nested(expression))
+    return {each.name for each in found if isinstance(each, Intrinsic)}
 
 
 def joins(body: tuple[Stmt, ...]) -> bool:
@@ -236,28 +202,81 @@ def joins_value(expression: Expr) -> bool:
     return any(isinstance(found, Intrinsic) and collective(found.name) for found in nested(expression))
 
 
+def reads_apart(body: tuple[Stmt, ...], index: Var, names: Sequence[Var], parameters: Collection[str]) -> bool:
+    """Whether each item of a loop reads lines of its own, so the next items share none of them.
+
+    It does where it walks a line, or where the loop crosses a tensor's rows: its last name, or `index` where it has
+    none, indexes an axis before the tensor's last."""
+    last = names[-1] if names else index
+    owners = {index: (index, *names)}
+    return _walks_a_line(body) or any(
+        found == last and dim.axis + 1 < dim.tensor.type.rank
+        for found, dim, _ in item_indexes(body, parameters, owners, owners[index])
+    )
+
+
+def _walks_a_line(body: tuple[Stmt, ...]) -> bool:
+    """Whether a pass of the body walks more than `SHORT_LINE` elements, in a loop or along a tile.
+
+    A loop whose trips only the launch knows counts as long."""
+    return any(
+        isinstance(statement, While)
+        or (isinstance(statement, For) and not _is_short(statement))
+        or any(
+            isinstance(found.type, TileType) and max(found.type.shape, default=1) > SHORT_LINE
+            for expression in expressions(statement)
+            for found in nested(expression)
+        )
+        for statement in walk(body)
+    )
+
+
+def _is_short(loop: For) -> bool:
+    """Whether the loop runs `SHORT_LINE` trips at most, by its constant bounds."""
+    match loop.lo, loop.hi:
+        case Const(value=int(first)), Const(value=int(last)):
+            return ceildiv(last - first, loop.step) <= SHORT_LINE
+    return False
+
+
 def loops(kernel: Kernel) -> bool:
     """Whether an item of the kernel runs a loop of its own, so it walks many elements.
 
-    The run of an `items` loop is itself a `while` of the body, so what counts is a `for`, a `while` inside another,
-    or any loop of a function the kernel calls."""
+    The run of an `items` loop is itself a `while` of the body, so what counts is a `for`, or a `while` inside
+    another."""
     own = list(walk(kernel.body))
-    called = (statement for function in kernel.functions for statement in walk(function.body))
-    return (
-        any(isinstance(statement, For) for statement in own)
-        or any(isinstance(inner, While) for outer in own if isinstance(outer, While) for inner in walk(outer.body))
-        or any(isinstance(statement, For | While) for statement in called)
+    return any(isinstance(statement, For) for statement in own) or any(
+        isinstance(inner, While) for outer in own if isinstance(outer, While) for inner in walk(outer.body)
     )
+
+
+def _row_grid(rows: int, columns: int, threads: int, run: int) -> Blocks | None:
+    """Give each row a grid axis when it fills at least one block."""
+    covered = threads * run
+    return Blocks(ceildiv(columns, covered), max(1, rows), threads=threads) if columns >= covered else None
+
+
+def _is_placed(kernel: Kernel) -> bool:
+    """Whether a kernel reads the number of its thread, lane or block, so that a launch decides its work."""
+    return any(name.startswith(PHYSICAL) for name in _intrinsics(kernel.body))
+
+
+def runs_once(kernel: Kernel) -> bool:
+    """Whether one thread runs a kernel from top to end: a plain program with loops, none over `items`."""
+    loops = any(isinstance(each, For | While) for each in walk(kernel.body))
+    return loops and not kernel.space and kernel.single_block is None and not _is_placed(kernel)
 
 
 def geometry(kernel: Kernel, values: Sequence[Operand], threads: int) -> Items | Blocks:
     """The launch the body of `kernel` asks for, from `values`, the arguments in parameter order."""
+    if not kernel.space:
+        if kernel.single_block is not None or next(tile_uses(kernel.body), None) is not None:
+            return Blocks(1)
+        if _is_placed(kernel):
+            raise LaunchError(kernel, "its body has no `items(n)` loop and slices no tensor with `block.tile`")
+        return Blocks(1, threads=1)
     strided = [axis for axis in kernel.space if axis.strided]
     tiled = [axis for axis in kernel.space if not axis.strided]
-    if not kernel.space and (kernel.single_block is not None or next(tile_uses(kernel.body), None) is not None):
-        return Blocks(1)
-    if not kernel.space:
-        raise LaunchError(kernel, "its body has no `items(n)` loop and slices no tensor with `block.tile`")
     if strided and tiled:
         raise LaunchError(kernel, "its body mixes `items(n)` loops with `block.tile` slices")
     arguments = dict(zip((name for name, _ in kernel.params), values, strict=True))
@@ -265,9 +284,8 @@ def geometry(kernel: Kernel, values: Sequence[Operand], threads: int) -> Items |
         count = max(1, *(extent(kernel, axis, arguments) for axis in strided))
         if len(strided) == 1 and strided[0].counts:
             rows, cols = (evaluate(each, arguments) for each in strided[0].counts)
-            covered = threads * strided[0].run
-            if cols >= covered:
-                return Blocks(ceildiv(cols, covered), max(1, rows), threads=threads)
+            if grid := _row_grid(rows, cols, threads, strided[0].run):
+                return grid
         return Items(count)
     blocks: dict[str, int] = {}
     for axis in tiled:
@@ -340,9 +358,9 @@ def item_extent(kernel: Kernel, axis: Axis, arguments: Mapping[str, Operand]) ->
             continue
         size = covered if count == axis.extents[0] else evaluate(count, arguments)
         limits = [(dim, evaluate(dim, arguments)) for dim in dimensions]
-        mismatched = [(dim, length) for dim, length in limits if length < size or (axis.exact and length != size)]
+        mismatched = [(dim, length) for dim, length in limits if length < size]
         if mismatched:
-            raise ShapeError(kernel, count, size, mismatched, exact=axis.exact)
+            raise ShapeError(kernel, count, size, mismatched)
     return covered
 
 
@@ -410,7 +428,10 @@ def length(value: Operand, axis: int) -> int:
     match value:
         case Tensor() | np.ndarray():
             return value.shape[axis]
-    raise TypeError(f"expected a tensor, got {type(value).__name__}")
+    raise TypeError(
+        f"expected a krn tensor or a NumPy array, got {type(value).__name__}: a launch does not adopt another "
+        "library's array yet; view it once with krn.asarray(x, dtype=...), which shares its memory, and pass the view"
+    )
 
 
 def block_axis(tile: SliceExpr) -> str | None:
@@ -557,7 +578,10 @@ def reads(kernel: Kernel) -> frozenset[tuple[str, ...]]:
 
 
 def nested(expression: Expr) -> Iterator[Expr]:
-    """The expression and every expression inside it."""
-    yield expression
-    for child in children(expression):
-        yield from nested(child)
+    """The expression and every expression inside it, a shared one once."""
+    pending, seen = [expression], set[int]()
+    while pending:
+        if id(each := pending.pop()) not in seen:
+            seen.add(id(each))
+            yield each
+            pending += reversed([*children(each)])

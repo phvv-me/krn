@@ -1,25 +1,27 @@
 import inspect
 from collections.abc import Hashable, Mapping
-from functools import Placeholder, cache, partial, partialmethod
+from functools import Placeholder, lru_cache, partial, partialmethod
 from pathlib import Path
 from types import FunctionType, MethodType
 
 import numpy as np
 
+from ...compiler.callback import Callback
 from ...compiler.capture import BoundArgument, BoundScalar, BoundTensor, Callee
 from ...compiler.dtypes import PY_BOOL, PY_FLOAT, PY_INT, from_sketch
 from ...compiler.ir import Kernel as IrKernel
-from ...frontend.kernel import Kernel, Keyword
+from ...constants import KERNELS
+from ...frontend.kernel import Kernel, KernelMethod, Keyword
 from ...frontend.memory import Tensor
 from ...runtime.api import HostArgument
 from ...types.numbers.scalar import Scalar
 
 ACCEPTED = (
-    "a kernel, or a functools.partial over a kernel that binds Python numbers, NumPy arrays or device tensors, with a "
+    "a kernel, or a functools.partial over a kernel that binds callbacks, numbers, arrays or device tensors, with a "
     "functools.Placeholder only in a positional slot"
 )
 
-type KernelArgument = HostArgument | Kernel | partial
+type KernelArgument = HostArgument | Kernel | KernelMethod | partial
 
 
 def is_callable(argument: HostArgument) -> bool:
@@ -39,7 +41,7 @@ def admit(name: str, argument: KernelArgument) -> None:
             raise TypeError(
                 f"{name}: a functools.partial over a function that is not a kernel is not admitted; pass {ACCEPTED}"
             )
-        case MethodType(__func__=Kernel()):
+        case KernelMethod() | MethodType(__func__=Kernel()):
             raise TypeError(
                 f"{name}: a bound method of a struct kernel is not an argument krn admits yet; pass {ACCEPTED}"
             )
@@ -54,6 +56,7 @@ def callee(param: str, argument: KernelArgument) -> Callee:
             pass
         case _:
             raise TypeError(f"{param}: a kernel argument is not a kernel or a partial of one; pass {ACCEPTED}")
+    source = kernel.fn if isinstance(kernel.fn, Callback) else None
     name = getattr(kernel.fn, "__qualname__", kernel.name)
     if "<locals>" in name:
         raise TypeError(
@@ -62,44 +65,50 @@ def callee(param: str, argument: KernelArgument) -> Callee:
         )
     return Callee(
         param=param,
-        path=_source(kernel.fn),
+        path=source.path if source else _source(kernel.fn),
+        source=source,
         name=name,
         args=tuple(None if item is Placeholder else _bound(f"{param}.{i}", item) for i, item in enumerate(bound)),
         keywords=tuple((key, _bound(f"{param}.{key}", item)) for key, item in keywords.items()),
     )
 
 
-@cache
+@lru_cache(maxsize=KERNELS)
 def _source(fn: FunctionType) -> Path:
-    """The file a kernel's function is read from, found once a function: every call that passes the kernel asks."""
+    """The file a kernel's function is read from, found once per function.
+
+    Every call that passes the kernel asks for it."""
     return Path(inspect.getsourcefile(fn) or inspect.getfile(fn))
 
 
-def _bound(name: str, value: HostArgument) -> BoundArgument:
-    """A value a partial binds: a Python number of its kind, or a tensor, which becomes the operand `name`."""
+def _bound(name: str, value: KernelArgument) -> BoundArgument:
+    """Name a captured callback, scalar or tensor by its full binding path."""
     match value:
-        case bool():
-            return BoundScalar(value=bool(value), dtype=PY_BOOL)
-        case int():
-            return BoundScalar(value=int(value), dtype=PY_INT)
-        case float():
-            return BoundScalar(value=float(value), dtype=PY_FLOAT)
+        case Kernel() | partial():
+            return callee(name, value)
+        case bool() | int() | float():
+            dtype = PY_BOOL if isinstance(value, bool) else PY_INT if isinstance(value, int) else PY_FLOAT
+            return BoundScalar(value=value, dtype=dtype)
         case Scalar():
             return BoundScalar(value=value.value, dtype=from_sketch(value.dtype))
         case np.ndarray() | Tensor():
             return BoundTensor(name=name)
     raise TypeError(
-        f"a partial binds a {type(value).__name__} to `{name}`, which krn does not admit: bind Python numbers, NumPy "
-        "arrays or device tensors"
+        f"a partial binds a {type(value).__name__} to `{name}`, expected a kernel callback, number, array or tensor"
     )
 
 
-def tensors(argument: Keyword) -> tuple[np.ndarray | Tensor, ...]:
-    """The tensors a kernel argument's partial binds, in the order of the operands its callee names."""
+def tensors(argument: Keyword | partial) -> tuple[np.ndarray | Tensor, ...]:
+    """Return bound tensors of any shape and dtype in operand order."""
     if not isinstance(argument, partial):
         return ()
-    bound = (*argument.args, *argument.keywords.values())
-    return tuple(item for item in bound if isinstance(item, np.ndarray | Tensor))
+    values = []
+    for item in (*argument.args, *argument.keywords.values()):
+        if isinstance(item, np.ndarray | Tensor):
+            values.append(item)
+        elif isinstance(item, partial):
+            values.extend(tensors(item))
+    return tuple(values)
 
 
 def key(param: str, argument: HostArgument) -> Hashable:

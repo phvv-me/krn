@@ -41,7 +41,7 @@ def _load(ptr, mask, fill, FP4: tl.constexpr):
 
 @triton.jit
 def cumsum_kernel(y_ptr, x_ptr, length, BLOCK: tl.constexpr, FP4: tl.constexpr):
-    row = tl.program_id(0).to(tl.int64) * length  # 2**31 elements and more fit in int64
+    row = tl.program_id(0).to(tl.int64) * length
     cols = tl.arange(0, BLOCK)
     carry = 0.0
     for start in range(0, length, BLOCK):

@@ -36,7 +36,7 @@ N = 301
 def tile_scan(x: Vector[T.i32], out: Vector[T.i32]) -> None:
     tile = cg.tiled_partition(cg.this_thread_block(), 2)
     i = grid.thread_rank()
-    scan = tile.inclusive_scan(x[i] if i < x.shape[0] else 0, cg.plus)  # every lane takes part
+    scan = tile.inclusive_scan(x[i] if i < x.shape[0] else 0, cg.plus)
     if i < x.shape[0]:
         out[i] = scan
 
@@ -120,7 +120,7 @@ def main() -> None:
     pairs = np.zeros(4, np.int32)
     try:
         tile_scan(values, pairs, launch=ONE_WARP)
-    except CaptureError as refusal:  # a tile of two lanes needs a warp of two, and a CPU warp is one lane
+    except CaptureError as refusal:
         assert device.target.warp_size == 1 and "target warp size 1" in str(refusal), str(refusal)
         log.info("%s tiles of two are refused before any launch: a CPU warp is one lane", level)
     else:

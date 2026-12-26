@@ -1,7 +1,0 @@
-from ._base import fp, math, operation
-
-
-@operation
-def _zero_like[F: fp](x: F) -> F:
-    """Zero for every x that is not NaN, and NaN for a NaN x; x * 0.0 would be a NaN at an infinity."""
-    return math.where(x == x, 0.0, x * 1.0)

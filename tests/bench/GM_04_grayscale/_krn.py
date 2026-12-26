@@ -8,18 +8,20 @@ from tests.bench.common.py.block_operands import scaled_value
 
 
 @kernel
-def luma(r, g, b):
+def luma(r: T.f32, g: T.f32, b: T.f32) -> T.f32:
     return 0.299 * r + 0.587 * g + 0.114 * b
 
 
 @kernel
 def grayscale[E: T.fp](rgb: Matrix[E], gray: Vector[E]) -> None:
     for i in items(gray):
-        gray[i] = luma(rgb[i, 0].to(T.f32), rgb[i, 1].to(T.f32), rgb[i, 2].to(T.f32)).to(gray.dtype)
+        gray[i] = luma(rgb[i, 0].to(T.f32), rgb[i, 1].to(T.f32), rgb[i, 2].to(T.f32))
 
 
 @kernel
-def scaled_grayscale(codes, scales, table, gray, bits: int, width: int, factor: T.f32):
+def scaled_grayscale(
+    codes: T.vu8, scales: Vector[T.Scalar], table: T.vf32, gray: T.vf32, bits: int, width: int, factor: T.f32
+) -> None:
     for i in items(gray):
         r = scaled_value(codes, scales, table, 3 * i, bits, width, factor)
         g = scaled_value(codes, scales, table, 3 * i + 1, bits, width, factor)

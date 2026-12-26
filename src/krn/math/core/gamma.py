@@ -1,5 +1,5 @@
 from ..._internals.forms import RealVersioned
-from ._base import NV, Apple, f32, fp, math, operation
+from ._base import CPU, NV, Apple, f32, fp, math, operation
 from ._stirling_series import _stirling_series
 
 
@@ -77,6 +77,9 @@ def gamma[F: fp](x: F) -> F:
     result = math.where((x <= 0.0) and (x == math.floor(x)), math.nan, result)
     result = math.copysign(x * 0.0 + math.inf, x) if x == 0.0 else result
     return x if x == math.inf else result
+
+
+gamma.within(f32, approx={NV: 385, Apple: 490}, precise={NV: 9.7, Apple: 13.1, CPU: 8.4})
 
 
 @gamma.on(Apple | NV, method="approx")

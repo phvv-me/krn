@@ -45,7 +45,7 @@ full_inputs = true
 max_whole_ops = 100000000
 
 # A flash kernel rounds its probabilities to the input type, so outputs near zero err by what they average. atol is
-# twice that error on the GH200, rounded up (docs/leaderboard-bugs.md, December 4)
+# twice that error on the GH200, rounded up
 [tolerance]
 atol = 0.0002
 rtol = 0.001
@@ -71,6 +71,7 @@ torch = "PyTorch SDPA"
 torch_compile = "Compiled PyTorch SDPA"
 flex_attention = "PyTorch FlexAttention (Triton)"
 triton = "Triton fused attention"
+tlx = "TLX warp-specialized attention"
 flash_attn2 = "Upstream FlashAttention 2"
 flash_attn3 = "Upstream FlashAttention 3 (Hopper)"
 
@@ -81,6 +82,7 @@ torch = { targets = ["cpu", "apple", "nv"] }
 torch_compile = { targets = ["cpu", "apple", "nv"] }
 mlx = { targets = ["apple"] }
 triton = { targets = ["nv"] }
+tlx = { targets = ["nv"] }
 flex_attention = { targets = ["nv"] }
 flash_attn2 = { targets = ["sm_80", "sm_86", "sm_87", "sm_89", "sm_90", "sm_90a"], dtypes = ["float16", "bfloat16"] }
 flash_attn3 = { targets = ["sm_90", "sm_90a"], dtypes = ["float16", "bfloat16"] }
@@ -103,6 +105,6 @@ sizes.small = { queries = 1, keys = 73 }
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/lib/attention.py",
-    "../../../src/krn/lib/tiles.py",
+    "../../../src/krn/ops/attention/*.py",
+    "../../../src/krn/ops/tiles.py",
 ]

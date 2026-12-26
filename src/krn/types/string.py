@@ -81,8 +81,3 @@ class Strings:
 class Documents(Strings):
     documents: Vector[i32]
     count: u32
-
-
-@struct
-class OtherStrings(Strings):
-    """The second column keeps its own struct declaration; the printer does not deduplicate struct declarations yet."""

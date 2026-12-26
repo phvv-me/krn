@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from ..._internals.dataclass import value
 from ...hw.peaks import PeakRates, PeakSource
-from .._constants import BYTES_PER_KIBIBYTE, NANOSECONDS_PER_MILLISECOND
+from ..constants import BYTES_PER_KIBIBYTE, NANOSECONDS_PER_MILLISECOND
 from ..enums import SpanKind
 from ..trace import (
     ActivityRecord,
@@ -21,17 +21,17 @@ from .efficiency import EfficiencyReport
 from .enums import DeviceEvidence
 from .models import RegionStat, RegionSummary
 from .perfetto import write_trace
-from .timeline import DeviceTimeline
+from .work import DeviceWork
 
 if TYPE_CHECKING:
     from os import PathLike
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 9
 _NESTED = frozenset({"peak", "clock_fit"})
 
 
 @value
-class Profile:
+class Profile(DeviceWork):
     """One immutable result containing only evidence that was observed."""
 
     host: str = ""
@@ -41,9 +41,6 @@ class Profile:
     activity_gap: str = ""
     summaries: tuple[RegionSummary, ...] = ()
     windows: tuple[RegionWindow, ...] = ()
-    kernels: tuple[KernelTrace, ...] = ()
-    memcpys: tuple[MemcpyTrace, ...] = ()
-    memsets: tuple[MemsetTrace, ...] = ()
     activities: tuple[ActivityRecord, ...] = ()
     dropped_spans: int = 0
     dropped_samples: int = 0
@@ -52,8 +49,6 @@ class Profile:
     unmatched_spans: int = 0
     unjoined_records: int = 0
     foreign_records: int = 0
-    launch_spans: tuple[LaunchSpan, ...] = ()
-    clock_fit: ClockFit | None = None
     peak: PeakRates | None = None
     coherent: bool | None = None
     arch_key: str | None = None
@@ -79,7 +74,19 @@ class Profile:
             memcpys=tuple(MemcpyTrace(**r) for r in raw["memcpys"]),
             memsets=tuple(MemsetTrace(**r) for r in raw.get("memsets", ())),
             activities=tuple(ActivityRecord(**r) for r in raw["activities"]),
-            launch_spans=tuple(LaunchSpan(**(r | {"kind": SpanKind(r["kind"])})) for r in raw.get("launch_spans", ())),
+            launch_spans=tuple(
+                LaunchSpan(
+                    **(
+                        r
+                        | {
+                            "kind": SpanKind(r["kind"]),
+                            "invocation_path": tuple(r.get("invocation_path", ())),
+                            "call_path": tuple((name, index) for name, index in r.get("call_path", ())),
+                        }
+                    )
+                )
+                for r in raw.get("launch_spans", ())
+            ),
             dropped_spans=raw["dropped_spans"],
             dropped_samples=raw.get("dropped_samples", 0),
             dropped_activities=raw["dropped_activities"],
@@ -120,7 +127,7 @@ class Profile:
         return self.report()
 
     def _device_section(self) -> str:
-        """The device lines. The activity gap is named whatever the sampler read, since a reading is no activity."""
+        """Describe missing or incomplete device activity."""
         lines: list[str] = []
         if self.activity_gap:
             lines.append(f"device activity unavailable: {self.activity_gap}")
@@ -153,20 +160,24 @@ class Profile:
         )
 
     def _limit_section(self) -> str:
-        drops = []
-        if self.dropped_spans:
-            drops.append(f"{self.dropped_spans} oldest spans dropped")
-        if self.dropped_samples:
-            drops.append(f"{self.dropped_samples} oldest device samples dropped")
-        if self.dropped_activities:
-            drops.append(f"{self.dropped_activities} GPU activities dropped")
-        if self.dropped_launch_spans:
-            drops.append(f"{self.dropped_launch_spans} oldest launch spans dropped")
-        if self.unjoined_records:
-            drops.append(f"{self.unjoined_records} device records outlived their dropped launch span")
+        counters = [
+            (self.dropped_spans, "oldest spans dropped"),
+            (self.dropped_samples, "oldest device samples dropped"),
+            (self.dropped_activities, "GPU activities dropped"),
+            (self.dropped_launch_spans, "oldest launch spans dropped"),
+            (self.unjoined_records, "device records outlived their dropped launch span"),
+        ]
+        drops = [f"{count} {reason}" for count, reason in counters if count]
         if not drops:
             return ""
         return "Capture limit\n" + "\n".join(drops)
+
+    def _stream_section(self) -> str:
+        """Stream intervals can include idle gaps and nested work."""
+        intervals = [item.stream_ms for item in self.summaries if item.stream_ms is not None]
+        if not intervals:
+            return ""
+        return f"Stream intervals\n{len(intervals)} observed, mean {sum(intervals) / len(intervals):.4f} ms"
 
     def _spans_section(self) -> str:
         if not self.summaries:
@@ -204,6 +215,7 @@ class Profile:
         """A plain-text report containing only populated evidence sections."""
         sections = [
             self._spans_section(),
+            self._stream_section(),
             self._gpu_section(),
             self._device_section(),
             self._foreign_section(),
@@ -234,12 +246,6 @@ class Profile:
     def stats(self) -> list[RegionStat]:
         """Per-name aggregates (calls/total/avg/peak), slowest total first."""
         return RegionStat.aggregate(self.summaries)
-
-    def timeline(self, top_gaps: int = 10) -> DeviceTimeline:
-        """Busy/idle accounting over observed activity, with the longest idle windows."""
-        return DeviceTimeline.from_traces(
-            self.kernels, self.memcpys, self.memsets, top_gaps=top_gaps, fit=self.clock_fit
-        )
 
     def trace_report(self, top: int = 10) -> BottleneckReport:
         """Deep GPU-time ranking (compute/copy split, hot regions and kernels)."""

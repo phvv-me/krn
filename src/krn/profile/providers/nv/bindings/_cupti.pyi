@@ -1,3 +1,9 @@
+"""The cupti-python functions krn calls.
+
+The external correlation names follow the CUPTI reference (cuptiActivityPushExternalCorrelationId and its Pop); the
+cupti-python wheel that carries them installs on Linux only, so a card run confirms them.
+"""
+
 from collections.abc import Callable, Sequence
 
 from cupti.records import RawActivity
@@ -25,8 +31,6 @@ class ExternalCorrelationKind:
 class cuptiError(Exception):
     status: int
 
-# The external correlation names follow the CUPTI reference (cuptiActivityPushExternalCorrelationId and its Pop);
-# the cupti-python wheel that carries them installs on Linux only, so a card run confirms them.
 def activity_disable(kind: int) -> None: ...
 def activity_enable(kind: int) -> None: ...
 def activity_pop_external_correlation_id(kind: int) -> int: ...

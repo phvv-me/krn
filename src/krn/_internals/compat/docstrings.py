@@ -24,23 +24,19 @@ RANK = {Status.NATIVE: 0, Status.COMPOSED: 1, Status.REFUSED: 2, Status.UNKNOWN:
 LOG = logging.getLogger(__name__)
 APP = cyclopts.App(
     name="docstrings",
-    help='Write the "Supported on" block at the end of each public function docstring of krn.math and krn.fast.math.',
+    help='Write the "Supported on" block at the end of each public function docstring of krn.math.',
 )
 
 
 @value
 class Source:
-    """A public module: its import name, its file, and the prefix its matrix rows carry before the function's name."""
+    """A public module: its import name and its file."""
 
     module: str
     path: Path
-    prefix: str = ""
 
 
-SOURCES = (
-    Source(module="krn.math", path=PACKAGE / "math" / "__init__.py"),
-    Source(module="krn.fast.math", path=PACKAGE / "fast" / "math.py", prefix="fast."),
-)
+SOURCES = (Source(module="krn.math", path=PACKAGE / "math" / "__init__.py"),)
 
 
 def public_functions(source: Source) -> list[str]:
@@ -55,9 +51,8 @@ def public_functions(source: Source) -> list[str]:
 
 
 def rows(matrix: Matrix, source: Source, function: str) -> list[Feature]:
-    """The matrix rows of one function: one per operand type, or the single row of a fast function."""
-    name = f"{source.prefix}{function}"
-    found = [f for f in matrix.features if f.module == source.module and f.name.split("[")[0] == name]
+    """The matrix rows of one function, one per operand type."""
+    found = [f for f in matrix.features if f.module == source.module and f.name.split("[")[0] == function]
     if not found:
         raise LookupError(f"{source.module}.{function} has no row in the matrix")
     return found

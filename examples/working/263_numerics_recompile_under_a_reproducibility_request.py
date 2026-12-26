@@ -24,7 +24,7 @@ log = logging.getLogger("263_numerics_recompile_under_a_reproducibility_request"
 
 
 @kernel
-def saxpy(a: T.f32, x, y) -> None:
+def saxpy(a: T.f32, x: T.vf32, y: T.vf32) -> None:
     for i in items(y):
         y[i] = math.fma(a, x[i], y[i])
 
@@ -38,7 +38,6 @@ def main() -> None:
     want = np.float32(0.5) * x_host + y_host
     x = krn.tensor(x_host)
 
-    # copy=True: the CPU shares the memory of a host array, so each launch needs its own copy of y_host
     native = krn.tensor(y_host, copy=True)
     saxpy(T.f32(0.5), x, native)
     np.testing.assert_array_equal(native.numpy(), want)

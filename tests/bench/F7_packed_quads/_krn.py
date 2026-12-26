@@ -1,5 +1,5 @@
 """Correctness folder F7 (packed quads) in krn: `math.unpack` of u8x4 and i8x4 words, each lane converted to float32
-with `.to(T.f32)`, and `math.pack` of the four lanes back into a word, over the words of common.py. The words are the
+by its store, and `math.pack` of the four lanes back into a word, over the words of common.py. The words are the
 16-bit patterns of the input: lanes 0 and 1 are its bytes, lanes 2 and 3 their complements."""
 
 import numpy as np
@@ -21,10 +21,10 @@ def unpack_u8x4(
 ) -> None:
     for i in items(words):
         p, q, r, s = math.unpack(words[i])
-        a[i] = p.to(T.f32)
-        b[i] = q.to(T.f32)
-        c[i] = r.to(T.f32)
-        d[i] = s.to(T.f32)
+        a[i] = p
+        b[i] = q
+        c[i] = r
+        d[i] = s
         repacked[i] = math.pack(p, q, r, s)
 
 
@@ -39,10 +39,10 @@ def unpack_i8x4(
 ) -> None:
     for i in items(words):
         p, q, r, s = math.unpack(words[i])
-        a[i] = p.to(T.f32)
-        b[i] = q.to(T.f32)
-        c[i] = r.to(T.f32)
-        d[i] = s.to(T.f32)
+        a[i] = p
+        b[i] = q
+        c[i] = r
+        d[i] = s
         repacked[i] = math.pack(p, q, r, s)
 
 

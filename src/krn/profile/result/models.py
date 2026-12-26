@@ -40,17 +40,29 @@ class RegionSummary:
     avg_power_w: float | None = None
     max_temp_c: float | None = None
     counters: dict[str, float] = field(default_factory=dict, hash=False)
+    stream_ms: float | None = None
+    call_id: int | None = None
 
     @classmethod
-    def from_snaps(cls, name: str, wall_ms: float, snaps: Sequence[ProcessReading]) -> RegionSummary:
+    def from_snaps(
+        cls,
+        name: str,
+        wall_ms: float,
+        snaps: Sequence[ProcessReading],
+        *,
+        call_id: int | None = None,
+        stream_ms: float | None = None,
+    ) -> RegionSummary:
         if not snaps:
-            return cls(name=name, wall_ms=wall_ms)
+            return cls(name=name, wall_ms=wall_ms, call_id=call_id, stream_ms=stream_ms)
         memory = [s.memory_used_bytes for s in snaps]
         mean_memory = known_mean(memory)
         return cls(
             name=name,
             wall_ms=wall_ms,
             samples=len(snaps),
+            call_id=call_id,
+            stream_ms=stream_ms,
             peak_memory_bytes=known_max(memory),
             avg_memory_bytes=None if mean_memory is None else int(mean_memory),
             avg_util_pct=known_mean(s.gpu_util_pct for s in snaps),

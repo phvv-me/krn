@@ -8,12 +8,12 @@ from .. import ops, verify
 from ..builder import Rewriter
 from ..context import Context, Pass, Refusal
 from ..ops import Const, IndexKind, Op
-from ..regions import Decision, Dispatches, Kernel, Region, kernel_ops
+from ..regions import Decision, Dispatches, Kernel, walk
 from ..types import Level, Stage
 from ..values import ConstValue, Value
 from .dispatch import split
 from .shared import convert
-from .table import TABLE, Direct, Refused, Site, Table, refusal
+from .table import TABLE, Direct, Site, Table
 
 MAX_ROUNDS = 8
 DIRECT = (ops.FragZero,)
@@ -21,7 +21,7 @@ DIRECT = (ops.FragZero,)
 
 def constants(kernel: Kernel) -> dict[Value, ConstValue]:
     """The value of every constant of the kernel, so a row can tell an operand all lanes share from one that differs."""
-    return {result: op.value for op in kernel_ops(kernel) if isinstance(op, Const) for result in op.results}
+    return {result: op.value for op in walk(kernel.body) if isinstance(op, Const) for result in op.results}
 
 
 class Legalizer(Rewriter):
@@ -43,8 +43,6 @@ class Legalizer(Rewriter):
         if found is None or found.action is Direct.KEEP:
             self.copy(op)
             return
-        if isinstance(found.action, Refused):
-            raise refusal(found.action, self.site.target, op.span)
         with self.builder.at(op.span), self.builder.noted(("row", found.name)):
             replacements = found.action(self.builder, op.map_operands(self.lookup), here)
         if replacements is None:
@@ -71,14 +69,8 @@ class Legalizer(Rewriter):
             self._spread(op, renamed)
             return
         index, *carried = op.body.args
-        arguments = tuple(self.fresh(old, init.type) for old, init in zip(carried, renamed.inits, strict=True))
-        for old, new in zip(carried, arguments, strict=True):
-            self.bind(old, new)
-        body = self.rewrite_region(op.body, (index, *arguments))
-        results = tuple(self.fresh(old, init.type) for old, init in zip(op.results, renamed.inits, strict=True))
-        for old, new in zip(op.results, results, strict=True):
-            self.bind(old, new)
-        self.builder.emit(replace(renamed, body=body, results=results))
+        body = self.rewrite_region(op.body, (index, *self.renewed(carried, renamed.inits)))
+        self.builder.emit(replace(renamed, body=body, results=self.renewed(op.results, renamed.inits)))
 
     def _spread(self, op: ops.For, renamed: ops.For) -> None:
         """A loop distributed over the units of its level (the blocks of the grid, the threads of a block, the lanes of
@@ -116,20 +108,8 @@ class Legalizer(Rewriter):
         """The same for a `while`: both of its regions take the carried values as arguments."""
         renamed = op.map_operands(self.lookup)
         assert isinstance(renamed, ops.While)
-        inits = renamed.inits
-
-        def carry(region_args: tuple[Value, ...]) -> tuple[Value, ...]:
-            arguments = tuple(self.fresh(old, init.type) for old, init in zip(region_args, inits, strict=True))
-            for old, new in zip(region_args, arguments, strict=True):
-                self.bind(old, new)
-            return arguments
-
-        cond = self.rewrite_region(op.cond, carry(op.cond.args))
-        body = self.rewrite_region(op.body, carry(op.body.args))
-        results = tuple(self.fresh(old, init.type) for old, init in zip(op.results, inits, strict=True))
-        for old, new in zip(op.results, results, strict=True):
-            self.bind(old, new)
-        self.builder.emit(replace(renamed, cond=cond, body=body, results=results))
+        cond, body = (self.rewrite_region(each, self.renewed(each.args, renamed.inits)) for each in op.regions())
+        self.builder.emit(replace(renamed, cond=cond, body=body, results=self.renewed(op.results, renamed.inits)))
 
     def visit_If(self, op: ops.If) -> None:
         """A branch whose yielded values a row retypes (the fragments of a product loaded two ways) has results of the
@@ -137,17 +117,8 @@ class Legalizer(Rewriter):
         renamed = op.map_operands(self.lookup)
         assert isinstance(renamed, ops.If)
         then, orelse = self.rewrite_region(op.then), self.rewrite_region(op.orelse)
-        yielded = _yielded(then) or _yielded(orelse)
-        results = tuple(self.fresh(old, value.type) for old, value in zip(op.results, yielded, strict=True))
-        for old, new in zip(op.results, results, strict=True):
-            self.bind(old, new)
+        results = self.renewed(op.results, ops.yielded(then) or ops.yielded(orelse))
         self.builder.emit(replace(renamed, then=then, orelse=orelse, results=results))
-
-
-def _yielded(region: Region) -> tuple[Value, ...]:
-    """The values a region hands on: those of its closing `Yield`, none for a region that does not end in one."""
-    last = region.ops[-1] if region.ops else None
-    return last.values if isinstance(last, ops.Yield) else ()
 
 
 @node
@@ -188,6 +159,15 @@ class Legalize(Pass):
         else:
             raise Refusal(kernel.name, f"legalization did not settle in {MAX_ROUNDS} rounds: {sorted(applied)}")
         decisions = tuple(Decision("legalize", f"{name} x{count}", notes[name]) for name, count in applied.items())
+        if any(name.startswith("pinned.") for name in applied):
+            known = {choice.value for choice in kernel.decisions}
+            for op in walk(kernel.body):
+                instruction = getattr(op, "instruction", "")
+                if instruction and instruction not in known:
+                    known.add(instruction)
+                    decisions += (
+                        Decision("legalize", op.mnemonic, "selected instruction", op.span, value=instruction),
+                    )
         legal = replace(kernel, stage=Stage.LEGAL, decisions=(*kernel.decisions, *decisions))
         if not split_kernel:
             verify.legal(legal, direct=DIRECT, target=context.target)
@@ -199,14 +179,15 @@ def legalize(kernel: Kernel, context: Context) -> Kernel | Dispatches:
     return Legalize().run(kernel, context)
 
 
-def spells_directly(target: Target, table: Table = TABLE) -> Callable[[Op], bool]:
-    """The question the collectives pass asks of a planned node before it expands it: does `target` spell it in one
-    instruction, with a row of its own?"""
+def spells_directly(target: Target) -> Callable[[Op], bool]:
+    """Whether `target` spells a planned node in one instruction, with a row of its own.
+
+    The collectives pass asks it before it expands the node."""
     site = Site(target=target, reproducibility=Reproducibility.NATIVE, threads=target.warp_size, consts={})
 
     def spells(op: Op) -> bool:
         try:
-            found = table.resolve(op, replace(site, source=op))
+            found = TABLE.resolve(op, replace(site, source=op))
         except Refusal:
             return False
         return found is not None and any(cls is not Target for cls in found.rule.targets)

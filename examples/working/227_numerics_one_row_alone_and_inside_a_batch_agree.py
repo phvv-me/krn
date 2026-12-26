@@ -15,12 +15,11 @@ Needs: 215_numerics_request_reproducible_sums
 """
 
 import logging
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import Invariance, Tiles, block, configure, kernel, zeros
+from krn import Invariance, Tiles, block, configure, kernel, testing, zeros
 from krn import types as T
 from krn.errors import TargetError
 
@@ -30,13 +29,13 @@ COLS = 11
 
 
 @kernel
-def scale_rows(x, out) -> None:
+def scale_rows(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     out[rows, cols] = x[rows, cols] * 2.0 + 1.0
 
 
 @kernel
-def row_max_16(x, out) -> None:
+def row_max_16(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].max(axis=1, keepdims=True)
@@ -44,7 +43,7 @@ def row_max_16(x, out) -> None:
 
 
 @kernel
-def row_max_32(x, out) -> None:
+def row_max_32(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 32)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].max(axis=1, keepdims=True)
@@ -52,19 +51,19 @@ def row_max_32(x, out) -> None:
 
 
 @kernel
-def scale_tiles_8_by_16(x, out) -> None:
+def scale_tiles_8_by_16(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(8, 16)
     out[rows, cols] = x[rows, cols] * 2.0 + 1.0
 
 
 @kernel
-def scale_tiles_4_by_32(x, out) -> None:
+def scale_tiles_4_by_32(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(4, 32)
     out[rows, cols] = x[rows, cols] * 2.0 + 1.0
 
 
 @kernel
-def row_sum(x, out) -> None:
+def row_sum(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(1, 16)
     total = zeros(T.f32, 1, 1)
     total += x[rows, cols].sum(axis=1, keepdims=True)
@@ -73,17 +72,6 @@ def row_sum(x, out) -> None:
 
 def bits(array: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(array, np.float32).view(np.uint32)
-
-
-def refused(level: str, name: str, fragment: str, launch: Callable[[], None]) -> None:
-    """The launch must raise TargetError whose message holds `fragment`, before anything is written."""
-    try:
-        launch()
-    except TargetError as error:
-        assert fragment in str(error), str(error)
-        log.info("%s %s refused before the launch: %s", level, name, fragment)
-    else:
-        raise AssertionError(f"expected TargetError for {name}")
 
 
 def main() -> None:
@@ -137,10 +125,10 @@ def check(device: krn.host.Device, batch: np.ndarray, alone: np.ndarray) -> None
         )
 
         out = np.zeros((8, 1), np.float32)
-        with configure(invariance=Invariance.BATCH):
-            refused(level, "a batch-invariant row sum", "keeps no invariance", lambda: row_sum(batch, out))
-        with configure(invariance=Invariance.TILING):
-            refused(level, "a tiling-invariant row sum", "keeps no invariance", lambda: row_sum(batch, out))
+        with configure(invariance=Invariance.BATCH), testing.refuses(TargetError, "keeps no invariance"):
+            row_sum(batch, out)
+        with configure(invariance=Invariance.TILING), testing.refuses(TargetError, "keeps no invariance"):
+            row_sum(batch, out)
         assert not out.any(), "a refused sum wrote its output"
 
 

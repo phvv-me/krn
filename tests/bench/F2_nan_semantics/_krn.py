@@ -1,4 +1,4 @@
-"""Correctness folder F2 in krn: one item per float16 pattern, its value widened to float32 with `.to(T.f32)`, and its
+"""Correctness folder F2 in krn: one item per float16 pattern, its value widened to float32 by the store, and its
 absolute value and negation in float16, checked on every pattern against the closed form of common.py."""
 
 import numpy as np
@@ -12,7 +12,7 @@ from krn import types as T
 @kernel
 def patterns(x: Vector[T.f16], value: Vector[T.f32], magnitude: Vector[T.f16], negated: Vector[T.f16]) -> None:
     for i in items(x):
-        value[i] = x[i].to(T.f32)
+        value[i] = x[i]
         magnitude[i] = abs(x[i])
         negated[i] = -x[i]
 

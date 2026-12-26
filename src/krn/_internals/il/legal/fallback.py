@@ -7,7 +7,7 @@ from .. import ops
 from ..builder import Builder
 from ..context import Refusal
 from ..ops import CollectiveScope, CombineOp, IndexKind, ShuffleMode
-from ..passes.collectives import combine, identity, merge
+from ..passes.collectives import combine, identity
 from ..types import element
 from ..values import Value
 from .shared import flag
@@ -29,35 +29,18 @@ def _width(op: ops.Reduce | ops.Scan, site: Site) -> int:
     return width
 
 
-def _states(op: ops.Reduce) -> list[tuple[Value, ...]]:
-    """The values of a reduction grouped by the statistic they belong to: one value for a plain kind, `inputs` of them
-    for a pair kind such as SOFTMAX or MOMENTS."""
-    states, start = [], 0
-    for kind in op.kinds:
-        states.append(op.xs[start : start + kind.inputs])
-        start += kind.inputs
-    return states
-
-
 @row(
-    ops.Reduce,
-    "shuffle_butterfly",
-    Target,
-    variants=[*GROUP, "tuple.group"],
-    note="log2(width) rounds of xor shuffles, own state first, one shuffle a value",
+    ops.Reduce, "shuffle_butterfly", Target, variants=GROUP, note="log2(width) rounds of xor shuffles, own total first"
 )
 def _butterfly(b: Builder, op: ops.Reduce, site: Site) -> tuple[Value, ...]:
-    """Every lane merges its own state with the state of the lane `offset` away, for `offset` of half the width down to
-    1, so each lane ends holding the total of its segment: one xor shuffle for each value and one merge for each
-    statistic in a round."""
+    """Every lane combines its total with that of the lane `offset` away, for `offset` of half the width down to 1, so
+    each lane ends holding the total of its segment."""
     width = _width(op, site)
-    states, offset = _states(op), width // 2
+    total, offset = op.x, width // 2
     while offset:
-        lane = b.const(offset, I32)
-        others = [tuple(b.shuffle(ShuffleMode.XOR, v, lane, width) for v in state) for state in states]
-        states = [merge(b, kind, own, other) for kind, own, other in zip(op.kinds, states, others, strict=True)]
+        total = combine(b, op.op, total, b.shuffle(ShuffleMode.XOR, total, b.const(offset, I32), width))
         offset //= 2
-    return tuple(value for state in states for value in state)
+    return (total,)
 
 
 @row(ops.Scan, "shuffle_ladder", Target, variants=GROUP, note="log2(width) rounds of up shuffles, Hillis-Steele")

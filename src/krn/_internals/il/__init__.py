@@ -1,9 +1,8 @@
 from . import ops, verify
-from .builder import Branch, Builder, KernelBuilder, Loop, Loop2, Rewriter
-from .context import Context, Facts, Pass, Refusal
+from .builder import Branch, Builder, KernelBuilder, Loop, Rewriter
+from .context import Context, Pass, Refusal
 from .host import evaluate, launch_extents
 from .ops import (
-    ARITH_BY_NAME,
     ARITH_NAMES,
     Arith,
     Axis,
@@ -13,29 +12,23 @@ from .ops import (
     CombineOp,
     FieldKind,
     FieldSpec,
-    FoldKind,
     IndexKind,
     MatchKind,
     Op,
     ShuffleMode,
     VendorOp,
     VoteKind,
-    all_ops,
     argument_constants,
     block_threads,
 )
 from .regions import (
     Decision,
     Dispatches,
-    Function,
-    Inline,
     Kernel,
     Launch,
     Region,
     Workspace,
-    canonicalize,
     defs,
-    kernel_ops,
     max_id,
     uses,
     values_of,
@@ -65,7 +58,6 @@ from .values import ConstValue, Ids, Provenance, ProvenanceKind, Value
 from .verify import Problem, VerifyError
 
 __all__ = [
-    "ARITH_BY_NAME",
     "ARITH_NAMES",
     "BOOL",
     "INDEX",
@@ -82,22 +74,17 @@ __all__ = [
     "Decision",
     "Dispatches",
     "FactType",
-    "Facts",
     "FieldKind",
     "FieldSpec",
-    "FoldKind",
     "FragRole",
     "FragType",
-    "Function",
     "Ids",
     "IndexKind",
-    "Inline",
     "Kernel",
     "KernelBuilder",
     "Launch",
     "Level",
     "Loop",
-    "Loop2",
     "MatchKind",
     "Op",
     "Pass",
@@ -122,15 +109,12 @@ __all__ = [
     "ViewType",
     "VoteKind",
     "Workspace",
-    "all_ops",
     "argument_constants",
     "block_threads",
-    "canonicalize",
     "defs",
     "element",
     "evaluate",
     "format_kernel",
-    "kernel_ops",
     "launch_extents",
     "max_id",
     "ops",

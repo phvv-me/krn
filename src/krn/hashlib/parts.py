@@ -1,30 +1,32 @@
 from ..frontend.kernel import kernel
 from ..frontend.memory import Vector
-from ..types import u8, u32, u64
+from ..types import Integer, u8, u64, uint
 from .constants import GOLDEN64
 
 
 @kernel
-def append_byte(word, byte, k, big):
+def append_byte[W: uint, I: Integer](word: W, byte: u8, k: I | int, *, big: bool) -> W:
     """Append byte k in stream order to an unsigned word."""
     wide = word.dtype(byte)
     return (word << 8) | wide if big else word | (wide << (8 * k))
 
 
 @kernel
-def prefix[U: (u32, u64)](data: Vector[u8], at, kind: type[U], count, *, big=False) -> U:
+def prefix[U: uint, I: Integer, J: Integer](
+    data: Vector[u8], at: I | int, kind: type[U], count: J | int, *, big=False
+) -> U:
     """The word of type `kind` made of the `count` bytes from byte `at`.
 
     The higher bytes are zero, and the bytes need no alignment.
     """
     word = kind(0)
     for k in range(count):
-        word = append_byte(word, data[at + k], k, big)
+        word = append_byte(word, data[at + k], k, big=big)
     return word
 
 
 @kernel
-def load[U: (u32, u64)](data: Vector[u8], at, kind: type[U], *, big=False) -> U:
+def load[U: uint, I: Integer](data: Vector[u8], at: I | int, kind: type[U], *, big=False) -> U:
     """The word of type `kind` that starts at byte `at`, with no alignment requirement.
 
     It is little-endian, or big-endian when `big`, as SHA-1 and SHA-2 read their message words."""
@@ -32,13 +34,13 @@ def load[U: (u32, u64)](data: Vector[u8], at, kind: type[U], *, big=False) -> U:
 
 
 @kernel
-def mix(x, shifts, multipliers):
+def mix[U: uint](x: U, shifts: tuple[int, ...], multipliers: tuple[int, int]) -> U:
     """The xorshift-multiply finalizer of `x`.
 
     Each multiplier follows `x ^= x >> shift`, and the last shift closes: MurmurHash3's fmix, xxHash's avalanche and
     splitmix64 are this function with their own constants.
     """
-    for shift, multiplier in zip(shifts, multipliers, strict=False):  # the last shift has no multiplier
+    for shift, multiplier in zip(shifts, multipliers, strict=False):
         x = (x ^ (x >> shift)) * multiplier
     return x ^ (x >> shifts[-1])
 

@@ -1,8 +1,6 @@
 from ._base import Binary, fp, i32, kernel, math, operation
-from ._k0_large_ratio import _k0_large_ratio
-from ._k1_large_ratio import _k1_large_ratio
+from .functions import _k0_large_ratio, _k1_large_ratio, k1
 from .k0 import k0
-from .k1 import k1
 
 
 @kernel

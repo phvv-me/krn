@@ -2,10 +2,11 @@
 
 `a[rows, ks].scaled(sa[rows, runs]) @ w[cols, ks].scaled(sw[cols, runs]).transpose()` is `(a * sa) @ (w * sw)`: `a` is
 (m, k) codes (e4m3, e5m2, e3m2, e2m3 or e2m1, one to a byte), `w` the (n, k) weights of a quantized layer, and `sa`
-and `sw` their e8m0 scales, one for each run of 32 of k. A matrix unit with block scaling (`kind::mxf8f6f4` on sm_120a)
-multiplies it as it stands, and `explain()` names the instruction. Codes and exponents are small whole numbers, so the
-product is exact and is compared with the float64 product of the scaled values bit for bit. Every other device refuses
-the product by name, and the example checks that refusal.
+and `sw` their e8m0 scales, one for each run of 32 of k. A matrix unit with block scaling multiplies it as it stands,
+by `mma.sync kind::mxf8f6f4` on sm_120a and by `tcgen05.mma kind::mxf8f6f4` into tensor memory on sm_110a, and
+`explain()` names the instruction. Codes and exponents are small whole numbers, so the product is exact and is compared
+with the float64 product of the scaled values bit for bit. Every other device refuses the product by name, and the
+example checks that refusal.
 
 Milestone: 6
 Topics: block scaling, MXFP8, matrix instructions, refusals by name
@@ -27,7 +28,15 @@ RUN = 32
 
 
 @kernel
-def scaled_product(a, a_scales, w, w_scales, bm=64, bn=64, bk=64):
+def scaled_product(
+    a: T.mf8e4m3fn,
+    a_scales: T.me8m0,
+    w: T.mf8e4m3fn,
+    w_scales: T.me8m0,
+    bm=64,
+    bn=64,
+    bk=64,
+) -> T.mf32:
     c = empty((a.shape[0], w.shape[0]), dtype=T.f32)
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
@@ -64,8 +73,8 @@ def main() -> None:
         x.astype(np.float64) * np.repeat(np.exp2(e), RUN, axis=1) for x, e in ((a, a_exponents), (w, w_exponents))
     ]
     np.testing.assert_array_equal(got, (values[0] @ values[1].T).astype(np.float32))
-    said = [why for _, what, why in scaled_product.explain(*arguments).decisions if what.startswith("instruction")]
-    log.info("%s %dx%dx%d exact with e8m0 scales a run of %d: %s", level, m, k, n, RUN, said[0].split(":")[0])
+    said = [why for what, _, why in scaled_product.explain(*arguments).decisions if what.startswith("instruction")]
+    log.info("%s %dx%dx%d exact with e8m0 scales a run of %d: %s", level, m, k, n, RUN, said[0].split(": ")[0])
 
 
 if __name__ == "__main__":

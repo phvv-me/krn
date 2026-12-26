@@ -5,7 +5,7 @@
 target refusal names what the hardware lacks in the message and on the object, so a caller reads the feature, the
 target, the reason and the alternative without parsing text. The same kernel is refused at capture for a target that
 lacks clusters, and refused by name on each device this machine runs, before any device work; the kernel that scales
-its input runs on every device.
+its input runs on every device. A kernel that calls a name nobody defined raises `UnknownName`, which holds the name.
 
 Milestone: 1
 Topics: krn.errors as the public home, error class identity, target refusals and their fields, setting refusals
@@ -18,7 +18,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import cluster, grid, host, items, kernel, targets
+from krn import cluster, debug, grid, host, items, kernel, targets
 from krn import types as T
 from krn.debug import capture
 from krn.errors import (
@@ -43,16 +43,30 @@ from krn.errors import (
     StaleDeviceError,
     StreamOwnerError,
     TargetError,
+    UnknownName,
 )
 
 log = logging.getLogger("104_language_name_the_error_classes_by_their_home")
 RTX_4090 = targets.Target.of("sm_89")
+MISSING = debug.from_text(
+    """
+    from krn import items, kernel
+    from krn import types as T
+
+
+    @kernel
+    def unknown(x: T.vf32, out: T.vf32) -> None:
+        for i in items(x):
+            out[i] = missing_helper(x[i])
+    """,
+    "missing_name",
+)
 
 
 @kernel
 def barrier_clusters(x: T.vf32, out: T.vf32) -> None:
     i = grid.thread_rank()
-    cluster.sync()  # every block of the cluster waits here
+    cluster.sync()
     out[i] = x[i]
 
 
@@ -107,6 +121,7 @@ def main() -> None:
         StaleDeviceError,
         StreamOwnerError,
         TargetError,
+        UnknownName,
     )
     for cls in named:
         assert cls.__module__ == "krn.errors", (cls, cls.__module__)
@@ -141,6 +156,13 @@ def main() -> None:
 
             x = krn.tensor(np.arange(4, dtype=np.float32))
             out = krn.zeros(4, dtype=T.f32)
+            try:
+                MISSING.unknown(x, out)
+            except UnknownName as error:
+                assert error.name == "missing_helper", error
+                log.info("%s a name nobody defined: %s", level, str(error).splitlines()[0])
+            else:
+                raise AssertionError("expected UnknownName")
             scale(x, out)
             device.sync()
             np.testing.assert_array_equal(out.numpy(), 2 * np.arange(4, dtype=np.float32))

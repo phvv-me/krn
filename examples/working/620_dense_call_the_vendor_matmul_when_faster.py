@@ -1,18 +1,16 @@
 """One call that reaches cuBLASLt, hipBLASLt, Metal Performance Shaders or our kernels, whichever ranks first
 
-`lib.matmul(a, b)` is a plain function. On first use `host.System()` identifies the machine, each candidate
-says whether it can run the problem, and the survivors are ordered: the user's filter (`krn.configure(lib=...)`), a
-measured winner on disk, the static preference per vendor, and a lazy measurement on the eighth call of a key. A
-refusal carries its reason and never falls back silently, and `lib.explain_matmul` names the candidate and the
-guarantee without enqueuing anything. Plan-time options live in one frozen dataclass whose result-changing fields are
-part of every key. On the Apple GPU the preference is the Neural Engine, MPS, MPSGraph and our kernel, and the first
-that takes the problem runs it: a large float16 product runs on the Neural Engine beside the GPU's MPS, a bfloat16 one
-in MPSGraph, and the fused epilogue, which no library there fuses, in our kernel; on NVIDIA the vendor library goes
-first. The example checks the block against NumPy whichever candidate ran, and the second multiply runs under a
-REPEATABLE scope, so only its call pays for bit repeatability.
+`la.matmul(a, b)` is a plain function. On first use `host.System()` identifies the machine, each candidate
+says whether it can run the problem, and the survivors are ordered by the user's filter (`krn.configure(dispatch=...)`)
+and by a static rule whose rates were measured once a device, so nothing is timed at run time. A refusal carries its
+reason and never falls back silently, and `la.explain_matmul` names the candidate and the guarantee without enqueuing
+anything. Plan-time options live in one frozen dataclass whose result-changing fields are part of every key. On an Apple
+GPU the candidates are MPS, MPSGraph for bfloat16 and our kernel, which alone fuses an epilogue there. The example
+checks the block against NumPy whichever candidate ran, and the second multiply runs under a REPEATABLE scope, so only
+its call pays for bit repeatability.
 
 Milestone: 6
-Topics: vendor libraries, dispatch, lib.matmul, explain, measured selection
+Topics: vendor libraries, dispatch, la.matmul, explain, measured selection
 Needs: 600_dense_write_a_tiled_gemm
 """
 
@@ -22,7 +20,7 @@ import math
 import numpy as np
 
 import krn
-from krn import Matrix, Reproducibility, T, Vector, configure, host, lib
+from krn import Matrix, Reproducibility, T, Vector, configure, host, la
 
 log = logging.getLogger("620_dense_call_the_vendor_matmul_when_faster")
 
@@ -30,9 +28,9 @@ log = logging.getLogger("620_dense_call_the_vendor_matmul_when_faster")
 def feed_forward(x: Matrix[T.f16], w_up: Matrix[T.f16], bias: Vector[T.f16], w_down: Matrix[T.f16]) -> Matrix[T.f16]:
     """Two matmuls with one fused epilogue each: the vendor library where it fuses it, our kernel where it does not.
     The second must repeat bit for bit, so only its call runs under a REPEATABLE scope."""
-    hidden = lib.matmul(x, w_up, epilogue=lib.Epilogue.BIAS_GELU, bias=bias)
+    hidden = la.matmul(x, w_up, epilogue=la.Epilogue.BIAS_GELU, bias=bias)
     with configure(reproducibility=Reproducibility.REPEATABLE):
-        return lib.matmul(hidden, w_down)
+        return la.matmul(hidden, w_down)
 
 
 def gelu(x: np.ndarray) -> np.ndarray:
@@ -51,8 +49,8 @@ def main() -> None:
         "down": rng.standard_normal((64, 32)) / 4,
     }
     x, w_up, bias, w_down = (krn.tensor(host_arrays[name].astype(np.float16), device=device) for name in host_arrays)
-    plan = lib.explain_matmul(x, w_up, epilogue=lib.Epilogue.BIAS_GELU)
-    log.info("%s lib.matmul plans the first multiply on %s with a %s guarantee", level, plan.algorithm, plan.guarantee)
+    plan = la.explain_matmul(x, w_up, epilogue=la.Epilogue.BIAS_GELU)
+    log.info("%s la.matmul plans the first multiply on %s with a %s guarantee", level, plan.algorithm, plan.guarantee)
     y = feed_forward(x, w_up, bias, w_down)
     got = y.numpy().astype(np.float32)
 

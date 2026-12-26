@@ -35,16 +35,30 @@ _LEGACY, _VERSIONED = b"dltensor", b"dltensor_versioned"
 _TAKEN = {_LEGACY: b"used_dltensor", _VERSIONED: b"used_dltensor_versioned"}
 
 _DL_NUMPY = {
-    (0, 8): np.int8, (0, 16): np.int16, (0, 32): np.int32, (0, 64): np.int64,
-    (1, 8): np.uint8, (1, 16): np.uint16, (1, 32): np.uint32, (1, 64): np.uint64,
-    (2, 16): np.float16, (2, 32): np.float32, (2, 64): np.float64,
+    (0, 8): np.int8,
+    (0, 16): np.int16,
+    (0, 32): np.int32,
+    (0, 64): np.int64,
+    (1, 8): np.uint8,
+    (1, 16): np.uint16,
+    (1, 32): np.uint32,
+    (1, 64): np.uint64,
+    (2, 16): np.float16,
+    (2, 32): np.float32,
+    (2, 64): np.float64,
     (6, 8): np.bool_,
-}  # fmt: skip
+}
 _ML_DTYPES = {
-    (4, 16): "bfloat16", (10, 8): "float8_e4m3fn", (12, 8): "float8_e5m2", (11, 8): "float8_e4m3fnuz",
-    (13, 8): "float8_e5m2fnuz", (14, 8): "float8_e8m0fnu", (15, 6): "float6_e2m3fn", (16, 6): "float6_e3m2fn",
+    (4, 16): "bfloat16",
+    (10, 8): "float8_e4m3fn",
+    (12, 8): "float8_e5m2",
+    (11, 8): "float8_e4m3fnuz",
+    (13, 8): "float8_e5m2fnuz",
+    (14, 8): "float8_e8m0fnu",
+    (15, 6): "float6_e2m3fn",
+    (16, 6): "float6_e3m2fn",
     (17, 4): "float4_e2m1fn",
-}  # fmt: skip
+}
 _DL_UNREAD = {
     (7, 8): "float8_e3m4",
     (8, 8): "float8_e4m3",
@@ -112,7 +126,8 @@ class DLPackLease:
         self._record = (DLManagedTensorVersioned if versioned else DLManagedTensor).from_address(address)
 
     def __del__(self) -> None:
-        self._record.deleter(self._address)
+        if deleter := self._record.deleter:
+            deleter(self._address)
 
     @property
     def tensor(self) -> DLTensor:
@@ -287,10 +302,9 @@ def read_export(obj: Source, request: Request) -> ArrayExport:
 def _capsule(producer: SupportsDLPack, request: Request, stream: int | None) -> CapsuleType:
     """The DLPack capsule of `producer` on the device it lives on, asked for the newest version krn reads. A producer
     that predates `max_version` takes the call it understands, and a view is asked for by `copy=False` only."""
-    device = producer.__dlpack_device__()
     copy = False if request.copy is False else None
     try:
-        return producer.__dlpack__(stream=stream, max_version=(1, 4), dl_device=device, copy=copy)
+        return producer.__dlpack__(stream=stream, max_version=(1, 4), copy=copy)
     except TypeError:
         return producer.__dlpack__() if stream is None else producer.__dlpack__(stream=stream)
 

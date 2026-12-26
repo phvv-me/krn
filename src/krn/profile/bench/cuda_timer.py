@@ -30,7 +30,7 @@ class CUDATimer(Timer, HostCUDATimer):
     def device_timed(self) -> bool:
         """Whether CUPTI grants the activity window, probed when a profile first asks."""
         try:
-            window_busy_ns(lambda: None, activities=self.activities, device_index=self._index)
+            window_busy_ns(lambda: None, activities=self.activities, device=self._device)
         except TargetError as refused:
             kind = MissingPermission if isinstance(refused, PermissionRefusal) else FeatureUnavailable
             warnings.warn(kind(refused.feature, refused.reason, refused.instead), stacklevel=2)
@@ -45,6 +45,7 @@ class CUDATimer(Timer, HostCUDATimer):
         if CoreDevice is None:
             raise TargetError("CUDA timer", device.adapter.name, "cuda-core is not installed", 'install "krn[nvidia]"')
         HostCUDATimer.__init__(self, ordinal(device))
+        self._device = device
 
     def device_ns(self, work: Callable[[], None]) -> int | None:
-        return window_busy_ns(work, activities=self.activities, device_index=self._index)
+        return window_busy_ns(work, activities=self.activities, device=self._device)

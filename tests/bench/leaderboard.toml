@@ -1,9 +1,36 @@
 # Receipt dtype names in leaderboard order. Targets with the same system share one column on the leaderboard.
 formats = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16", "float32"]
 sizes = [1, 10, 100, 1000, 10000, 100000, 1000000]
+sparsity = ["csr", "coo", "ell", "bsr2", "bsr4", "bsr8", "bsr16"]
 mig_profile = "1g.24gb"
-# Wall limit for the entire timing series, including warmup, 50 batches and cache flushes.
+# Wall limit for the entire timing series, including warmup, 12 batches and cache flushes.
 run_seconds = 180
+
+# One physical GPU per slot. MIG, CPUs and extra comparison GPUs (M4 Pro, RTX 4090, GB10) remain diagnostics.
+# The M5 Ultra took Apple's slot on December 23, 2026 (owner: "must enter the leaderboard and is one of our main focus").
+legacy_777 = ["m4_gpu", "rtx3090", "rtx4090", "rtx5080", "gb10", "thor", "hopper"]
+scored = ["m5_gpu", "rtx3090", "r9700", "rtx5080", "b70", "thor", "hopper"]
+
+[devices.r9700]
+arch = "gfx1201"
+system = "R9700"
+label = "AMD Radeon AI PRO R9700"
+kind = "gpu"
+gpu = "R9700"
+
+[devices.b70]
+arch = "xe2_hpg"
+system = "B70"
+label = "Intel Arc Pro B70"
+kind = "gpu"
+gpu = "B70"
+
+[devices.thor]
+arch = "sm_110a"
+system = "Thor"
+label = "Jetson Thor GPU"
+kind = "gpu"
+gpu = "Thor"
 
 [devices.m4_cpu]
 arch = "neon"
@@ -18,6 +45,13 @@ system = "M4 Pro"
 label = "M4 Pro GPU"
 kind = "gpu"
 gpu = "Apple M4 Pro"
+
+[devices.m5_gpu]
+arch = "apple_m5"
+system = "M5 Ultra"
+label = "M5 Ultra GPU"
+kind = "gpu"
+gpu = "Apple M5 Ultra"
 
 [devices.grace]
 arch = "neon"
@@ -91,3 +125,12 @@ label = "H100 GPU"
 kind = "gpu"
 gpu = "\\bH100\\b"
 exclude = "MIG"
+
+# What krn refuses by name on a device, each by a phrase of the refusal's message. Such a cell's row is `unsupported`
+# with krn's reason; a refusal no phrase here names fails its cell. Every phrase is a debt: closing one removes it.
+[refused]
+# TODO: native math rows for AMD (log, sin, tan, sinh, tanh, erf, erfc, log1p, acos, exp2, asinh, pow), an error report
+# for a raising kernel on HIP, graph replay on HIP, and a bf16 product body.
+gfx1201 = ["has no native row", "a kernel that can raise", "graph replay", "got bf16, bf16"]
+# TODO: bf16 values on Level Zero (the driver takes no SPV_KHR_bfloat16), graph replay there, and a bf16 product body.
+xe2_hpg = ["a bf16 value", "graph replay", "got bf16, bf16"]

@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from enum import StrEnum, auto
 from functools import cached_property
 from math import prod
@@ -120,12 +120,6 @@ def lane_map(kind: LayoutKind, shape: tuple[int, ...], lanes: int) -> Layout:
     return Layout(shape=shape, lanes=lanes, registers=-(-prod(shape) // lanes), kind=kind)
 
 
-def keepdims_broadcast(part: tuple[int, ...], whole: tuple[int, ...]) -> bool:
-    """Whether a tile of shape `part` is spread over the shape `whole` of an elementwise expression, as a keepdims
-    reduction is: the same rank, unequal shapes, and each axis of `part` equal to `whole`'s or of extent 1."""
-    return len(part) == len(whole) and part != whole and all(p in (1, w) for p, w in zip(part, whole, strict=True))
-
-
 Coordinate = tuple[int, int]
 
 
@@ -214,22 +208,6 @@ class ThreadMap:
         self.verify_banks(layout)
 
 
-def choose(candidates: Sequence[ThreadMap], layout: SharedLayout, *, written: ThreadMap) -> ThreadMap:
-    """The first candidate that verifies its bijection, its bank freedom under `layout` and its exchange from `written`.
-    The caller's order is the preference, and a candidate that fails any check is never chosen."""
-    failures: list[str] = []
-    for candidate in candidates:
-        try:
-            candidate.verify_bijection()
-            candidate.verify_banks(layout)
-            candidate.verify_exchange(written, layout)
-        except OwnershipError as error:
-            failures.append(str(error))
-            continue
-        return candidate
-    raise OwnershipError("no candidate mapping verifies: " + "; ".join(failures))
-
-
 def exchange_layout(source: Layout, target: Layout, elem_bytes: int) -> SharedLayout:
     """The shared layout an exchange from `source` to `target` is printed under: the one whose stores and loads, in
     every register, are bank free. `check_exchange` verifies it at capture, and the printer stores through it."""
@@ -238,31 +216,6 @@ def exchange_layout(source: Layout, target: Layout, elem_bytes: int) -> SharedLa
         wavefront
         for held in (written, read)
         for register in range(source.registers)
-        for wavefront in held.wavefronts(register)
-    ]
-    return SharedLayout.infer(written.shape, phases)
-
-
-def transposed_layout(
-    shape: tuple[int, ...], elem_bytes: int, lanes: int, store: LayoutKind, load: LayoutKind
-) -> SharedLayout | None:
-    """The shared layout of an operand that a transpose reads at swapped coordinates: its stores follow the operand's
-    own lane map `store`, and its loads follow the transposed lane map `load`, read back at (col, row)."""
-    if len(shape) != 2 or prod(shape) % lanes:
-        return None
-    rows, cols = shape
-    written = lane_map(store, shape, lanes).as_thread_map(elem_bytes)
-    transposed = lane_map(load, (cols, rows), lanes).as_thread_map(elem_bytes)
-    read = ThreadMap(
-        shape=Shape(rows=rows, cols=cols, elem_bytes=elem_bytes),
-        lanes=lanes,
-        registers=transposed.registers,
-        owner=lambda lane, register: transposed.owner(lane, register)[::-1],
-    )
-    phases = [
-        wavefront
-        for held in (written, read)
-        for register in range(held.registers)
         for wavefront in held.wavefronts(register)
     ]
     return SharedLayout.infer(written.shape, phases)

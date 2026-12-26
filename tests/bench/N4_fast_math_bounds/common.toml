@@ -1,9 +1,8 @@
 operation = "Elementwise math"
-# Correctness folder N4: the approximate reciprocal square root, fast.rsqrt, over float32 values in [0.5, 1000]. Each device
-# that prints an approximate form must stay within the ULP bound that the form states for itself (Approximation.ulp in the
-# krn source). A target with no approximate form refuses fast.rsqrt by name: that item is skipped as unsupported.
+# Correctness folder N4: the approximate reciprocal square root, which a plain call of math.rsqrt takes, over float32 values
+# in [0.5, 1000]. Each device must stay within the bound the version states (math.rsqrt.bound).
 decade_axes = ["n"]
-title = "Approximate reciprocal square root: within the bound its form states, per device; refused where no form exists"
+title = "Approximate reciprocal square root: within the bound its version states, per device"
 topics = ["fast math", "accuracy", "ulp", "approximate forms"]
 seed = 20261113
 
@@ -39,7 +38,7 @@ ops = "n"
 bytes = "8 * n"
 
 [provenance.krn]
-source = "krn.fast.math.rsqrt: the approximate form each device prints, with its stated bound"
+source = "krn.math.rsqrt: its approximate version on each device, with the bound it states"
 
 [provenance.numpy]
 source = "numpy float32 1 / sqrt(x), against the float64 reference of common.py"

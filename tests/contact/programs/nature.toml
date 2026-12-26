@@ -1,0 +1,530 @@
+about = "physics and engineering"
+
+[[computation]]
+title = "forces between particles"
+operands = { x = "n" }
+sizes = [{ n = 3000 }, { n = 1000 }, { n = 300 }]
+reference = "(lambda d: (d / (1.0 + d * d)).sum(1))(x[None, :] - x[:, None])"
+
+[computation.programs]
+"accumulator" = '''
+for i in items(out):
+    total = 0.0
+    for j in items(x):
+        d = x[j] - x[i]
+        total += d / (1.0 + d * d)
+    out[i] = total
+'''
+"generator" = '''
+for i in items(out):
+    out[i] = sum((x[j] - x[i]) / (1.0 + (x[j] - x[i]) ** 2) for j in range(len(x)))
+'''
+"method" = '''
+for i in items(out):
+    d = x - x[i]
+    out[i] = (d / (1.0 + d * d)).sum()
+'''
+"augmented" = '''
+for i in items(out):
+    for j in range(len(x)):
+        d = x[j] - x[i]
+        out[i] += d / (1.0 + d * d)
+'''
+
+[[computation]]
+title = "potential energy of springs"
+operands = { x = "n", k = "n" }
+sizes = [{ n = 300000 }, { n = 1000 }, { n = 2000 }]
+make = "[rng.standard_normal(n), rng.uniform(0.5, 2.0, n)]"
+reference = "0.5 * k[:-1] * (x[1:] - x[:-1]) ** 2"
+
+[computation.programs]
+"items" = '''
+for i in items(out):
+    stretch = x[i + 1] - x[i]
+    out[i] = 0.5 * k[i] * stretch * stretch
+'''
+"c_style" = '''
+for i in range(len(out)):
+    out[i] = 0.5 * k[i] * (x[i + 1] - x[i]) ** 2
+'''
+"whole" = '''
+out[:] = 0.5 * k[:-1] * (x[1:] - x[:-1]) ** 2
+'''
+"two_step" = '''
+stretch = x[1:] - x[:-1]
+out[:] = 0.5 * k[:-1] * stretch * stretch
+'''
+
+[[computation]]
+title = "a wave equation step"
+operands = { u = "n", old = "n" }
+sizes = [{ n = 300000 }, { n = 2000 }, { n = 50 }]
+reference = "np.pad(2 * u[1:-1] - old[1:-1] + 0.25 * (u[2:] - 2 * u[1:-1] + u[:-2]), 1)"
+
+[computation.programs]
+"boundary_if" = '''
+for i in items(out):
+    if i == 0 or i == len(out) - 1:
+        out[i] = 0.0
+    else:
+        out[i] = 2.0 * u[i] - old[i] + 0.25 * (u[i + 1] - 2.0 * u[i] + u[i - 1])
+'''
+"range_c" = '''
+for i in range(1, len(out) - 1):
+    out[i] = 2.0 * u[i] - old[i] + 0.25 * (u[i + 1] - 2.0 * u[i] + u[i - 1])
+'''
+"two_step" = '''
+lap = u[2:] - 2.0 * u[1:-1] + u[:-2]
+out[1:-1] = 2.0 * u[1:-1] - old[1:-1] + 0.25 * lap
+'''
+"whole" = '''
+out[1:-1] = 2.0 * u[1:-1] - old[1:-1] + 0.25 * (u[2:] - 2.0 * u[1:-1] + u[:-2])
+'''
+
+[[computation]]
+title = "numerical integration"
+operands = { y = "n" }
+sizes = [{ n = 3000 }, { n = 1000 }, { n = 300 }]
+reference = "np.pad((0.5 * (y[1:] + y[:-1])).cumsum(), (1, 0))"
+
+[computation.programs]
+"running" = '''
+for i in range(1, len(out)):
+    out[i] = out[i - 1] + 0.5 * (y[i] + y[i - 1])
+'''
+"accumulator" = '''
+total = 0.0
+for i in range(1, len(y)):
+    total += 0.5 * (y[i] + y[i - 1])
+    out[i] = total
+'''
+"whole" = '''
+out[1:] = (0.5 * (y[1:] + y[:-1])).cumsum()
+'''
+"prefix" = '''
+for i in items(out):
+    out[i] = sum(0.5 * (y[j] + y[j - 1]) for j in range(1, i + 1))
+'''
+
+[[computation]]
+title = "interpolation in a table"
+operands = { ys = "n", q = "m" }
+sizes = [{ n = 3000, m = 1000 }, { n = 1000, m = 1000 }, { n = 300, m = 5000 }]
+make = "[rng.standard_normal(n), rng.uniform(0.0, n - 1.0, m)]"
+reference = "np.interp(q, np.arange(len(ys)), ys)"
+
+[computation.programs]
+"weights" = '''
+for j in items(out):
+    k = int(q[j])
+    frac = q[j] - k
+    out[j] = (1.0 - frac) * ys[k] + frac * ys[k + 1]
+'''
+"clamp" = '''
+for j in items(out):
+    k = int(q[j])
+    if k >= len(ys) - 1:
+        out[j] = ys[len(ys) - 1]
+    else:
+        frac = q[j] - k
+        out[j] = ys[k] + frac * (ys[k + 1] - ys[k])
+'''
+"count" = '''
+for j in items(out):
+    k = sum(1 for t in range(len(ys)) if t <= q[j]) - 1
+    frac = q[j] - k
+    out[j] = ys[k] * (1.0 - frac) + ys[k + 1] * frac
+'''
+"left_right" = '''
+for j in items(out):
+    pos = q[j]
+    k = int(pos)
+    left = ys[k]
+    right = ys[k + 1]
+    out[j] = left + (pos - k) * (right - left)
+'''
+
+[[computation]]
+title = "matrix times vector"
+operands = { a = "n, m", x = "m" }
+sizes = [{ n = 4, m = 50000 }, { n = 500, m = 500 }, { n = 50000, m = 6 }]
+reference = "a @ x"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    total = 0.0
+    for j in range(a.shape[1]):
+        total += a[i, j] * x[j]
+    out[i] = total
+'''
+"method" = '''
+for i in items(out):
+    out[i] = (a[i] * x).sum()
+'''
+"whole" = '''
+out[:] = a @ x
+'''
+"augmented" = '''
+for i, j in items(a):
+    out[i] += a[i, j] * x[j]
+'''
+
+[[computation]]
+title = "transpose times vector"
+operands = { a = "n, m", x = "n" }
+sizes = [{ n = 4, m = 50000 }, { n = 500, m = 500 }, { n = 50000, m = 6 }]
+reference = "a.T @ x"
+
+[computation.programs]
+"loop" = '''
+for j in items(out):
+    total = 0.0
+    for i in range(a.shape[0]):
+        total += a[i, j] * x[i]
+    out[j] = total
+'''
+"method" = '''
+for j in items(out):
+    out[j] = (a[:, j] * x).sum()
+'''
+"whole" = '''
+out[:] = a.T @ x
+'''
+"augmented" = '''
+for i, j in items(a):
+    out[j] += a[i, j] * x[i]
+'''
+
+[[computation]]
+title = "tridiagonal product"
+operands = { d = "n", l = "n", u = "n", x = "n" }
+sizes = [{ n = 150000 }, { n = 1000 }, { n = 20000 }]
+reference = "(lambda p: l * p[:-2] + d * x + u * p[2:])(np.pad(x, 1))"
+
+[computation.programs]
+"branches" = '''
+for i in items(out):
+    out[i] = d[i] * x[i]
+    if i > 0:
+        out[i] += l[i] * x[i - 1]
+    if i < len(x) - 1:
+        out[i] += u[i] * x[i + 1]
+'''
+"clamp" = '''
+for i in items(out):
+    left = max(i - 1, 0)
+    right = min(i + 1, len(x) - 1)
+    out[i] = d[i] * x[i] + l[i] * x[left] * (i > 0) + u[i] * x[right] * (i < len(x) - 1)
+'''
+"whole" = '''
+out[:] = d * x
+out[1:] += l[1:] * x[:-1]
+out[:-1] += u[:-1] * x[1:]
+'''
+"range_c" = '''
+for i in range(len(out)):
+    left = l[i] * x[i - 1] if i > 0 else 0.0
+    right = u[i] * x[i + 1] if i < len(x) - 1 else 0.0
+    out[i] = d[i] * x[i] + left + right
+'''
+
+[[computation]]
+title = "normal equations"
+operands = { X = "n, m" }
+sizes = [{ n = 300, m = 60 }, { n = 200, m = 200 }, { n = 20000, m = 4 }]
+reference = "X.T @ X"
+
+[computation.programs]
+"loop" = '''
+for i, j in items(out):
+    total = 0.0
+    for r in range(X.shape[0]):
+        total += X[r, i] * X[r, j]
+    out[i, j] = total
+'''
+"method" = '''
+for i, j in items(out):
+    out[i, j] = (X[:, i] * X[:, j]).sum()
+'''
+"whole" = '''
+out[:] = X.T @ X
+'''
+"augmented" = '''
+for r, i in items(X):
+    for j in range(X.shape[1]):
+        out[i, j] += X[r, i] * X[r, j]
+'''
+
+[[computation]]
+title = "two-dimensional stencil"
+operands = { u = "n, m" }
+sizes = [{ n = 4, m = 50000 }, { n = 500, m = 500 }, { n = 50000, m = 6 }]
+reference = "np.pad(-4 * u[1:-1, 1:-1] + u[:-2, 1:-1] + u[2:, 1:-1] + u[1:-1, :-2] + u[1:-1, 2:], 1)"
+
+[computation.programs]
+"pairs_if" = '''
+for i, j in items(out):
+    if 0 < i < out.shape[0] - 1 and 0 < j < out.shape[1] - 1:
+        out[i, j] = u[i - 1, j] + u[i + 1, j] + u[i, j - 1] + u[i, j + 1] - 4.0 * u[i, j]
+'''
+"range_c" = '''
+for i in range(1, out.shape[0] - 1):
+    for j in range(1, out.shape[1] - 1):
+        out[i, j] = u[i - 1, j] + u[i + 1, j] + u[i, j - 1] + u[i, j + 1] - 4.0 * u[i, j]
+'''
+"whole" = '''
+out[1:-1, 1:-1] = u[:-2, 1:-1] + u[2:, 1:-1] + u[1:-1, :-2] + u[1:-1, 2:] - 4.0 * u[1:-1, 1:-1]
+'''
+"two_step" = '''
+vertical = u[:-2, 1:-1] + u[2:, 1:-1]
+horizontal = u[1:-1, :-2] + u[1:-1, 2:]
+out[1:-1, 1:-1] = vertical + horizontal - 4.0 * u[1:-1, 1:-1]
+'''
+
+[[computation]]
+title = "discrete Fourier power spectrum"
+operands = { x = "n" }
+sizes = [{ n = 3000 }, { n = 1000 }, { n = 300 }]
+reference = "(lambda np, n: (lambda ang: (np.cos(ang) @ x) ** 2 + (np.sin(ang) @ x) ** 2)(2 * np.pi * np.arange(n // 2)[:, None] * np.arange(n)[None, :] / n))(np, len(x))"
+
+[computation.programs]
+"loop" = '''
+for k in items(out):
+    re = 0.0
+    im = 0.0
+    for t in items(x):
+        angle = 2.0 * math.pi * k * t / len(x)
+        re += x[t] * math.cos(angle)
+        im += x[t] * math.sin(angle)
+    out[k] = re * re + im * im
+'''
+"generator" = '''
+for k in items(out):
+    re = sum(x[t] * math.cos(2.0 * math.pi * k * t / len(x)) for t in range(len(x)))
+    im = sum(x[t] * math.sin(2.0 * math.pi * k * t / len(x)) for t in range(len(x)))
+    out[k] = re * re + im * im
+'''
+"two_pass" = '''
+for k in items(out):
+    re = 0.0
+    for t in items(x):
+        re += x[t] * math.cos(2.0 * math.pi * k * t / len(x))
+    im = 0.0
+    for t in items(x):
+        im += x[t] * math.sin(2.0 * math.pi * k * t / len(x))
+    out[k] = re * re + im * im
+'''
+"c_style" = '''
+for k in range(len(out)):
+    phase = 2.0 * math.pi * k / len(x)
+    re = 0.0
+    im = 0.0
+    for t in range(len(x)):
+        re += x[t] * math.cos(phase * t)
+        im += x[t] * math.sin(phase * t)
+    out[k] = re * re + im * im
+'''
+
+[[computation]]
+title = "distances along a path"
+operands = { P = "n, m" }
+sizes = [{ n = 4, m = 50000 }, { n = 500, m = 500 }, { n = 50000, m = 6 }]
+reference = "((P[1:] - P[:-1]) ** 2).sum(1) ** 0.5"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    total = 0.0
+    for k in range(P.shape[1]):
+        d = P[i + 1, k] - P[i, k]
+        total += d * d
+    out[i] = math.sqrt(total)
+'''
+"method" = '''
+for i in items(out):
+    d = P[i + 1] - P[i]
+    out[i] = math.sqrt((d * d).sum())
+'''
+"whole" = '''
+diff = P[1:] - P[:-1]
+out[:] = (diff * diff).sum(1) ** 0.5
+'''
+"generator" = '''
+for i in items(out):
+    out[i] = math.sqrt(sum((P[i + 1, k] - P[i, k]) ** 2 for k in range(P.shape[1])))
+'''
+
+[[computation]]
+title = "rolling maximum"
+operands = { x = "n" }
+sizes = [{ n = 300000 }, { n = 1000 }, { n = 30000 }]
+reference = "np.array([x[max(0, i - 3):i + 1].max() for i in range(len(x))])"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    best = x[i]
+    for j in range(max(0, i - 3), i):
+        if x[j] > best:
+            best = x[j]
+    out[i] = best
+'''
+"method" = '''
+for i in items(out):
+    out[i] = x[max(0, i - 3):i + 1].max()
+'''
+"generator" = '''
+for i in items(out):
+    out[i] = max(x[j] for j in range(max(0, i - 3), i + 1))
+'''
+"early_exit" = '''
+for i in items(out):
+    out[i] = x[i]
+    for j in range(1, 4):
+        if i - j < 0:
+            break
+        out[i] = max(out[i], x[i - j])
+'''
+
+[[computation]]
+title = "cumulative energy"
+refused = ["accumulator"]
+operands = { v = "n" }
+sizes = [{ n = 3000 }, { n = 1000 }, { n = 300 }]
+reference = "0.5 * (v * v).cumsum()"
+
+[computation.programs]
+"accumulator" = '''
+energy = 0.0
+for i in items(v):
+    energy += 0.5 * v[i] * v[i]
+    out[i] = energy
+'''
+"whole" = '''
+out[:] = 0.5 * (v * v).cumsum()
+'''
+"two_step" = '''
+squares = v * v
+out[:] = 0.5 * squares.cumsum()
+'''
+"prefix" = '''
+for i in items(out):
+    out[i] = 0.5 * sum(v[j] * v[j] for j in range(i + 1))
+'''
+
+[[computation]]
+title = "thresholds and first crossings"
+operands = { x = "n, m" }
+sizes = [{ n = 4, m = 50000 }, { n = 500, m = 500 }, { n = 50000, m = 6 }]
+result = "i32"
+reference = "np.where(x.max(1) > 0.5, (x > 0.5).argmax(1), x.shape[1])"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    out[i] = x.shape[1]
+    for j in range(x.shape[1]):
+        if x[i, j] > 0.5:
+            out[i] = j
+            break
+'''
+"method" = '''
+for i in items(out):
+    crossed = x[i] > 0.5
+    out[i] = crossed.argmax() if crossed.any() else x.shape[1]
+'''
+"generator" = '''
+for i in items(out):
+    out[i] = min((j for j in range(x.shape[1]) if x[i, j] > 0.5), default=x.shape[1])
+'''
+"two_step" = '''
+crossed = x > 0.5
+first = crossed.argmax(1)
+out[:] = first + (~crossed.any(1)) * x.shape[1]
+'''
+
+[[computation]]
+title = "unit conversion with branches"
+operands = { t = "n" }
+sizes = [{ n = 300000 }, { n = 1000 }, { n = 30000 }]
+reference = "t * 1.8 + 32.0 - (t < 0.0) * 1.0"
+
+[computation.programs]
+"branch" = '''
+for i in items(out):
+    if t[i] >= 0.0:
+        out[i] = 1.8 * t[i] + 32.0
+    else:
+        out[i] = 1.8 * t[i] + 31.0
+'''
+"ternary" = '''
+for i in items(out):
+    out[i] = 1.8 * t[i] + (32.0 if t[i] >= 0.0 else 31.0)
+'''
+"whole" = '''
+out[:] = 1.8 * t + 32.0 - (t < 0.0) * 1.0
+'''
+"elif_chain" = '''
+for i in items(out):
+    out[i] = 1.8 * t[i] + 32.0
+    if t[i] < 0.0:
+        out[i] -= 1.0
+'''
+
+[[computation]]
+title = "complex products as pairs"
+operands = { a = "n, m", b = "n, m" }
+sizes = [{ n = 150000, m = 2 }, { n = 500, m = 2 }, { n = 20, m = 2 }]
+reference = "np.stack([a[:, 0] * b[:, 0] - a[:, 1] * b[:, 1], a[:, 0] * b[:, 1] + a[:, 1] * b[:, 0]], 1)"
+
+[computation.programs]
+"rows" = '''
+for i in items(out):
+    out[i, 0] = a[i, 0] * b[i, 0] - a[i, 1] * b[i, 1]
+    out[i, 1] = a[i, 0] * b[i, 1] + a[i, 1] * b[i, 0]
+'''
+"pairs" = '''
+for i, j in items(out):
+    if j == 0:
+        out[i, j] = a[i, 0] * b[i, 0] - a[i, 1] * b[i, 1]
+    else:
+        out[i, j] = a[i, 0] * b[i, 1] + a[i, 1] * b[i, 0]
+'''
+"whole" = '''
+out[:, 0] = a[:, 0] * b[:, 0] - a[:, 1] * b[:, 1]
+out[:, 1] = a[:, 0] * b[:, 1] + a[:, 1] * b[:, 0]
+'''
+"two_step" = '''
+real = a[:, 0] * b[:, 0] - a[:, 1] * b[:, 1]
+out[:, 1] = a[:, 0] * b[:, 1] + a[:, 1] * b[:, 0]
+out[:, 0] = real
+'''
+
+[[computation]]
+title = "residual of a linear system"
+operands = { A = "n, m", x = "m", b = "n" }
+sizes = [{ n = 4, m = 50000 }, { n = 500, m = 500 }, { n = 50000, m = 6 }]
+reference = "b - A @ x"
+
+[computation.programs]
+"loop" = '''
+for i in items(out):
+    total = 0.0
+    for j in range(A.shape[1]):
+        total += A[i, j] * x[j]
+    out[i] = b[i] - total
+'''
+"method" = '''
+for i in items(out):
+    out[i] = b[i] - (A[i] * x).sum()
+'''
+"whole" = '''
+out[:] = b - A @ x
+'''
+"augmented" = '''
+out[:] = b
+for i, j in items(A):
+    out[i] -= A[i, j] * x[j]
+'''

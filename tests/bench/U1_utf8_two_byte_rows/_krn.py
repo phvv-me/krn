@@ -38,5 +38,5 @@ def check(data, bench, device):
     is_valid = krn.empty(n, dtype=u8, device=device)
     bench(_decode)(_strings(device, rows.ravel(), n), first_bad, is_valid, characters, device)
     valid = is_valid.numpy().astype(bool)
-    counted = np.where(valid, characters.numpy(), 0)  # a row that is not well formed has no code points to count
+    counted = np.where(valid, characters.numpy(), 0)
     data.check(np.stack([first_bad.numpy(), valid, counted], axis=1).astype(np.float64))

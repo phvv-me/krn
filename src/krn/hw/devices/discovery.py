@@ -12,7 +12,9 @@ from patos import value_dispatch
 
 from ..._internals.dataclass import value
 from ...errors import ProbeError
+from ..enums import Vendor
 from ..host import CPU, OS, Limits, Memory, PythonRuntime, Volume
+from ..pci import PCI
 from ..platforms import system_key
 from .base import (
     Adapter,
@@ -125,11 +127,16 @@ def _mac_probes() -> tuple[Probe[ReadingAdapter], ...]:
 
 @discovery_order.register("Linux")
 def _linux_probes() -> tuple[Probe[ReadingAdapter], ...]:
+    """Linux's probes, in order.
+
+    Sysman reads the sensors of Intel GPUs alone through the Level Zero loader, so it is left out where the system
+    lists no Intel GPU, as `IntelProbe` leaves that loader closed there."""
+    sysman = (_probe("sysman", "SysmanProbe"),) if PCI().lists_gpu(Vendor.INTEL) else ()
     return (
         _probe("nv", "NVProbe"),
         _probe("amd", "AMDProbe"),
         _probe("intel", "IntelProbe"),
-        _probe("sysman", "SysmanProbe"),
+        *sysman,
         _probe("generic", "DRMProbe"),
         _probe("webgpu", "WGPUProbe"),
     )

@@ -15,7 +15,6 @@ def reference(x, qkv, out, *, causal, rows=slice(None)):
     if qkv.shape != (hidden, 3, hidden):
         raise ValueError("attention needs three projection matrices of the model width")
     indices = np.arange(tokens)[rows]
-    # Keep only one head's projected keys and values resident in the oracle.
     attended = np.empty((len(indices), hidden), dtype=x.dtype)
     selected = x[indices].astype(np.float64)
     for first in range(0, hidden, HEAD_WIDTH):

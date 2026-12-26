@@ -1,4 +1,4 @@
-from ..._internals.forms import Analytic
+from ..._internals.forms import Folded
 from ._base import CPU, _libm, f32, f64, fp, intercepted_by_capture, operation
 from .abs import abs
 from .cos import cos
@@ -8,7 +8,7 @@ from .sin import sin
 from .where import where
 
 
-@Analytic
+@Folded
 @_libm
 @operation
 def cospi[F: fp](x: F) -> F:

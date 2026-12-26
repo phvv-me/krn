@@ -1,0 +1,45 @@
+operation = "Vector addition"
+title = "Compressed vector plus dense vector"
+sparse_input = "a"
+sparse_pattern = "partial"
+seed = 20261214
+decade_axes = ["n"]
+
+[sizes.small]
+n = 100
+
+[sizes.kb]
+n = 1048576
+
+[check]
+batch = "n"
+
+[inputs.a]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = 0.25
+high = 1.0
+
+[inputs.b]
+dtype = "float32"
+shape = ["n"]
+distribution = "uniform"
+low = -1.0
+high = 1.0
+
+[types]
+names = ["float16", "bfloat16"]
+languages = ["krn"]
+
+[tolerance]
+rtol = 0.0001
+atol = 0.000001
+
+[work]
+unit = "FLOP"
+ops = "n / 4"
+bytes = "12 * n"
+
+[provenance.krn]
+source = "Add compressed A in strips of 64 to dense B. Write every output on every call."

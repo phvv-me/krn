@@ -3,6 +3,7 @@ from collections.abc import Callable, Mapping
 from krn._internals.dataclass import value
 
 from ...hw.devices.base import Adapter
+from ...runtime.api import Device
 from .._logging import logger
 from ..benchmark import BenchSample, benchmark
 from ..enums import Activity
@@ -40,39 +41,37 @@ class StageProfile:
         return "\n".join([header, *rows])
 
 
-def profile_stages[T, S](
+def profile_stages[T](
     cases: Mapping[str, Callable[[], T]],
     *,
+    device: Device | None = None,
     gpu: Adapter | None = None,
-    sync: Callable[[], S] | None = None,
+    sync: Callable[[], None] | None = None,
     trace: bool | Activity = False,
     iters: int = 5,
     warmup: int = 1,
 ) -> StageProfile:
-    """Benchmark each named zero-arg stage, then optionally trace them in one separate pass."""
+    """Time each stage with a GPU barrier and optionally collect native activity separately."""
+    if gpu is None:
+        if device is None:
+            device = Device.current()
+        if sync is None:
+            sync = device.sync
+    elif device is not None:
+        raise ValueError("choose a device or a gpu adapter")
     samples = tuple(benchmark(fn, label=name, iters=iters, warmup=warmup, sync=sync) for name, fn in cases.items())
-    profile = _trace_stages(cases, trace, sync, gpu) if trace else None
-    return StageProfile(samples=samples, profile=profile)
-
-
-def _trace_stages[T, S](
-    cases: Mapping[str, Callable[[], T]],
-    trace: bool | Activity,
-    sync: Callable[[], S] | None,
-    gpu: Adapter | None,
-) -> Profile:
+    if not trace:
+        return StageProfile(samples=samples)
+    activities = Activity.KERNEL if device is not None else Activity.ALL
     with Profiler(
+        device,
         gpus=(gpu,) if gpu is not None else (),
         features=Profiler.Feature.SPANS | Profiler.Feature.ACTIVITY,
-        activities=trace if isinstance(trace, Activity) else Activity.ALL,
+        activities=trace if isinstance(trace, Activity) else activities,
     ) as profiler:
         for name, fn in cases.items():
-            _trace_stage(name, fn, sync)
-    return profiler.result()
-
-
-def _trace_stage[T, S](name: str, fn: Callable[[], T], sync: Callable[[], S] | None) -> None:
-    with span(name):
-        fn()
-        if sync is not None:
-            sync()
+            with span(name):
+                fn()
+                if sync is not None:
+                    sync()
+    return StageProfile(samples=samples, profile=profiler.result())

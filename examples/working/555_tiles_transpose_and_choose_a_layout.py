@@ -27,7 +27,7 @@ log = logging.getLogger("555_tiles_transpose_and_choose_a_layout")
 
 
 @kernel
-def double_matrix(x, out) -> None:
+def double_matrix(x: T.mf32, out: T.mf32) -> None:
     rows, cols = block.tile(16, 16)
     out[rows, cols] = x[rows, cols] * 2
 
@@ -35,7 +35,7 @@ def double_matrix(x, out) -> None:
 def main() -> None:
     device = krn.device()
     level = f"[device {device.target.arch}]"
-    rng = np.random.default_rng(0)  # seed 0
+    rng = np.random.default_rng(0)
     inputs = (np.arange(6, dtype=np.float32).reshape(2, 3), rng.standard_normal((19, 13)).astype(np.float32))
 
     for a in inputs:

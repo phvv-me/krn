@@ -24,14 +24,14 @@ log = logging.getLogger("171_language_assert_payloads_and_debug_notes")
 
 
 @kernel
-def checked_assert(x, out) -> None:
+def checked_assert(x: T.vf32, out: T.vf32) -> None:
     for i in items(out):
         assert x[i] != 0.0, "x must not be zero"
         out[i] = 1.0 / x[i]
 
 
 @kernel
-def negative_rows(x, out) -> None:
+def negative_rows(x: T.vf32, out: T.vf32) -> None:
     for i in items(out):
         if x[i] < 0.0:
             raise ValueError(f"row {i} value {x[i]:g}")
@@ -59,7 +59,7 @@ def main() -> None:
             level = f"[device {device.target.arch}]"
             name = Path(__file__).name
 
-            x = krn.tensor(np.array([2, 0, 4], np.float32))  # lane 1 fails the assert
+            x = krn.tensor(np.array([2, 0, 4], np.float32))
             out = krn.zeros(3, dtype=T.f32)
             error = delivered(device, AssertionError, partial(checked_assert, x, out))
             assert str(error) == "x must not be zero", str(error)
@@ -75,7 +75,7 @@ def main() -> None:
                 str(error),
             )
 
-            x = krn.tensor(np.array([1, -2, 3], np.float32))  # lane 1 raises with the value it read
+            x = krn.tensor(np.array([1, -2, 3], np.float32))
             out = krn.zeros(3, dtype=T.f32)
             error = delivered(device, ValueError, partial(negative_rows, x, out))
             assert str(error) == "row 1 value -2", str(error)

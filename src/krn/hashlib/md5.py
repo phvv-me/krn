@@ -1,7 +1,7 @@
 from ..frontend.bits import bitselect, rotl
 from ..frontend.kernel import kernel
 from ..frontend.memory import Vector
-from ..types import u8, u32
+from ..types import i64, u8, u32
 from .merkle import Message, merkle_damgard
 
 MD5_K = (
@@ -70,22 +70,22 @@ MD5_K = (
     0x2AD7D2BB,
     0xEB86D391,
 )
-MD5_SHIFTS = (7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21)  # four a round, each round's own four
+MD5_SHIFTS = (7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21)
 MD5_IV = (0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476)
 
 
 @kernel
-def md5_block(words, state):
+def md5_block(words: list[u32], state: list[u32]) -> list[u32]:
     """MD5's compression of one block of sixteen words into the state."""
     a, b, c, d = state
     for i, k in enumerate(MD5_K):
         mixed = (bitselect(b, c, d), bitselect(d, b, c), b ^ c ^ d, c ^ (b | ~d))[i // 16]
-        read = (i, 5 * i + 1, 3 * i + 5, 7 * i)[i // 16] % 16  # the word each round reads
+        read = (i, 5 * i + 1, 3 * i + 5, 7 * i)[i // 16] % 16
         a, b, c, d = d, b + rotl(a + mixed + k + words[read], MD5_SHIFTS[i // 16 * 4 + i % 4]), b, c
     return [state[0] + a, state[1] + b, state[2] + c, state[3] + d]
 
 
 @kernel
-def md5(data: Vector[u8], start, stop):
+def md5(data: Vector[u8], start: i64, stop: i64) -> list[u32]:
     """The MD5 of data[start:stop] as four words, whose little-endian bytes in order are the digest."""
     return merkle_damgard(Message(data, start, stop), [u32(v) for v in MD5_IV], md5_block, big=False)

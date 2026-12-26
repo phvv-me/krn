@@ -61,7 +61,7 @@ def arguments() -> argparse.Namespace:
 def configured(*, hardware: bool, backend: str | None, target: str | None) -> None:
     """Configure krn for an example run: krn's own library, the selected backend, and no OpenVINO unless a
     hardware run asks for it."""
-    options = {"lib.mode": "ours", "lib.tune": "off"}
+    options = {"dispatch.mode": "ours"}
     if backend is not None:
         options["backend"] = backend
     if target is not None:

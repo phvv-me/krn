@@ -2,18 +2,23 @@
 
 from kbench import setup
 
-from krn import kernel, math
+from krn import T, Tile, kernel, math
 from tests.bench.common.py.elementwise import check_each
 
 
 @kernel
-def exp(v):
+def exp[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
     return math.exp(v, method="precise")
 
 
 @kernel
-def log(v):
+def log[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
     return math.log(v, method="precise")
+
+
+@kernel
+def log2[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
+    return math.log2(v, method="precise")
 
 
 FUNCTIONS = {
@@ -29,7 +34,7 @@ FUNCTIONS = {
     "floor": math.floor,
     "log": log,
     "log1p": math.log1p,
-    "log2": math.log2,
+    "log2": log2,
     "sin": math.sin,
     "sinh": math.sinh,
     "sqrt": math.sqrt,

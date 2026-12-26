@@ -1,27 +1,19 @@
 from ..._internals.forms import RealVersioned
-from ._base import Apple, _libm, f32, fp, i32, intercepted_by_capture, kernel, math, operation
+from ._base import CPU, NV, Apple, _libm, f32, fp, i32, intercepted_by_capture, kernel, math, operation
 from ._erf_middle import _erf_middle
 from ._erf_near import _erf_near
-from ._erfc_far import _erfc_far
-from ._erfc_tail import _erfc_tail
+from ._erfc_tail import _erfc_ratio
 from ._two_prod import _two_prod
+from ._two_sum import _two_sum
 from ._two_to import _two_to
 from .constants import ERF_NEAR, ERF_NEAR_TERMS
 from .copysign import copysign
-from .poly import poly
+from .functions import _erfc_far
 from .where import where
 
 
 @kernel
-def _two_sum(a, b):
-    """The rounded sum of a and b and its exact error."""
-    s = a + b
-    bb = s - a
-    return s, (a - (s - bb)) + (b - bb)
-
-
-@kernel
-def _dd_add(ah, al, bh, bl):
+def _dd_add[F: f32](ah: F, al: F, bh: F, bl: F) -> tuple[F, F]:
     """The double-float sum of (ah, al) and (bh, bl)."""
     s, e = _two_sum(ah, bh)
     e = e + (al + bl)
@@ -30,21 +22,21 @@ def _dd_add(ah, al, bh, bl):
 
 
 @kernel
-def _dd_mul(ah, al, bh, bl):
+def _dd_mul[F: f32](ah: F, al: F, bh: F, bl: F) -> tuple[F, F]:
     """The double-float product of (ah, al) and (bh, bl)."""
     p, e = _two_prod(ah, bh)
     return p, e + (ah * bl + al * bh)
 
 
 @kernel
-def _dd_step(ph, pl, rh, rl, c):
+def _dd_step[F: f32](ph: F, pl: F, rh: F, rl: F, c: F) -> tuple[F, F]:
     """p * r + c in double-float, for a double-float p and r and a float c."""
     mh, ml = _dd_mul(ph, pl, rh, rl)
     return _dd_add(mh, ml, c, mh * 0.0)
 
 
 @kernel
-def _exp_dd_raw(xh, xl):
+def _exp_dd_raw[F: f32](xh: F, xl: F):
     """exp(xh + xl) = (hi + lo) * 2**k as a double-float (hi, lo) of order one, and the integer k, for an argument
     clipped below at -100: the exponent k = round(x / ln 2), the remainder in double-float, and its degree-8 Taylor
     polynomial in double-float."""
@@ -67,65 +59,11 @@ def _exp_dd_raw(xh, xl):
 
 
 @kernel
-def _erfc_tail_dd(ax):
+def _erfc_tail_dd[F: f32](ax: F) -> F:
     """fdlibm's erfc on [1.25, inf) with its two exponentials combined into one double-float exp, of the argument
     -z * z - 9/16 + (z - t) * (z + t) + R / S, then divided by t: the only rounding left is the final one."""
     t = where(ax < 1.25, 1.25, where(ax < 28.0, ax, 28.0))
-    s = 1.0 / (t * t)
-    numerator = poly(
-        s,
-        (
-            -9.86494403484714822705e-03,
-            -6.93858572707181764372e-01,
-            -1.05586262253232909814e01,
-            -6.23753324503260060396e01,
-            -1.62396669462573470355e02,
-            -1.84605092906711035994e02,
-            -8.12874355063065934246e01,
-            -9.81432934416914548592e00,
-        ),
-    )
-    denominator = poly(
-        s,
-        (
-            1.0,
-            1.96512716674392571292e01,
-            1.37657754143519042600e02,
-            4.34565877475229228821e02,
-            6.45387271733267880336e02,
-            4.29008140027567833386e02,
-            1.08635005541779435134e02,
-            6.57024977031928170135e00,
-            -6.04244152148580987438e-02,
-        ),
-    )
-    numerator_far = poly(
-        s,
-        (
-            -9.86494292470009928597e-03,
-            -7.99283237680523006574e-01,
-            -1.77579549177547519889e01,
-            -1.60636384855821916062e02,
-            -6.37566443368389627722e02,
-            -1.02509074650356538176e03,
-            -4.83519191608651397019e02,
-        ),
-    )
-    denominator_far = poly(
-        s,
-        (
-            1.0,
-            3.03380607434824582924e01,
-            3.25792512996573918826e02,
-            1.53672958608443695994e03,
-            3.19985821950859553908e03,
-            2.55305040643316442583e03,
-            4.74528541206955367215e02,
-            -2.24409524465858183362e01,
-        ),
-    )
-    num = numerator if t < 2.857142857142857 else numerator_far
-    den = denominator if t < 2.857142857142857 else denominator_far
+    num, den = _erfc_ratio(t)
     qh = num / den
     ph, pe = _two_prod(qh, den)
     qlo = ((num - ph) - pe) / den
@@ -152,19 +90,12 @@ def erfc[F: fp](x: F) -> F:
     intercepted_by_capture("math.erfc")
 
 
-@erfc.on(Apple, tile=True)
-def _erfc_apple(x: f32):
-    ax = copysign(x, 1.0)
-    small = _erf_near(ax)
-    near = (ax * (1.0 + small) - 1.0) * -1.0 if ax < 0.25 else (ax * small + (ax - 0.5) - 0.5) * -1.0
-    middle = (_erf_middle(ax) - 1.54937088489532470703e-01) * -1.0
-    tail = _erfc_tail(ax)
-    value = near if ax < 0.84375 else middle if ax < 1.25 else tail
-    return x if x != x else value if x >= 0.0 else (value - 2.0) * -1.0
+erfc.within(f32, approx={Apple: 8.5}, precise={NV: 4.42, Apple: 2.8, CPU: 2.85})
 
 
-@erfc.on(Apple, tile=False)
-def _erfc_apple_dd(x: f32):
+@erfc.on(Apple)
+def _(x: f32):
+    """erfc of an f32 on an Apple GPU: polynomials below 1.25, fdlibm's tail in double-float past it."""
     ax = copysign(x, 1.0)
     small = _erf_near(ax)
     near = (ax * (1.0 + small) - 1.0) * -1.0 if ax < 0.25 else (ax * small + (ax - 0.5) - 0.5) * -1.0

@@ -21,7 +21,7 @@ from rich.console import Console
 from rich.traceback import Traceback
 
 import krn
-from krn import cluster, grid, kernel, targets
+from krn import T, cluster, grid, kernel, targets
 from krn.debug import capture
 from krn.errors import CaptureError, SettingError, TargetError
 
@@ -30,7 +30,7 @@ RTX_4090 = targets.Target.of("sm_89")
 
 
 @kernel
-def barrier_clusters(x, out) -> None:
+def barrier_clusters(x: T.vf32, out: T.vf32) -> None:
     """Each block of a cluster waits at the cluster barrier: an instruction the sm_89 target does not have."""
     i = grid.thread_rank()
     cluster.sync()
@@ -38,13 +38,13 @@ def barrier_clusters(x, out) -> None:
 
 
 @kernel
-def set_literal(x, out) -> None:
+def set_literal(x: T.vf32, out: T.vf32) -> None:
     """A set literal has no kernel form: the capture refuses it at its own line."""
     xs = {x[0], x[1]}
     out[0] = len(xs)
 
 
-SET_REFUSAL = re.compile(r":\s*\d+\s*:\s*\d+\s*: error: a set has no fixed layout")  # the console may wrap the path
+SET_REFUSAL = re.compile(r":\s*\d+\s*:\s*\d+\s*: error: a set has no fixed layout")
 
 
 def render(error: BaseException) -> str:
@@ -104,7 +104,7 @@ def main() -> None:
     assert all(
         text.count("\n") < 150 and "array(" not in text and "CPUTensor(" not in text
         for text in (setting, barrier, apple_barrier, literal)
-    )  # lines, not characters: the box pads every line to the longest path, so characters grow with the checkout path
+    )
 
 
 if __name__ == "__main__":

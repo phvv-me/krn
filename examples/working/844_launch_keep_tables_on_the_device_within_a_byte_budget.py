@@ -32,7 +32,7 @@ log = logging.getLogger("844_launch_keep_tables_on_the_device_within_a_byte_budg
 
 
 @kernel
-def look_up(table, index, out) -> None:
+def look_up(table: T.vf32, index: T.vu8, out: T.vf32) -> None:
     for i in items(index):
         out[i] = table[index[i]]
 
@@ -86,17 +86,17 @@ def _budget(device: host.Device) -> None:
     A table the program holds stays valid."""
     held = TABLE_OF_SQUARES.on(device)
     with krn.configure(cache=krn.Cache(device_bytes=ENTRIES * 4)):
-        TABLE_OF_CUBES.on(device)  # the newest table stays, and the tables before it go
+        TABLE_OF_CUBES.on(device)
         found = _tables(device)
         assert (found.entries, found.nbytes, found.budget) == (1, ENTRIES * 4, ENTRIES * 4), found
-        assert TABLE_OF_SQUARES.on(device) is not held  # built again on use
+        assert TABLE_OF_SQUARES.on(device) is not held
     np.testing.assert_array_equal(held.numpy(), np.arange(ENTRIES, dtype=np.float32) ** 2)
 
 
 def main() -> None:
     device = krn.device()
     clear()
-    _reads(device, np.random.default_rng(0))  # seed 0
+    _reads(device, np.random.default_rng(0))
     unicode_bytes = _unicode(device)
     found = _tables(device)
     assert (found.entries, found.nbytes) == (2, ENTRIES * 4 + unicode_bytes), found

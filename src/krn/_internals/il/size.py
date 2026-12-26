@@ -1,48 +1,50 @@
+"""Where the rows of a launch run: on a thread, a group of lanes, a block, or cut into chunks over several blocks."""
+
 from enum import StrEnum, auto
 
-SERIAL_ELEMENTS = 8
+from ...facts.targets import Target
+from .constants import UNIT_ROWS
+
 LANE_ELEMENTS = 8
 MAX_REGISTERS = 32
-PER_THREAD = 4
-PER_CORE = 16384
+SERIAL_ELEMENTS = 8
 
 
 class SizeClass(StrEnum):
     THREAD = auto()
     GROUP = auto()
     BLOCK = auto()
-    GRID = auto()
 
 
-def chunk_count(elements: int, group_width: int, threads: int, rows: int, resident: int) -> int:
-    """The chunks a row of `elements` is cut into over `rows` rows, 1 where it stays one block.
+def size_class(elements: int, threads: int, target: Target) -> SizeClass:
+    """What holds `elements` of one row in a block of `threads`: a thread, a group of lanes, or the block.
 
-    As many as the `resident` blocks hold beside the rows, each keeping `PER_THREAD` elements for every one of the
-    block's `threads`, or `PER_CORE` where a block is one thread of a team (a place without groups)."""
-    least = PER_CORE if group_width == 1 else PER_THREAD * threads
-    return max(1, min(resident // max(rows, 1), elements // least))
-
-
-def group_lanes(group_width: int, threads: int) -> int:
-    """The lanes that share a GROUP class region: a group, or the whole block when it is narrower than one."""
-    return min(group_width, threads)
-
-
-def size_class(elements: int, group_width: int, threads: int, rows: int, resident: int) -> SizeClass:
-    """The class of a region over `elements` of one row, with `rows` blocks of `threads` and `resident` blocks a
-    launch."""
-    if elements <= SERIAL_ELEMENTS:
+    A block of a place without groups is one thread of a team."""
+    if elements <= SERIAL_ELEMENTS or target.group_width == 1:
         return SizeClass.THREAD
-    if group_width == 1:
-        cut = chunk_count(elements, group_width, threads, rows, resident) >= 2
-        return SizeClass.GRID if cut else SizeClass.THREAD
-    if elements <= group_lanes(group_width, threads) * LANE_ELEMENTS:
-        return SizeClass.GROUP
-    if elements <= threads * MAX_REGISTERS or chunk_count(elements, group_width, threads, rows, resident) < 2:
-        return SizeClass.BLOCK
-    return SizeClass.GRID
+    return SizeClass.GROUP if elements <= group_lanes(target, threads) * LANE_ELEMENTS else SizeClass.BLOCK
 
 
-def row_bucket(rows: int) -> int:
-    """The power-of-two bucket of a runtime row count, named by its lower bound: 1, 2, 4 ..."""
-    return 1 << max(rows, 1).bit_length() - 1
+def outgrows_group(elements: int, target: Target) -> bool:
+    """Whether a row of `elements` is more than a group of lanes holds, or a thread without groups."""
+    return elements > target.group_width * LANE_ELEMENTS
+
+
+def group_lanes(target: Target, threads: int) -> int:
+    """The lanes that share a GROUP class region: a group, or the whole of a narrower block."""
+    return min(target.group_width, threads)
+
+
+def crowding(rows: int, target: Target) -> int:
+    """How `rows` rows fill a device.
+
+    0 where its units have fewer than `UNIT_ROWS` each, 2 where a group of lanes for each fills it, 1 between them."""
+    return (rows >= UNIT_ROWS * target.units) + (rows >= target.held(target.group_width))
+
+
+def row_bucket(rows: int, target: Target) -> int:
+    """The power-of-two bucket of a runtime row count, named by its lower bound: 1, 2, 4 ...
+
+    The units of `target` split theirs, since rows that fill them are cut another way (`RowWalk.shortened`)."""
+    low = 1 << max(rows, 1).bit_length() - 1
+    return target.units if low < target.units <= rows else low

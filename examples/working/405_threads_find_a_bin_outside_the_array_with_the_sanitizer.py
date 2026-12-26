@@ -1,6 +1,6 @@
 """Find a bin outside the array with the sanitizer: a histogram update past the end runs, and the sanitizer names it
 
-The device does not check indices (roadmap/01-language/math-semantics.md rule 13), so a launch that adds to bin 4 of a
+The device does not check indices, so a launch that adds to bin 4 of a
 4-bin histogram returns with no error. Bin 0 is counted in the array, and the update of bin 4 is written past its end,
 to memory the array does not own, so the array reads `[1, 0, 0, 0]` and shows nothing of the lost update. The same
 launch under the sanitizer reports it: compute-sanitizer's memcheck on NVIDIA. On an Apple GPU Metal's shader
@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 import krn
-from krn import Items, atomic, grid, host, kernel
+from krn import Items, T, atomic, grid, host, kernel
 from krn.debug import ComputeSanitizer, Sanitizer, SanitizerTool, ShaderValidation
 
 log = logging.getLogger("405_threads_find_a_bin_outside_the_array_with_the_sanitizer")
@@ -29,28 +29,28 @@ BINS, OUTSIDE = 4, 4
 
 
 @kernel
-def histogram(values, bins) -> None:
+def histogram(values: T.vi32, bins: T.vi32) -> None:
     i = grid.thread_rank()
     if i < values.shape[0]:
         atomic.add(bins, values[i], 1)
 
 
 @kernel
-def histogram_guarded(values, bins) -> None:
+def histogram_guarded(values: T.vi32, bins: T.vi32) -> None:
     i = grid.thread_rank()
     if i < values.shape[0] and values[i] < bins.shape[0]:
         atomic.add(bins, values[i], 1)
 
 
 @kernel
-def store_bin(values, bins) -> None:
+def store_bin(values: T.vi32, bins: T.vi32) -> None:
     i = grid.thread_rank()
     if i < values.shape[0]:
         bins[values[i]] = 1
 
 
 @kernel
-def store_bin_guarded(values, bins) -> None:
+def store_bin_guarded(values: T.vi32, bins: T.vi32) -> None:
     i = grid.thread_rank()
     if i < values.shape[0] and values[i] < bins.shape[0]:
         bins[values[i]] = 1

@@ -1,14 +1,14 @@
 """Morton keys: interleave the bits of two coordinates, and split a key back into them
 
 `interleave_bits(even, odd)` puts the bits of `even` at the even positions of a word twice as wide and the bits of
-`odd` at the odd positions, so a u8 pair gives a u16, a u16 pair a u32 and a u32 pair a u64. `morton2(x, y)` is the
-same key of two coordinates, and `deinterleave_bits(key)` is the inverse that returns the pair. Every device runs the
+`odd` at the odd positions, so a u8 pair gives a u16, a u16 pair a u32 and a u32 pair a u64, the Morton key of two
+coordinates. `deinterleave_bits(key)` is the inverse that returns the pair. Every device runs the
 shift, or and mask route, which no target replaces with an instruction, and each result must equal a loop over the bit
 positions in Python ints, bit for bit, with the inverse recovering every coordinate.
 
 Milestone: 4
 Topics: bit operations, Morton codes, Z-order keys, interleave, deinterleave
-Needs: 485_threads_count_and_locate_bits
+Needs: 200_numerics_count_bits_and_use_scalar_math
 """
 
 import logging
@@ -16,31 +16,31 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, items, kernel, math
+from krn import Items, T, items, kernel, math
 
 log = logging.getLogger("490_threads_interleave_bits_into_morton_keys")
 
 
 @kernel
-def interleave8(even, odd, key) -> None:
+def interleave8(even: T.vu8, odd: T.vu8, key: T.vu16) -> None:
     for i in items(even):
         key[i] = math.interleave_bits(even[i], odd[i])
 
 
 @kernel
-def interleave16(even, odd, key) -> None:
+def interleave16(even: T.vu16, odd: T.vu16, key: T.vu32) -> None:
     for i in items(even):
         key[i] = math.interleave_bits(even[i], odd[i])
 
 
 @kernel
-def morton32(x, y, key) -> None:
+def morton32(x: T.vu32, y: T.vu32, key: T.vu64) -> None:
     for i in items(x):
-        key[i] = math.morton2(x[i], y[i])
+        key[i] = math.interleave_bits(x[i], y[i])
 
 
 @kernel
-def split64(key, x, y) -> None:
+def split64(key: T.vu64, x: T.vu32, y: T.vu32) -> None:
     for i in items(key):
         low, high = math.deinterleave_bits(key[i])
         x[i] = low

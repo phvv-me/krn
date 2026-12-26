@@ -11,9 +11,9 @@ from fractions import Fraction
 
 import numpy as np
 
-FLOAT16 = (5, 10, 15)  # exponent bits, mantissa bits, bias
+FLOAT16 = (5, 10, 15)
 BFLOAT16 = (8, 7, 127)
-BFLOAT16_MIN_EXPONENT = -126  # the least normal exponent; below it the quantum is fixed at 2^-133
+BFLOAT16_MIN_EXPONENT = -126
 
 
 def decode(code: int, layout: tuple[int, int, int]) -> Fraction | float:
@@ -25,7 +25,7 @@ def decode(code: int, layout: tuple[int, int, int]) -> Fraction | float:
     if exponent == (1 << exponent_bits) - 1:
         return sign * float("inf") if mantissa == 0 else float("nan")
     if exponent == 0 and mantissa == 0:
-        return math.copysign(0.0, sign)  # a Fraction has no -0, and the pattern of -0 must decode to it
+        return math.copysign(0.0, sign)
     if exponent == 0:
         return sign * Fraction(mantissa, 1 << mantissa_bits) * Fraction(2) ** (1 - bias)
     return sign * Fraction((1 << mantissa_bits) + mantissa, 1 << mantissa_bits) * Fraction(2) ** (exponent - bias)

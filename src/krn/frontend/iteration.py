@@ -8,6 +8,7 @@ from .declarations import intercepted_by_capture
 
 if TYPE_CHECKING:
     from .tensor import Tensor
+    from .tile import Rank
 
 
 @overload
@@ -19,14 +20,14 @@ def items(count: Integer | int, other: Integer | int, /, *counts: Integer | int)
 
 
 @overload
-def items[E: Scalar](tensor: Tensor[E, L[1]], /) -> Iterator[i64]: ...
+def items[E: Scalar, S](tensor: Tensor[E, L[1], S], /) -> Iterator[i64]: ...
 
 
 @overload
-def items[E: Scalar](tensor: Tensor[E], /) -> Iterator[tuple[i64, ...]]: ...
+def items[E: Scalar, R: Rank, S](tensor: Tensor[E, R, S], /) -> Iterator[tuple[i64, ...]]: ...
 
 
-def items(*counts: Integer | int | Tensor) -> Iterator[i64] | Iterator[tuple[i64, ...]]:
+def items[S](*counts: Integer | int | Tensor[Scalar, Rank, S]) -> Iterator[i64] | Iterator[tuple[i64, ...]]:
     """The items this thread owns out of `count`: thread `t` of `T` gets `t`, `t + T`, `t + 2T` and so on."""
     intercepted_by_capture("items")
 

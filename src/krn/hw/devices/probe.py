@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -53,6 +54,8 @@ WARP = 32
 BULK_BYTES = 1024
 SCALED_TILE = 64
 NS_PER_MS = 1_000_000
+TENSOR_MEMORY_FAMILY = "tcgen05."
+WHOLE_TILES = "matmul2d"
 QUAD = np.dtype([("low", np.uint64), ("high", np.uint64)])
 HELD: dict[str, Mapping[Feature, bool]] = {}
 
@@ -111,6 +114,15 @@ def product_of_halves(a: Matrix[T.f16], b: Matrix[T.f16], c: Matrix[T.f32]) -> N
 
 
 @kernel
+def product_where_tiles_lie(a: Matrix[T.f16], b: Matrix[T.f16], c: Matrix[T.f32]) -> None:
+    rows, cols = block.tile(64, 64)
+    acc = zeros(T.f32, 64, 64)
+    for ks in pipelined(a.shape[1], 64):
+        acc += a[rows, ks] @ b[ks, cols]
+    c[rows, cols] = acc
+
+
+@kernel
 def product_in_three_stages(a: Matrix[T.f16], b: Matrix[T.f16], c: Matrix[T.f32]) -> None:
     rows, cols = block.tile(32, 32)
     acc = zeros(T.f32, 32, 32)
@@ -152,7 +164,13 @@ def add_across_system(x: Vector[T.u32], out: Vector[T.u32]) -> None:
 
 
 @kernel
-def product_with_scales(a, a_scales, w, w_scales, c: Matrix[T.f32]) -> None:
+def product_with_scales(
+    a: Matrix[T.f8e4m3fn],
+    a_scales: Matrix[T.e8m0],
+    w: Matrix[T.f8e4m3fn],
+    w_scales: Matrix[T.e8m0],
+    c: Matrix[T.f32],
+) -> None:
     rows, cols = block.tile(SCALED_TILE, SCALED_TILE)
     acc = zeros(T.f32, SCALED_TILE, SCALED_TILE)
     for step in range(a.shape[1] // SCALED_TILE):
@@ -172,6 +190,22 @@ def _used_matrix_unit(explanation: Explanation) -> bool:
     return any(what.startswith("dot") and route != "fma" for what, route, _ in explanation.decisions)
 
 
+def _used_whole_tiles(explanation: Explanation) -> bool:
+    """Whether the product's dot took the unit that multiplies whole tiles where they lie in memory."""
+    return any(
+        what.startswith("instruction of the dot") and text == WHOLE_TILES for what, text, _ in explanation.decisions
+    )
+
+
+def _scaled_by(explanation: Explanation, *, tensor_memory: bool) -> bool:
+    """Whether the block-scaled product's dot took a `tcgen05` instruction, or the warp-level one.
+
+    tensor_memory: True asks for the `tcgen05` family, False for any other block-scaled instruction.
+    """
+    taken = (text for what, text, _ in explanation.decisions if what.startswith("instruction of the dot"))
+    return any(text.startswith(TENSOR_MEMORY_FAMILY) is tensor_memory for text in taken)
+
+
 def _zeros(dtype: type | np.dtype, *shape: int) -> np.ndarray:
     return np.zeros(shape, dtype)
 
@@ -180,8 +214,8 @@ def _pair(dtype: type | np.dtype, count: int = WARP) -> tuple[np.ndarray, np.nda
     return _zeros(dtype, count), _zeros(dtype, count)
 
 
-def _halves() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    return _zeros(np.float16, 32, 64), _zeros(np.float16, 64, 32), _zeros(np.float32, 32, 32)
+def _halves(side: int = 32) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    return _zeros(np.float16, side, 64), _zeros(np.float16, 64, side), _zeros(np.float32, side, side)
 
 
 def _scaled_bytes() -> tuple[HostArgument, ...]:
@@ -239,7 +273,9 @@ PROBES = (
     Probe(Feature.GRID_SYNC, sync_grid, lambda: _pair(np.int32, 256), Blocks(2, threads=128)),
     Probe(Feature.CLUSTERS, sync_cluster, lambda: _pair(np.int32, 256), Blocks(2, threads=128, cluster=(2, 1, 1))),
     Probe(Feature.SYSTEM_ATOMICS, add_across_system, lambda: (_zeros(np.uint32, 8), _zeros(np.uint32, 1))),
-    Probe(Feature.BLOCK_SCALED_MMA, product_with_scales, _scaled_bytes),
+    Probe(Feature.BLOCK_SCALED_MMA, product_with_scales, _scaled_bytes, used=partial(_scaled_by, tensor_memory=False)),
+    Probe(Feature.TENSOR_MEMORY, product_with_scales, _scaled_bytes, used=partial(_scaled_by, tensor_memory=True)),
+    Probe(Feature.TENSOR_OPS, product_where_tiles_lie, lambda: _halves(64), used=_used_whole_tiles),
 )
 
 _LOCK = threading.Lock()

@@ -29,7 +29,7 @@ RUNGS = {"fp16": np.float16, "bf16": ml_dtypes.bfloat16, "fp32": np.float32}
 @kernel
 def store[A: T.fp](x: Vector[T.f32], out: Vector[A]) -> None:
     for i in items(x):
-        out[i] = x[i].to(out.dtype)
+        out[i] = x[i]
 
 
 def show(settings: Settings) -> host.Resolution:

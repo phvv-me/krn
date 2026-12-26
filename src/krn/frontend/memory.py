@@ -31,7 +31,6 @@ def shape_dims(shape: Shape) -> tuple[int, ...]:
         try:
             shape = (index(shape),)
         except TypeError:
-            # NumPy arrays implement both protocols. Only an integer scalar has an index.
             if not isinstance(shape, Iterable):
                 raise
     dims = tuple(map(index, shape))
@@ -64,7 +63,6 @@ class SupportsDLPack(Protocol):
         *,
         stream: int | None = None,
         max_version: tuple[int, int] | None = None,
-        dl_device: tuple[int, int] | None = None,
         copy: bool | None = None,
     ) -> CapsuleType: ...
     def __dlpack_device__(self) -> tuple[int, int]: ...
@@ -76,8 +74,7 @@ type Tensor3[E: Scalar, A = int, B = int, C = int] = Tensor[E, L[3]]
 
 
 class Space(StrEnum):
-    """Where storage lives: the launch tensors, or a tile in registers, local, shared, cluster-shared or tensor memory.
-    The facts each space promises are in `krn.compiler.memory_model`."""
+    """Where storage lives: the launch tensors, or a tile in registers, local, shared, cluster or tensor memory."""
 
     GLOBAL = auto()
     REGISTERS = auto()
@@ -243,14 +240,7 @@ class WarpSpecialized:
     consumers: int = 2
 
 
-@dataclass(frozen=True)
-class PingPong:
-    """Two groups of waves alternate between loading and multiplying, which hides latency where there is no TMA."""
-
-    groups: int = 2
-
-
-type Schedule = Uniform | WarpSpecialized | PingPong
+type Schedule = Uniform | WarpSpecialized
 
 
 @overload

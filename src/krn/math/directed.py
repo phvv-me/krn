@@ -1,417 +1,138 @@
+"""Results rounded down, in float32 and float64: the float nearest the exact value, stepped by the sign of what is left.
+
+Up is down of the opposite value, and toward zero is down of the value's size, so `rounded` writes both from these."""
+
 from .. import math
 from ..frontend.kernel import kernel
 from ..types.numbers.floating import fp
-from .core.sqrt_composed import _sign_carrier
+from .core._sign_carrier import _sign_carrier
 
 
 @kernel
-def _significand[F: fp](m: F) -> F:
-    """r in [1, 2) with m = r * 2**e, for a positive finite m. A subnormal m is scaled up first, which is exact."""
-    t = m * 1.8446744073709552e19 if m < 5.421010862427522e-20 else m
-    t = t * 1.8446744073709552e19 if t < 5.421010862427522e-20 else t
-    t = t * 1.8446744073709552e19 if t < 1.0 else t
-    t = t * 5.421010862427522e-20 if t >= 1.8446744073709552e19 else t
-    t = t * 2.3283064365386963e-10 if t >= 4294967296.0 else t
-    t = t * 1.52587890625e-05 if t >= 65536.0 else t
-    t = t * 0.00390625 if t >= 256.0 else t
-    t = t * 0.0625 if t >= 16.0 else t
-    t = t * 0.25 if t >= 4.0 else t
-    t = t * 0.5 if t >= 2.0 else t
-    return t
+def turned[F: fp](x: F, nearest: F) -> F:
+    """`x` where `nearest` is above zero, else its opposite."""
+    return x if nearest > 0.0 else -x
 
 
 @kernel
-def _spacing_above[F: fp](m: F) -> F:
-    """The spacing of the float32 grid at and above a positive finite m: 2**-149 for m below the smallest normal."""
-    return math.where(m < 1.1754943508222875e-38, 1.401298464324817e-45, m / _significand(m) * 1.1920928955078125e-07)
-
-
-@kernel
-def _spacing_below[F: fp](m: F) -> F:
-    """The spacing of the grid below a positive finite m: half the spacing above when m is a power of two."""
-    r = _significand(m)
-    halved = m > 1.1754943508222875e-38 and r == 1.0
-    return (m / r) * 5.960464477539063e-08 if halved else _spacing_above(m)
-
-
-@kernel
-def _next_up[F: fp](s: F) -> F:
-    """The float32 next above a finite s: toward zero for a negative s, away from zero otherwise. Zero steps to the
-    smallest subnormal."""
-    m = -s if s < 0.0 else s
-    mm = math.where(m > 0.0, m, 1.401298464324817e-45)
-    return s + _spacing_below(mm) if s < 0.0 else s + _spacing_above(mm)
-
-
-@kernel
-def _next_down[F: fp](s: F) -> F:
-    """The float32 next below a finite s: toward zero for a positive s, away from zero otherwise. Zero steps to the
-    negative smallest subnormal."""
-    m = -s if s < 0.0 else s
-    mm = math.where(m > 0.0, m, 1.401298464324817e-45)
-    return s - _spacing_below(mm) if s > 0.0 else s - _spacing_above(mm)
-
-
-@kernel
-def _scaled_pair[F: fp](a: F, b: F) -> tuple[F, F, F]:
-    """a and b scaled up by 2**32 when both lie below 2**94, and the factor that scales the result back (1 otherwise). A
-    larger pair is left alone: an inexact sum of it is at least 2**93, so its error and spacing are already normal."""
-    small = (-a if a < 0.0 else a) < 1.9807040628566084e28 and (-b if b < 0.0 else b) < 1.9807040628566084e28
-    scale = a * 0.0 + 4294967296.0 if small else a * 0.0 + 1.0
-    unscale = a * 0.0 + 2.3283064365386963e-10 if small else a * 0.0 + 1.0
-    return a * scale, b * scale, unscale
+def _lowered[F: fp](nearest: F, residual: F) -> F:
+    """The largest float not above the exact value, which lies beside `nearest` on the side that `residual` signs."""
+    return math.nextafter(nearest, -math.inf) if residual < 0.0 or nearest == math.inf else nearest
 
 
 @kernel
 def _sum_error[F: fp](a: F, b: F) -> F:
-    """The exact error of a + b with a finite sum: a + b equals RN(a + b) plus this value, exactly."""
-    total = a + b
-    first = (-a if a < 0.0 else a) >= (-b if b < 0.0 else b)
-    larger = a if first else b
-    smaller = b if first else a
-    return smaller - (total - larger)
+    """The exact error of a + b with a finite sum: a + b equals its float plus this value."""
+    total, ahead = a + b, math.abs(a) >= math.abs(b)
+    larger = a if ahead else b
+    return (b if ahead else a) - (total - larger)
 
 
 @kernel
-def _sum_down[F: fp](a: F, b: F) -> F:
-    """a + b rounded toward minus infinity. An exact zero sum is -0 unless both operands are +0 (IEEE 754)."""
-    x, y, unscale = _scaled_pair(a, b)
-    total = a + b
-    error = _sum_error(x, y)
+def sum_down[F: fp](a: F, b: F) -> F:
+    """a + b rounded toward minus infinity.
+
+    The opposite of -a - b is a + b with an exact zero as IEEE 754 rounds it down: -0 unless both operands are +0. Two
+    small operands grow by 2**32 first, so that their error is no subnormal."""
+    nearest = -(-a - b)
+    small = math.abs(a) < 1.9807040628566084e28 and math.abs(b) < 1.9807040628566084e28
+    grown = a.dtype(4294967296.0) if small else a.dtype(1.0)
     finite = a - a == 0.0 and b - b == 0.0
-    plus_zero = a == 0.0 and b == 0.0 and 1.0 / a > 0.0 and 1.0 / b > 0.0
-    lower = _next_down(x + y) * unscale if error < 0.0 else total
-    overflow = total > 3.4028234663852886e38
-    positive = total * 0.0 + 0.0
-    zero = positive if plus_zero else -positive
-    return math.where(
-        not finite,
-        total,
-        math.where(overflow, 3.4028234663852886e38, math.where(total == 0.0 and error == 0.0, zero, lower)),
+    return _lowered(nearest, _sum_error(a * grown, b * grown)) if finite else nearest
+
+
+@kernel
+def product_down[F: fp](a: F, b: F) -> F:
+    """a * b rounded toward minus infinity."""
+    nearest = a * b
+    first, high = math.frexp(a)
+    second, low = math.frexp(b)
+    residual = math.fma(first, second, -math.ldexp(nearest, -(high + low)))
+    plain = not (a - a == 0.0 and b - b == 0.0) or a == 0.0 or b == 0.0
+    return nearest if plain else _lowered(nearest, residual)
+
+
+@kernel
+def quotient_down[F: fp](a: F, b: F) -> F:
+    """a / b rounded toward minus infinity."""
+    nearest = a / b
+    first, high = math.frexp(a)
+    second, low = math.frexp(b)
+    left = math.fma(-math.ldexp(nearest, low - high), second, first)
+    plain = not (a - a == 0.0 and b - b == 0.0) or a == 0.0 or b == 0.0
+    return nearest if plain else _lowered(nearest, turned(left, b))
+
+
+@kernel
+def _root_residual[F: fp](x: F, root: F) -> F:
+    """A float with the sign of x minus the square of `root`, for a positive finite x."""
+    _, exponent = math.frexp(x)
+    half = exponent >> 1
+    scaled = math.ldexp(root, -half)
+    return math.fma(-scaled, scaled, math.ldexp(x, -2 * half))
+
+
+@kernel
+def root_down[F: fp](x: F) -> F:
+    """sqrt(x) rounded toward minus infinity, which for a root is also toward zero."""
+    root = math.sqrt(x)
+    return _lowered(root, _root_residual(x, root)) if x - x == 0.0 and x > 0.0 else root
+
+
+@kernel
+def root_up[F: fp](x: F) -> F:
+    """sqrt(x) rounded toward plus infinity."""
+    root = math.sqrt(x)
+    return -_lowered(-root, -_root_residual(x, root)) if x - x == 0.0 and x > 0.0 else root
+
+
+@kernel
+def _fused_residual[F: fp](a: F, b: F, c: F, fused: F) -> F:
+    """A float with the sign of a * b + c minus `fused`, exact where no part of the product leaves the normal floats."""
+    product = a * b
+    return _sign_carrier(product + c - fused, _sum_error(product, c), math.fma(a, b, -product))
+
+
+@kernel
+def _scaled_residual[F: fp](a: F, b: F, c: F, fused: F) -> F:
+    """`_fused_residual` for float64 operands of any size, which are scaled into the middle of its range first."""
+    size, beside = math.abs(a * b), math.abs(c)
+    tiny = size < 1.0261342003245941e-289 and a != 0.0 and b != 0.0
+    grow = tiny and beside < 6.223015277861142e-61
+    high = beside > 8.452712498170644e270
+    shrink = size > 8.452712498170644e270 or (high and size > 5.260135901548374e210)
+    under = shrink and beside < 1.499696813895631e-241
+    down, up = a.dtype(7.888609052210118e-31), a.dtype(4.149515568880993e180)
+    factor = down if shrink else up if grow else a.dtype(1.0)
+    x, y, addend = a * factor, b * factor, c * up if under else c * factor * factor
+    product = x * y
+    exact = _sign_carrier(
+        product + addend - fused * factor * factor, _sum_error(product, addend), math.fma(x, y, -product)
     )
+    lone = math.copysign(1.0, a) * math.copysign(1.0, b) if a != 0.0 and b != 0.0 else a.dtype(0.0)
+    held = c - fused if c != fused else lone
+    return lone if tiny and not grow else held if high and not shrink else exact
 
 
 @kernel
-def _sum_up[F: fp](a: F, b: F) -> F:
-    """a + b rounded toward plus infinity. An exact zero sum is +0 unless both operands are -0 (IEEE 754)."""
-    x, y, unscale = _scaled_pair(a, b)
-    total = a + b
-    error = _sum_error(x, y)
-    finite = a - a == 0.0 and b - b == 0.0
-    minus_zero = a == 0.0 and b == 0.0 and 1.0 / a < 0.0 and 1.0 / b < 0.0
-    upper = _next_up(x + y) * unscale if error > 0.0 else total
-    overflow = total < -3.4028234663852886e38
-    positive = total * 0.0 + 0.0
-    zero = -positive if minus_zero else positive
-    return math.where(
-        not finite,
-        total,
-        math.where(overflow, -3.4028234663852886e38, math.where(total == 0.0 and error == 0.0, zero, upper)),
-    )
+def _fused_lowered[F: fp](a: F, b: F, c: F, nearest: F, residual: F) -> F:
+    """a * b + c rounded toward minus infinity, from its nearest float and the sign of what is left of it.
+
+    An exact zero is signed as `sum_down` signs it, by a turned sum: a turned fma loses the sign on a CPU of ARM."""
+    zero = nearest == 0.0 and residual == 0.0
+    finite = a - a == 0.0 and b - b == 0.0 and c - c == 0.0
+    return nearest if not finite else -(-(a * b) - c) if zero else _lowered(nearest, residual)
 
 
 @kernel
-def _sum_toward_zero[F: fp](a: F, b: F) -> F:
-    """a + b rounded toward zero: toward minus infinity for a positive sum, toward plus infinity for a negative one. An
-    exact zero sum is +0 unless both operands are -0 (IEEE 754)."""
-    x, y, unscale = _scaled_pair(a, b)
-    total = a + b
-    error = _sum_error(x, y)
-    finite = a - a == 0.0 and b - b == 0.0
-    minus_zero = a == 0.0 and b == 0.0 and 1.0 / a < 0.0 and 1.0 / b < 0.0
-    lower = _next_down(x + y) * unscale if error < 0.0 else total
-    upper = _next_up(x + y) * unscale if error > 0.0 else total
-    limit = 3.4028234663852886e38
-    overflow_up = total > limit
-    overflow_down = total < -limit
-    positive = total * 0.0 + 0.0
-    zero = -positive if minus_zero else positive
-    toward = lower if total > 0.0 else upper
-    return math.where(
-        not finite,
-        total,
-        math.where(
-            overflow_up,
-            limit,
-            math.where(overflow_down, -limit, math.where(total == 0.0 and error == 0.0, zero, toward)),
-        ),
-    )
+def fused_down[F: fp](a: F, b: F, c: F) -> F:
+    """a * b + c rounded toward minus infinity."""
+    nearest = math.fma(a, b, c)
+    return _fused_lowered(a, b, c, nearest, _fused_residual(a, b, c, nearest))
 
 
 @kernel
-def _operand_scale[F: fp](a: F, p: F) -> tuple[F, F]:
-    """The power of two that scales the operand a for the exact product with an operand b, where p = a * b, and its
-    reciprocal."""
-    magnitude = -a if a < 0.0 else a
-    tiny = (-p if p < 0.0 else p) < 8.673617379884035e-19
-    up = tiny or magnitude < 7.888609052210118e-31
-    down = magnitude > 1.2379400392853803e27
-    factor = a * 0.0 + 4294967296.0 if up else a * 0.0 + 2.3283064365386963e-10 if down else a * 0.0 + 1.0
-    inverse = a * 0.0 + 2.3283064365386963e-10 if up else a * 0.0 + 4294967296.0 if down else a * 0.0 + 1.0
-    return factor, inverse
-
-
-@kernel
-def _scaled_product[F: fp](a: F, b: F, p: F) -> tuple[F, F, F]:
-    """The operands a and b scaled for their exact product (_operand_scale), and the factor that scales that product
-    back to a * b."""
-    fa, ia = _operand_scale(a, p)
-    fb, ib = _operand_scale(b, p)
-    return a * fa, b * fb, ia * ib
-
-
-@kernel
-def _product_error[F: fp](x: F, y: F, q: F) -> F:
-    """The exact error of x * y, where q is the float product rounded to nearest: Dekker's TwoProduct, with Veltkamp's
-    split of each operand."""
-    cx = 4097.0 * x
-    xh = cx - (cx - x)
-    xl = x - xh
-    cy = 4097.0 * y
-    yh = cy - (cy - y)
-    yl = y - yh
-    return ((xh * yh - q) + xh * yl + xl * yh) + xl * yl
-
-
-@kernel
-def _product_down[F: fp](a: F, b: F) -> F:
-    """a * b rounded toward minus infinity. An exact zero product keeps the sign of the operands' product (IEEE 754). A
-    nonzero product whose result is subnormal is the open range: it is not yet handled, so it is not claimed exact."""
-    p = a * b
-    x, y, unscale = _scaled_product(a, b, p)
-    q = x * y
-    error = _product_error(x, y, q)
-    finite = a - a == 0.0 and b - b == 0.0
-    exact_zero = a == 0.0 or b == 0.0
-    lower = _next_down(q) * unscale if error < 0.0 else p
-    return math.where(
-        not finite or exact_zero,
-        p,
-        math.where(p > 3.4028234663852886e38, 3.4028234663852886e38, math.where(p < -3.4028234663852886e38, p, lower)),
-    )
-
-
-@kernel
-def _product_up[F: fp](a: F, b: F) -> F:
-    """a * b rounded toward plus infinity. An exact zero product keeps the sign of the operands' product (IEEE 754). A
-    nonzero product whose result is subnormal is the open range: it is not yet handled, so it is not claimed exact."""
-    p = a * b
-    x, y, unscale = _scaled_product(a, b, p)
-    q = x * y
-    error = _product_error(x, y, q)
-    finite = a - a == 0.0 and b - b == 0.0
-    exact_zero = a == 0.0 or b == 0.0
-    upper = _next_up(q) * unscale if error > 0.0 else p
-    return math.where(
-        not finite or exact_zero,
-        p,
-        math.where(p > 3.4028234663852886e38, p, math.where(p < -3.4028234663852886e38, -3.4028234663852886e38, upper)),
-    )
-
-
-@kernel
-def _product_toward_zero[F: fp](a: F, b: F) -> F:
-    """a * b rounded toward zero. An exact zero product keeps the sign of the operands' product (IEEE 754). A nonzero
-    product whose result is subnormal is the open range: it is not yet handled, so it is not claimed exact."""
-    p = a * b
-    x, y, unscale = _scaled_product(a, b, p)
-    q = x * y
-    error = _product_error(x, y, q)
-    finite = a - a == 0.0 and b - b == 0.0
-    exact_zero = a == 0.0 or b == 0.0
-    lower = _next_down(q) * unscale if error < 0.0 else p
-    upper = _next_up(q) * unscale if error > 0.0 else p
-    limit = 3.4028234663852886e38
-    toward = lower if p > 0.0 else upper
-    return math.where(not finite or exact_zero, p, math.where(p > limit, limit, math.where(p < -limit, -limit, toward)))
-
-
-@kernel
-def _quotient_remainder[F: fp](x: F, y: F, quotient: F) -> F:
-    """The sign of x / y - quotient: the exact residual x - quotient * y (TwoProduct, then a difference whose sign is
-    exact), times the sign of y."""
-    ph = quotient * y
-    residual = (x - ph) - _product_error(quotient, y, ph)
-    return residual if y > 0.0 else -residual
-
-
-@kernel
-def _pair_scale[F: fp](a: F, b: F) -> tuple[F, F]:
-    """The power of two both operands of a quotient are multiplied by, so their partial products stay normal: up by
-    2**32 when an operand is below 2**-100 and none is above 2**90, down by 2**32 when one is above 2**90."""
-    small = (-a if a < 0.0 else a) < 7.888609052210118e-31 or (-b if b < 0.0 else b) < 7.888609052210118e-31
-    large = (-a if a < 0.0 else a) > 1.2379400392853803e27 or (-b if b < 0.0 else b) > 1.2379400392853803e27
-    up = small and not large
-    factor = a * 0.0 + 4294967296.0 if up else a * 0.0 + 2.3283064365386963e-10 if large else a * 0.0 + 1.0
-    inverse = a * 0.0 + 2.3283064365386963e-10 if up else a * 0.0 + 4294967296.0 if large else a * 0.0 + 1.0
-    return factor, inverse
-
-
-@kernel
-def _scaled_quotient[F: fp](a: F, b: F) -> tuple[F, F, F]:
-    """The dividend and the divisor scaled by a common power of two (_pair_scale), so the partial products of the
-    residual stay normal, and the quotient scaled by a further power of two where it is small or large, so its own
-    spacing stays normal."""
-    q = a / b
-    pair, _ = _pair_scale(a, b)
-    scale_q, unscale = _operand_scale(q, q)
-    return a * (pair * scale_q), b * pair, unscale
-
-
-@kernel
-def _quotient_down[F: fp](a: F, b: F) -> F:
-    """a / b rounded toward minus infinity. A zero or non-finite operand takes the IEEE result directly. A nonzero
-    quotient whose result is subnormal is the open range, not yet handled."""
-    q = a / b
-    x, y, unscale = _scaled_quotient(a, b)
-    qs = x / y
-    offset = _quotient_remainder(x, y, qs)
-    regular = a - a == 0.0 and b - b == 0.0 and a != 0.0 and b != 0.0
-    lower = _next_down(qs) * unscale if offset < 0.0 else q
-    return math.where(
-        not regular or q < -3.4028234663852886e38,
-        q,
-        math.where(q > 3.4028234663852886e38, 3.4028234663852886e38, lower),
-    )
-
-
-@kernel
-def _quotient_up[F: fp](a: F, b: F) -> F:
-    """a / b rounded toward plus infinity. A zero or non-finite operand takes the IEEE result directly. A nonzero
-    quotient whose result is subnormal is the open range, not yet handled."""
-    q = a / b
-    x, y, unscale = _scaled_quotient(a, b)
-    qs = x / y
-    offset = _quotient_remainder(x, y, qs)
-    regular = a - a == 0.0 and b - b == 0.0 and a != 0.0 and b != 0.0
-    upper = _next_up(qs) * unscale if offset > 0.0 else q
-    return math.where(
-        not regular or q > 3.4028234663852886e38,
-        q,
-        math.where(q < -3.4028234663852886e38, -3.4028234663852886e38, upper),
-    )
-
-
-@kernel
-def _quotient_toward_zero[F: fp](a: F, b: F) -> F:
-    """a / b rounded toward zero. A zero or non-finite operand takes the IEEE result directly. A nonzero quotient whose
-    result is subnormal is the open range, not yet handled."""
-    q = a / b
-    x, y, unscale = _scaled_quotient(a, b)
-    qs = x / y
-    offset = _quotient_remainder(x, y, qs)
-    regular = a - a == 0.0 and b - b == 0.0 and a != 0.0 and b != 0.0
-    lower = _next_down(qs) * unscale if offset < 0.0 else q
-    upper = _next_up(qs) * unscale if offset > 0.0 else q
-    limit = 3.4028234663852886e38
-    toward = lower if q > 0.0 else upper
-    return math.where(not regular, q, math.where(q > limit, limit, math.where(q < -limit, -limit, toward)))
-
-
-@kernel
-def _scaled_root[F: fp](x: F, r: F) -> tuple[F, F, F]:
-    """The radicand and the root r = RN(sqrt(x)) scaled by the power of two of _operand_scale, the radicand by its
-    square so that the root scales by the same factor. The third value scales the root back."""
-    factor, unscale = _operand_scale(x, x)
-    return x * factor * factor, r * factor, unscale
-
-
-@kernel
-def _root_remainder[F: fp](x: F, r: F) -> F:
-    """The sign of x - r * r: the exact residual of the root r (TwoProduct), whose sign is exact."""
-    rr = r * r
-    return (x - rr) - _product_error(r, r, rr)
-
-
-@kernel
-def _root_down[F: fp](x: F, r: F) -> F:
-    """sqrt(x) rounded toward minus infinity, from a root r that is the float nearest sqrt(x) or one beside it, as
-    measured on Apple."""
-    xs, rs, unscale = _scaled_root(x, r)
-    above, below = _next_up(rs), _next_down(rs)
-    regular = x - x == 0.0 and x > 0.0
-    kept = above * unscale if _root_remainder(xs, above) >= 0.0 else r
-    stepped = _next_down(below) if _root_remainder(xs, below) < 0.0 else below
-    lower = stepped * unscale if _root_remainder(xs, rs) < 0.0 else kept
-    return lower if regular else r
-
-
-@kernel
-def _root_up[F: fp](x: F, r: F) -> F:
-    """sqrt(x) rounded toward plus infinity, from a root r that is the float nearest sqrt(x) or one beside it, as
-    `_root_down` takes it: the float below r is taken where its square is not below x, and where the square of r is
-    below x the float above it is taken, or the one above that."""
-    xs, rs, unscale = _scaled_root(x, r)
-    above, below = _next_up(rs), _next_down(rs)
-    regular = x - x == 0.0 and x > 0.0
-    kept = below * unscale if _root_remainder(xs, below) <= 0.0 else r
-    stepped = _next_up(above) if _root_remainder(xs, above) > 0.0 else above
-    upper = stepped * unscale if _root_remainder(xs, rs) > 0.0 else kept
-    return upper if regular else r
-
-
-@kernel
-def _fma_nearest[F: fp](a: F, b: F, c: F) -> tuple[F, F, F, F, F, F]:
-    """The float nearest the exact a * b + c, its two neighbours, and the sign of the exact value minus each of the
-    three. An operand above 2**115 overflows the split of the product's error, which is part of the open range."""
-    p = a * b
-    pl = _product_error(a, b, p)
-    uh = p + c
-    bb = uh - p
-    ul = (p - (uh - bb)) + (c - bb)
-    r0 = uh + (ul + pl)
-    up = _next_up(r0)
-    dn = _next_down(r0)
-    return r0, up, dn, _sign_carrier(uh - r0, ul, pl), _sign_carrier(uh - up, ul, pl), _sign_carrier(uh - dn, ul, pl)
-
-
-@kernel
-def _plain_fused[F: fp](a: F, b: F, c: F) -> F:
-    """a * b + c for operands the exact sums do not take. A finite product beside an infinite or NaN c is that c,
-    whatever the rounded product overflowed to."""
-    lone = a - a == 0.0 and b - b == 0.0 and c - c != 0.0
-    return c if lone else a * b + c
-
-
-@kernel
-def _fma_down[F: fp](a: F, b: F, c: F) -> F:
-    """a * b + c rounded toward minus infinity. An exact zero is -0 unless both terms are +0 (IEEE 754). A non-finite
-    operand gives the IEEE a * b + c. Overflow and results below 2**-100 are not handled yet (see the module
-    docstring)."""
-    r0, up, dn, s0, s_up, _ = _fma_nearest(a, b, c)
-    regular = r0 - r0 == 0.0 and a - a == 0.0 and b - b == 0.0 and c - c == 0.0
-    positive = r0 * 0.0 + 0.0
-    plus = 1.0 / (a * b) > 0.0 and 1.0 / c > 0.0
-    rounded = up if s_up >= 0.0 else r0 if s0 >= 0.0 else dn
-    plain = _plain_fused(a, b, c)
-    return plain if not regular else (positive if plus else -positive) if r0 == 0.0 and s0 == 0.0 else rounded
-
-
-@kernel
-def _fma_up[F: fp](a: F, b: F, c: F) -> F:
-    """a * b + c rounded toward plus infinity. An exact zero is +0 unless both terms are -0 (IEEE 754). Overflow and
-    results below 2**-100 are not handled yet (see the module docstring)."""
-    r0, up, dn, s0, _, s_dn = _fma_nearest(a, b, c)
-    regular = r0 - r0 == 0.0 and a - a == 0.0 and b - b == 0.0 and c - c == 0.0
-    positive = r0 * 0.0 + 0.0
-    minus = 1.0 / (a * b) < 0.0 and 1.0 / c < 0.0
-    rounded = dn if s_dn <= 0.0 else r0 if s0 <= 0.0 else up
-    plain = _plain_fused(a, b, c)
-    return plain if not regular else (-positive if minus else positive) if r0 == 0.0 and s0 == 0.0 else rounded
-
-
-@kernel
-def _fma_toward_zero[F: fp](a: F, b: F, c: F) -> F:
-    """a * b + c rounded toward zero: toward minus infinity for a positive value, toward plus infinity for a negative
-    one. An exact zero is +0 unless both terms are -0 (IEEE 754). Overflow and results below 2**-100 are not handled
-    yet."""
-    r0, up, dn, s0, s_up, s_dn = _fma_nearest(a, b, c)
-    regular = r0 - r0 == 0.0 and a - a == 0.0 and b - b == 0.0 and c - c == 0.0
-    positive = r0 * 0.0 + 0.0
-    minus = 1.0 / (a * b) < 0.0 and 1.0 / c < 0.0
-    value_positive = r0 > 0.0 or (r0 == 0.0 and s0 > 0.0)
-    down = up if s_up >= 0.0 else r0 if s0 >= 0.0 else dn
-    toward_up = dn if s_dn <= 0.0 else r0 if s0 <= 0.0 else up
-    rounded = down if value_positive else toward_up
-    plain = _plain_fused(a, b, c)
-    return plain if not regular else (-positive if minus else positive) if r0 == 0.0 and s0 == 0.0 else rounded
+def wide_fused_down[F: fp](a: F, b: F, c: F) -> F:
+    """`fused_down` in float64."""
+    nearest = math.fma(a, b, c)
+    return _fused_lowered(a, b, c, nearest, _scaled_residual(a, b, c, nearest))

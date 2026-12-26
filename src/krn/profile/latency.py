@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 from .._internals.dataclass import value
-from .benchmark import BenchSample, benchmark, noop, timed
+from .benchmark import BenchSample, benchmark, idle, timed
 
 
 @value
@@ -24,4 +24,4 @@ def latency[T, S](
     if gap <= 0:
         raise ValueError("latency requires a positive gap; benchmark times the calls back to back")
     hot = benchmark(fn, label="hot", iters=iters, sync=sync)
-    return Latency(hot=hot, cold=BenchSample(label="cold", samples=timed(fn, sync or noop, iters, gap)))
+    return Latency(hot=hot, cold=timed(fn, sync, "cold", idle(iters, gap)))

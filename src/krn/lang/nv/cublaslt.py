@@ -5,30 +5,31 @@ from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from enum import IntEnum, IntFlag, auto
 from functools import cache, cached_property
-from importlib import import_module
 from types import ModuleType
 
-from ..._internals.budget import BoundedMap
-from ..._internals.cuda import libraries
 from ..._internals.dataclass import node
-from ...compiler.arithmetic_spec import CONTRACTION, ArithmeticSpec, Family, Format
-from ...compiler.contract import ReductionOrder, Reproducibility
+from ..._internals.nv import libraries
+from ...compiler.arithmetic_spec import ArithmeticSpec
+from ...compiler.contract import Contraction, ReductionOrder, Reproducibility
+from ...compiler.enums import Family, Format
 from ...facts.opacity import OpaqueBehavior, opaque_for
 from ...facts.targets import NV, Target
 from ...frontend.memory import Vector
-from ...lib.candidates import (
+from ...ops.candidates import (
     Compute,
     Declined,
     Epilogue,
     LayoutDeclined,
-    LibOptions,
     MatmulCandidate,
     Op,
     Operands,
     Origin,
     Problem,
+    ProductOptions,
 )
+from ...profile import launches
 from ...runtime.api import Stream
+from ...runtime.budget import BoundedMap
 from ...types.numbers.floating import (
     FloatingPoint,
     bf16,
@@ -84,8 +85,8 @@ _EPILOGUES = {
     Epilogue.BIAS_RELU: "RELU_BIAS",
     Epilogue.BIAS_GELU: "GELU_BIAS",
 }
-_TF32_OVERRIDE, _STRATEGY, _WORKSPACE = "NVIDIA_TF32_OVERRIDE", "CUBLAS_EMULATION_STRATEGY", "CUBLAS_WORKSPACE_CONFIG"
-_ENVIRONMENT = (_TF32_OVERRIDE, _STRATEGY, _WORKSPACE)
+_TF32_OVERRIDE, _STRATEGY = "NVIDIA_TF32_OVERRIDE", "CUBLAS_EMULATION_STRATEGY"
+_ENVIRONMENT = (_TF32_OVERRIDE, _STRATEGY)
 _ACCUMULATE: Mapping[str, Format] = {
     "COMPUTE_32F": Format.F32,
     "COMPUTE_32F_PEDANTIC": Format.F32,
@@ -115,7 +116,7 @@ class Units(IntFlag):
     bits 0 to 7, its accumulator and input types the bits above."""
 
     FMA = auto()
-    TENSOR = 0xFE  # every matrix unit, HMMA, IMMA and DMMA among them
+    TENSOR = 0xFE
     ALL = 2**64 - 1
 
     @classmethod
@@ -124,7 +125,7 @@ class Units(IntFlag):
 
         A half product with a vector side keeps to FMA: the tensor cores round their float32 accumulator toward zero,
         which over k / 16 steps costs a matrix-vector product on sm_90 two orders of magnitude of accuracy
-        (roadmap/upstream/nv-cublaslt-half-matvec-hopper)."""
+        (docs/upstream/nv-cublaslt-half-matvec-hopper)."""
         m, n, _ = problem.shape
         if 1 in (m, n) and all(dtype in _NARROW for dtype in problem.dtypes[:2]):
             return cls.ALL & ~cls.TENSOR
@@ -159,12 +160,10 @@ def effective_arithmetic(problem: Problem, environ: Mapping[str, str]) -> Arithm
     return ArithmeticSpec(
         family=Family.MATRIX,
         product_input=_product_input(problem, environ),
-        # An FP8 product sums inside the matrix unit at the precision the target keeps there, which the compute type
-        # does not set: on Hopper about 13 bits between promotions, FAST_ACCUM or not (GH200, 2026-12-04).
         accumulate=None if _is_fp8(problem) else compute_format,
         partial_storage=_partial_storage(reduction_schemes(problem), compute_format, output),
         fast_accumulation=fast,
-        contraction=CONTRACTION["matrix unit"],
+        contraction=Contraction.UNSPECIFIED,
         reduction_order=ReductionOrder.ROUTINE,
         output=output,
         algorithm=_routine(problem, compute),
@@ -191,7 +190,7 @@ def _routine(problem: Problem, compute: str) -> str:
     if not _fp64_emulated(problem):
         return compute
     mantissa = f"fixed {problem.options.mantissa_bits}" if problem.options.mantissa_bits else "dynamic"
-    return f"{compute}, strategy eager, mantissa {mantissa}, cuBLASLt {version()}"
+    return f"{compute}, strategy eager, mantissa {mantissa}, cuBLASLt {_version()}"
 
 
 def _emulation(api: ModuleType, cleanup: ExitStack, mantissa_bits: int) -> int:
@@ -215,10 +214,15 @@ def _emulation(api: ModuleType, cleanup: ExitStack, mantissa_bits: int) -> int:
 
 def reduction_schemes(problem: Problem) -> Scheme:
     """The reduction schemes the heuristic may pick. REPEATABLE allows none, since a split reduction changes the
-    bits."""
+    bits.
+
+    A product into a half type keeps its partial sums in the compute type, float32. Stored in the output type they are
+    rounded to it before the last sum: 27 to 41% of the values of a 100 by 2,048 by 2,048 product were then not the
+    float64 product rounded, on sm_86 and sm_89, against 0.03 to 0.4% with this mask and the same times (13.4 against
+    12.9 us in bfloat16 and 13.6 against 17.5 in float16 on sm_89; sm_120a picks no such split; December 12)."""
     if problem.contract.reproducibility is Reproducibility.REPEATABLE:
         return Scheme.NONE
-    if problem.arithmetic and problem.arithmetic.partial_storage is Format.F32 and problem.dtypes[2] in _NARROW:
+    if problem.dtypes[2] in _NARROW:
         return Scheme.COMPUTE_TYPE
     return Scheme.ALL
 
@@ -269,7 +273,7 @@ def _product_input(problem: Problem, environ: Mapping[str, str]) -> Format | Non
 
 
 def bindings() -> ModuleType:
-    if (found := _binding("nvmath.bindings.cublasLt")) is None:
+    if (found := libraries.binding("nvmath.bindings.cublasLt")) is None:
         raise ImportError("nvmath-python[cu13] is unavailable")
     return found
 
@@ -280,16 +284,7 @@ def _cublas() -> ModuleType:
     return found
 
 
-@cache
-def _binding(module: str) -> ModuleType | None:
-    """The binding module `module`, imported on first use so that importing krn loads no CUDA package."""
-    try:
-        return import_module(module)
-    except ImportError, OSError:
-        return None
-
-
-def version() -> int:
+def _version() -> int:
     api = bindings()
     try:
         return api.get_version()
@@ -518,7 +513,14 @@ class Plan:
             self._attribute(self.api.MatmulDescAttribute.BIAS_POINTER, ctypes.c_void_p(pointer))
             self.bias = pointer
 
-    def enqueue(self, handle: int, pointers: Pointers, workspace: tuple[int, int], stream: int) -> None:
+    def enqueue(self, handle: int, pointers: Pointers, workspace: tuple[int, int], queue: int, stream: Stream) -> None:
+        if launches.session is None:
+            self._submit(handle, pointers, workspace, queue)
+            return
+        with launches.marked("cuBLASLtMatmul", stream.device.target.arch, id(stream), lambda: queue):
+            self._submit(handle, pointers, workspace, queue)
+
+    def _submit(self, handle: int, pointers: Pointers, workspace: tuple[int, int], stream: int) -> None:
         if workspace[1] < self.result.workspace_size:
             raise Declined(f"cuBLASLt needs {self.result.workspace_size} workspace bytes, got {workspace[1]}")
         if workspace[0] % 256 or (workspace[1] and not workspace[0]):
@@ -567,32 +569,22 @@ class Session:
         except KeyError:
             return self.plans.setdefault(key, Plan(self.handle, problem, pointers, stored))
 
-    def workspace(self, stream: Stream, nbytes: int) -> Vector[u8]:
-        """The workspace of `stream` grown to `nbytes`; an outgrown buffer lives on while kept work reads it."""
-        try:
-            scratch = self.scratch[stream]
-        except KeyError:
-            scratch = self.scratch[stream] = libraries.Scratch(stream.device)
-        scratch.at_least(nbytes)
-        return scratch.buffer
 
+def _prepared(
+    session: Session, plan: Plan, pointers: Pointers, operands: Operands, stream: Stream, workspace: Vector[u8] | None
+) -> Callable[[], None]:
+    """The launch of `plan` at `pointers`, with its workspace and stream handle found once.
 
-def _launch(
-    session: Session,
-    plan: Plan,
-    pointers: Pointers,
-    operands: Operands,
-    stream: Stream,
-    workspace: Vector[u8] | None,
-    nbytes: int,
-) -> None:
-    """Enqueue `plan` on the operands at `pointers` in `workspace` on `stream`, then keep the operands and the
-    workspace until it completes."""
-    address = (0, 0) if workspace is None else (libraries.address(workspace), nbytes)
-    plan.enqueue(session.handle, pointers, address, libraries.handle(stream))
-    stream.keep(
-        *(held for held in (operands.a, operands.b, operands.out, operands.bias, workspace) if held is not None)
-    )
+    The call it returns only enqueues the plan and keeps what the plan reads until it completes."""
+    address = (0, 0) if workspace is None else (libraries.address(workspace), plan.result.workspace_size)
+    handle, queue = session.handle, libraries.handle(stream)
+    held = tuple(each for each in (operands.a, operands.b, operands.out, operands.bias, workspace) if each is not None)
+
+    def run() -> None:
+        plan.enqueue(handle, pointers, address, queue, stream)
+        stream.keep(*held)
+
+    return run
 
 
 _sessions = libraries.PerThread(Session)
@@ -600,10 +592,13 @@ _sessions = libraries.PerThread(Session)
 
 @cache
 def _wheel_unavailable() -> str | None:
-    return libraries.unavailable(version)
+    return libraries.unavailable(_version)
 
 
 class CublasLt(MatmulCandidate):
+    """NVIDIA's `cublasLtMatmul`, which repeats its bits on any number of streams, since krn hands it a workspace a
+    stream (cuBLAS 13.5, "Results Reproducibility")."""
+
     precisions = frozenset(Compute)
     name, op, origin = "cublaslt", Op.MATMUL, Origin.VENDOR
     guarantees = frozenset({Reproducibility.NATIVE, Reproducibility.REPEATABLE})
@@ -654,52 +649,25 @@ class CublasLt(MatmulCandidate):
         operation = _OPAQUE_OPERATIONS.get(compute_type(problem.precision, problem.dtypes))
         return None if operation is None else opaque_for(target, operation)
 
-    def stream_refusal(self, problem: Problem, streams: int, environ: Mapping[str, str]) -> str | None:
-        """cuBLAS keeps a workspace per stream, so repeatable bits need one stream or the documented variable."""
-        repeatable = problem.contract.reproducibility is Reproducibility.REPEATABLE
-        if streams > 1 and repeatable and _WORKSPACE not in environ:
-            return (
-                f"{streams} streams are in use and {_WORKSPACE} is unset; cuBLAS repeats its bits only under one "
-                f"stream and one workspace configuration, so set {_WORKSPACE} as the cuBLAS reproducibility section "
-                "documents"
-            )
-        return None
-
     def library_version(self) -> str:
         try:
-            return str(version())
+            return str(_version())
         except ImportError, OSError, RuntimeError, AttributeError:
             return "unavailable"
 
     def prepare(self, problem: Problem, operands: Operands, stream: Stream) -> Callable[[], None]:
-        """The launch of this product with its plan, pointers, workspace and stream handle found once.
-
-        The call it returns only enqueues the plan and keeps what the plan reads until it completes.
-        """
+        """The launch of this product with its plan, pointers, workspace and stream handle found once."""
         session = _sessions()
         pointers, stored = _placed(operands)
         plan = session.plan(problem, pointers, stored)
         nbytes = plan.result.workspace_size
-        workspace = session.workspace(stream, nbytes) if nbytes else None
-        address = (0, 0) if workspace is None else (libraries.address(workspace), nbytes)
-        handle, queue = session.handle, libraries.handle(stream)
-        held = tuple(
-            each for each in (operands.a, operands.b, operands.out, operands.bias, workspace) if each is not None
+        return _prepared(
+            *(session, plan, pointers, operands, stream),
+            libraries.workspace(session.scratch, stream, nbytes) if nbytes else None,
         )
 
-        def run() -> None:
-            plan.enqueue(handle, pointers, address, queue)
-            stream.keep(*held)
-
-        return run
-
     def run(self, problem: Problem, operands: Operands, stream: Stream) -> None:
-        session = _sessions()
-        pointers, stored = _placed(operands)
-        plan = session.plan(problem, pointers, stored)
-        nbytes = plan.result.workspace_size
-        workspace = session.workspace(stream, nbytes) if nbytes else None
-        _launch(session, plan, pointers, operands, stream, workspace, nbytes)
+        self.prepare(problem, operands, stream)()
 
 
 def multiply(
@@ -713,10 +681,10 @@ def multiply(
 ) -> None:
     """Direct row-major multiply on `stream` in a caller-owned workspace; planning is cached per thread."""
     nbytes = 0 if workspace is None else workspace.shape[0]
-    problem = Problem(Op.MATMUL, (dtype,) * 3, shape, LibOptions(workspace_bytes=nbytes), epilogue)
+    problem = Problem(Op.MATMUL, (dtype,) * 3, shape, ProductOptions(workspace_bytes=nbytes), epilogue)
     session = _sessions()
     pointers, stored = _placed(operands)
-    _launch(session, session.plan(problem, pointers, stored), pointers, operands, stream, workspace, nbytes)
+    _prepared(session, session.plan(problem, pointers, stored), pointers, operands, stream, workspace)()
 
 
 CANDIDATES = [CublasLt()]

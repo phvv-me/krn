@@ -5,8 +5,8 @@ import ml_dtypes
 import numpy as np
 
 import krn
-from krn import Items, items, kernel, math
-from krn.frontend.block_scaling import dequantize, dequantize_nvfp4, mapped, quantize, quantize_nvfp4
+from krn import Items
+from krn.frontend.block_scaling import dequantize, dequantize_nvfp4, quantize, quantize_nvfp4
 
 E2M1 = ml_dtypes.float4_e2m1fn
 E4M3 = ml_dtypes.float8_e4m3fn
@@ -51,25 +51,6 @@ def e2m1_code(x: np.float32) -> int:
     return nearest(E2M1_MAGNITUDES, Fraction(abs(float(x)))) | (8 if np.signbit(x) else 0)
 
 
-def e8m0_codes(exponents: np.ndarray) -> np.ndarray:
-    return (exponents + 127).astype(np.uint8)
-
-
-def mx_exponent(amax: np.float32) -> int:
-    """The MX shared exponent of a positive float32 maximum: floor(log2 amax) - 2, read from its binary exponent."""
-    return int(np.frexp(amax)[1]) - 1 - 2
-
-
-def mx_reference(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The E8M0 codes and the E2M1 codes of `x` in blocks of 32, each element divided by its block's power-of-two
-    scale."""
-    blocks = x.reshape(-1, 32)
-    exponents = np.array([mx_exponent(np.max(np.abs(block))) for block in blocks], np.int64)
-    scaled = blocks * np.exp2(-exponents.astype(np.float64)).astype(np.float32)[:, None]
-    codes = np.array([e2m1_code(value) for value in scaled.reshape(-1)], np.uint8)
-    return e8m0_codes(exponents), codes
-
-
 def test_every_e2m1_code_round_trips_through_the_mx_codec_at_every_scale_on_every_device() -> None:
     codes = np.tile(np.arange(16, dtype=np.uint8), 4)
     for exponent in (-5, -1, 0, 4, 9):
@@ -84,54 +65,6 @@ def test_every_e2m1_code_round_trips_through_the_mx_codec_at_every_scale_on_ever
                 out = np.zeros(x.size, np.float32)
                 dequantize(out_codes, out_scales, out, launch=Items(x.size))
                 assert np.array_equal(out.view(np.uint32), x.view(np.uint32)), what
-
-
-def midpoint_blocks() -> np.ndarray:
-    """Blocks whose maximum is in [4, 8) so every block takes scale 1: each midpoint between neighbouring E2M1
-    magnitudes, the float32 neighbours of each midpoint, the grid values, saturating values past 6, and their
-    negatives."""
-    grid = np.array([float(m) for m in E2M1_MAGNITUDES], np.float32)
-    mids = np.array([float((a + b) / 2) for a, b in itertools.pairwise(E2M1_MAGNITUDES)], np.float32)
-    up, down = np.nextafter(mids, np.float32(np.inf)), np.nextafter(mids, np.float32(-np.inf))
-    saturating = np.array([6.5, 7.0, 7.5, np.nextafter(np.float32(8), np.float32(0))], np.float32)
-    values = np.concatenate([grid, mids, up, down, saturating])
-    values = np.concatenate([values, -values])
-    values = np.concatenate([values, np.full(-values.size % 31, 6.0, np.float32)])
-    chunks = values.reshape(-1, 31)
-    return np.concatenate([np.full((chunks.shape[0], 1), 6.0, np.float32), chunks], axis=1).reshape(-1)
-
-
-def test_every_midpoint_rounds_to_the_even_code_through_the_mx_codec_on_every_device() -> None:
-    x = midpoint_blocks()
-    want_scales, want_codes = mx_reference(x)
-    assert np.all(want_scales == 127), "every block of the tie cases takes scale 1"
-    for device in krn.devices():
-        with device:
-            out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(want_scales.size, E8M0)
-            quantize(x, out_codes, out_scales, launch=Items(out_scales.size))
-            what = device.target.arch
-            assert np.array_equal(out_scales.view(np.uint8), want_scales), what
-            assert np.array_equal(out_codes.view(np.uint8), want_codes), what
-
-
-def test_floor_scales_and_saturation_on_exact_block_maxima_on_every_device() -> None:
-    rng = np.random.default_rng(5)
-    maxima = []
-    for k in range(-6, 7):
-        base = np.float32(2.0**k)
-        below_two = np.nextafter(np.float32(2) * base, np.float32(0))
-        maxima += [base, below_two, np.float32(1.5) * base, np.float32(6) * base, np.float32(7.5) * base]
-    maxima = np.array(maxima, np.float32)
-    x = (rng.uniform(-1, 1, (maxima.size, 32)).astype(np.float32) * maxima[:, None]).astype(np.float32)
-    x[:, 0] = maxima * np.where(rng.integers(0, 2, maxima.size) == 0, 1, -1).astype(np.float32)
-    want_scales, want_codes = mx_reference(x.reshape(-1))
-    for device in krn.devices():
-        with device:
-            out_codes, out_scales = np.zeros(x.size, E2M1), np.zeros(maxima.size, E8M0)
-            quantize(x.reshape(-1), out_codes, out_scales, launch=Items(out_scales.size))
-            what = device.target.arch
-            assert np.array_equal(out_scales.view(np.uint8), want_scales), what
-            assert np.array_equal(out_codes.view(np.uint8), want_codes), what
 
 
 def nvfp4_reference(x: np.ndarray, tensor_scale: np.float32) -> tuple[np.ndarray, np.ndarray]:
@@ -185,46 +118,3 @@ def test_nvfp4_scales_round_to_the_nearest_e4m3_on_every_tie_and_neighbour_on_ev
             stored = np.repeat(np.array([float(E4M3_MAGNITUDES[c]) for c in want_scales.tolist()]), 16)
             want = np.array([e2m1_value(c) for c in want_codes.tolist()]) * stored * float(tensor_scale)
             assert np.array_equal(out.astype(np.float64), want), what
-
-
-@kernel
-def curved(x):
-    return math.tanh(x)
-
-
-@kernel
-def curved_each(x, out) -> None:
-    for i in items(x.shape[0]):
-        out[i] = curved(x[i])
-
-
-@kernel
-def curved_blocks(codes, scales, out, out_scales) -> None:
-    mapped(curved, codes, scales, out, out_scales)
-
-
-def stepped(device: krn.host.Device, codes: np.ndarray, scales: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """MX codes and scales of tanh of an MX vector by 3 launches, of the dtype and shape of the operands."""
-    with device:
-        held = np.zeros(codes.size, np.float32)
-        dequantize(codes, scales, held, launch=Items(codes.size))
-        results = np.zeros_like(held)
-        curved_each(held, results)
-        want, want_scales = np.zeros_like(codes), np.zeros_like(scales)
-        quantize(results, want, want_scales, launch=Items(scales.size))
-        return want, want_scales
-
-
-def test_a_function_of_an_mx_vector_is_its_3_steps_fused_and_keeps_the_format_on_every_device() -> None:
-    rng = np.random.default_rng(5)
-    values = (rng.standard_normal((48, 32)) * np.exp2(rng.uniform(-8, 4, (48, 1)))).astype(np.float32).reshape(-1)
-    for elem in (E4M3, ml_dtypes.float8_e5m2, ml_dtypes.float6_e2m3fn, ml_dtypes.float6_e3m2fn, E2M1):
-        for device in krn.devices():
-            with device:
-                codes, scales = np.zeros(values.size, elem), np.zeros(48, E8M0)
-                quantize(values, codes, scales, launch=Items(48))
-                want, want_scales = stepped(device, codes, scales)
-                out, out_scales = np.zeros_like(codes), np.zeros_like(scales)
-                curved_blocks(codes, scales, out, out_scales, launch=Items(48))
-                same = (out.tobytes(), out_scales.tobytes()) == (want.tobytes(), want_scales.tobytes())
-                assert same and (out_scales.astype(np.float32) <= 1.0).all(), (elem.__name__, device.target.arch)

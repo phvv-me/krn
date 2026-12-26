@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
 @value
 class Envelope:
-    """The algorithm, target, toolchain, workspace, stream and launch settings a repeatable result depends on."""
+    """The algorithm, target, toolchain, workspace and launch settings a repeatable result depends on."""
 
     algorithm: str
     target: str
@@ -19,7 +19,6 @@ class Envelope:
     driver: str
     library: str
     workspace_bytes: int
-    stream: str
     threads: int
     lanes: int
     tuning: str
@@ -43,7 +42,6 @@ class Envelope:
             driver=device.adapter.driver or "not probed",
             library="none",
             workspace_bytes=0,
-            stream="single",
             threads=0,
             lanes=0,
             tuning="static",

@@ -1,6 +1,5 @@
 import logging
 import math
-import re
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from functools import wraps
@@ -14,6 +13,8 @@ from .runtime.arguments import numpy_dtype
 from .types.numbers.scalar import Scalar
 
 __all__ = ["assert_close", "each_device", "label", "on_each_device", "refuses"]
+
+log = logging.getLogger(__name__)
 
 _FACTOR = 4
 
@@ -73,15 +74,18 @@ def _first_mismatch(
 
 
 @contextmanager
-def refuses(error_type: type[BaseException], match: str | None = None) -> Generator[None]:
-    """Expect `error_type` from the block. Fail with AssertionError when nothing is raised, or when the message does not
-    contain a match of the regex `match`; any other error propagates."""
+def refuses(error_type: type[BaseException], *says: str) -> Generator[None]:
+    """Expect `error_type` from the block, with each of `says` in its message, and log the message's first line.
+
+    Fails with AssertionError when nothing is raised or a text is missing; any other error propagates."""
     try:
         yield
     except error_type as error:
-        if match is not None and re.search(match, str(error)) is None:
-            message = f"{error_type.__name__} says {str(error)!r}, which does not match {match!r}"
-            raise AssertionError(message) from error
+        message = str(error)
+        missing = [text for text in says if text not in message]
+        if missing:
+            raise AssertionError(f"{type(error).__name__} says {message!r} without {missing}") from error
+        log.info("refused with %s: %s", type(error).__name__, message.partition("\n")[0])
         return
     raise AssertionError(f"expected {error_type.__name__}, but nothing was raised")
 
@@ -97,12 +101,13 @@ def each_device() -> Iterator[Device]:
 
 
 def on_each_device(main: Callable[[Device], None]) -> Callable[[], None]:
-    """Run `main(device)` for each device of `krn.devices()`, in order, with logging configured for the report lines."""
+    """Run `main(device)` for each device of `krn.devices()`, in order, with the report configured and each named."""
 
     @wraps(main)
     def run() -> None:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         for device in each_device():
+            log.info(device.label)
             main(device)
 
     return run

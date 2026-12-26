@@ -1,3 +1,4 @@
+import atexit
 import faulthandler
 import inspect
 import json
@@ -12,28 +13,42 @@ import time
 import traceback
 import weakref
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections import Counter, defaultdict, deque
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, field
 from enum import StrEnum, auto
+from functools import cache
+from hashlib import sha256
+from importlib import import_module, invalidate_caches
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from textwrap import dedent
+from types import ModuleType
+from typing import TYPE_CHECKING, Self, SupportsIndex, overload
 
 from krn._internals.annotations import signature
-from krn._internals.cuda import toolkit
 from krn._internals.dataclass import node, value
-from krn._internals.records.attributes import LAUNCH, RAISED
-from krn.errors import SettingError
 from krn.facts.targets import Target
+
+from ._internals.nv import toolkit
+from .errors import SettingError, Span
+
+CALLEE_NOTE = "Capture expands every user callee at its call site; inline decisions apply to emitted helpers only."
+SUMMARY = re.compile(r"ERROR SUMMARY: (\d+) error")
+INVALID_ACCESS = re.compile(r"^Invalid Metal usage: Invalid (?:load|store) in '(?:device|constant)'", re.MULTILINE)
+_TEXTS: dict[str, str] = {}
 
 if TYPE_CHECKING:
     from krn.compiler.capture import ConstValues
     from krn.compiler.dtypes import Dtype, Sketch
     from krn.compiler.ir import Kernel
-    from krn.errors import LaunchOrigin
-    from krn.exceptions.host import Raised
-    from krn.frontend.geometry import Geometry
-    from krn.frontend.kernel import Kernel as Source
+    from krn.frontend.geometry import Blocks, Geometry
     from krn.runtime.api import Device, HostArgument
+
+    from .compiler.choice import CompilerChoice
+    from .frontend.kernel import Kernel as Source
+    from .frontend.kernel import KernelMethod, Placed
+    from .tracing import TraceEvent
 
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 
@@ -48,10 +63,74 @@ class Artifact(StrEnum):
     SASS = auto()
     METALLIB = auto()
     ASSEMBLY = auto()
-    STEPS = auto()  # the IL after each pass of the pipeline, which no backend makes
+    STEPS = auto()
 
 
-CALLEE_NOTE = "Capture expands every user callee at its call site; inline decisions apply to emitted helpers only."
+@node
+class SourceSite:
+    """Static operation counts at one Python expression. Unattributed operations share None."""
+
+    span: Span | None
+    operations: tuple[tuple[str, int], ...]
+
+    @property
+    def expression(self) -> str | None:
+        """Read the current source line on demand."""
+        if self.span is None:
+            return None
+        return linecache.getline(self.span.file, self.span.line).strip() or None
+
+    def count(self, name: str | None = None) -> int:
+        return sum(n for op, n in self.operations if name is None or op == name)
+
+    def to_json(self) -> dict[str, Json]:
+        span = self.span
+        return {
+            "span": None if span is None else {"file": span.file, "line": span.line, "col": span.col},
+            "operations": [[name, n] for name, n in self.operations],
+        }
+
+
+@node
+class SourceMap:
+    """Operations in the planned IL, before backend lowering and loop execution."""
+
+    sites: tuple[SourceSite, ...]
+
+    @classmethod
+    def collect(cls, operations: Iterable[tuple[Span | None, str]]) -> Self:
+        counts: defaultdict[Span | None, Counter[str]] = defaultdict(Counter)
+        for span, name in operations:
+            counts[span][name] += 1
+        return cls(tuple(SourceSite(span, tuple(sorted(row.items()))) for span, row in counts.items()))
+
+    def to_json(self) -> dict[str, Json]:
+        """Preserve site and operation order in the dataclass wire format."""
+        return {"sites": [site.to_json() for site in self.sites]}
+
+    def _totals(self) -> Counter[str]:
+        result: Counter[str] = Counter()
+        for site in self.sites:
+            result.update(dict(site.operations))
+        return result
+
+    def count(self, name: str | None = None) -> int:
+        """Count all operations or one mnemonic across sites."""
+        return sum(site.count(name) for site in self.sites)
+
+    def ranked(self, name: str | None = None) -> tuple[SourceSite, ...]:
+        """Largest matching sites first, preserving program order on ties."""
+        matches = (site for site in self.sites if site.count(name))
+        return tuple(sorted(matches, key=lambda site: site.count(name), reverse=True))
+
+    def diff(self, other: SourceMap) -> dict[str, tuple[int, int]]:
+        """Compare totals by mnemonic across builds, even when source lines move."""
+        before, after = self._totals(), other._totals()
+        return {
+            name: (before[name], after[name])
+            for name in sorted(before.keys() | after.keys())
+            if before[name] != after[name]
+        }
 
 
 @node
@@ -78,12 +157,17 @@ class Explanation:
     threads: int = 0
     passes: int = 0
     parallelism: tuple[tuple[str, str, str], ...] = ()
-    path: str = ""
-    refusal: str = ""
     planned: str = ""
     trees: tuple[tuple[str, str, str], ...] = ()
     reads: tuple[str, ...] = ()
     writes: tuple[str, ...] = ()
+    source_map: SourceMap | None = None
+    build_id: str | None = None
+    compiler_choices: tuple[CompilerChoice, ...] = ()
+    bodies: tuple[str, ...] = ()
+    workspace_bytes: int = 0
+    grids: tuple[Blocks, ...] = ()
+    shared_bytes: tuple[int | None, ...] = ()
 
     @classmethod
     def refused(cls, kernel: str, placement: tuple[tuple[str, str, str], ...]) -> Self:
@@ -108,18 +192,32 @@ class Explanation:
         Each makes every launch bind a fresh error buffer and read it back, a cost on every call even when no lane
         fails."""
         return tuple(
-            name.removesuffix(" kept")
-            for kind, name, _ in self.decisions
-            if kind == "il raises" and name.endswith(" kept")
+            choice.what.removesuffix(" kept")
+            for choice in self.compiler_choices
+            if choice.pass_name == "raises" and choice.value == "kept"
         )
 
     def to_json(self) -> dict[str, Json]:
         return {
             "kernel": self.kernel,
+            "bodies": list(self.bodies),
+            "workspace_bytes": self.workspace_bytes,
             "target": self.target,
             "space": list(self.space),
             "geometry": self.geometry,
+            "grids": [
+                {
+                    "x": grid.x,
+                    "y": grid.y,
+                    "z": grid.z,
+                    "threads": grid.threads,
+                    "cluster": [*grid.cluster] if grid.cluster is not None else None,
+                }
+                for grid in self.grids
+            ],
+            "shared_bytes": list(self.shared_bytes),
             "decisions": [list(row) for row in self.decisions],
+            "compiler_choices": [choice.to_json() for choice in self.compiler_choices],
             "variant": self.variant,
             "helpers": [list(row) for row in self.helpers],
             "roles": [[name, list(roles)] for name, roles in self.roles],
@@ -135,9 +233,12 @@ class Explanation:
             "threads": self.threads,
             "passes": self.passes,
             "parallelism": [list(row) for row in self.parallelism],
-            "path": self.path,
-            "refusal": self.refusal,
             "planned": self.planned,
+            "trees": [list(row) for row in self.trees],
+            "reads": list(self.reads),
+            "writes": list(self.writes),
+            "build_id": self.build_id,
+            "source_map": self.source_map.to_json() if self.source_map is not None else None,
         }
 
     def __str__(self) -> str:
@@ -145,6 +246,11 @@ class Explanation:
             ("kernel", self.kernel, self.target),
             *self.placement,
             *self.signature,
+            *(
+                (label, ", ".join(names), "")
+                for label, names in (("reads", self.reads), ("writes", self.writes))
+                if names
+            ),
             *([("algorithm", self.algorithm, "")] if self.algorithm else []),
             ("space", "; ".join(self.space), ""),
             ("geometry", str(self.geometry), ""),
@@ -153,7 +259,6 @@ class Explanation:
             *self.steps,
             *self.regions,
             ("variant", self.variant, ""),
-            *([("path", self.path, self.refusal)] if self.path else []),
             ("cache", self.cache, ""),
             ("basis", self.basis, ""),
         ]
@@ -199,6 +304,9 @@ class Inspection:
     source_suffix: str
     digest: str
     phases: tuple[Inspection, ...] = ()
+    source_map: SourceMap | None = None
+    build_id: str | None = None
+    compiler_choices: tuple[CompilerChoice, ...] = ()
 
     @property
     def ir(self) -> str:
@@ -275,6 +383,100 @@ def watch[D: Described](obj: D) -> D:
     """Make `obj` appear in snapshots for as long as it lives. Runtimes call this in their constructors."""
     _watched.add(obj)
     return obj
+
+
+class _History[T](deque[T]):
+    """Support the same explicit slices as an unbounded trace."""
+
+    @overload
+    def __getitem__(self, key: SupportsIndex, /) -> T: ...
+
+    @overload
+    def __getitem__(self, key: slice, /) -> list[T]: ...
+
+    def __getitem__(self, key: SupportsIndex | slice, /) -> T | list[T]:
+        if isinstance(key, slice):
+            return list(self)[key]
+        return super().__getitem__(key)
+
+
+class Recorder(Described):
+    """Keep the latest matching trace events and expose summaries to live debuggers."""
+
+    @property
+    def events(self) -> tuple[TraceEvent, ...]:
+        """Read a stable window in callback order, oldest first."""
+        return tuple(self._events.copy())
+
+    def __call__(self, event: TraceEvent) -> None:
+        self._events.append(event)
+
+    def __init__(self, name: str, *, limit: int = 32) -> None:
+        if not isinstance(name, str) or not name:
+            raise ValueError("expected a nonempty recorder name")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("expected a positive event limit")
+        self.name = name
+        self._events: _History[TraceEvent] = _History(maxlen=limit)
+        watch(self)
+
+    @staticmethod
+    def _event_summary(event: TraceEvent) -> dict[str, Json]:
+        """Report dispatch evidence without source text, arguments or exception messages."""
+        owner = event.invocation
+        decision = event.decision or (owner.decision if owner else None)
+        details: dict[str, Json] = {
+            "kind": event.kind,
+            "name": event.name,
+            "target": event.target,
+            "outcome": event.outcome,
+            "route": event.route,
+            "host_ns": event.host_ns,
+            "path": [[name, number] for name, number in event.path],
+            "invocation_id": event.invocation_id,
+            "schedule_id": event.schedule_id,
+        }
+        if event.binding is not None:
+            details["binding"] = event.binding
+        if event.rebound is not None:
+            details["rebound"] = list(event.rebound)
+        if decision is not None:
+            details["operation"] = decision.operation
+            details["implementation"] = decision.implementation
+            details["failed_checks"] = [key for key, limit in decision.constraints().items() if not limit.passed]
+        return details
+
+    def describe(self) -> dict[str, Json]:
+        """Summarize a copy so a concurrent append cannot interrupt formatting."""
+        return {
+            "type": "Recorder",
+            "name": self.name,
+            "limit": self._events.maxlen,
+            "events": [self._event_summary(event) for event in self.events],
+        }
+
+    @contextmanager
+    def trace(
+        self,
+        label: str | None = None,
+        *,
+        where: Callable[[TraceEvent], bool] | None = None,
+        break_when: Callable[[TraceEvent], bool] | None = None,
+        specializations: bool = False,
+        stack_limit: int = 1,
+    ) -> Generator[Self]:
+        """Stream one scope into this window without retaining a second history."""
+        from .tracing import Trace
+
+        with Trace(
+            label=label,
+            where=where,
+            break_when=break_when,
+            specializations=specializations,
+            stack_limit=stack_limit,
+            recorder=self,
+        ):
+            yield self
 
 
 @node
@@ -424,10 +626,6 @@ class Sanitizer(StrEnum):
     INITCHECK = auto()
 
 
-SUMMARY = re.compile(r"ERROR SUMMARY: (\d+) error")
-INVALID_ACCESS = re.compile(r"^Invalid Metal usage: Invalid (?:load|store) in '(?:device|constant)'", re.MULTILINE)
-
-
 @node
 class SanitizerReport:
     """What one launch rerun under a sanitizer reported: the child's exit code, the number of errors the tool counted
@@ -487,67 +685,46 @@ class ShaderValidation(SanitizerTool):
         return len(INVALID_ACCESS.findall(text))
 
 
-@node
-class Failure:
-    """A kernel failure read back to its source: the raise and its line, the logical item, the lane and the launch."""
+def from_text(source: str, name: str | None = None) -> ModuleType:
+    """Import `source` as a module, so that a kernel held as text is captured as one written in a file is.
 
-    kernel: str
-    file: str
-    line: int
-    column: int
-    expression: str | None
-    item: int | None
-    block: int
-    thread: int
-    launch: LaunchOrigin | None
+    It holds code that a linter or a type checker refuses too, such as a kernel the capture must refuse, written as
+    `<name>.py` in a folder that lasts as long as the process. One text gives the same module each time.
 
-    def typed_ir(
-        self,
-        target: Target,
-        *,
-        consts: ConstValues | None = None,
-        dtypes: Mapping[str, Dtype | Sketch] | None = None,
-    ) -> str:
-        """The typed IR of the kernel as capture gives it for `target`, re-captured from its file, `(line N)` marked."""
-        from krn.compiler import api
-        from krn.compiler.artifacts import format_ir
-
-        kernel = api.capture(self.file, self.kernel, consts=consts, dtypes=dtypes, target=target)
-        return format_ir(kernel.body)
+    source: the module's text, whose common leading indentation is removed.
+    name: the module's name, and its file's in messages; named after the text's digest when omitted.
+    """
+    text = dedent(source).lstrip("\n")
+    name = name or f"text_{sha256(text.encode()).hexdigest()[:12]}"
+    if (loaded := sys.modules.get(name)) is not None:
+        if _TEXTS.get(name) != text:
+            raise ValueError(f"a module named {name!r} is already imported from other source: pass another name")
+        return loaded
+    (_text_folder() / f"{name}.py").write_text(text)
+    invalidate_caches()
+    module = import_module(name)
+    _TEXTS[name] = text
+    return module
 
 
-def locate(error: BaseException) -> Failure:
-    """The source of a kernel failure: its raise, its logical item, its lane and the launch that ran it."""
-    try:
-        raised: Raised = getattr(error, RAISED)
-    except AttributeError:
-        raise TypeError(
-            f"{type(error).__name__} was not raised by a kernel launch, so it has no kernel source"
-        ) from None
-    site = raised.site
-    return Failure(
-        kernel=site.kernel,
-        file=site.file,
-        line=site.line,
-        column=site.column,
-        expression=linecache.getline(site.file, site.line).strip() or None,
-        item=raised.item,
-        block=raised.block,
-        thread=raised.thread,
-        launch=getattr(error, LAUNCH, None),
-    )
+@cache
+def _text_folder() -> Path:
+    """The folder of the modules `from_text` wrote: first on the import path, removed when the process exits."""
+    folder = tempfile.TemporaryDirectory(prefix="krn-text-")
+    atexit.register(folder.cleanup)
+    sys.path.insert(0, folder.name)
+    return Path(folder.name)
 
 
 def capture[R](
-    kernel: Source[..., R],
+    kernel: Source[..., R] | KernelMethod[R] | Placed[..., R],
     *sample: HostArgument,
     consts: ConstValues | None = None,
     dtypes: Mapping[str, Dtype | Sketch] | None = None,
     ranks: Mapping[str, int] | None = None,
     target: Target | Device | None = None,
 ) -> Kernel:
-    """The IR of `kernel` for `target`: a device stands for its target, and None takes the device launches use. The file
-    and the name come from the kernel itself."""
+    """Capture IR for a target. Sample arguments may omit trailing parameters with defaults."""
     from krn._internals.launch.capture import capture_kernel
     from krn.compiler import api
     from krn.runtime.api import Device as DeviceBase
@@ -560,22 +737,52 @@ def capture[R](
             chosen = target.target
         case _:
             chosen = target
-    if not sample:
+    source, prefix, sizes = _declaration(kernel)
+    if not sample and not prefix:
         return api.capture(
-            inspect.getfile(kernel.fn), kernel.name, consts=consts, dtypes=dtypes, ranks=ranks, target=chosen
+            inspect.getfile(source.fn),
+            source.name,
+            values=sizes or None,
+            consts=consts,
+            dtypes=dtypes,
+            ranks=ranks,
+            target=chosen,
         )
     if consts or dtypes or ranks:
         raise TypeError(
-            f"capture({kernel.name}) binds its types from the sample arguments: pass the samples, or dtypes= and "
+            f"capture({source.name}) binds its types from the sample arguments: pass the samples, or dtypes= and "
             "ranks=, not both"
         )
-    names = tuple(signature(kernel.fn).parameters)
-    if len(sample) != len(names):
-        raise TypeError(
-            f"capture({kernel.name}) needs one sample argument for each of its {len(names)} parameters "
-            f"({', '.join(names)}), not {len(sample)}"
-        )
-    return capture_kernel(kernel, sample, chosen).kernel
+    values = _samples(source.name, signature(kernel), sizes, sample)
+    return capture_kernel(source, (*prefix, *values), chosen).kernel
+
+
+def _declaration[R](
+    kernel: Source[..., R] | KernelMethod[R] | Placed[..., R],
+) -> tuple[Source[..., R], tuple[HostArgument, ...], Mapping[str, int]]:
+    """Separate a declaration from its bound receiver and bracketed integers."""
+    from .frontend.kernel import KernelMethod, Placed
+
+    if isinstance(kernel, KernelMethod):
+        return kernel.__func__, (kernel.__self__,), kernel.sizes
+    if isinstance(kernel, Placed):
+        return kernel.kernel, (), kernel.kept_sizes() if kernel.sizes else {}
+    return kernel, (), {}
+
+
+def _samples(
+    name: str, declared: inspect.Signature, sizes: Mapping[str, int], sample: tuple[HostArgument, ...]
+) -> tuple[HostArgument, ...]:
+    """Bind samples in declaration order and honor optional trailing parameters."""
+    parameters = declared.parameters
+    if len(sample) > len(parameters):
+        raise TypeError(f"capture({name}) accepts at most {len(parameters)} samples, got {len(sample)}")
+    if sizes.keys() & set(tuple(parameters)[: len(sample)]):
+        raise TypeError(f"capture({name}) received a bracketed size twice")
+    trailing = tuple(parameters.values())[len(sample) :]
+    if missing := [p.name for p in trailing if p.default is inspect.Parameter.empty]:
+        raise TypeError(f"capture({name}) needs samples for {', '.join(missing)}")
+    return (*sample, *(param.default for param in trailing))
 
 
 def emit(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> str:

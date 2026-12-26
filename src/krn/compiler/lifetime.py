@@ -40,7 +40,16 @@ def block_barrier(name: str) -> bool:
 
 
 OWN_ELEMENT = frozenset({"block.thread_rank", "grid.thread_rank", "thread.index.x"})
-type Element = tuple[Expr, ...]
+
+
+@node
+class OwnedRow:
+    """A thread owns the same aligned row in every block-sized panel."""
+
+    width: int
+
+
+type Element = tuple[Expr, ...] | OwnedRow
 type Elements = dict[Element | None, Span | None]
 type Accesses = dict[str, Elements]
 
@@ -96,7 +105,7 @@ class SharedLedger:
         """A barrier over each aligned tile of `width` lanes. It orders the writes of a tile's lanes before reads of
         that tile's elements only when every write since the last barrier was a thread's own element."""
         writes = (*self._stored.values(), *self._updated.values())
-        self._tile = width if all(None not in elements for elements in writes) else None
+        self._tile = width if all(isinstance(e, tuple) for elements in writes for e in elements) else None
 
     def read(self, buffer: str, element: Element | None, span: Span | None = None, tile: int | None = None) -> None:
         """Read `element` of `buffer`."""
@@ -215,9 +224,32 @@ def _whole_widths(e: Expr) -> bool:
     )
 
 
+def _owned_row(index: Expr, own: dict[str, Intrinsic]) -> OwnedRow | None:
+    """Recognize (rank + panel * block size) * width + column for disjoint contiguous rows."""
+    column = 0
+    if isinstance(index, Binary) and index.op is Op.ADD and isinstance(index.rhs, Const):
+        column = int(index.rhs.value)
+        index = index.lhs
+    match index:
+        case Binary(op=Op.MUL, lhs=row, rhs=Const(value=int(width))) if 0 <= column < width <= 128:
+            if isinstance(row, Binary) and row.op is Op.ADD:
+                match row.rhs:
+                    case Binary(op=Op.MUL, lhs=Const(value=int(panel)), rhs=Intrinsic(name="block.num_threads")) if (
+                        0 <= panel < 1024
+                    ):
+                        row = row.lhs
+                    case _:
+                        return None
+            rank = _owner(row, own)
+            if rank is not None and rank.name == "block.thread_rank":
+                return OwnedRow(width)
+    return None
+
+
 def _element(index: tuple[Expr, ...], own: dict[str, Intrinsic]) -> Element | None:
-    """The element an index names when every component is a constant or names a thread's element, with at least one
-    of the latter, so that no two threads of the block name it; any other index may name another thread's element."""
+    """Return an ownership key only when threads cannot touch each other's locations."""
+    if len(index) == 1 and (row := _owned_row(index[0], own)) is not None:
+        return row
     parts: list[Expr] = []
     for e in index:
         if isinstance(e, Const):

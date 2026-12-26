@@ -5,6 +5,7 @@ from collections.abc import Callable, Hashable
 
 from .._internals.dataclass import value
 from ..runtime.api import Device
+from ..runtime.held import hold_module
 
 log = logging.getLogger(__name__)
 _ledgers: weakref.WeakKeyDictionary[Device, dict[Hashable, Entry]] = weakref.WeakKeyDictionary()
@@ -20,7 +21,7 @@ class Entry:
     drop: Callable[[Device], None]
 
 
-def clear() -> None:
+def _drop_tables() -> None:
     """Let go of the tables every device keeps."""
     with _lock:
         for device, ledger in _ledgers.items():
@@ -53,3 +54,6 @@ def touch(device: Device, table: Hashable) -> None:
         ledger = _ledgers.get(device, {})
         if (entry := ledger.pop(table, None)) is not None:
             ledger[table] = entry
+
+
+hold_module(_drop_tables)

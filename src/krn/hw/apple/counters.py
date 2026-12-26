@@ -29,7 +29,7 @@ _JOULES = {"nJ": 1e-9, "uJ": 1e-6, "mJ": 1e-3, "J": 1.0}
 _HZ_PER_MHZ = 1e6
 _NAME_BYTES = 256
 _ENERGY_GROUP, _ENERGY_CHANNEL = b"Energy Model", "GPU Energy"
-_STATES_GROUP, _STATES_SUBGROUP = b"GPU Stats", b"GPU Performance States"
+_STATES_GROUP, _STATES_SUBGROUP, _STATES_CHANNEL = b"GPU Stats", b"GPU Performance States", "GPUPH"
 _CLOCKS_NODE, _CLOCKS_PROPERTY = b"pmgr", b"voltage-states9"
 _CF: Mapping[str, Signature] = {
     "CFArrayGetCount": (ctypes.c_long, (_POINTER,)),
@@ -137,14 +137,15 @@ class GPUCounters:
         )
 
     def _residency(self, channels: Sequence[int | None]) -> tuple[tuple[float, float], ...]:
-        """The share of the time at each clock, from the channel with one state per clock of the table."""
+        """The share of the time at each clock, from the GPU's channel, whose states follow the clocks.
+
+        An M5 Ultra's channel has two states past the 14 clocks of its table, which it never enters."""
         count, spent = self._report["IOReportStateGetCount"], self._report["IOReportStateGetResidency"]
         for channel in channels:
-            if count(channel) == len(self.clocks_mhz):
-                ticks = [spent(channel, state) or 0 for state in range(len(self.clocks_mhz))]
-                total = sum(ticks)
-                shares = zip(self.clocks_mhz, ticks, strict=True)
-                return tuple((clock, each / total) for clock, each in shares if each) if total else ()
+            if self._read(self._report["IOReportChannelGetChannelName"](channel)) == _STATES_CHANNEL:
+                ticks = [spent(channel, state) or 0 for state in range(count(channel) or 0)]
+                shares = zip(self.clocks_mhz, ticks, strict=False)
+                return tuple((clock, each / sum(ticks)) for clock, each in shares if each)
         return ()
 
     def _string(self, text: bytes) -> int:

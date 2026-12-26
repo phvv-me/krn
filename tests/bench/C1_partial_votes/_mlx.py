@@ -8,7 +8,7 @@ import numpy as np
 from kbench import setup
 
 LANES = 32
-UPPER = 0xFFFF0000  # lanes 16 to 31, members whatever the code
+UPPER = 0xFFFF0000
 
 
 @mx.compile
@@ -17,7 +17,7 @@ def _votes(codes: mx.array) -> mx.array:
     rotated = ((codes >> 5) | (codes << 11)) & 0xFFFF
     ballot = member & (rotated | (rotated << 16))
     rows = mx.stack([ballot, (ballot == member).astype(mx.uint32), (ballot != 0).astype(mx.uint32)], axis=1)
-    return mx.broadcast_to(rows[:, None, :], (codes.shape[0], LANES, 3)).reshape(-1, 3)  # one copy, faster than repeat
+    return mx.broadcast_to(rows[:, None, :], (codes.shape[0], LANES, 3)).reshape(-1, 3)
 
 
 def votes(codes: mx.array) -> mx.array:

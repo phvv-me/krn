@@ -29,7 +29,7 @@ log = logging.getLogger("645_dense_pipeline_gemm_with_async_copies")
 
 
 @kernel
-def gemm(a, b, bm=128, bn=128, bk=32, stages=2):
+def gemm(a: T.mf32, b: T.mf32, bm=128, bn=128, bk=32, stages=2) -> T.mf32:
     c = empty((a.shape[0], b.shape[1]), dtype=a.dtype)
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
@@ -40,7 +40,7 @@ def gemm(a, b, bm=128, bn=128, bk=32, stages=2):
 
 
 @kernel
-def gemm_plain(a, b, bm=128, bn=128, bk=32):
+def gemm_plain(a: T.mf32, b: T.mf32, bm=128, bn=128, bk=32) -> T.mf32:
     """The same body without `stages=`, the plain loop that depth one runs: a one-stage ring is refused."""
     c = empty((a.shape[0], b.shape[1]), dtype=a.dtype)
     rows, cols = block.tile(bm, bn)
@@ -57,7 +57,7 @@ def multiply(a, b, stages: int, **tiles: int) -> np.ndarray:
 
 
 @kernel
-def gemm_warp_specialized(a, b, bm=128, bn=128, bk=32, stages=2):
+def gemm_warp_specialized(a: T.mf32, b: T.mf32, bm=128, bn=128, bk=32, stages=2) -> T.mf32:
     c = empty((a.shape[0], b.shape[1]), dtype=a.dtype)
     rows, cols = block.tile(bm, bn)
     acc = zeros(T.f32, bm, bn)
@@ -73,14 +73,14 @@ def main() -> None:
     tiny_a = np.array([[1, 2], [3, 4]], np.float32)
     tiny_b = np.array([[2, 1], [1, 2]], np.float32)
     asynchronous = device.target.has(Feature.ASYNC_COPY)
-    depths = (2, 3) if asynchronous else (1, 2)  # a depth above two needs asynchronous copies
-    for stages in depths:  # three stages over two K tiles: the pipeline is deeper than the loop
+    depths = (2, 3) if asynchronous else (1, 2)
+    for stages in depths:
         c = multiply(tiny_a, tiny_b, stages, bm=2, bn=2, bk=1)
         np.testing.assert_array_equal(c, [[4, 5], [10, 11]])
         log.info("%s stages %d over 2 K tiles: [[4, 5], [10, 11]] as expected", level, stages)
 
     rng = np.random.default_rng(0)
-    m, n, k = 50, 38, 70  # none a multiple of a tile: the ragged edges are part of the product
+    m, n, k = 50, 38, 70
     a_host = rng.standard_normal((m, k)).astype(np.float32)
     b_host = rng.standard_normal((k, n)).astype(np.float32)
     want = a_host.astype(np.float64) @ b_host.astype(np.float64)

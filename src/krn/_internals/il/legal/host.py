@@ -1,11 +1,10 @@
-from ....compiler.ir import Fn
 from ....facts.targets import CPU
 from .. import ops
 from ..builder import Builder
 from ..ops import CastKind
 from ..values import Value
 from .nodes import HostLibm
-from .shared import FAST_NAMES, emit, flag, precise
+from .shared import emit, flag
 from .table import Site, row
 
 
@@ -46,7 +45,7 @@ def _lone_barrier(b: Builder, op: ops.Barrier, site: Site) -> tuple[Value, ...]:
     return ()
 
 
-@row(ops.Math, "host.libm", CPU, variants={"exp", "log"}, guard=precise, note="the precise version only")
+@row(ops.Math, "host.libm", CPU, variants={"exp", "log"})
 def _math(b: Builder, op: ops.Math, site: Site) -> tuple[Value, ...]:
     return (emit(b, HostLibm, op.results[0].type, op.fn.value, op.args),)
 
@@ -56,22 +55,3 @@ def _libm(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...]:
     """A libm function by the host's C library: `<name>f`, or `<name>` for a double. A name the library lacks is refused
     when printed."""
     return (emit(b, HostLibm, op.results[0].type, op.name.removeprefix("libm."), op.args),)
-
-
-@row(ops.Intrinsic, "host.fast", CPU, variants={"fast"})
-def _fast(b: Builder, op: ops.Intrinsic, site: Site) -> tuple[Value, ...] | None:
-    """A fast row on the CPU is its precise function: the root, the reciprocal and the quotient are planned arithmetic,
-    and the others the C library's."""
-    function = op.name.removeprefix("fast.")
-    if function not in FAST_NAMES:
-        return None
-    result = op.results[0].type
-    match function:
-        case "sqrt":
-            return (b.math(Fn.SQRT, *op.args),)
-        case "recip":
-            return (b.div(b.const(1.0, result), op.args[0]),)
-        case "div":
-            return (b.div(*op.args),)
-        case _:
-            return (emit(b, HostLibm, result, function, op.args),)

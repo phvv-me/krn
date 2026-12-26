@@ -35,7 +35,6 @@ from ...compiler.ir import Binary, Cast, Expr, Fn, Intrinsic, Math, Op, Reductio
 from ...errors import Span, TargetError
 from ...facts import catalog
 from ...facts.targets import AMD, NV, Apple, Intel, Target
-from ...fast import math as fast_math
 from ...lang import nv as nv_lang
 from .. import operation
 from ..annotations import signature
@@ -48,15 +47,46 @@ ALTERNATIVE = "write the operation in a type the target computes natively, or co
 SPAN = Span("<compat>", 1, 1)
 CDNA = {"gfx942": "CDNA3", "gfx950": "CDNA4"}
 SAMPLES = (
-    U8, U16, U32, U64, sint(8), sint(16), sint(32), sint(64), F16, BF16, F32, F64, I8X4, U8X4, I16X2, U16X2,
-)  # fmt: skip  # the dtypes every krn.math function is judged on, one probe for each
+    U8,
+    U16,
+    U32,
+    U64,
+    sint(8),
+    sint(16),
+    sint(32),
+    sint(64),
+    F16,
+    BF16,
+    F32,
+    F64,
+    I8X4,
+    U8X4,
+    I16X2,
+    U16X2,
+)
 COMPARISONS = frozenset({Op.EQ, Op.NE, Op.LT, Op.LE, Op.GT, Op.GE})
 EXCLUDED = frozenset({"kernel", "sum"})
-PREDICATES = ("isnan", "isfinite")
 NUMBER_TYPES = (
-    "f64", "f32", "f16", "bf16", "f8e4m3fn", "f8e5m2", "f8e4m3fnuz", "f8e5m2fnuz", "f6e2m3", "f6e3m2", "f4e2m1",
-    "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64",
-)  # fmt: skip
+    "f64",
+    "f32",
+    "f16",
+    "bf16",
+    "f8e4m3fn",
+    "f8e5m2",
+    "f8e4m3fnuz",
+    "f8e5m2fnuz",
+    "f6e2m3",
+    "f6e3m2",
+    "f4e2m1",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+)
 PACKED_TYPES = ("u8x4", "i8x4", "u16x2", "i16x2")
 OPERATIONS = {
     "convert": "convert to f32 and back",
@@ -147,9 +177,6 @@ class _Shape(operation.Services):
     def convert(self, dtype: Dtype, value: Expr) -> Expr:
         return Cast(dtype, value, span=SPAN)
 
-    def hold(self, value: Expr, name: str) -> Expr:
-        return value
-
     def lane_bits(self, value: Expr, lane: Dtype) -> Expr:
         return Cast(U32, value, span=SPAN)
 
@@ -172,9 +199,6 @@ class _Shape(operation.Services):
         serves: Serves | None = None,
     ) -> Expr:
         return operand if dtype is None else Cast(dtype, operand, span=SPAN)
-
-    def row_maximum(self, operand: Expr, axis: int, name: str) -> Expr:
-        return operand
 
     def temporary(self, value: Expr) -> Expr:
         return value
@@ -353,27 +377,22 @@ def _type_source(name: str, operation: str) -> str:
 
 
 def function_probes() -> list[Probe]:
-    """The public functions of `krn.math` and `krn.fast.math`, each called on each operand type of its row, and the
-    `krn.lang.nv` SIMD functions on u32."""
-    probes = [
-        _call_probe(module, name, operand)
-        for module in (math, fast_math)
-        for name in _public(module)
-        for operand in _operand_types(module, name)
-    ]
+    """The public functions of `krn.math`, each called on each operand type of its row, and the `krn.lang.nv` SIMD
+    functions on u32."""
+    probes = [_call_probe(math, name, operand) for name in _public(math) for operand in _operand_types(math, name)]
     probes += [_call_probe(nv_lang, name, "u32") for name in _public(nv_lang) if f"simd.{name}" in catalog.FUNCTIONS]
     return probes
 
 
 def _public(module: ModuleType) -> list[str]:
-    """The operations a module defines, a plain function or the function of a form, by name."""
+    """The names of the operations that a module, or a module under it, defines, forms included."""
     functions = ((name, underlying(value)) for name, value in inspect.getmembers(module))
     return sorted(
         name
         for name, function in functions
         if not name.startswith("_")
         and function is not None
-        and function.__module__ == module.__name__
+        and f"{function.__module__}.".startswith(f"{module.__name__}.")
         and name not in EXCLUDED
     )
 
@@ -384,7 +403,7 @@ def _operand_types(module: ModuleType, name: str) -> tuple[str, ...]:
             return ("u8", "i8", "u16", "i16")
         case "unpack":
             return ("u8x4", "i8x4", "u16x2", "i16x2")
-        case _ if module is math or module is fast_math:
+        case _ if module is math:
             return tuple(str(dtype) for dtype in SAMPLES)
         case _:
             return ("u32",)
@@ -423,7 +442,7 @@ def _call_probe(module: ModuleType, name: str, operand: str) -> Probe:
         signature=str(signature(function)),
         doc=_summary(function),
     )
-    if module is math or module is fast_math:
+    if module is math:
         judge = dispatched(function, _operands(module, name, next(d for d in SAMPLES if str(d) == operand)))
     else:
         judge = simd(name)
@@ -431,7 +450,9 @@ def _call_probe(module: ModuleType, name: str, operand: str) -> Probe:
 
 
 def _call_source(module: ModuleType, name: str, operand: str) -> str:
-    """A kernel that calls `module.name` on one operand type and stores the result in `out`."""
+    """A kernel that calls `module.name` on one operand type and stores whether its result is nonzero.
+
+    The test holds for a result of any type. A call on packed words stores its packed word."""
     leaf = module.__name__.rpartition(".")[2]
     if name == "pack":
         lanes = 4 if operand.endswith("8") else 2
@@ -448,16 +469,15 @@ def _call_source(module: ModuleType, name: str, operand: str) -> str:
         arity = _arity(getattr(module, name))
         types = [operand, "i32"] if name == "ldexp" else [operand] * arity
         params = [f"a{i}: Vector[T.{t}]" for i, t in enumerate(types)]
-        result = _result(name, operand)
         call = f"{leaf}.{name}({', '.join(f'a{i}[i]' for i in range(arity))})"
-        statement = f"out[i] = T.{result}({call})" if name in PREDICATES else f"out[i] = {call}"
-        out = f"out: Vector[T.{result}]"
+        packed = operand in PACKED_TYPES
+        word = "u" + operand[1:] if name == "abs_diff" else operand
+        statement = f"out[i] = {call}" if packed else f"out[i] = {call} != 0"
+        out = f"out: Vector[T.{word if packed else 'u1'}]"
     signature = ", ".join([*params, out])
     package = module.__name__.rpartition(".")[0]
     imports = (
-        f"from krn import T, Vector, grid, kernel\nfrom krn.fast import {leaf}"
-        if module is fast_math
-        else f"from krn import T, Vector, grid, kernel, {leaf}"
+        f"from krn import T, Vector, grid, kernel, {leaf}"
         if package == "krn"
         else f"from krn import T, Vector, grid, kernel\nfrom {package} import {leaf}"
     )
@@ -467,36 +487,19 @@ def _call_source(module: ModuleType, name: str, operand: str) -> str:
     )
 
 
-def _result(name: str, operand: str) -> str:
-    """The element type a call stores: `u8` for a predicate, the unsigned twin of a signed magnitude, else the
-    operand."""
-    if name in PREDICATES:
-        return "u8"
-    return "u" + operand[1:] if name == "abs_diff" and operand.startswith("i") else operand
-
-
 def _summary[R](function: Callable[..., R]) -> str:
     return (inspect.getdoc(function) or "").partition("\n")[0]
 
 
-def catalog_module(name: str) -> str:
-    """The surface a catalog row is reached through: `fast.*` rows are the krn.fast.math calls and `general.*` rows the
-    krn.math general functions. Every other row is the catalog itself, reached through krn.lang.nv or krn.math."""
-    if name.startswith("fast."):
-        return "krn.fast.math"
-    return "catalog"
-
-
-def catalog_feature(entry: catalog.Entry, dtypes: Sequence[str] = ()) -> Feature:
-    """The row of a catalog entry, with its operand types in the id when the entry has one row per type."""
-    suffix = f"[{','.join(dtypes)}]" if dtypes else ""
+def catalog_feature(entry: catalog.Entry) -> Feature:
+    """The row of a catalog entry."""
     signature = ""
     if entry.signature is not None:
         params = ", ".join(f"{p.name}: {p.kind}" for p in entry.signature.params)
         signature = f"({params}) -> {entry.signature.result}"
     return Feature(
-        id=f"{entry.name}{suffix}",
-        module=catalog_module(entry.name),
+        id=entry.name,
+        module="catalog",
         group=entry.name.split(".")[0],
         name=entry.name,
         signature=signature,

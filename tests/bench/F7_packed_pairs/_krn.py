@@ -1,5 +1,5 @@
 """Correctness folder F7 (packed pairs) in krn: `math.unpack` of u16x2 and i16x2 words, each lane converted to float32
-with `.to(T.f32)`, and `math.pack` of the two lanes back into a word, over the words of common.py: lane 0 is each input
+by its store, and `math.pack` of the two lanes back into a word, over the words of common.py: lane 0 is each input
 code and lane 1 its partner under the bijection of common.py."""
 
 import numpy as np
@@ -14,8 +14,8 @@ from krn import types as T
 def unpack_u16x2(words: Vector[T.u16x2], a: Vector[T.f32], b: Vector[T.f32], repacked: Vector[T.u16x2]) -> None:
     for i in items(words):
         p, q = math.unpack(words[i])
-        a[i] = p.to(T.f32)
-        b[i] = q.to(T.f32)
+        a[i] = p
+        b[i] = q
         repacked[i] = math.pack(p, q)
 
 
@@ -23,8 +23,8 @@ def unpack_u16x2(words: Vector[T.u16x2], a: Vector[T.f32], b: Vector[T.f32], rep
 def unpack_i16x2(words: Vector[T.i16x2], a: Vector[T.f32], b: Vector[T.f32], repacked: Vector[T.i16x2]) -> None:
     for i in items(words):
         p, q = math.unpack(words[i])
-        a[i] = p.to(T.f32)
-        b[i] = q.to(T.f32)
+        a[i] = p
+        b[i] = q
         repacked[i] = math.pack(p, q)
 
 

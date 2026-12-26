@@ -1,6 +1,6 @@
 from .._internals.operation import operation
 from ..frontend.bits import rotl, rotr
-from ..math.core.umul64hi import umul64hi
+from ..math.core.functions import umul64hi
 from ..types import u32, u64
 
 PCG_MULTIPLIER = 6364136223846793005

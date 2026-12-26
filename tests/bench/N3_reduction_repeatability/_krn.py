@@ -12,7 +12,7 @@ from krn import Matrix, Reproducibility, Tiles, block, configure, kernel, zeros
 from krn import types as T
 from tests.bench.common.py.block_operands import measure, place_inputs
 
-TILE = (1, 64)  # one block per row, wide enough for every row of up to 64 columns
+TILE = (1, 64)
 LAUNCHES = 3
 
 

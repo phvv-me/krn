@@ -9,16 +9,6 @@ class Bound(Enum):
     UNKNOWN = "unknown"
 
 
-class Refusal(StrEnum):
-    """Why a comparison's call falls outside its workload contract, so its timing is not accepted."""
-
-    PRECISION = auto()
-    OVERFLOW = auto()
-    ALLOCATION = auto()
-    LAYOUT = auto()
-    ACCEPTANCE = auto()
-
-
 class Activity(Flag):
     """The activity kinds to trace, combined with `|`, each mapped to a vendor's native kind."""
 

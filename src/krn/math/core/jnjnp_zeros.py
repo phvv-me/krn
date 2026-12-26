@@ -3,8 +3,7 @@ import numpy as np
 from ...runtime.api import default_device
 from ._base import Tensor, Vector, empty_like, fp, items, kernel, math, operation
 from ._bessel_zero import _bessel_zero
-from ._settle_tolerance import _settle_tolerance
-from .launch_rule import launch_rule
+from .functions import _settle_tolerance, launch_rule
 
 
 @operation
@@ -22,7 +21,7 @@ def _jnjnp_zero[F: fp](c: F, width: F, tol: F) -> F:
 
 
 @kernel
-def _jnjnp_nodes[F: fp](index: Vector[F], width: F, tol: F):
+def _jnjnp_nodes[F: fp](index: Vector[F], width: F, tol: F) -> Vector[F]:
     z_out = empty_like(index)
     for i in items(index):
         z_out[i] = _jnjnp_zero(index[i], width, tol)

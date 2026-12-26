@@ -6,12 +6,12 @@ instruction thousands of ulp from the value near zero, outside the agreement bou
 
 from kbench import setup
 
-from krn import kernel, math
+from krn import T, Tile, kernel, math
 from tests.bench.common.py.elementwise import check_each
 
 
 @kernel
-def new_gelu(v):
+def new_gelu[A: T.fp](v: A | Tile[A]) -> A | Tile[A]:
     return 0.5 * v * (1.0 + math.tanh(0.7978845608028654 * (v + 0.044715 * v * v * v), method="precise"))
 
 

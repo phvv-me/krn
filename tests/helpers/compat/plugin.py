@@ -26,11 +26,23 @@ from ..marks import DEVICE_FIXTURES
 from .matrix import analyzed
 
 PACKED_TESTS = {"test_general_packed_runs_on_the_card"}
+
+
 VIDEO_TESTS = {"test_every_name_runs_on_the_card"}
+
+
 VIDEO_TARGET = "sm_120a"
+
+
 MEASURED = DEFAULT_MATRIX.parent / "measured"
+
+
 WORKSPACE_LOCK = Path(__file__).resolve().parents[5] / "mb.lock"
+
+
 TOUCHED = pytest.StashKey[frozenset[str]]()
+
+
 WARNED = pytest.StashKey[tuple[str, ...]]()
 
 

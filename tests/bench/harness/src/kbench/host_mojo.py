@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .host import Host
 
 DRIVER = Path(__file__).parent / "drivers" / "driver.mojo"
-SHARED = "common/mojo"  # beside the example folders: the modules their versions share
+SHARED = "common/mojo"
 ENV = "mojo"
 TIMEOUT_S = 1800
 BINARIES = CACHE / "mojo"

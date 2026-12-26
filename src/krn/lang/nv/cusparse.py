@@ -3,17 +3,15 @@ import weakref
 from collections import OrderedDict
 from contextlib import ExitStack
 from functools import cache
-from importlib import import_module
-from types import ModuleType
 from typing import ClassVar
 
-from ..._internals.cuda import libraries as nv
 from ..._internals.dataclass import node
+from ..._internals.nv import libraries as nv
 from ...compiler.contract import Reproducibility
 from ...facts.targets import Target
 from ...frontend.memory import Vector
 from ...la.sparse import NM, Bsr, Coo, Csr, Rows
-from ...lib.candidates import (
+from ...ops.candidates import (
     Declined,
     Op,
     Origin,
@@ -39,18 +37,9 @@ SPMV_PAIRS = {**PAIRS, (f32, f64, f64): f64}
 
 
 def bindings():
-    if (found := _binding("nvmath.bindings.cusparse")) is None:
+    if (found := nv.binding("nvmath.bindings.cusparse")) is None:
         raise ImportError("nvmath-python[cu13] is unavailable")
     return found
-
-
-@cache
-def _binding(module: str) -> ModuleType | None:
-    """The binding module `module`, imported on first use so that importing krn loads no CUDA package."""
-    try:
-        return import_module(module)
-    except ImportError, OSError:
-        return None
 
 
 def version() -> int:
@@ -404,6 +393,9 @@ class _Cusparse:
         except ImportError, RuntimeError, OSError:
             return "unavailable"
 
+    def implementation(self, problem: Problem, target: Target) -> str:
+        return f"cusparse.{problem.op}.{self.algorithm_for(problem).name}"
+
     def algorithm_for(self, problem: Problem) -> Algorithm:
         table = SPMV_ALGORITHMS if self.op is Op.SPMV else SPMM_ALGORITHMS
         name = self.algorithm_name
@@ -451,62 +443,4 @@ class CusparseSpmm(_Cusparse, SpmmCandidate):
         _session().run(problem, operands, stream, self.algorithm_for(problem))
 
 
-class SpmvCsrAlg1(CusparseSpmv):
-    name, algorithm_name, contender = "cusparse:csr_alg1", "csr_alg1", True
-
-
-class SpmvCsrAlg2(CusparseSpmv):
-    name, algorithm_name, contender = "cusparse:csr_alg2", "csr_alg2", True
-
-
-class SpmvCooAlg1(CusparseSpmv):
-    name, algorithm_name, contender = "cusparse:coo_alg1", "coo_alg1", True
-
-
-class SpmvCooAlg2(CusparseSpmv):
-    name, algorithm_name, contender = "cusparse:coo_alg2", "coo_alg2", True
-
-
-class SpmmCsrAlg1(CusparseSpmm):
-    name, algorithm_name, contender = "cusparse:csr_alg1", "csr_alg1", True
-
-
-class SpmmCsrAlg2(CusparseSpmm):
-    name, algorithm_name, contender = "cusparse:csr_alg2", "csr_alg2", True
-
-
-class SpmmCsrAlg3(CusparseSpmm):
-    name, algorithm_name, contender = "cusparse:csr_alg3", "csr_alg3", True
-
-
-class SpmmCooAlg1(CusparseSpmm):
-    name, algorithm_name, contender = "cusparse:coo_alg1", "coo_alg1", True
-
-
-class SpmmCooAlg2(CusparseSpmm):
-    name, algorithm_name, contender = "cusparse:coo_alg2", "coo_alg2", True
-
-
-class SpmmCooAlg3(CusparseSpmm):
-    name, algorithm_name, contender = "cusparse:coo_alg3", "coo_alg3", True
-
-
-class SpmmCooAlg4(CusparseSpmm):
-    name, algorithm_name, contender = "cusparse:coo_alg4", "coo_alg4", True
-
-
-CANDIDATES = [
-    CusparseSpmv(),
-    CusparseSpmm(),
-    SpmvCsrAlg1(),
-    SpmvCsrAlg2(),
-    SpmvCooAlg1(),
-    SpmvCooAlg2(),
-    SpmmCsrAlg1(),
-    SpmmCsrAlg2(),
-    SpmmCsrAlg3(),
-    SpmmCooAlg1(),
-    SpmmCooAlg2(),
-    SpmmCooAlg3(),
-    SpmmCooAlg4(),
-]
+CANDIDATES = [CusparseSpmv(), CusparseSpmm()]

@@ -16,39 +16,35 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, grid, kernel
+from krn import Items, grid, kernel, testing
 from krn import types as T
 
 log = logging.getLogger("256_numerics_widen_and_truncate_integers_explicitly")
 
 
 @kernel
-def widened_pair_sum(x, y, out) -> None:
+def widened_pair_sum(x: T.vu32, y: T.vu32, out: T.vu64) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = T.u64(x[i]) + T.u64(y[i])
 
 
 @kernel
-def wrapped_pair_sum(x, y, out) -> None:
+def wrapped_pair_sum(x: T.vu32, y: T.vu32, out: T.vu32) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = x[i] + y[i]
 
 
 @kernel
-def low_byte(x, out) -> None:
+def low_byte(x: T.vu32, out: T.vu8) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = T.u8(x[i])
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         big = [2**32 - 1, 2**32 - 2, 3, 2**31]
@@ -76,5 +72,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

@@ -92,7 +92,7 @@ def normalize(
 
 
 struct Job:
-    var ctx: DeviceContext
+    var ctx: DeviceContext[]
     var batch: Int
     var sample: Int
     var parts: Int
@@ -103,7 +103,7 @@ struct Job:
     var dev_squares: DeviceBuffer[DType.float32]
 
     def __init__(out self, work: String, constants: Dict[String, String]) raises:
-        self.ctx = DeviceContext()
+        self.ctx = DeviceContext[]()
         self.batch = Int(String(constants["batch"]))
         self.sample = Int(String(constants["features"])) * Int(String(constants["dim1"])) * Int(String(constants["dim2"]))
         self.parts = min(BLOCK, ceildiv(self.sample, PER_BLOCK))

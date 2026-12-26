@@ -24,11 +24,11 @@ from krn import items, kernel, math
 from krn import types as T
 
 log = logging.getLogger("213_numerics_compute_with_exact_fractions")
-FRACTIONS = np.dtype([("num", np.int32), ("den", np.uint32)])  # the host array of a `T.q64` tensor
+FRACTIONS = np.dtype([("num", np.int32), ("den", np.uint32)])
 
 
 @kernel
-def harmonic(count, exact, rounded) -> None:
+def harmonic(count: T.vi32, exact: T.vq64, rounded: T.vf32) -> None:
     """The sum of 1 / k for k from 1 to each count, as a fraction and in float32."""
     for i in items(count):
         total = T.q64(0, 1)
@@ -42,7 +42,7 @@ def harmonic(count, exact, rounded) -> None:
 
 
 @kernel
-def split(x, whole, rest, below_half) -> None:
+def split(x: T.vq64, whole: T.vq64, rest: T.vq64, below_half: T.vu1) -> None:
     """Each fraction as its floor and what is left, and whether what is left is under a half."""
     for i in items(x):
         whole[i] = math.floor(x[i])
@@ -51,7 +51,7 @@ def split(x, whole, rest, below_half) -> None:
 
 
 @kernel
-def inverted(x, out) -> None:
+def inverted(x: T.vq64, out: T.vq64) -> None:
     for i in items(x):
         out[i] = 1 / x[i]
 

@@ -4,8 +4,8 @@
 Lanes 16 to 31 always take part, and lane j below 16 takes part when bit j of its warp's code is set. The member mask
 is a full-warp ballot of participation, then each vote names it. apple_m4 refuses a vote under a partial member mask by
 name (Metal's simdgroup votes cover all 32 lanes), and the CPU's one-lane warp refuses it too, since a member mask
-names lanes that warp does not have. Each such item is skipped as unsupported with the refusal in its reason, and never
-passes.
+names lanes that warp does not have. A target whose groups hold 16 lanes has no warp of 32 to vote in. Each such item is
+skipped as unsupported with the refusal in its reason, and never passes.
 """
 
 import numpy as np
@@ -33,6 +33,8 @@ def votes(codes: Vector[T.u16], ballots: Vector[T.u64], alls: Vector[T.i32], any
 
 @setup
 def check(data, bench, device):
+    if 1 < device.target.warp_size < 32:
+        raise NamedRefusal(f"unsupported on {device.target.arch}: its groups hold {device.target.warp_size} lanes")
     with device:
         (codes,) = data.inputs
         threads = 32 * codes.size

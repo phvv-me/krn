@@ -25,7 +25,6 @@ FAMILIES = (
     Family(name="Atomics (`atomic.*`)", prefixes=("atomic.",)),
     Family(name="Groups and collectives (`warp.*`, `block.*`, `grid.*`)", prefixes=("warp.", "block.", "grid.")),
     Family(name="Math (`krn.math`)", prefixes=("krn.math.",)),
-    Family(name="Fast math (`fast.*`)", prefixes=("fast.",)),
     Family(name="Bit operations (`bits.*`)", prefixes=("bits.",)),
     Family(name="General operations (`general.*`)", prefixes=("general.",)),
     Family(name="Matrix products (`matmul` of a number type)", suffixes=(".matmul",)),

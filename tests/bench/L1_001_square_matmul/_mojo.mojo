@@ -20,7 +20,7 @@ comptime FRAG_T = SIMD[DType.float32, 64]
 
 
 struct Job:
-    var ctx: DeviceContext
+    var ctx: DeviceContext[]
     var m: Int
     var n: Int
     var k: Int
@@ -33,7 +33,7 @@ struct Job:
     var dev_c: DeviceBuffer[DType.float32]
 
     def __init__(out self, work: String, constants: Dict[String, String]) raises:
-        self.ctx = DeviceContext()
+        self.ctx = DeviceContext[]()
         self.m = Int(String(constants["m"]))
         self.n = Int(String(constants["n"]))
         self.k = Int(String(constants["k"]))

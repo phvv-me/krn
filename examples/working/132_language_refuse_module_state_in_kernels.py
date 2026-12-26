@@ -16,12 +16,11 @@ Needs: 100_language_write_saxpy_in_the_simt_style
 
 import logging
 import random
-from collections.abc import Callable
 
 import numpy as np
 
 import krn
-from krn import items, kernel
+from krn import items, kernel, testing
 from krn import types as T
 from krn.errors import CaptureError
 
@@ -31,48 +30,32 @@ COUNT = [0]
 
 
 @kernel
-def read_module_scale(x, out) -> None:
+def read_module_scale(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] * SCALE
 
 
 @kernel
-def write_module_count(x, out) -> None:
+def write_module_count(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         COUNT[0] += 1
         out[i] = x[i]
 
 
 @kernel
-def draw_standard_library(x, out) -> None:
+def draw_standard_library(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] * random.random()
 
 
 @kernel
-def scale_by_argument(x, scale: T.f32, out) -> None:
+def scale_by_argument(x: T.vf32, scale: T.f32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] * scale
 
 
-def refused(level: str, name: str, fragment: str, launch: Callable[[], None], out: np.ndarray) -> None:
-    """The launch must raise a CaptureError whose message holds `fragment`, and `out` must stay zero."""
-    try:
-        launch()
-    except CaptureError as error:
-        assert fragment in str(error), str(error)
-        assert not out.any(), f"{name} wrote its output"
-        log.info("%s %s refused at capture: %s", level, name, fragment)
-    else:
-        raise AssertionError(f"expected CaptureError for {name}")
-
-
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         x = np.arange(4, dtype=np.float32)
@@ -81,20 +64,12 @@ def check(device: krn.host.Device) -> None:
         np.testing.assert_array_equal(scaled, x * np.float32(SCALE))
         log.info("%s a module constant is read as its value: %s", level, scaled.tolist())
         out = np.zeros(4, np.float32)
-        refused(
-            level,
-            "a module variable mutated",
-            "module variable `COUNT` is not visible in a kernel",
-            lambda: write_module_count(x, out),
-            out,
-        )
-        refused(
-            level,
-            "a standard library call",
-            "the standard library is not available in a kernel",
-            lambda: draw_standard_library(x, out),
-            out,
-        )
+        with testing.refuses(CaptureError, "module variable `COUNT` is not visible in a kernel"):
+            write_module_count(x, out)
+        assert not out.any(), "a refused launch wrote its output"
+        with testing.refuses(CaptureError, "the standard library is not available in a kernel"):
+            draw_standard_library(x, out)
+        assert not out.any(), "a refused launch wrote its output"
         by_argument = np.zeros(4, np.float32)
         scale_by_argument(x, np.float32(SCALE), by_argument)
         np.testing.assert_array_equal(by_argument, x * np.float32(SCALE))
@@ -102,5 +77,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

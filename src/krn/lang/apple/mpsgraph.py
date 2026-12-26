@@ -6,29 +6,37 @@ from collections.abc import Callable, Hashable, Sequence
 from functools import partial
 from importlib.util import find_spec
 from math import prod
+from operator import attrgetter
 from typing import TYPE_CHECKING
 
-from ..._internals.budget import BoundedMap
+from ..._internals.apple import metal_stream, metal_tensor, product_stream
 from ..._internals.dataclass import value
-from ..._internals.metal_guards import metal_stream, metal_tensor, product_stream
 from ...facts.targets import Apple
 from ...frontend.tensor import Tensor
 from ...layout import layout_of
-from ...lib.candidates import Declined
+from ...ops.candidates import Declined
 from ...runtime.api import Stream, current_stream
+from ...runtime.held import HeldMap, WeighedMap
 from ...types.numbers.floating import FloatingPoint, bf16, f16, f32
 from ...types.numbers.scalar import Scalar
+from .constants import GRAPHS_BUDGET
 
 if TYPE_CHECKING:
     import Metal
     import MetalPerformanceShadersGraph as mpsg
 
-    from ...lib.convolution.problem import Problem
-    from ...lib.graph_ir import Net
+    from ...ops.convolution.problem import Problem
+    from ...ops.graph_ir import Net
 
 TYPES: tuple[type[FloatingPoint], ...] = (f32, f16)
 PRODUCT_TYPES: tuple[type[FloatingPoint], ...] = (*TYPES, bf16)
 GRADIENT_TERMS = 1024
+DATA_GRADIENT_3D = (
+    "convolution3DDataGradientWithIncomingGradientTensor_weightsTensor_outputShape_forwardConvolutionDescriptor_name_"
+)
+"""PyObjC's name of MPSGraph's 3D data gradient, which is longer than a line holds as an attribute."""
+FUSED_WIDEST_KEY = 4032
+FUSED_WRONG_KEYS = range(97, 113)
 
 
 def takes(*tensors: Tensor, types: tuple[type[FloatingPoint], ...] = TYPES) -> bool:
@@ -53,7 +61,19 @@ class Built:
     result: mpsg.MPSGraphTensor
 
 
-_graphs: BoundedMap[Hashable, Built] = BoundedMap()
+@value
+class Compiled:
+    """A built graph compiled for one device: its executable, the operand each of the executable's feeds takes, and
+    the bytes of the operands and the result it was compiled for, which weigh it in `_graphs`: an executable keeps
+    memory in proportion to its problem, about 2.8 GB for a transposed 3D convolution of each of six batch sizes on an
+    M5 Ultra, 17 GB together when the graphs were kept by count alone (2026-12-21)."""
+
+    executable: mpsg.MPSGraphExecutable
+    order: tuple[int, ...]
+    nbytes: int
+
+
+_graphs: WeighedMap[Hashable, Compiled] = WeighedMap(GRAPHS_BUDGET, attrgetter("nbytes"))
 _lock = threading.Lock()
 
 
@@ -68,13 +88,14 @@ def _code(dtype: type[Scalar]) -> int:
     return codes[dtype]
 
 
-_products: BoundedMap[Hashable, mpsg.MPSGraphExecutable] = BoundedMap()
+_products: HeldMap[Hashable, mpsg.MPSGraphExecutable] = HeldMap()
 
 
 def _flipped(matrix: Tensor) -> bool:
-    """Whether a product operand is the transposed view of a row-major matrix, which the graph reads stored and then
-    transposes, as MPS reads it by a flag: a one-token product's `classifier.T` took krn's own body at 3.96 ms on the
-    M4 Pro where MPSGraph's took 2.25 (December 7)."""
+    """Whether a product operand is the transposed view of a row-major matrix.
+
+    The graph reads it stored and then transposes it, as MPS reads it by a flag: a one-token product's `classifier.T`
+    took krn's own body at 3.96 ms on the M4 Pro where MPSGraph's took 2.25 (December 7)."""
     return not layout_of(matrix).row_major
 
 
@@ -132,10 +153,7 @@ def prepare(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream |
                 each: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_(list(shape), code)
                 for each, shape in zip(held, stored[:2], strict=True)
             }
-            device = mpsg.MPSGraphDevice.deviceWithMTLDevice_(left_held.buffer.device())
-            _products[key] = graph.compileWithDevice_feeds_targetTensors_targetOperations_compilationDescriptor_(
-                device, shaped, [result], None, None
-            )
+            _products[key] = _compile(graph, left_held.buffer.device(), shaped, [result])
         executable = _products[key]
     data = [
         mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(each.buffer, list(shape), code)
@@ -160,38 +178,146 @@ def prepare(a: Tensor, b: Tensor, out: Tensor | None = None, *, stream: Stream |
 
 
 def _run(key: Hashable, build: Callable[[], Built], operands: Sequence[Tensor], out: Tensor, stream: Stream) -> None:
-    """Queue the graph of `key`, built once, on `stream`: `operands` feed its placeholders and `out` takes its result.
-    The tensors are kept until it completes."""
+    """Queue the graph of `key`, built and compiled once, on `stream`: `operands` feed its placeholders and `out` takes
+    its result. The tensors are kept until it completes."""
     import MetalPerformanceShaders as mps
     import MetalPerformanceShadersGraph as mpsg
 
     if (queue := metal_stream(stream)) is None:
         raise TypeError(f"MPSGraph encodes on a Metal command queue, and a {type(stream).__name__} has none")
+    held = [metal_tensor(tensor) for tensor in (*operands, out)]
+    assert all(held), "a graph reads and writes Metal tensors"
+    buffers = [each.buffer for each in held if each is not None]
+    key = (key, buffers[0].device().registryID())
     with _lock:
         try:
-            built = _graphs[key]
+            compiled = _graphs[key]
         except KeyError:
-            built = _graphs[key] = build()
-
-    def data(tensor: Tensor) -> mpsg.MPSGraphTensorData:
-        held = metal_tensor(tensor)
-        assert held is not None
-        return mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(
-            held.buffer, list(tensor.shape), _code(tensor.dtype)
+            compiled = _graphs[key] = _compiled(build(), operands, buffers)
+    data = [
+        mpsg.MPSGraphTensorData.alloc().initWithMTLBuffer_shape_dataType_(
+            buffer, list(tensor.shape), _code(tensor.dtype)
         )
-
-    feeds = {placeholder: data(tensor) for placeholder, tensor in zip(built.operands, operands, strict=True)}
+        for buffer, tensor in zip(buffers, (*operands, out), strict=True)
+    ]
+    inputs = [data[place] for place in compiled.order]
 
     def encode(command: Metal.MTLCommandBuffer) -> Metal.MTLCommandBuffer:
         wrapped = mps.MPSCommandBuffer.commandBufferWithCommandBuffer_(command)
-        built.graph.encodeToCommandBuffer_feeds_targetOperations_resultsDictionary_executionDescriptor_(
-            wrapped, feeds, None, {built.result: data(out)}, None
+        compiled.executable.encodeToCommandBuffer_inputsArray_resultsArray_executionDescriptor_(
+            wrapped, inputs, data[-1:], None
         )
         return wrapped.commandBuffer()
 
     queue.encode(encode)
     stream.produced((out,))
     stream.keep(*operands, out)
+
+
+def _compiled(built: Built, operands: Sequence[Tensor], buffers: Sequence[Metal.MTLBuffer]) -> Compiled:
+    """`built` compiled for the shapes of `operands` on the device of `buffers`.
+
+    `buffers` are those of the operands and the result. A call then encodes an executable, where the graph itself
+    would be specialized again at each."""
+    import MetalPerformanceShadersGraph as mpsg
+
+    feeds = {
+        placeholder: mpsg.MPSGraphShapedType.alloc().initWithShape_dataType_(list(tensor.shape), _code(tensor.dtype))
+        for placeholder, tensor in zip(built.operands, operands, strict=True)
+    }
+    executable = _compile(built.graph, buffers[0].device(), feeds, [built.result])
+    order = tuple(built.operands.index(each) for each in executable.feedTensors())
+    return Compiled(executable=executable, order=order, nbytes=sum(buffer.length() for buffer in buffers))
+
+
+def _compile(
+    graph: mpsg.MPSGraph,
+    device: Metal.MTLDevice,
+    feeds: dict[mpsg.MPSGraphTensor, mpsg.MPSGraphShapedType],
+    targets: list[mpsg.MPSGraphTensor],
+) -> mpsg.MPSGraphExecutable:
+    """`graph` compiled for `device` inside an autorelease pool of its own.
+
+    The executable MPSGraph returns is autoreleased, and the pool of a thread that never drains one kept it, and the
+    memory it holds for its problem, after the cache let it go (2026-12-21)."""
+    import MetalPerformanceShadersGraph as mpsg
+    import objc
+
+    with objc.autorelease_pool():
+        return graph.compileWithDevice_feeds_targetTensors_targetOperations_compilationDescriptor_(
+            mpsg.MPSGraphDevice.deviceWithMTLDevice_(device), feeds, targets, None, None
+        )
+
+
+def _misfused(q: Tensor, k: Tensor) -> bool:
+    """Whether MPS's own attention kernel (`MPSNDArrayScaledDotProductAttention`) fails at a shape.
+
+    Above 128 features it is wrong by the size of the values where their count is no multiple of 4, and for 97 to 112
+    keys over 8 rows or more. One key of 4,095 values or more ends the process, where 4,032 ran (M4 Pro and M5 Ultra,
+    macOS 27.2 and 27.3, 2026-12-23; docs/upstream/apple-mpsgraph-attention-kernel)."""
+    keys, width = k.shape[2:]
+    if keys == 1:
+        return width > FUSED_WIDEST_KEY
+    return width > 128 and (width % 4 > 0 or (q.shape[2] >= 8 and keys in FUSED_WRONG_KEYS))
+
+
+def _attention(q: Tensor, k: Tensor, v: Tensor, first: int | None) -> Built:
+    """The graph of scaled dot-product attention over (batch, head, row, width) tensors.
+
+    It is Q scaled, its product with K transposed, a softmax over the keys and the product with V. With `first`, the
+    row of the first query, the softmax of row `r` reads the scores of keys 0 to `first + r` and the rest weigh 0.
+
+    A half type runs in float32 and is cast back, as krn's own routes accumulate: the graph in float16 missed a
+    width of 1,024 by 2.6e-3 where float32 sums miss by 9.8e-4, the rounding of the result, and took 2.3 ms for 1,024
+    stacks of one row against 0.13 (M4 Pro, December 11).
+
+    MPSGraph puts MPS's own attention kernel in the place of this graph. Where that kernel fails, an identity between
+    the softmax and V keeps the graph as written: right, and 1.3 to 5 times slower than the kernel where it is right.
+    """
+    import MetalPerformanceShaders as mps
+    import MetalPerformanceShadersGraph as mpsg
+
+    graph = mpsg.MPSGraph.new()
+    held = [graph.placeholderWithShape_dataType_name_(list(x.shape), _code(x.dtype), None) for x in (q, k, v)]
+    code = _code(f32)
+    queries, keys, values = (graph.castTensor_toType_name_(x, code, None) for x in held) if q.dtype != f32 else held
+    scale = graph.constantWithScalar_dataType_(q.shape[3] ** -0.5, code)
+    scores = graph.matrixMultiplicationWithPrimaryTensor_secondaryTensor_name_(
+        graph.multiplicationWithPrimaryTensor_secondaryTensor_name_(queries, scale, None),
+        graph.transposeTensor_permutation_name_(keys, [0, 1, 3, 2], None),
+        None,
+    )
+    if first is not None:
+        shape = [*q.shape[:3], k.shape[2]]
+        last = graph.additionWithPrimaryTensor_secondaryTensor_name_(
+            graph.coordinateAlongAxis_withShape_name_(2, shape, None),
+            graph.constantWithScalar_dataType_(first, mps.MPSDataTypeInt32),
+            None,
+        )
+        seen = graph.lessThanOrEqualToWithPrimaryTensor_secondaryTensor_name_(
+            graph.coordinateAlongAxis_withShape_name_(3, shape, None), last, None
+        )
+        unseen = graph.constantWithScalar_shape_dataType_(float("-inf"), shape, code)
+        scores = graph.selectWithPredicateTensor_truePredicateTensor_falsePredicateTensor_name_(
+            seen, scores, unseen, None
+        )
+    weights = graph.softMaxWithTensor_axis_name_(scores, 3, None)
+    if _misfused(q, k):
+        weights = graph.identityWithTensor_name_(weights, None)
+    result = graph.matrixMultiplicationWithPrimaryTensor_secondaryTensor_name_(weights, values, None)
+    if q.dtype != f32:
+        result = graph.castTensor_toType_name_(result, _code(q.dtype), None)
+    return Built(graph=graph, operands=tuple(held), result=result)
+
+
+def attend(q: Tensor, k: Tensor, v: Tensor, out: Tensor, stream: Stream, first: int | None = None) -> None:
+    """Queue the scaled dot-product attention of each (batch, head) of `q`, `k` and `v` into `out`.
+
+    The graph stores the scores of every row at once.
+
+    first: the row of the first query of a causal call, whose row `r` reads keys 0 to `first + r`; None reads all."""
+    key = ("attention", q.dtype, tuple(q.shape), k.shape[2], v.shape[3], first)
+    _run(key, partial(_attention, q, k, v, first), (q, k, v), out, stream)
 
 
 def _convolution(problem: Problem) -> Built:
@@ -202,21 +328,7 @@ def _convolution(problem: Problem) -> Built:
     source = graph.placeholderWithShape_dataType_name_(list(problem.x), code, None)
     weights = graph.placeholderWithShape_dataType_name_(list(problem.w), code, None)
     if len(problem.stride) == 2:
-        (sy, sx), (dy, dx), (py, px) = problem.stride, problem.dilation, problem.padding
-        flat = mpsg.MPSGraphConvolution2DOpDescriptor.descriptorWithStrideInX_strideInY_dilationRateInX_dilationRateInY_groups_paddingLeft_paddingRight_paddingTop_paddingBottom_paddingStyle_dataLayout_weightsLayout_(
-            sx,
-            sy,
-            dx,
-            dy,
-            problem.groups,
-            px,
-            px,
-            py,
-            py,
-            mpsg.MPSGraphPaddingStyleExplicit,
-            mpsg.MPSGraphTensorNamedDataLayoutNCHW,
-            mpsg.MPSGraphTensorNamedDataLayoutOIHW,
-        )
+        flat = _flat_descriptor(problem)
         if problem.transposed:
             result = graph.convolutionTranspose2DWithSourceTensor_weightsTensor_outputShape_descriptor_name_(
                 source, weights, list(problem.out), flat, None
@@ -224,30 +336,52 @@ def _convolution(problem: Problem) -> Built:
         else:
             result = graph.convolution2DWithSourceTensor_weightsTensor_descriptor_name_(source, weights, flat, None)
         return Built(graph=graph, operands=(source, weights), result=result)
-    (sz, sy, sx), (dz, dy, dx), (pz, py, px) = problem.stride, problem.dilation, problem.padding
-    deep = mpsg.MPSGraphConvolution3DOpDescriptor.descriptorWithStrideInX_strideInY_strideInZ_dilationRateInX_dilationRateInY_dilationRateInZ_groups_paddingLeft_paddingRight_paddingTop_paddingBottom_paddingFront_paddingBack_paddingStyle_dataLayout_weightsLayout_(
-        sx,
-        sy,
-        sz,
-        dx,
-        dy,
-        dz,
-        problem.groups,
-        px,
-        px,
-        py,
-        py,
-        pz,
-        pz,
-        mpsg.MPSGraphPaddingStyleExplicit,
-        mpsg.MPSGraphTensorNamedDataLayoutNCDHW,
-        mpsg.MPSGraphTensorNamedDataLayoutOIDHW,
-    )
-    if problem.transposed:  # a transpose over three axes is spelled as the data gradient of the forward convolution
+    deep = _deep_descriptor(problem)
+    if problem.transposed:
         result = _gradient3d(graph, problem, source, weights, deep)
     else:
         result = graph.convolution3DWithSourceTensor_weightsTensor_descriptor_name_(source, weights, deep, None)
     return Built(graph=graph, operands=(source, weights), result=result)
+
+
+def _flat_descriptor(problem: Problem) -> mpsg.MPSGraphConvolution2DOpDescriptor:
+    """The descriptor of a convolution over two spatial axes, in torch's layouts."""
+    import MetalPerformanceShadersGraph as mpsg
+
+    flat = mpsg.MPSGraphConvolution2DOpDescriptor.new()
+    setters = ((flat.setStrideInY_, flat.setDilationRateInY_), (flat.setStrideInX_, flat.setDilationRateInX_))
+    for (set_stride, set_dilation), stride, dilation in zip(setters, problem.stride, problem.dilation, strict=True):
+        set_stride(stride)
+        set_dilation(dilation)
+    py, px = problem.padding
+    flat.setExplicitPaddingWithPaddingLeft_paddingRight_paddingTop_paddingBottom_(px, px, py, py)
+    flat.setGroups_(problem.groups)
+    flat.setDataLayout_(mpsg.MPSGraphTensorNamedDataLayoutNCHW)
+    flat.setWeightsLayout_(mpsg.MPSGraphTensorNamedDataLayoutOIHW)
+    return flat
+
+
+def _deep_descriptor(problem: Problem) -> mpsg.MPSGraphConvolution3DOpDescriptor:
+    """The descriptor of a convolution over three spatial axes, in torch's layouts."""
+    import MetalPerformanceShadersGraph as mpsg
+
+    deep = mpsg.MPSGraphConvolution3DOpDescriptor.new()
+    setters = (
+        (deep.setStrideInZ_, deep.setDilationRateInZ_),
+        (deep.setStrideInY_, deep.setDilationRateInY_),
+        (deep.setStrideInX_, deep.setDilationRateInX_),
+    )
+    for (set_stride, set_dilation), stride, dilation in zip(setters, problem.stride, problem.dilation, strict=True):
+        set_stride(stride)
+        set_dilation(dilation)
+    pz, py, px = problem.padding
+    deep.setExplicitPaddingWithPaddingLeft_paddingRight_paddingTop_paddingBottom_paddingFront_paddingBack_(
+        px, px, py, py, pz, pz
+    )
+    deep.setGroups_(problem.groups)
+    deep.setDataLayout_(mpsg.MPSGraphTensorNamedDataLayoutNCDHW)
+    deep.setWeightsLayout_(mpsg.MPSGraphTensorNamedDataLayoutOIDHW)
+    return deep
 
 
 def _gradient3d(
@@ -258,7 +392,10 @@ def _gradient3d(
     descriptor: mpsg.MPSGraphConvolution3DOpDescriptor,
 ) -> mpsg.MPSGraphTensor:
     """Sum long channel reductions in FP32 pairs before the output rounds. Each group keeps its own channels."""
-    gradient = graph.convolution3DDataGradientWithIncomingGradientTensor_weightsTensor_outputShape_forwardConvolutionDescriptor_name_
+    gradient: Callable[
+        [mpsg.MPSGraphTensor, mpsg.MPSGraphTensor, Sequence[int], mpsg.MPSGraphConvolution3DOpDescriptor, str | None],
+        mpsg.MPSGraphTensor,
+    ] = getattr(graph, DATA_GRADIENT_3D)
     channels, taps = problem.x[1] // problem.groups, prod(problem.w[2:])
     if channels == 1 or channels * taps <= GRADIENT_TERMS:
         return gradient(source, weights, list(problem.out), descriptor, None)
@@ -351,7 +488,7 @@ def scan(
     _run(key, build, (source,), out, stream)
 
 
-_executables: BoundedMap[Hashable, tuple[mpsg.MPSGraphExecutable, tuple[int, ...], tuple[int, ...]]] = BoundedMap()
+_executables: HeldMap[Hashable, tuple[mpsg.MPSGraphExecutable, tuple[int, ...], tuple[int, ...]]] = HeldMap()
 _SQRT_HALF = 0.7071067811865476
 
 
@@ -421,9 +558,7 @@ def _lowered(program: Net, device: Metal.MTLDevice) -> tuple[mpsg.MPSGraphExecut
         for id in program.inputs
     }
     targets = [values[id] for id in program.outputs]
-    compiled = graph.compileWithDevice_feeds_targetTensors_targetOperations_compilationDescriptor_(
-        mpsg.MPSGraphDevice.deviceWithMTLDevice_(device), feeds, targets, None, None
-    )
+    compiled = _compile(graph, device, feeds, targets)
     fed, made = list(compiled.feedTensors()), list(compiled.targetTensors())
     return (
         compiled,
@@ -433,9 +568,9 @@ def _lowered(program: Net, device: Metal.MTLDevice) -> tuple[mpsg.MPSGraphExecut
 
 
 def prepare_graph(program: Net, *tensors: Tensor) -> Callable[[], None]:
-    """What running `program` on `tensors` (its inputs, then its outputs) does, with the executable compiled once for the
-    graph and the buffers' tensor data made once: the call it returns queues the whole graph as one MPSGraph executable.
-    It raises `Declined` for a tensor MPSGraph cannot read, naming it."""
+    """What running `program` on `tensors` (its inputs, then its outputs) does, with the executable compiled once for
+    the graph and the buffers' tensor data made once: the call it returns queues the whole graph as one MPSGraph
+    executable. It raises `Declined` for a tensor MPSGraph cannot read, naming it."""
     import MetalPerformanceShaders as mps
     import MetalPerformanceShadersGraph as mpsg
 

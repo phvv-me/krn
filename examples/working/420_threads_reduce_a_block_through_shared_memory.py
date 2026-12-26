@@ -12,7 +12,7 @@ much smaller than its terms.
 
 Milestone: 4
 Topics: shared memory, barriers, block votes, ragged blocks
-Needs: 415_threads_store_keys_in_fixed_hash_tables
+Needs: 100_language_write_saxpy_in_the_simt_style
 """
 
 import logging
@@ -29,16 +29,16 @@ LAUNCH = Blocks(3, threads=THREADS)
 
 
 @kernel
-def block_sum(x, out) -> None:
+def block_sum(x: T.vf32, out: T.vf32) -> None:
     scratch = shared_array(T.f32, 256)
     t = thread.index().x
     i = grid.thread_rank()
     scratch[t] = x[i] if i < x.shape[0] else 0.0
     block.sync()
-    for step in range(8):  # log2(256): each round halves the active lanes
+    for step in range(8):
         stride = 128 >> step
         mine = scratch[t]
-        partner = scratch[min(t + stride, 255)]  # lanes past the half read a slot they do not use
+        partner = scratch[min(t + stride, 255)]
         block.sync()
         if t < stride:
             scratch[t] = mine + partner
@@ -48,7 +48,7 @@ def block_sum(x, out) -> None:
 
 
 @kernel
-def block_votes(x, counts, anyone) -> None:
+def block_votes(x: T.vi32, counts: T.vu32, anyone: T.vi32) -> None:
     i = grid.thread_rank()
     positive = i < x.shape[0] and x[i] > 0
     n = block.count(positive)
@@ -74,7 +74,7 @@ def main() -> None:
     assert (error <= bound).all(), (error, bound)
 
     marks = np.where(np.arange(700) % 5 == 0, 1, -1).astype(np.int32)
-    marks[256:512] = -1  # the middle block holds no positive value
+    marks[256:512] = -1
     counts, anyone = np.zeros(3, np.uint32), np.zeros(3, np.int32)
     block_votes(marks, counts, anyone, launch=LAUNCH)
     per_block = [int(np.count_nonzero(rows > 0)) for rows in np.split(marks, [256, 512])]

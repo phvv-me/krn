@@ -23,20 +23,20 @@ log = logging.getLogger("181_language_nan_and_inf_constants_in_kernels")
 
 
 @kernel
-def nan_lanes(x, out, is_nan) -> None:
+def nan_lanes(x: T.vf32, out: T.vf32, is_nan: T.vu32) -> None:
     for i in items(out):
         out[i] = math.nan if x[i] == 0.0 else x[i]
         is_nan[i] = T.u32(out[i] != out[i])
 
 
 @kernel
-def shift_by_inf(x, out) -> None:
+def shift_by_inf(x: T.vf32, out: T.vf32) -> None:
     for i in items(out):
         out[i] = x[i] + math.inf
 
 
 @kernel
-def running_min(x, out) -> None:
+def running_min(x: T.vf32, out: T.vf32) -> None:
     for _ in items(1):
         low = math.inf
         for k in range(x.shape[0]):
@@ -45,7 +45,7 @@ def running_min(x, out) -> None:
 
 
 @kernel
-def float_inf(out) -> None:
+def float_inf(out: T.vf32) -> None:
     for i in items(out):
         out[i] = float("inf")
 

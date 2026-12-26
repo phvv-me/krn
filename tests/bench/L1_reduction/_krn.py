@@ -5,14 +5,14 @@ the largest value times `sign`, 1 for argmax and -1 for argmin."""
 from kbench import setup
 
 import krn
-from krn import Matrix, T, Tensor, items, kernel, math
+from krn import Kernel, Matrix, T, Tensor, items, kernel, math
 from tests.bench.common.py.block_operands import measure, place_inputs
 
 
 @kernel
-def reduced[E: T.fp](x: Tensor[E, T.L[3]], y: Matrix[E], *, op) -> None:
+def reduced[E: T.fp](x: Tensor[E, T.L[3]], y: Matrix[E], *, op: Kernel[..., T.f32]) -> None:
     for b, j in items(y):
-        y[b, j] = op(x[b, :, j].to(T.f32)).to(y.dtype)
+        y[b, j] = op(x[b, :, j].to(T.f32))
 
 
 @kernel

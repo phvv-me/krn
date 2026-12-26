@@ -1,5 +1,5 @@
 from ._base import Binary, fp, math, operation
-from ._jy_large_nonneg import _jy_large_nonneg
+from .functions import _jy_large_nonneg
 from .y0 import y0
 from .y1 import y1
 

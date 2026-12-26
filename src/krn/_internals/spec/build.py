@@ -29,10 +29,9 @@ ROADMAP = ROOT / "roadmap"
 SCHEMA_ID = "krn.spec"
 SCHEMA_VERSION = 6
 SCHEMA_FILE = Path(__file__).with_name("schema.json")
-MILESTONE = re.compile(r"^# \[[ ~!x]\] (?P<title>.+?) \{#[^\s}]+\}$")
 UNCOMMITTED = "uncommitted"
 DEFAULT_OUT = (ROOT / "../krn.dev/data/spec").resolve()
-DOCUMENTED_MODULES = ("krn.math", "krn.fast.math", "krn.lang.nv", "krn.errors")
+DOCUMENTED_MODULES = ("krn.math", "krn.lang.nv", "krn.errors")
 FORMS = ("Unary", "Binary")
 NO_NEEDS = "none"
 DEPRECATED_CALLS = {"warnings.deprecated", "deprecated"}
@@ -604,15 +603,14 @@ def examples(root: Path, milestones: int) -> list[dict[str, Json]]:
 
 
 def milestones(folder: Path = ROADMAP) -> list[str]:
-    """The title of each milestone folder `NN-name/`, in order, read from the heading of its README."""
-    return [_milestone_title(path / "README.md") for path in sorted(folder.glob("[0-9][0-9]-*")) if path.is_dir()]
-
-
-def _milestone_title(readme: Path) -> str:
-    heading = readme.read_text(encoding="utf-8").splitlines()[0]
-    if not (match := MILESTONE.match(heading)):
-        raise SpecError(f"{readme} must start with a heading `# [ ] Title {{#id}}`, got {heading!r}")
-    return match["title"]
+    """Read stable example groups independently of the active train order."""
+    titles: list[str] = []
+    for line in (folder / "milestones.tsv").read_text(encoding="utf-8").splitlines():
+        number, _, title = line.partition("\t")
+        if number != f"{len(titles):02d}" or not title:
+            raise SpecError(f"Expected milestone {len(titles):02d} with a title, got {line!r}")
+        titles.append(title)
+    return titles
 
 
 def version() -> str:

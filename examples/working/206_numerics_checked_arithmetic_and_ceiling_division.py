@@ -24,20 +24,20 @@ log = logging.getLogger("206_numerics_checked_arithmetic_and_ceiling_division")
 
 
 @kernel
-def ceil_div(a, b, out) -> None:
+def ceil_div(a: T.vi32, b: T.vi32, out: T.vi32) -> None:
     for i in items(out):
         out[i] = math.cdiv(a[i], b[i])
 
 
 @kernel
-def checked_scale(x, out) -> None:
+def checked_scale(x: T.vi8, out: T.vi8) -> None:
     i = grid.thread_rank()
     if i < x.shape[0]:
         out[i] = math.checked_mul(x[i], T.i8(3))
 
 
 @kernel
-def row_sum(x, out) -> None:
+def row_sum(x: T.mf16, out: T.vf16) -> None:
     rows, cols = block.tile(1, 2)
     out[rows] = x[rows, cols].sum(axis=1, D=T.f16)
 
@@ -61,9 +61,7 @@ def main() -> None:
             b = np.array([4, 4, 3, -1], np.int32)
             quotients = krn.zeros(4, dtype=T.i32)
             ceil_div(krn.tensor(a), krn.tensor(b), quotients)
-            want = np.array(
-                [-(-x // y) for x, y in zip(a.tolist(), b.tolist(), strict=True)], np.int32
-            )  # Python's cdiv
+            want = np.array([-(-x // y) for x, y in zip(a.tolist(), b.tolist(), strict=True)], np.int32)
             np.testing.assert_array_equal(quotients.numpy(), want)
             log.info("%s cdiv: 9/4 -> 3, 8/4 -> 2, -7/3 -> -2, 7/-1 -> -7: %s", level, quotients.numpy().tolist())
 
@@ -80,7 +78,7 @@ def main() -> None:
             assert str(error) == "i32 division overflows", str(error)
             log.info("%s the smallest signed integer over -1 fails its lane: %s", level, error)
 
-            x = krn.tensor(np.array([10, 100, 3], np.int8))  # 100 * 3 overflows an 8-bit integer
+            x = krn.tensor(np.array([10, 100, 3], np.int8))
             out = krn.zeros(3, dtype=T.i8)
             error = delivered(device, OverflowError, partial(checked_scale, x, out, launch=Items(3)))
             assert str(error) == "i8 multiplication overflows", str(error)

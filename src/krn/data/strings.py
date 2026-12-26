@@ -1,17 +1,17 @@
+from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
+from dataclasses import fields
 from enum import IntEnum, auto
 
 import numpy as np
 
-from .. import Vector, items, kernel, struct, tensor
+from .. import Kernel, Vector, items, kernel, struct, tensor
 from ..cache import Resident
 from ..hashlib import xxh_bytes
 from ..runtime.api import Device
 from ..types import i32, i64, u1, u8, u16, u32, u64
-from ..types.string import Documents, OtherStrings, Strings
-from .columns import Argument as Argument
-from .columns import Launch as Launch
-from .columns import Lists, empty, offsets_array, padded, validity_bits, validity_words
+from ..types.string import Documents, Strings
+from .columns import empty, offsets_array, padded, validity_bits, validity_words
 from .unicode_tables import unicode_arrays
 
 
@@ -66,100 +66,6 @@ def slice_bound(index: i32, length: u32) -> u32:
 
 
 @kernel
-def slice_strings_bytes(s: Strings, row: u32, start: i32, stop: i32) -> Iterator[u8]:
-    if s.is_valid(row):
-        length = u32(sum(1 for _ in s.codepoints(row)))
-        first = slice_bound(start, length)
-        last = slice_bound(stop, length)
-        if stop == 0x7FFFFFFF:
-            last = length
-        for k, (_, at) in enumerate(s.codepoints(row)):
-            if k >= i64(first) and k < i64(last):
-                for j in range(s.width(at)):
-                    yield s.chars[at + j]
-
-
-@kernel
-def slice_bytes_bytes(s: Strings, row: u32, start: i32, stop: i32) -> Iterator[u8]:
-    if s.is_valid(row):
-        base = s.begin(row)
-        length = s.end(row) - base
-        last = slice_bound(stop, length)
-        if stop == 0x7FFFFFFF:
-            last = length
-        for at in range(base + slice_bound(start, length), base + last):
-            yield s.chars[at]
-
-
-@kernel
-def concatenate_bytes(a: Strings, b: OtherStrings, row: u32, separator: Vector[u8]) -> Iterator[u8]:
-    if a.is_valid(row) and b.is_valid(row):
-        for at in range(a.begin(row), a.end(row)):
-            yield a.chars[at]
-        for at in range(separator.shape[0]):
-            yield separator[at]
-        for at in range(b.begin(row), b.end(row)):
-            yield b.chars[at]
-
-
-@kernel
-def join_strings_bytes(d: Documents, row: u32, separator: Vector[u8]) -> Iterator[u8]:
-    seen = False
-    for i in range(u32(d.documents[row]), u32(d.documents[row + 1])):
-        piece = u32(i)
-        if d.is_valid(piece):
-            if seen:
-                for at in range(separator.shape[0]):
-                    yield separator[at]
-            for at in range(d.begin(piece), d.end(piece)):
-                yield d.chars[at]
-            seen = True
-
-
-@kernel
-def repeat_strings_bytes(s: Strings, row: u32, count: u32) -> Iterator[u8]:
-    if s.is_valid(row):
-        for _ in range(count):
-            for at in range(s.begin(row), s.end(row)):
-                yield s.chars[at]
-
-
-@kernel
-def pad_bytes(s: Strings, row: u32, width: u32, fill: u32, side: u32) -> Iterator[u8]:
-    if s.is_valid(row):
-        length = u32(sum(1 for _ in s.codepoints(row)))
-        extra = u32(0)
-        if width > length:
-            extra = width - length
-        if side == 0:
-            for _ in range(extra):
-                for byte in utf8(fill):
-                    yield byte
-        for at in range(s.begin(row), s.end(row)):
-            yield s.chars[at]
-        if side == 1:
-            for _ in range(extra):
-                for byte in utf8(fill):
-                    yield byte
-
-
-@kernel
-def zfill_bytes(s: Strings, row: u32, width: u32) -> Iterator[u8]:
-    if s.is_valid(row):
-        length = u32(sum(1 for _ in s.codepoints(row)))
-        first = s.begin(row)
-        end = s.end(row)
-        if first < end and (s.chars[first] == 43 or s.chars[first] == 45):
-            yield s.chars[first]
-            first += 1
-        if width > length:
-            for _ in range(width - length):
-                yield u8(48)
-        for at in range(first, end):
-            yield s.chars[at]
-
-
-@kernel
 def matches(s: Strings, at: u32, end: u32, pattern: Vector[u8]) -> u1:
     """Bounds belong here so callers never speculate a read past a row."""
     length = u32(pattern.shape[0])
@@ -169,41 +75,6 @@ def matches(s: Strings, at: u32, end: u32, pattern: Vector[u8]) -> u1:
         same = u1(s.chars[at + j] == pattern[j])
         j += 1
     return same
-
-
-@kernel
-def replace_bytes(s: Strings, row: u32, target: Vector[u8], replacement: Vector[u8], maxrepl: u32) -> Iterator[u8]:
-    if s.is_valid(row):
-        at = s.begin(row)
-        end = s.end(row)
-        resume = at
-        replaced = u32(0)
-        while at < end:
-            if at >= resume and replaced < maxrepl and matches(s, at, end, target):
-                for j in range(replacement.shape[0]):
-                    yield replacement[j]
-                resume = at + u32(target.shape[0])
-                replaced += 1
-            elif at >= resume:
-                yield s.chars[at]
-            at += 1
-
-
-@kernel
-def from_integers_bytes(values: Vector[i64], row: u32) -> Iterator[u8]:
-    value = values[row]
-    if value < 0:
-        yield u8(45)
-        magnitude = u64(0) - u64(value)
-    else:
-        magnitude = u64(value)
-    power = u64(1)
-    for _ in range(19):
-        if magnitude // power >= 10:
-            power *= 10
-    while power > 0:
-        yield u8(48 + magnitude // power % 10)
-        power //= 10
 
 
 @kernel
@@ -358,46 +229,7 @@ def rfind(s: Strings, pattern: Vector[u8], out: Vector[i32]) -> None:
 
 
 @kernel
-def split_ranges(s: Strings, row: u32, delimiter: Vector[u8]) -> Iterator[tuple[u32, u32]]:
-    if s.is_valid(row):
-        first = s.begin(row)
-        at = first
-        end = s.end(row)
-        while at < end:
-            if at >= first and matches(s, at, end, delimiter):
-                yield first, at
-                first = at + u32(delimiter.shape[0])
-            at += 1
-        yield first, end
-
-
-@kernel
-def split_count(s: Strings, delimiter: Vector[u8], pieces: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        pieces[i] = u32(sum(1 for _ in split_ranges(s, i, delimiter)))
-
-
-@kernel
-def split_record(
-    s: Strings,
-    delimiter: Vector[u8],
-    documents: Vector[u32],
-    starts: Vector[u32],
-    ends: Vector[u32],
-) -> None:
-    """`documents` is the exclusive scan of `split_count`: a position among the pieces, so it is u32 like `starts`."""
-    for item in items(s.rows):
-        i = item.to(u32)
-        k = documents[i]
-        for first, last in split_ranges(s, i, delimiter):
-            starts[k] = first
-            ends[k] = last
-            k += 1
-
-
-@kernel
-def ordering(a: Strings, b: OtherStrings, row: u32) -> i32:
+def ordering(a: Strings, b: Strings, row: u32) -> i32:
     first = a.begin(row)
     second = b.begin(row)
     an = a.end(row) - first
@@ -420,14 +252,14 @@ def ordering(a: Strings, b: OtherStrings, row: u32) -> i32:
 
 
 @kernel
-def equal(a: Strings, b: OtherStrings, out: Vector[u8]) -> None:
+def equal(a: Strings, b: Strings, out: Vector[u8]) -> None:
     for item in items(a.rows):
         i = item.to(u32)
         out[i] = u8(ordering(a, b, i) == 0)
 
 
 @kernel
-def compare(a: Strings, b: OtherStrings, out: Vector[i32]) -> None:
+def compare(a: Strings, b: Strings, out: Vector[i32]) -> None:
     for item in items(a.rows):
         i = item.to(u32)
         out[i] = ordering(a, b, i)
@@ -489,196 +321,6 @@ def to_integers(s: Strings, out: Vector[i64]) -> None:
 
 
 @kernel
-def slice_strings_count(s: Strings, start: i32, stop: i32, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in slice_strings_bytes(s, i, start, stop)))
-
-
-@kernel
-def slice_strings_fill(s: Strings, start: i32, stop: i32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in slice_strings_bytes(s, i, start, stop):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def slice_bytes_count(s: Strings, start: i32, stop: i32, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in slice_bytes_bytes(s, i, start, stop)))
-
-
-@kernel
-def slice_bytes_fill(s: Strings, start: i32, stop: i32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in slice_bytes_bytes(s, i, start, stop):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def concatenate_count(a: Strings, b: OtherStrings, separator: Vector[u8], lengths: Vector[u32]) -> None:
-    for item in items(a.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in concatenate_bytes(a, b, i, separator)))
-
-
-@kernel
-def concatenate_fill(
-    a: Strings, b: OtherStrings, separator: Vector[u8], offsets: Vector[i32], chars: Vector[u8]
-) -> None:
-    for item in items(a.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in concatenate_bytes(a, b, i, separator):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def join_strings_count(d: Documents, separator: Vector[u8], lengths: Vector[u32]) -> None:
-    for item in items(d.count):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in join_strings_bytes(d, i, separator)))
-
-
-@kernel
-def join_strings_fill(d: Documents, separator: Vector[u8], offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(d.count):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in join_strings_bytes(d, i, separator):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def repeat_strings_count(s: Strings, count: u32, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in repeat_strings_bytes(s, i, count)))
-
-
-@kernel
-def repeat_strings_fill(s: Strings, count: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in repeat_strings_bytes(s, i, count):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def pad_count(s: Strings, width: u32, fill: u32, side: u32, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in pad_bytes(s, i, width, fill, side)))
-
-
-@kernel
-def pad_fill(s: Strings, width: u32, fill: u32, side: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in pad_bytes(s, i, width, fill, side):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def zfill_count(s: Strings, width: u32, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in zfill_bytes(s, i, width)))
-
-
-@kernel
-def zfill_fill(s: Strings, width: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in zfill_bytes(s, i, width):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def replace_count(s: Strings, target: Vector[u8], replacement: Vector[u8], maxrepl: u32, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in replace_bytes(s, i, target, replacement, maxrepl)))
-
-
-@kernel
-def replace_fill(
-    s: Strings,
-    target: Vector[u8],
-    replacement: Vector[u8],
-    maxrepl: u32,
-    offsets: Vector[i32],
-    chars: Vector[u8],
-) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in replace_bytes(s, i, target, replacement, maxrepl):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def from_integers_count(values: Vector[i64], lengths: Vector[u32]) -> None:
-    for item in items(values):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in from_integers_bytes(values, u32(i))))
-
-
-@kernel
-def from_integers_fill(values: Vector[i64], offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(values):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in from_integers_bytes(values, u32(i)):
-            chars[at] = byte
-            at += 1
-
-
-@kernel
-def strip_bytes(s: Strings, row: u32, u: Unicode, side: u32) -> Iterator[u8]:
-    """SPACE is bit 16 in the generated Python character classes."""
-    if s.is_valid(row):
-        first = s.begin(row)
-        last = s.end(row)
-        size = last - first
-        done = side == 1
-        k = u32(0)
-        while first < last and not done and k < size:
-            if (u.character_type(s.codepoint(first)) & 16) != 0:
-                first += s.width(first)
-            else:
-                done = True
-            k += 1
-        done = side == 0
-        k = u32(0)
-        while last > first and not done and k < size:
-            previous = s.previous(last, first)
-            if (u.character_type(s.codepoint(previous)) & 16) != 0:
-                last = previous
-            else:
-                done = True
-            k += 1
-        for at in range(first, last):
-            yield s.chars[at]
-
-
-@kernel
 def final_sigma(s: Strings, row: u32, at: u32, u: Unicode) -> u1:
     """Ignore bit 64 while finding the nearest neighbors; bit 32 means cased and not ignorable."""
     start = s.begin(row)
@@ -732,27 +374,6 @@ def mapped_bytes(s: Strings, row: u32, u: Unicode, index: Vector[u16], pages: Ve
 
 
 @kernel
-def to_upper_bytes(s: Strings, row: u32, u: Unicode) -> Iterator[u8]:
-    if s.is_valid(row):
-        for byte in mapped_bytes(s, row, u, u.upper_index, u.upper_pages, u1(False)):
-            yield u8(byte)
-
-
-@kernel
-def to_lower_bytes(s: Strings, row: u32, u: Unicode) -> Iterator[u8]:
-    if s.is_valid(row):
-        for byte in mapped_bytes(s, row, u, u.lower_index, u.lower_pages, u1(True)):
-            yield u8(byte)
-
-
-@kernel
-def casefold_bytes(s: Strings, row: u32, u: Unicode) -> Iterator[u8]:
-    if s.is_valid(row):
-        for byte in mapped_bytes(s, row, u, u.fold_index, u.fold_pages, u1(False)):
-            yield u8(byte)
-
-
-@kernel
 def all_characters_of_type(s: Strings, u: Unicode, types: u32, out: Vector[u8]) -> None:
     for item in items(s.rows):
         i = item.to(u32)
@@ -763,72 +384,304 @@ def all_characters_of_type(s: Strings, u: Unicode, types: u32, out: Vector[u8]) 
         out[i] = u8(good)
 
 
+@struct
+class Rewrite(ABC):
+    """New rows of text, with what they are made from as fields."""
+
+    @abstractmethod
+    def row_count(self) -> u32:
+        """How many rows it makes."""
+
+    @abstractmethod
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        """The bytes of one new row, none where a string it reads is null."""
+
+
 @kernel
-def strip_count(s: Strings, u: Unicode, side: u32, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
+def count_rewritten(rewrite: Rewrite, rows: u32, lengths: Vector[u32]) -> None:
+    for item in items(rows):
         i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in strip_bytes(s, i, u, side)))
+        lengths[i] = u32(sum(1 for _ in rewrite.row_bytes(i)))
 
 
 @kernel
-def strip_fill(s: Strings, u: Unicode, side: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
+def fill_rewritten(rewrite: Rewrite, rows: u32, offsets: Vector[i32], chars: Vector[u8]) -> None:
+    for item in items(rows):
         i = item.to(u32)
         at = u32(offsets[i])
-        for byte in strip_bytes(s, i, u, side):
+        for byte in rewrite.row_bytes(i):
             chars[at] = byte
             at += 1
 
 
-@kernel
-def to_upper_count(s: Strings, u: Unicode, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in to_upper_bytes(s, i, u)))
+@struct
+class Edit(Rewrite):
+    """A rewrite of each row of one column."""
+
+    s: Strings
+
+    def row_count(self) -> u32:
+        return self.s.rows
 
 
-@kernel
-def to_upper_fill(s: Strings, u: Unicode, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in to_upper_bytes(s, i, u):
-            chars[at] = byte
-            at += 1
+@struct
+class SliceCharacters(Edit):
+    """The code points from `start` to `stop`, as a Python slice of the row takes them."""
+
+    start: i32
+    stop: i32
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            length = u32(sum(1 for _ in self.s.codepoints(row)))
+            first = slice_bound(self.start, length)
+            last = slice_bound(self.stop, length)
+            if self.stop == 0x7FFFFFFF:
+                last = length
+            for k, (_, at) in enumerate(self.s.codepoints(row)):
+                if k >= i64(first) and k < i64(last):
+                    for j in range(self.s.width(at)):
+                        yield self.s.chars[at + j]
 
 
-@kernel
-def to_lower_count(s: Strings, u: Unicode, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in to_lower_bytes(s, i, u)))
+@struct
+class SliceBytes(Edit):
+    """The bytes from `start` to `stop`, as a Python slice of the row takes them."""
+
+    start: i32
+    stop: i32
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            base = self.s.begin(row)
+            length = self.s.end(row) - base
+            last = slice_bound(self.stop, length)
+            if self.stop == 0x7FFFFFFF:
+                last = length
+            for at in range(base + slice_bound(self.start, length), base + last):
+                yield self.s.chars[at]
 
 
-@kernel
-def to_lower_fill(s: Strings, u: Unicode, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in to_lower_bytes(s, i, u):
-            chars[at] = byte
-            at += 1
+@struct
+class Concatenate(Edit):
+    """The row, `separator`, then the row of a second column."""
+
+    second: Strings
+    separator: Vector[u8]
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row) and self.second.is_valid(row):
+            for at in range(self.s.begin(row), self.s.end(row)):
+                yield self.s.chars[at]
+            for at in range(self.separator.shape[0]):
+                yield self.separator[at]
+            for at in range(self.second.begin(row), self.second.end(row)):
+                yield self.second.chars[at]
 
 
-@kernel
-def casefold_count(s: Strings, u: Unicode, lengths: Vector[u32]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        lengths[i] = u32(sum(1 for _ in casefold_bytes(s, i, u)))
+@struct
+class Repeat(Edit):
+    """The row `times` times."""
+
+    times: u32
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            for _ in range(self.times):
+                for at in range(self.s.begin(row), self.s.end(row)):
+                    yield self.s.chars[at]
 
 
-@kernel
-def casefold_fill(s: Strings, u: Unicode, offsets: Vector[i32], chars: Vector[u8]) -> None:
-    for item in items(s.rows):
-        i = item.to(u32)
-        at = u32(offsets[i])
-        for byte in casefold_bytes(s, i, u):
-            chars[at] = byte
-            at += 1
+@struct
+class Pad(Edit):
+    """The row with `fill` code points before it (`side` 0) or after it (1) up to `width`."""
+
+    width: u32
+    fill: u32
+    side: u32
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            length = u32(sum(1 for _ in self.s.codepoints(row)))
+            extra = u32(0)
+            if self.width > length:
+                extra = self.width - length
+            if self.side == 0:
+                for _ in range(extra):
+                    for byte in utf8(self.fill):
+                        yield byte
+            for at in range(self.s.begin(row), self.s.end(row)):
+                yield self.s.chars[at]
+            if self.side == 1:
+                for _ in range(extra):
+                    for byte in utf8(self.fill):
+                        yield byte
+
+
+@struct
+class ZeroFill(Edit):
+    """The row with zeros after its sign up to `width`."""
+
+    width: u32
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            length = u32(sum(1 for _ in self.s.codepoints(row)))
+            first = self.s.begin(row)
+            end = self.s.end(row)
+            if first < end and (self.s.chars[first] == 43 or self.s.chars[first] == 45):
+                yield self.s.chars[first]
+                first += 1
+            if self.width > length:
+                for _ in range(self.width - length):
+                    yield u8(48)
+            for at in range(first, end):
+                yield self.s.chars[at]
+
+
+@struct
+class Replace(Edit):
+    """The row with `replacement` in place of the first `maxrepl` matches of `target`."""
+
+    target: Vector[u8]
+    replacement: Vector[u8]
+    maxrepl: u32
+
+    def __post_init__(self) -> None:
+        _require_literal(self.target)
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            at = self.s.begin(row)
+            end = self.s.end(row)
+            resume = at
+            replaced = u32(0)
+            while at < end:
+                if at >= resume and replaced < self.maxrepl and matches(self.s, at, end, self.target):
+                    for j in range(self.replacement.shape[0]):
+                        yield self.replacement[j]
+                    resume = at + u32(self.target.shape[0])
+                    replaced += 1
+                elif at >= resume:
+                    yield self.s.chars[at]
+                at += 1
+
+
+@struct
+class Strip(Edit):
+    """The row without the white space at its `side`, which has bit 16 in Python's character classes."""
+
+    u: Unicode
+    side: u32
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            first = self.s.begin(row)
+            last = self.s.end(row)
+            size = last - first
+            done = self.side == 1
+            k = u32(0)
+            while first < last and not done and k < size:
+                if (self.u.character_type(self.s.codepoint(first)) & 16) != 0:
+                    first += self.s.width(first)
+                else:
+                    done = True
+                k += 1
+            done = self.side == 0
+            k = u32(0)
+            while last > first and not done and k < size:
+                previous = self.s.previous(last, first)
+                if (self.u.character_type(self.s.codepoint(previous)) & 16) != 0:
+                    last = previous
+                else:
+                    done = True
+                k += 1
+            for at in range(first, last):
+                yield self.s.chars[at]
+
+
+@struct
+class Upper(Edit):
+    """The row in upper case, by Python's full mapping."""
+
+    u: Unicode
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            for byte in mapped_bytes(self.s, row, self.u, self.u.upper_index, self.u.upper_pages, u1(False)):
+                yield u8(byte)
+
+
+@struct
+class Lower(Edit):
+    """The row in lower case, by Python's full mapping."""
+
+    u: Unicode
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            for byte in mapped_bytes(self.s, row, self.u, self.u.lower_index, self.u.lower_pages, u1(True)):
+                yield u8(byte)
+
+
+@struct
+class CaseFold(Edit):
+    """The row folded for a comparison without case."""
+
+    u: Unicode
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        if self.s.is_valid(row):
+            for byte in mapped_bytes(self.s, row, self.u, self.u.fold_index, self.u.fold_pages, u1(False)):
+                yield u8(byte)
+
+
+@struct
+class Join(Rewrite):
+    """The strings of a document that are not null, with `separator` between them."""
+
+    documents: Documents
+    separator: Vector[u8]
+
+    def row_count(self) -> u32:
+        return self.documents.count
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        seen = False
+        for i in range(u32(self.documents.documents[row]), u32(self.documents.documents[row + 1])):
+            piece = u32(i)
+            if self.documents.is_valid(piece):
+                if seen:
+                    for at in range(self.separator.shape[0]):
+                        yield self.separator[at]
+                for at in range(self.documents.begin(piece), self.documents.end(piece)):
+                    yield self.documents.chars[at]
+                seen = True
+
+
+@struct
+class Decimal(Rewrite):
+    """Each integer in decimal, with its sign where it is negative."""
+
+    values: Vector[i64]
+
+    def row_count(self) -> u32:
+        return u32(self.values.shape[0])
+
+    def row_bytes(self, row: u32) -> Iterator[u8]:
+        value = self.values[row]
+        if value < 0:
+            yield u8(45)
+            magnitude = u64(0) - u64(value)
+        else:
+            magnitude = u64(value)
+        power = u64(1)
+        for _ in range(19):
+            if magnitude // power >= 10:
+                power *= 10
+        while power > 0:
+            yield u8(48 + magnitude // power % 10)
+            power //= 10
 
 
 class Side(IntEnum):
@@ -838,16 +691,6 @@ class Side(IntEnum):
 
 
 NOT_FOUND = 0xFFFFFFFF
-
-
-def as_lists(s: Strings) -> Lists:
-    """The bytes and offsets are identical, only the field names differ."""
-    return Lists(s.chars, s.valid, s.rows, s.offsets)
-
-
-def as_strings(lists: Lists) -> Strings:
-    """The bytes and offsets are identical, only the field names differ."""
-    return Strings(lists.values, lists.offsets, lists.valid, lists.rows)
 
 
 def strings_arrays(values: Sequence[str | bytes | None]) -> Strings:
@@ -868,53 +711,36 @@ def strings_values(arrays: Strings) -> list[bytes | None]:
     return [bytes(chars[offsets[i] : offsets[i + 1]]) if valid[i] else None for i in range(rows)]
 
 
-def documents_arrays(groups: Sequence[Sequence[str | bytes | None]]) -> Documents:
-    arrays = strings_arrays([value for group in groups for value in group])
-    return Documents(
-        arrays.chars,
-        arrays.offsets,
-        arrays.valid,
-        arrays.rows,
-        tensor(offsets_array(np.asarray([len(group) for group in groups], np.uint64))),
-        u32(len(groups)),
-    )
+def _require_literal(pattern: Vector) -> None:
+    if not pattern.shape[0]:
+        raise ValueError("the literal target or delimiter must not be empty")
 
 
-def _arguments(name: str, args: Sequence[Argument]) -> list[Argument]:
-    if name in ("replace", "split_count", "split_record"):
-        pattern = args[1]
-        if not isinstance(pattern, np.ndarray) or pattern.size == 0:
-            raise ValueError("the literal target or delimiter must not be empty")
-    return list(args)
-
-
-def sized(launch: Launch, op: str, rows: u32 | int, *args: Argument) -> Strings:
-    """Count, exclusive scan, allocate, fill; validity propagates except for the null-skipping document join."""
-    rows = int(rows)
-    arguments = _arguments(op, args)
+def rewritten(rewrite: Rewrite) -> Strings:
+    """The rows `rewrite` makes: count, exclusive scan, allocate, fill. A row is null where a row it reads is."""
+    rows = int(rewrite.row_count())
     lengths = empty(rows, np.uint32)
-    launch(f"{op}_count", rows, [*arguments, lengths])
+    count_rewritten(rewrite, u32(rows), lengths)
     offsets = offsets_array(lengths[:rows])
     chars = empty(int(offsets[rows]), np.uint8)
-    launch(f"{op}_fill", rows, [*arguments, offsets, chars])
+    fill_rewritten(rewrite, u32(rows), offsets, chars)
     valid = np.ones(rows, bool)
-    if op != "join_strings":
-        for arg in arguments:
-            if isinstance(arg, Strings | Documents) and int(arg.rows) == rows:
-                valid &= validity_bits(arg.valid.numpy(), rows)
+    for source in (getattr(rewrite, field.name) for field in fields(rewrite)):
+        if isinstance(source, Strings) and not isinstance(source, Documents):
+            valid &= validity_bits(source.valid.numpy(), rows)
     return Strings(tensor(chars), tensor(offsets), tensor(validity_words(valid)), u32(rows))
 
 
-def column(launch: Launch, name: str, rows: u32 | int, dtype: np.typing.DTypeLike, *args: Argument) -> np.ndarray:
-    rows = int(rows)
-    out = empty(rows, dtype)
-    launch(name, rows, [*_arguments(name, args), out])
-    return out[:rows]
+def column(launched: Kernel, rows: u32 | int, dtype: np.typing.DTypeLike, *arguments: Strings | Vector) -> np.ndarray:
+    """What `launched` writes for each row of `arguments`, on the host."""
+    out = empty(int(rows), dtype)
+    launched(*arguments, out)
+    return out[: int(rows)]
 
 
-def head(launch: Launch, s: Strings, n: int) -> Strings:
-    return sized(launch, "slice_strings", s.rows, s, 0, n)
+def head(s: Strings, count: int) -> Strings:
+    return rewritten(SliceCharacters(s, i32(0), i32(count)))
 
 
-def tail(launch: Launch, s: Strings, n: int) -> Strings:
-    return sized(launch, "slice_strings", s.rows, s, -n, 0 if n == 0 else 0x7FFFFFFF)
+def tail(s: Strings, count: int) -> Strings:
+    return rewritten(SliceCharacters(s, i32(-count), i32(0 if count == 0 else 0x7FFFFFFF)))

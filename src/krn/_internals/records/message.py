@@ -33,7 +33,6 @@ _SIGNED_LETTERS = "dieEfFgG"
 _NUMERIC_TAGS = frozenset((Tag.INT, Tag.UINT, Tag.BOOL, Tag.FLOAT32, Tag.FLOAT64))
 _FLOAT_TAGS = frozenset((Tag.FLOAT32, Tag.FLOAT64))
 _PYTHON_LETTER = {"i": "d", "u": "d"}
-REDACTED = "<redacted>"
 _SPEC = re.compile(
     r"(?P<align>[<>])?(?P<sign>[+ ])?(?P<zero>0)?(?P<width>\d+)?(?:\.(?P<precision>\d+))?(?P<type>[A-Za-z])?"
 )
@@ -193,19 +192,12 @@ class Message:
         """The fields that take a slot in a record, in order; constants take none."""
         return tuple(field for field in self.fields if field.tag.is_scalar)
 
-    def render(self, values: Sequence[Scalar], hidden: frozenset[int] = frozenset()) -> str:
-        """The text of one record: `values` are the scalar fields' values in order, and the scalars whose index is in
-        `hidden` render as `<redacted>`."""
+    def render(self, values: Sequence[Scalar]) -> str:
+        """The text of one record: `values` are the scalar fields' values in order."""
         if len(values) != len(self.scalars):
             raise ValueError(f"the message takes {len(self.scalars)} values, not {len(values)}")
-        scalars = iter(enumerate(values))
-        parts: list[str] = []
-        for field in self.fields:
-            if field.tag is Tag.STR_CONSTANT:
-                parts.append(field.render(field.text))
-            else:
-                index, value = next(scalars)
-                parts.append(REDACTED if index in hidden else field.render(value))
+        scalars = iter(values)
+        parts = [field.render(field.text if field.tag is Tag.STR_CONSTANT else next(scalars)) for field in self.fields]
         return self.format.format(*parts)
 
     def to_dict(self) -> dict[str, JSON]:

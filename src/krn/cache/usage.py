@@ -1,3 +1,4 @@
+from contextlib import suppress
 from pathlib import Path
 
 from .._internals.dataclass import value
@@ -28,8 +29,8 @@ def usage() -> tuple[Usage, ...]:
             store=path.name,
             tier=Tier.DISK,
             where=str(path),
-            entries=len(payloads := _payloads(path)),
-            nbytes=sum(file.stat().st_size for file in payloads),
+            entries=len(sizes := _payload_sizes(path)),
+            nbytes=sum(sizes),
             budget=cache.disk_bytes,
         )
         for path in stores
@@ -48,7 +49,13 @@ def usage() -> tuple[Usage, ...]:
     return (*(found for found in disk if found.entries), *devices)
 
 
-def _payloads(store: Path) -> list[Path]:
-    """The payloads of an artifact store: each file with an identity record beside it."""
-    files = sorted(store.iterdir())
-    return [file for file in files if file.suffix != ".json" and file.with_suffix(".json").exists()]
+def _payload_sizes(store: Path) -> list[int]:
+    """The bytes of each payload of an artifact store, a file with an identity record beside it.
+
+    Another process may remove any of them meanwhile."""
+    sizes = list[int]()
+    for file in store.glob("*"):
+        if file.suffix != ".json" and file.with_suffix(".json").exists():
+            with suppress(FileNotFoundError):
+                sizes.append(file.stat().st_size)
+    return sizes

@@ -16,7 +16,7 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, items, kernel, rng
+from krn import Items, T, items, kernel, rng
 
 log = logging.getLogger("455_threads_draw_counter_based_random_numbers")
 MASK = 0xFFFFFFFF
@@ -36,16 +36,16 @@ KNOWN_ANSWERS = (
 
 @kernel
 def draw(
-    c0,
-    c1,
-    c2,
-    c3,
-    k0,
-    k1,
-    w0,
-    w1,
-    w2,
-    w3,
+    c0: T.vu32,
+    c1: T.vu32,
+    c2: T.vu32,
+    c3: T.vu32,
+    k0: T.vu32,
+    k1: T.vu32,
+    w0: T.vu32,
+    w1: T.vu32,
+    w2: T.vu32,
+    w3: T.vu32,
 ) -> None:
     for i in items(c0):
         a0, a1, a2, a3 = rng.philox4x32_block(c0[i], c1[i], c2[i], c3[i], k0[i], k1[i])

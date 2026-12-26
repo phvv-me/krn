@@ -1,8 +1,7 @@
 from ..._internals.forms import RealVersioned
-from ._base import Apple, f32, fp, math, operation
-from ._i1_series import _i1_series
-from ._i1e_above_8 import _i1e_above_8
+from ._base import CPU, NV, Apple, f32, fp, math, operation
 from .constants import BESSEL_I_EDGE, I1_FAR_TERMS, I1_NEAR_TERMS
+from .functions import _i1_series, _i1e_above_8
 
 
 @RealVersioned
@@ -14,6 +13,9 @@ def i1e[F: fp](x: F) -> F:
     large = _i1e_above_8(ax)
     value = math.where(ax == math.inf, 0.0, small if ax <= 8.0 else large)
     return -value if x < 0.0 else value
+
+
+i1e.within(f32, approx={NV: 5.8, Apple: 7.7}, precise={NV: 5.8, Apple: 6.4, CPU: 5.6})
 
 
 @i1e.on(Apple, method="approx")

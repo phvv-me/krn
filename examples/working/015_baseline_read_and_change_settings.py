@@ -18,13 +18,13 @@ from dataclasses import FrozenInstanceError
 import numpy as np
 
 import krn
-from krn import Run, Settings, configure, host, items, kernel
+from krn import Run, Settings, T, configure, host, items, kernel
 
 log = logging.getLogger("015_baseline_read_and_change_settings")
 
 
 @kernel
-def scale(x, out) -> None:
+def scale(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] * 3
 

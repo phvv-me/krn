@@ -9,9 +9,6 @@ import numpy as np
 
 from tests.bench.common.py.same_size_inputs import prepare as prepare
 
-# The ULP bound each device states for its precise sin, by vendor: the printed figure of math/__init__.py plus half of
-# its last printed digit, as the krn tests compare it. apple_m4 and the CPU host are exhaustive over the test's domain,
-# and card round C6 is exhaustive for nv. A vendor with no entry states no bound.
 STATED_ULP = {"apple": 3.455, "cpu": 0.84585, "nv": 1.505}
 
 

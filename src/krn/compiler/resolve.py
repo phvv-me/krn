@@ -5,6 +5,7 @@ from functools import cached_property, lru_cache
 from .._internals.dataclass import value
 from ..errors import SettingError
 from ..runtime.settings import Numerics
+from ..structure import Decision
 from .arithmetic_spec import ArithmeticSpec
 from .contract import Invariance, NumericContract, Reproducibility
 from .envelope import Envelope
@@ -30,6 +31,7 @@ class Realized:
     invariance: Invariance = field(default=Invariance(0))
     envelope: Envelope | None = None
     effective: ArithmeticSpec | None = None
+    decision: Decision | None = None
 
     @cached_property
     def contract(self) -> NumericContract:
@@ -40,6 +42,11 @@ class Realized:
     def to_json(self) -> str:
         return json.dumps(
             {
+                **(
+                    {"decision": asdict(self.decision), "schedule_id": self.decision.schedule_id}
+                    if self.decision
+                    else {}
+                ),
                 "operation": self.operation,
                 "algorithm": self.algorithm,
                 "guarantee": self.guarantee,

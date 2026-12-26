@@ -1,7 +1,0 @@
-# The order the staged diffs land in, one a line: each was made against the tree with every line above it applied.
-# tests/hardware/stack.sh builds a copy of the tree with a prefix of it; a check of a new diff names the last line it
-# was made against. held-registers and conv-widened are left out (board-campaigns.md, register-bound and conv-direct).
-# register-half, made before conv-widened-fma, touches only files no later line does; its GH200 check of December 7
-# (checks-1207/register-half) took the float32 transpose at 10,000 from 270 to 249 us and the half GELU 1 to 2% slower.
-# The 128 lines that stood here landed on main on December 10, 2026, in the commit after 99bf478; their diffs stay as
-# files beside this one, and `git show 99bf478:tests/hardware/stack.txt` lists the order they were applied in.

@@ -18,7 +18,7 @@ from functools import partial
 import numpy as np
 
 import krn
-from krn import host, items, kernel
+from krn import host, items, kernel, testing
 from krn import types as T
 
 log = logging.getLogger("191_language_else_and_finally_on_every_path")
@@ -76,16 +76,12 @@ def delivered(device: host.Device, error_class: type[BaseException], launch: par
     raise AssertionError(f"no {error_class.__name__} was delivered")
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
 
-        x = krn.tensor(np.array([1, 0, 2], np.float32), device=device)  # lane 1 rethrows
+        x = krn.tensor(np.array([1, 0, 2], np.float32), device=device)
         y, count = krn.zeros(3, dtype=T.f32, device=device), krn.zeros(3, dtype=T.i32, device=device)
         error = delivered(device, ValueError, partial(rethrow_then_finally, x, y, count))
         assert str(error) == "rethrown zero", str(error)
@@ -95,7 +91,7 @@ def check(device: krn.host.Device) -> None:
             "%s rethrown error reaches the host; finally ran once on every lane: %s", level, count.numpy().tolist()
         )
 
-        x = krn.tensor(np.array([1, 2, 0], np.float32), device=device)  # lane 1 raises in else, lane 2 is caught
+        x = krn.tensor(np.array([1, 2, 0], np.float32), device=device)
         y, count = krn.zeros(3, dtype=T.f32, device=device), krn.zeros(3, dtype=T.i32, device=device)
         error = delivered(device, KeyError, partial(else_raises_past_handler, x, y, count))
         assert str(error) == "'in else'", str(error)
@@ -103,7 +99,7 @@ def check(device: krn.host.Device) -> None:
         np.testing.assert_array_equal(count.numpy(), np.array([1, 1, 1], np.int32))
         log.info("%s an error in else skips its own handler; y %s, finally once per lane", level, y.numpy().tolist())
 
-        x = krn.tensor(np.array([1, 0], np.float32), device=device)  # lane 1 raises ValueError, finally raises KeyError
+        x = krn.tensor(np.array([1, 0], np.float32), device=device)
         y, count = krn.zeros(2, dtype=T.f32, device=device), krn.zeros(2, dtype=T.i32, device=device)
         error = delivered(device, KeyError, partial(finally_raise_keeps_context, x, y, count))
         assert str(error) == "'finally'", str(error)
@@ -113,5 +109,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

@@ -118,7 +118,7 @@ holds 0 (unchanged), the one replacement code point, or MULTIPLE | n << 24 | sta
 
 import base64
 import zlib
-from enum import IntFlag
+from enum import IntFlag, auto
 
 import numpy as np
 
@@ -143,28 +143,6 @@ def unicode_arrays() -> dict[str, np.ndarray]:
     return {{
 {fields}
     }}
-
-
-def _read(table: str, codepoint: int) -> int:
-    tables = unicode_arrays()
-    index, pages = tables[f"{{table}}_index"], tables[f"{{table}}_pages"]
-    return int(pages[(int(index[codepoint >> PAGE_SHIFT]) << PAGE_SHIFT) | (codepoint & 255)])
-
-
-def character_type(codepoint: int) -> CharacterType:
-    """The class bits of one code point."""
-    return CharacterType(_read("class", codepoint))
-
-
-def case_mapping(table: str, codepoint: int) -> str:
-    """The full mapping of one code point in `upper`, `lower` or `fold`."""
-    value = _read(table, codepoint)
-    if value == 0:
-        return chr(codepoint)
-    if value < MULTIPLE:
-        return chr(value)
-    start, count = value & 0xFFFFFF, (value >> 24) & 0x7F
-    return "".join(map(chr, CASE_POOL[start : start + count]))
 '''
 
 

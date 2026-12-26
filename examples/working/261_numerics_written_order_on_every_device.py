@@ -16,24 +16,20 @@ import logging
 import numpy as np
 
 import krn
-from krn import Items, grid, kernel
+from krn import Items, T, grid, kernel, testing
 
 log = logging.getLogger("261_numerics_written_order_on_every_device")
 
 
 @kernel
-def written_orders(a, b, c, out) -> None:
+def written_orders(a: T.vf32, b: T.vf32, c: T.vf32, out: T.vf32) -> None:
     if grid.thread_rank() == 0:
         out[0] = (a[0] + b[0]) + c[0]
         out[1] = a[0] + (b[0] + c[0])
 
 
-def main() -> None:
-    for device in krn.devices():
-        check(device)
-
-
-def check(device: krn.host.Device) -> None:
+@testing.on_each_device
+def main(device: krn.host.Device) -> None:
     with device:
         level = f"[device {device.target.arch}]"
         a, b, c = (np.array([value], np.float32) for value in (1e8, -1e8, 1.0))
@@ -44,5 +40,4 @@ def check(device: krn.host.Device) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

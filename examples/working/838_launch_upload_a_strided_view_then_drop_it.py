@@ -24,7 +24,7 @@ log = logging.getLogger("838_launch_upload_a_strided_view_then_drop_it")
 
 
 @kernel
-def add_two(x, out) -> None:
+def add_two(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i] + 2
 

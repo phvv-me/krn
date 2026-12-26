@@ -1,27 +1,29 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import replace
 
-from ....compiler.dtypes import F32, I32, I64, PY_INT, Dtype, Kind, denominator_of, part_of
+from ....compiler.dtypes import F32, F64, I32, I64, PY_INT, Dtype, Kind, denominator_of, part_of
 from ....compiler.ir import Fn
 from ....compiler.layout import SHARED_ALIGNMENT
 from ....compiler.narrow import is_narrow
 from ....errors import Span, TargetError
-from ...nvvm.collectives import NO_LOWERING as COLLECTIVE_REFUSED
-from ...nvvm.coordinates import NO_LOWERING as COORDINATE_REFUSED
-from ...nvvm.dialect import Dialect
-from ...nvvm.failure import RETURN
-from ...nvvm.function import SCALAR_BYTES
-from ...nvvm.literal import Literal
-from ...nvvm.llvm_type import ScalarType
-from ...nvvm.math_functions import NO_LOWERING as MATH_REFUSED
-from ...nvvm.names import llvm_name
-from ...nvvm.parameter import Parameter
-from ...nvvm.scalars import NODE_OPEN, SHIFTS
-from ...nvvm.statements import COUNTER_TYPE, LOOP_COMPARE
+from ...constants import LOOP_KEPT
 from ..context import Refusal
+from ..llvm import primitives
+from ..llvm.atomics import Atomics
+from ..llvm.coordinates import Coordinates
+from ..llvm.dialect import Dialect
+from ..llvm.function import SCALAR_BYTES, Function
+from ..llvm.literal import Literal
+from ..llvm.llvm_type import ScalarType
+from ..llvm.math_functions import NO_LOWERING as MATH_REFUSED
+from ..llvm.module import Module
+from ..llvm.names import llvm_name
+from ..llvm.operand import Operand, build, element_of, lanes
+from ..llvm.scalars import SHIFTS, Scalars
 from ..ops import (
     NO_WRAP,
+    OWN_COUNTER,
     AllocLocal,
     AllocShared,
     Atomic,
@@ -29,7 +31,7 @@ from ..ops import (
     Barrier,
     BarrierScope,
     Binary,
-    Call,
+    Breakpoint,
     Cast,
     CastKind,
     Condition,
@@ -47,9 +49,9 @@ from ..ops import (
     Math,
     Op,
     Pack,
+    Print,
     PtrAdd,
     Raise,
-    Return,
     Select,
     Store,
     Unary,
@@ -57,18 +59,14 @@ from ..ops import (
     While,
     Yield,
 )
-from ..regions import Function, Inline, Kernel, Region
+from ..regions import Kernel, Region
 from ..types import FactType, Level, PtrType, VecType, element
 from ..values import Value
 from .access import Access, stored
-from .constants import ELEMENT_PREFIXES
-from .failure import LaneFailure, is_element_raise, trip_count
-from .function import SsaFunction
+from .failure import Failure, is_element_raise, trip_count
 from .liveness import barriers_in, crossing
 from .llvm import Types
-from .module import IlModule
-from .operand import Operand, build, element_of, lanes
-from .scalars import LegalScalars
+from .printing import Printing
 from .spellings import SPELLINGS
 
 REGISTERS = {
@@ -77,48 +75,39 @@ REGISTERS = {
     IndexKind.THREAD_ID: "tid",
     IndexKind.GRID_DIM: "nctaid",
 }
-RANKS = {
-    IndexKind.LANE_ID: "warp.lane",
-    IndexKind.GROUP_ID: "warp.index",
-    IndexKind.THREAD_RANK: "block.thread_rank",
-    IndexKind.BLOCK_RANK: "grid.block_rank",
+RANKS: Mapping[IndexKind, Callable[[Coordinates], str]] = {
+    IndexKind.LANE_ID: Coordinates.lane,
+    IndexKind.GROUP_ID: Coordinates.warp,
+    IndexKind.THREAD_RANK: Coordinates.thread_rank,
+    IndexKind.BLOCK_RANK: Coordinates.block_rank,
 }
-INLINE = {Inline.AUTO: "alwaysinline", Inline.ALWAYS: "alwaysinline", Inline.NEVER: "noinline"}
-UNROLLED_TRIPS = 64  # a tile's elements a thread up to which their loop is unrolled whole (`_unrolled`)
-UNROLLED_OPERATIONS = 4096  # the operations a loop unrolled whole may write, 64 trips of 64 (`_copies`)
-NO_SPELLING = (COORDINATE_REFUSED, MATH_REFUSED, COLLECTIVE_REFUSED, NODE_OPEN)
-DIRECT = frozenset(
-    {Const, Unary, Binary, Math, Select, Cast, Pack, Extract, Insert, Index, Load, Store, PtrAdd}
-    | {AllocShared, AllocLocal, Atomic}
-    | {Barrier, FragZero, Call, Intrinsic, For, If, While, Yield, Condition, Return, Raise}
-)
+UNROLLED_TRIPS = 64
+ELEMENT_PREFIXES = ("cache.", "acopy.", "mbarrier.", "bulk.", "dsmem.")
+LOOP_COMPARE = {
+    (Kind.SINT, True): "slt",
+    (Kind.SINT, False): "sgt",
+    (Kind.PY_INT, True): "slt",
+    (Kind.PY_INT, False): "sgt",
+    (Kind.UINT, True): "ult",
+    (Kind.UINT, False): "ugt",
+}
 
 
 class Printer:
-    """Prints the operations of one IL function into one LLVM function, holding each value's printed operand."""
+    """Prints the operations of one kernel into one LLVM function, holding each value's printed operand."""
 
     def __init__(
-        self,
-        module: IlModule,
-        function: SsaFunction,
-        kernel: Kernel,
-        lanes_: int,
-        types: Types,
-        root: SsaFunction,
-        owner: Function | None = None,
-        failure: LaneFailure | None = None,
+        self, module: Module, function: Function, kernel: Kernel, types: Types, failure: Failure | None = None
     ) -> None:
-        self.module, self.f, self.kernel, self.types, self.root = module, function, kernel, types, root
-        self.owner = owner
-        self.failure = failure
-        self.scalars = LegalScalars(function, module.target, lanes_, module.arrays)
+        self.module, self.f, self.types, self.failure = module, function, types, failure
+        self.scalars = Scalars(function)
         self.access = Access(function)
-        self.lanes = lanes_
         self.default_span = kernel.origin.span if kernel.origin is not None else None
         self.env: dict[Value, Operand] = {}
         self.constants: dict[Value, int | float | bool | str] = {}
         self.slots: dict[Value, str] = {}
-        self.crossing = crossing(kernel.body) if owner is None and function.dialect.grid_loops else frozenset()
+        self.watched: dict[str, str] = {}
+        self.crossing = crossing(kernel.body) if function.dialect.grid_loops else frozenset()
 
     @property
     def dialect(self) -> Dialect:
@@ -133,6 +122,16 @@ class Printer:
                 dtype = None
         space = self.types.space(value.type.space) if isinstance(value.type, PtrType) else None
         return self.define(value, Operand(text, self.types.of(value.type), dtype, space))
+
+    def body(self, region: Region) -> None:
+        """Prints the body of the kernel, and the raise it may end in."""
+        match self.region(region):
+            case None:
+                return
+            case Raise() as raised:
+                self.fail(raised)
+            case ended:
+                raise Refusal("kernel", f"the kernel body ends in {type(ended).__name__}", ended.span)
 
     def define(self, value: Value, operand: Operand) -> Operand:
         """Holds `operand` as the printed form of `value`. A value that lives across a block barrier is stored in a slot
@@ -163,7 +162,25 @@ class Printer:
                 return op
             with self.f.located(op.span) if op.span is not None else nullcontext():
                 self.op(op)
+                self._watch(op)
         return None
+
+    def _watch(self, op: Op) -> None:
+        """In a debug build, keeps each named scalar result in a stack slot the debugger reads as the local.
+
+        The name is the Python one the value carries, and a later value of the name stores to the same slot when its
+        type is the same."""
+        if not self.f.debugged or op.span is None:
+            return
+        for result in op.results:
+            operand = self.env.get(result)
+            if operand is None or result.name is None or not result.name.isidentifier():
+                continue
+            if not isinstance(result.type, Dtype) or self.watched.setdefault(result.name, operand.type) != operand.type:
+                continue
+            self.f.local(result.name, operand.type)
+            self.f.variable(result.name, result.type, op.span)
+            self.f.store(result.name, operand.text)
 
     def values(self, values: tuple[Value, ...]) -> tuple[Operand, ...]:
         return tuple(self.get(v) for v in values)
@@ -222,8 +239,10 @@ class Printer:
                 self.bind(op.results[0], "zeroinitializer")
             case Raise():
                 self.fail(op)
-            case Call():
-                self._call(op)
+            case Print():
+                self._print(op)
+            case Breakpoint():
+                self.f.call("llvm.debugtrap", "void", ())
             case Intrinsic():
                 self._intrinsic(op)
             case For():
@@ -346,7 +365,7 @@ class Printer:
         if op.kind in REGISTERS:
             text = self.dialect.sreg(self.f, REGISTERS[op.kind], Axis(op.axis).value)
         else:
-            text = self.scalars.coordinates.value(RANKS[op.kind], op.span)
+            text = RANKS[op.kind](Coordinates(self.f))
         result = op.results[0].type
         if isinstance(result, Dtype) and result != I32:
             text = self.scalars.convert(I32, result, text, op.span)
@@ -354,11 +373,22 @@ class Printer:
 
     def _i64(self, value: Value, span: Span | None) -> str:
         """An element index as an `i64` operand: a constant as its number, anything else extended by its signedness."""
+        return self._counted(value, I64, span)
+
+    def _counted(self, value: Value, dtype: Dtype, span: Span | None) -> str:
+        """An integer as an operand of `dtype`, which holds it: a constant as its number, else the value extended."""
         if isinstance(constant := self.constants.get(value), int):
             return str(constant)
         operand = self.get(value)
         source = I64 if operand.dtype == PY_INT else operand.dtype
-        return self.scalars.convert(source, I64, operand.text, span)
+        return self.scalars.convert(source, dtype, operand.text, span)
+
+    def _counter(self, op: For) -> Dtype:
+        """The type a loop counts in: its index's own where a pass showed that the counter stays in it, else i64.
+
+        A raise that fails one element of a thread numbers it in i64."""
+        numbered = op.level is Level.ELEMENTS and self.failure is not None
+        return element(op.body.args[0].type) if OWN_COUNTER in op.attrs and not numbered else I64
 
     def _width(self, value: Value) -> int:
         return value.type.n if isinstance(value.type, VecType) else 1
@@ -417,8 +447,8 @@ class Printer:
         self.define(op.results[0], Operand(moved, ptr.type, ptr.dtype, ptr.space))
 
     def _atomic(self, op: Atomic) -> None:
-        """An atomic update of one element, spelled as the scalar printer spells the old IR's: the address and the
-        operands are computed in every lane, and a lane that failed takes zero for the value before the update."""
+        """An atomic update of one element: the address and the operands are computed in every lane, and a lane that
+        failed takes zero for the value before the update."""
         if isinstance(op.results[0].type, VecType):
             raise Refusal("atomic", "an atomic updates one element, and this one names a vector", op.span)
         ptr, value = self.values((op.ptr, op.value))
@@ -426,7 +456,7 @@ class Printer:
         pointer = self._address(ptr, op.index, ptr.dtype, 1, op.span)
 
         def update() -> str:
-            return self.scalars.atomics.update(op.op, op.scope, op.span, ptr.dtype, pointer, value.text, expected)
+            return Atomics(self.f).update(op.op, op.scope, op.span, ptr.dtype, pointer, value.text, expected)
 
         if self.failure is None:
             self.bind(op.results[0], update())
@@ -458,66 +488,35 @@ class Printer:
         self.define(result, Operand(view, wanted, dtype, self.dialect.local_space))
 
     def _barrier(self, op: Barrier) -> None:
-        match op.scope:
-            case BarrierScope.BLOCK:
-                self.f.barrier()
-            case BarrierScope.GROUP:
-                self.dialect.warp_sync(self.f, "-1")
-            case BarrierScope.DEVICE:
-                raise Refusal(
-                    "barrier(device)",
-                    "a grid barrier needs a cooperative launch the IL path does not make yet",
-                    op.span,
-                )
-
-    def _call(self, op: Call) -> None:
-        function = self.kernel.function(op.callee)
-        helper = self.root.helpers.get(self._symbol(function)) or self._print_helper(function, op)
-        arguments = ", ".join(f"{o.type} {o.text}" for o in self.values(op.args))
-        returns = helper.returns
-        match op.results:
-            case ():
-                self.f.emit(f"call void @{llvm_name(helper.name)}({arguments})")
-            case (single,):
-                self.bind(single, self.f.compute(f"call {returns} @{llvm_name(helper.name)}({arguments})"))
-            case _:
-                packed = self.f.compute(f"call {returns} @{llvm_name(helper.name)}({arguments})")
-                for index, result in enumerate(op.results):
-                    self.bind(result, self.f.compute(f"extractvalue {returns} {packed}, {index}"))
-
-    @staticmethod
-    def _symbol(function: Function) -> str:
-        return f"krn.fn.{function.name}"
-
-    def _returns(self, function: Function | None) -> str:
-        spelled = [] if function is None else [self.types.of(t) for t in function.results]
-        match spelled:
-            case []:
-                return "void"
-            case [single]:
-                return single
-            case _:
-                return "{ " + ", ".join(spelled) + " }"
-
-    def _print_helper(self, function: Function, op: Call) -> SsaFunction:
-        parameters = tuple(Parameter(type=self.types.of(p.type), name=f"p{i}") for i, p in enumerate(function.params))
-        helper = self.module.helper(
-            self.root, self._symbol(function), parameters, self._returns(function), INLINE[function.inline]
-        )
-        inner = Printer(self.module, helper, self.kernel, self.lanes, self.types, self.root, function)
-        for value, parameter in zip(function.params, parameters, strict=True):
-            inner.bind(value, f"%{parameter.name}")
-        terminator = inner.region(function.body)
-        if not isinstance(terminator, Return):
-            raise Refusal(f"function {function.name}", "an IL function must end in a return", op.span)
-        inner.close_return(terminator)
-        if len(helper.arguments) != len(helper.parameters):
+        if op.scope is not BarrierScope.BLOCK:
             raise Refusal(
-                f"function {function.name}",
-                "an operation body that reads the launch coordinates cannot be an internal function: pass them in",
+                f"barrier({op.scope})",
+                "a grid barrier needs a cooperative launch the IL path does not make yet",
                 op.span,
             )
-        return helper
+        self.f.barrier()
+
+    def _print(self, op: Print) -> None:
+        """One printed line of the lane.
+
+        Its arguments are widened in every lane, and only the call is suppressed in a lane that has failed, as a store
+        is, since a failed lane ends before it prints again."""
+        printing = Printing.of(self.f, op.span)
+        printed = printing.prepare(op.pieces, tuple(self._printable(o, op.span) for o in self.values(op.values)))
+        if self.failure is None:
+            printing.call(printed)
+        else:
+            self.failure.skip_if_failed(lambda: printing.call(printed))
+
+    def _printable(self, operand: Operand, span: Span | None) -> Operand:
+        """A float as the float32 or float64 a print promotes.
+
+        A narrower one widens to float32, exactly, and a wider one rounds to float64."""
+        dtype = operand.dtype
+        if dtype.kind is not Kind.FLOAT or dtype.bits in (F32.bits, F64.bits):
+            return operand
+        wide = F32 if dtype.bits < F32.bits else F64
+        return Operand(self.scalars.convert(dtype, wide, operand.text, span), ScalarType.of(wide, span), wide)
 
     def fail(self, terminator: Raise) -> None:
         """The failure of the lane at a `Raise`: its record, and the exit to the return block unless the check is
@@ -535,50 +534,30 @@ class Printer:
             element=is_element_raise(terminator),
         )
 
-    def close_return(self, terminator: Return) -> None:
-        """Ends the open block with the return of the function being printed: a kernel that can fail leaves for its
-        return block, so a failed lane is reported, and a body returns its value."""
-        values = self.values(terminator.values)
-        match values:
-            case () if self.failure is not None:
-                self.f.emit(f"br label %{RETURN}")
-            case ():
-                self.f.returning("void", None)
-            case (single,):
-                self.f.returning(single.type, single.text)
-            case _:
-                shape = self._returns(self.owner)
-                packed = "undef"
-                for index, value in enumerate(values):
-                    packed = self.f.compute(f"insertvalue {shape} {packed}, {value.type} {value.text}, {index}")
-                self.f.returning(shape, packed)
-
     def _known(self, value: Value) -> int | float | None:
         """The number a constant value holds, else None: a fact has a name for its value, and no number."""
         constant = self.constants.get(value)
         return None if isinstance(constant, str) else constant
 
     def _intrinsic(self, op: Intrinsic) -> None:
-        """A named primitive, spelled by the code of today's printer that reads its name: the same coordinates, fences,
-        bit operations, packed and saturating functions, table reads and libm or fast rows, so a name the old path
-        spells is never refused here."""
+        """A named primitive over scalars. One on vectors is one of each of their lanes."""
         arguments, result = self.values(op.args), op.results[0]
-        span = op.span or self.default_span
-        if span is None:
-            raise Refusal(op.name, "the primitive has no source span to name it by", None)
         if op.name.startswith(ELEMENT_PREFIXES) or any(argument.is_pointer for argument in arguments):
             raise Refusal(op.name, "a primitive on a memory element is lowered by its own operation", op.span)
-        dtype = element(result.type)
-        known = tuple(self._known(value) for value in op.args)
+        dtype, span = element(result.type), op.span or self.default_span
+        numbers = tuple(self._known(value) for value in op.args)
 
         def spell(*texts: str) -> str:
-            held = tuple(replace(argument, text=text) for argument, text in zip(arguments, texts, strict=True))
-            return self.scalars.spell(op.name, dtype, held, known, span)
+            held = tuple(
+                Operand(text, self.types.of(argument.dtype), argument.dtype, constant=number)
+                for argument, text, number in zip(arguments, texts, numbers, strict=True)
+            )
+            return primitives.printed(self.f, op.name, dtype, held, span)
 
         try:
             self._each(result, arguments, spell)
         except TargetError as error:
-            if error.reason in NO_SPELLING:
+            if error.reason == MATH_REFUSED:
                 raise Refusal(op.name, error.reason, op.span) from error
             raise
 
@@ -612,12 +591,14 @@ class Printer:
     def _copies(self, op: For) -> int:
         """The copies of its body the module holds for `op`: its trips where it is unrolled whole, else 1.
 
-        A loop and the loops inside it write at most `UNROLLED_OPERATIONS` between them: a nest of 4 by 8 trips over
-        a block of 64 elements written out gave libNVVM 150,000 lines, and a first call of 85 s on a GH200."""
+        A loop noted `LOOP_KEPT` is never unrolled. Another and the loops inside it write at most
+        `Dialect.unrolled_operations` between them: a nest of 4 by 8 trips over a block of 64 elements written out gave
+        libNVVM 150,000 lines, and a first call of 85 s on a GH200."""
         trips = trip_count(op, self.constants)
-        if self.dialect.grid_loops or op.level is not Level.ELEMENTS or trips is None or trips > UNROLLED_TRIPS:
+        kept = self.dialect.grid_loops or op.level is not Level.ELEMENTS or LOOP_KEPT in op.attrs
+        if kept or trips is None or trips > UNROLLED_TRIPS:
             return 1
-        return max(trips, 1) if trips * self._written(op.body) <= UNROLLED_OPERATIONS else 1
+        return max(trips, 1) if trips * self._written(op.body) <= self.dialect.unrolled_operations else 1
 
     def _written(self, region: Region) -> int:
         """The operations the module holds for `region`: each of its own, and those inside a loop once a copy."""
@@ -634,36 +615,40 @@ class Printer:
                 op.span,
             )
         f, increasing = self.f, self._increasing(op)
+        if self.failure is not None:
+            self.failure.enter(op)
         index, *carried = op.body.args
         suspends = self._suspends(op)
-        start = self._i64(op.start, op.span)
-        stop = None if suspends else self._i64(op.stop, op.span)
+        counted = self._counter(op)
+        kind = ScalarType.of(counted, op.span)
+        start = self._counted(op.start, counted, op.span)
+        stop = None if suspends else self._counted(op.stop, counted, op.span)
         entry = f.here()
         head, inside, end = (f.label(name) for name in ("for.head", "for.body", "for.end"))
         slot = f.generated("count")
         if suspends:
-            f.local(slot, COUNTER_TYPE)
+            f.local(slot, kind)
             f.store(slot, start)
         initial = [operand.text for operand in self.values(op.inits)]
         f.emit(f"br label %{head}")
         f.open(head)
-        counter = None if suspends else f.phi(COUNTER_TYPE, start, entry)
+        counter = None if suspends else f.phi(kind, start, entry)
         phis = [f.phi(self.types.of(a.type), text, entry) for a, text in zip(carried, initial, strict=True)]
         current = f.load(slot) if counter is None else counter.name
         dtype = element(index.type)
-        bound = stop if stop is not None else self._i64(op.stop, op.span)
-        test = f.compute(f"icmp {LOOP_COMPARE[dtype.kind, increasing]} {COUNTER_TYPE} {current}, {bound}")
+        bound = stop if stop is not None else self._counted(op.stop, counted, op.span)
+        test = f.compute(f"icmp {LOOP_COMPARE[dtype.kind, increasing]} {kind} {current}, {bound}")
         f.emit(f"br i1 {test}, label %{inside}, label %{end}")
         f.open(inside)
-        self.bind(index, self.scalars.truncate(I64, I64 if dtype == PY_INT else dtype, current, op.span))
+        self.bind(index, self.scalars.truncate(counted, I64 if dtype == PY_INT else dtype, current, op.span))
         for argument, phi in zip(carried, phis, strict=True):
             self.bind(argument, phi.name)
         yielded = self._trip(op, current, start, lambda: self._carried(self.region(op.body), len(phis)))
-        step = self._i64(op.step, op.span)
+        step = self._counted(op.step, counted, op.span)
         if counter is None:
-            f.store(slot, f.compute(f"add {COUNTER_TYPE} {f.load(slot)}, {step}"))
+            f.store(slot, f.compute(f"add {kind} {f.load(slot)}, {step}"))
         else:
-            f.close(counter, f.compute(f"add {COUNTER_TYPE} {counter.name}, {step}"))
+            f.close(counter, f.compute(f"add {kind} {counter.name}, {step}"))
         f.emit(f"br label %{head}{f.unrolled() if self._unrolled(op) else ''}")
         for phi, value in zip(phis, yielded, strict=True):
             f.close(phi, value)
@@ -679,9 +664,7 @@ class Printer:
         register = current
         step = self._i64(op.step, op.span)
         if start != "0" or step != "1":
-            register = self.f.compute(
-                f"sdiv {COUNTER_TYPE} {self.f.compute(f'sub {COUNTER_TYPE} {current}, {start}')}, {step}"
-            )
+            register = self.f.compute(f"sdiv i64 {self.f.compute(f'sub i64 {current}, {start}')}, {step}")
         done: list[tuple[str, ...]] = []
         self.failure.in_element(frame, register, lambda: done.append(body()))
         return done[0]
@@ -701,15 +684,11 @@ class Printer:
         return ("undef",) * count
 
     def _arm(self, region: Region, label: str, join: str) -> tuple[tuple[Operand, ...] | None, str]:
-        """Prints one arm of an `if` and branches to `join`: the operands it yields (None when it returns instead) and
-        the label of the block it ends in."""
+        """Prints one arm of an `if` and branches to `join`: the operands it yields (None when it fails instead) and the
+        label of the block it ends in."""
         self.f.open(label)
         terminator = self.region(region)
         match terminator:
-            case Return():
-                self.close_return(terminator)
-                self.f.open(self.f.label("dead"))
-                yielded = None
             case Raise():
                 self.fail(terminator)
                 yielded = None
@@ -742,6 +721,8 @@ class Printer:
 
     def _while(self, op: While) -> None:
         f = self.f
+        if self.failure is not None:
+            self.failure.enter(op)
         entry = f.here()
         head, inside, end = (f.label(name) for name in ("while.head", "while.body", "while.end"))
         initial = [operand.text for operand in self.values(op.inits)]

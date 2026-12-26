@@ -1,6 +1,16 @@
+from enum import StrEnum, auto
+
 from .._internals.dataclass import value
-from .enums import Provenance
 from .targets import Opaque, Target
+
+
+class Provenance(StrEnum):
+    """Where a fact about a compute comes from: the vendor's documentation, a measurement that recovered it, or
+    neither."""
+
+    DOCUMENTED = auto()
+    RECOVERED = auto()
+    UNKNOWN = auto()
 
 
 @value

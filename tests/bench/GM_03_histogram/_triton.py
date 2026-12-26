@@ -17,7 +17,7 @@ BINS, BLOCK, STEPS, WARPS = 256, 1024, 16, 8
 
 @triton.jit
 def histogram_kernel(counts_ptr, codes_ptr, n, BINS: tl.constexpr, BLOCK: tl.constexpr, STEPS: tl.constexpr):
-    start = tl.program_id(0).to(tl.int64) * BLOCK * STEPS  # 2**31 elements and more fit in int64
+    start = tl.program_id(0).to(tl.int64) * BLOCK * STEPS
     hist = tl.zeros([BINS], dtype=tl.int32)
     for step in tl.static_range(STEPS):
         offsets = start + step * BLOCK + tl.arange(0, BLOCK)

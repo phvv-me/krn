@@ -25,14 +25,14 @@ log = logging.getLogger("438_threads_refuse_grid_sync_without_a_grid_launch")
 
 
 @kernel
-def copy_then_barrier(x, out) -> None:
+def copy_then_barrier(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i]
     grid.sync()
 
 
 @kernel
-def copy(x, out) -> None:
+def copy(x: T.vf32, out: T.vf32) -> None:
     for i in items(x):
         out[i] = x[i]
 

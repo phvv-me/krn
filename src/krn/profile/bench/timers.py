@@ -25,9 +25,9 @@ def ordinal(device: Device) -> int:
     return device.ordinal
 
 
-def window_busy_ns(work: Callable[[], None], *, activities: Activity, device_index: int) -> int:
+def window_busy_ns(work: Callable[[], None], *, activities: Activity, device: Device) -> int:
     """The busy time of the kernels and copies one run of `work` issued, in a native activity window."""
-    _, profile = Profiler.capture(work, activities=activities, device_index=device_index)
+    _, profile = Profiler.capture(work, activities=activities, device=device)
     return busy_ns((record.start_ns, record.end_ns) for record in (*profile.kernels, *profile.memcpys))
 
 

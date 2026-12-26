@@ -1,6 +1,7 @@
 import dataclasses
 import logging
 from dataclasses import is_dataclass
+from math import prod
 
 from .._internals.il import format_kernel
 from .._internals.launch import il_path
@@ -10,6 +11,7 @@ from ..debug import Artifact, Debug, Inspection
 from ..errors import SettingError, TargetError
 from ..facts.targets import Target
 from ..frontend.geometry import Geometry, Items
+from ..runtime.constants import FEW_THREADS
 from ..runtime.settings import configure, current_settings, retained
 from .dtypes import Dtype
 from .ir import Kernel, Node
@@ -27,13 +29,15 @@ def emit(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> s
 @retained
 def lowered(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> Lowered:
     """Lower with the supplied launch geometry, or the default item launch."""
-    return _lower(_launched_backend(target), kernel, target, launch)
+    return _lower(_launched_backend(target), kernel, target, launch)[0]
 
 
-def _lower(backend: Backend, kernel: Kernel, target: Target, launch: Geometry | None) -> Lowered:
+def _lower(backend: Backend, kernel: Kernel, target: Target, launch: Geometry | None) -> tuple[Lowered, il_path.Trace]:
     geometry = launch if launch is not None else Items(1)
     backend.admit(kernel, target, geometry)
-    return il_path.lowered(kernel, backend, target, geometry, plan(kernel, geometry, target).threads)[0]
+    planned = plan(kernel, geometry, target)
+    most_threads = FEW_THREADS if prod(planned.grid) * planned.threads <= FEW_THREADS else 0
+    return il_path.lowered(kernel, backend, target, geometry, planned.threads, most_threads=most_threads)
 
 
 def format_ir[V](value: V, depth: int = 0) -> str:
@@ -64,7 +68,11 @@ def inspect_kernel(
     backend = _launched_backend(target)
     asked = _asked(settings, backend, artifacts)
     with configure(debug=settings):
-        return _inspection(kernel, backend, _lower(backend, kernel, target, launch), asked, settings)
+        built, trace = _lower(backend, kernel, target, launch)
+        inspection = _inspection(kernel, backend, built, asked, settings)
+        return dataclasses.replace(
+            inspection, source_map=trace.source_map, build_id=built.key, compiler_choices=trace.compiler_choices
+        )
 
 
 def keep_launch(backend: Backend, lowered: Lowered) -> None:
@@ -132,7 +140,7 @@ def _asked(settings: Debug, backend: Backend, artifacts: frozenset[Artifact] | N
             raise SettingError("artifacts", "frozenset()", ", ".join(Artifact))
         variable, asked = "artifacts", artifacts
     else:
-        requested = backend.makes if settings.keep is None else settings.keep - {Artifact.STEPS}  # the pipeline's own
+        requested = backend.makes if settings.keep is None else settings.keep - {Artifact.STEPS}
         variable, asked = "debug.keep", frozenset(requested) or frozenset({Artifact.IR, Artifact.SOURCE})
     if unmade := sorted(asked - backend.makes):
         makes, missing = ", ".join(sorted(backend.makes)), ", ".join(unmade)
