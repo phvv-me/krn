@@ -11,9 +11,10 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 LOG = logging.getLogger(__name__)
-MOST = {"lines": 103_439, "largest cycle": 555, "unbounded caches": 46, "vendor repeats": 34}
+MOST = {"lines": 103_439, "largest cycle": 551, "unbounded caches": 42, "vendor repeats": 34, "roadmap bytes": 200_000}
 """What a number may be at most: lowered with each fall, and raised only when the owner agrees."""
 PACKAGE = Path(__file__).parents[2] / "src" / "krn"
+ROADMAP = Path(__file__).parents[2] / "roadmap"
 UNBOUNDED = frozenset({"cache", "lru_cache(None)", "lru_cache(maxsize=None)"})
 VENDORS = ("amd", "apple", "cpu", "intel", "nv")
 SHARED_BY = 3
@@ -84,6 +85,7 @@ def main() -> None:
         "largest cycle": _largest_cycle(trees),
         "unbounded caches": sum(text in UNBOUNDED for text in decorators),
         "vendor repeats": _vendor_repeats(trees),
+        "roadmap bytes": sum(path.stat().st_size for path in ROADMAP.rglob("*") if path.is_file()),
     }
     for name, number in found.items():
         LOG.info("%s\t%d", name, number)

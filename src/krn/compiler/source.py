@@ -104,14 +104,17 @@ def runtime_module(path: str) -> ModuleType | None:
 
 
 def _read_new_modules() -> None:
-    """Records the file of each module imported since the last read, and forgets the misses an import may have ended."""
+    """Records the file of each module imported since the last read, and forgets the misses an import may have ended.
+
+    Another thread may take a module away meanwhile, as an import that fails does."""
     fresh = [name for name in list(sys.modules) if name not in _SCANNED]
     if not fresh:
         return
     _SCANNED.update(fresh)
     _MISSING.clear()
     for name in fresh:
-        loaded = sys.modules[name]
+        if (loaded := sys.modules.get(name)) is None:
+            continue
         loaded_file = getattr(loaded, "__file__", None)
         if loaded_file is not None:
             _LOADED[loaded_file] = loaded

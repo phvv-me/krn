@@ -105,9 +105,10 @@ on programs that the fixes were made for.
 
 ## Agreed
 
-The owner approved these on December 26. The first and the last stand, the other two are not finished:
+The owner approved these on December 26. All four stand:
 
 1. **One text of the rules.** `CLAUDE.md` and `AGENTS.md` only load `CONTRIBUTING.md`. As copies they had drifted: `CLAUDE.md` lacked three rules.
-2. **Every rule names its check.** Rules 61 to 72, how we work, do. The first 60 follow, and a rule that no program checks is marked as a judgment, or goes.
-3. **A device counts with a receipt.** The board's check of the current source, or the device is listed as unknown.
+2. **Every rule names its check.** A rule that no program checks is marked as a judgment. Writing them down found four `NamedTuple` classes that rule 3 forbids.
+3. **A device counts with a receipt.** `krn-board` leaves one for each device on which it ran all folders. `krn-board receipts` lists the scored devices, and one that did not
+   run the current source is unknown.
 4. **A commit at each green gate**, with one word, and a push.

@@ -234,7 +234,7 @@ as a win. [`tests/bench`](tests/bench) holds one folder a problem or a group of 
 version beside every competitor's own code.
 
 `krn-board` runs krn's version of every folder at its smallest size on every device here and checks each result. It
-is the gate of a change.
+is the gate of a change. `krn-board receipts` lists the scored devices that passed with the present source.
 
 ```sh
 mb run --env krn krn-board

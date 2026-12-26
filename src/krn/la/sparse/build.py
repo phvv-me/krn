@@ -1,7 +1,8 @@
-from typing import NamedTuple, overload
+from typing import overload
 
 import numpy as np
 
+from ..._internals.dataclass import value
 from ...frontend.memory import Vector
 from ...runtime.api import Device
 from ...runtime.arguments import card_types
@@ -16,7 +17,8 @@ def _storage_dtype(dtype: type[fp]) -> np.dtype:
     return card_types(dtype)[1]
 
 
-class CsrArrays(NamedTuple):
+@value
+class CsrArrays:
     values: np.ndarray
     rows: int
     columns: int
@@ -24,7 +26,8 @@ class CsrArrays(NamedTuple):
     indices: np.ndarray
 
 
-class EllArrays(NamedTuple):
+@value
+class EllArrays:
     values: np.ndarray
     rows: int
     columns: int
@@ -33,7 +36,8 @@ class EllArrays(NamedTuple):
     empty_strips_percent: u32 = u32(0)
 
 
-class BsrArrays(NamedTuple):
+@value
+class BsrArrays:
     values: np.ndarray
     rows: int
     columns: int
@@ -43,7 +47,8 @@ class BsrArrays(NamedTuple):
     empty_strips_percent: u32 = u32(0)
 
 
-class CooArrays(NamedTuple):
+@value
+class CooArrays:
     values: np.ndarray
     rows: int
     columns: int
@@ -135,7 +140,7 @@ def csr_arrays(dense: np.ndarray, dtype: type[fp] = f32) -> CsrArrays:
     rows, columns = dense.shape
     keep = _support(dense)
     values = dense[keep].astype(_storage_dtype(dtype), copy=False)
-    return CsrArrays(values, rows, columns, _pointers(keep), _columns(keep))
+    return CsrArrays(values=values, rows=rows, columns=columns, indptr=_pointers(keep), indices=_columns(keep))
 
 
 def ell_arrays(dense: np.ndarray, dtype: type[fp] = f32) -> EllArrays:
@@ -151,7 +156,14 @@ def ell_arrays(dense: np.ndarray, dtype: type[fp] = f32) -> EllArrays:
     values[filled] = dense[keep]
     packed = values.T.ravel()
     empty = _empty_strips(packed, 1, int(lengths.sum()) if dense.dtype == packed.dtype else None)
-    return EllArrays(packed, rows, columns, indices.T.ravel(), width, empty)
+    return EllArrays(
+        values=packed,
+        rows=rows,
+        columns=columns,
+        indices=indices.T.ravel(),
+        width=width,
+        empty_strips_percent=empty,
+    )
 
 
 def _live_strips(keep: np.ndarray, width: int) -> np.ndarray:
@@ -185,7 +197,15 @@ def bsr_arrays(dense: np.ndarray, block: int, dtype: type[fp] = f32) -> BsrArray
             packed[:, i] = source[:, i, :][keep]
         values = packed.view(dense.dtype).ravel().astype(_storage_dtype(dtype), copy=False)
     live = int(np.count_nonzero(strips)) if dense.dtype == values.dtype else None
-    return BsrArrays(values, rows, columns, _pointers(keep), indices, block, _empty_strips(values, block, live))
+    return BsrArrays(
+        values=values,
+        rows=rows,
+        columns=columns,
+        indptr=_pointers(keep),
+        indices=indices,
+        block=block,
+        empty_strips_percent=_empty_strips(values, block, live),
+    )
 
 
 def coo_arrays(dense: np.ndarray, dtype: type[fp] = f32) -> CooArrays:
@@ -194,7 +214,14 @@ def coo_arrays(dense: np.ndarray, dtype: type[fp] = f32) -> CooArrays:
     lengths = keep.sum(axis=1, dtype=np.intp)
     row_indices = np.repeat(np.arange(rows, dtype=np.uint32), lengths)
     values = dense[keep].astype(_storage_dtype(dtype), copy=False)
-    return CooArrays(values, rows, columns, row_indices, _columns(keep), lengths)
+    return CooArrays(
+        values=values,
+        rows=rows,
+        columns=columns,
+        row_indices=row_indices,
+        column_indices=_columns(keep),
+        lengths=lengths,
+    )
 
 
 @overload

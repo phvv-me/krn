@@ -71,6 +71,13 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             "no annotation is `object` (owner, 2026-12-19), which says nothing of a value: name its type, or a type "
             f"parameter where any will do: {untyped}"
         )
+    if foreign := [
+        str(p.relative_to(ROOT)) for p, _ in trees if re.search(r"\bNamedTuple\b|\bpydantic\b", p.read_text())
+    ]:
+        raise pytest.UsageError(
+            "krn's value types are `@value` (rule 3 of CONTRIBUTING.md), never a NamedTuple or a pydantic model: "
+            f"{foreign}"
+        )
     if written := _comments():
         raise pytest.UsageError(
             "the only comments are `TODO` and `FIXME` (owner, 2026-12-19): names, types and docstrings say what a line "

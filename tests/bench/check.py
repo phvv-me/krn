@@ -1,16 +1,22 @@
 """Check krn's version of every leaderboard folder once on each device of this host, against the folder's reference.
 
-It times nothing. This is the gate of a change to krn: what a user writes, on every device."""
+It times nothing. This is the gate of a change to krn: what a user writes, on every device. A run of all folders
+leaves a receipt for each device under `evidence/checks`, and `receipts` says on which devices this source passed."""
 
+import json
 import logging
 import subprocess
 import sys
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from functools import partial
 from pathlib import Path
 
 import cyclopts
+
+import krn
+from tests.helpers.package_digest import package_digest
 
 BENCH = Path(__file__).parent
 APP = cyclopts.App(help=__doc__)
@@ -19,6 +25,7 @@ COMPILE_SECONDS = 10
 FLAGS = "--bench-languages=krn", "--bench-disable", "--bench-no-lock", "-p", "no:cacheprovider", "-rfE"
 SECONDS = 1200
 SHOWN = 4000
+CHECKS = BENCH.parents[1] / "evidence" / "checks"
 
 
 def _passes(folder: Path, size: str, jobs: int) -> bool:
@@ -52,8 +59,38 @@ def check(*folders: str, size: str = "small", jobs: int = 4) -> None:
         passed = [*pool.map(partial(_passes, size=size, jobs=jobs), named)]
     failed = [folder.name for folder, fine in zip(named, passed, strict=True) if not fine]
     LOG.info("%d of %d folders pass", len(named) - len(failed), len(named))
+    if not folders:
+        _keep(size, len(named), len(failed))
     if failed:
         raise SystemExit(f"these folders fail: {', '.join(failed)}")
+
+
+def _keep(size: str, folders: int, failed: int) -> None:
+    """Write what this source passed on each device of the host."""
+    CHECKS.mkdir(parents=True, exist_ok=True)
+    found = {"source": _source(), "date": f"{date.today()}", "size": size, "folders": folders, "failed": failed}
+    for device in krn.devices():
+        (CHECKS / f"{device.target.arch}.json").write_text(json.dumps(found))
+
+
+def _source() -> str:
+    return package_digest(Path(krn.__file__).parent)
+
+
+@APP.command
+def receipts() -> None:
+    """Say for each scored device whether every folder passed on it with the source of today."""
+    board = tomllib.loads((BENCH / "leaderboard.toml").read_text())
+    for name in board["scored"]:
+        path = CHECKS / f"{board['devices'][name]['arch']}.json"
+        kept = json.loads(path.read_text()) if path.is_file() else None
+        if kept is None:
+            state = "unknown: never checked"
+        elif kept["source"] != _source():
+            state = f"unknown: last checked on {kept['date']}, and krn changed since"
+        else:
+            state = f"{kept['folders'] - kept['failed']} of {kept['folders']} folders pass ({kept['size']})"
+        LOG.info("%s\t%s", name, state)
 
 
 if __name__ == "__main__":

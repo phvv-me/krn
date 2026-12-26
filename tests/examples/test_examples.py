@@ -17,12 +17,13 @@ SECONDS = 840
 
 def test_every_example_states_its_header_and_its_number() -> None:
     """A name reads `NNN_<group>_<words>.py` with the group its hundreds digit names, a number is used once, and a
-    header gives the milestone, the topics and the examples to read first."""
+    header gives the milestone, the topics and the examples to read first. None uses krn's private modules."""
     stems = {path.stem for path in EXAMPLES}
     assert len({stem[:3] for stem in stems}) == len(EXAMPLES)
     for path in EXAMPLES:
         named = re.fullmatch(r"(\d)\d\d_([a-z]+)_[a-z0-9_]+\.py", path.name)
         assert named and GROUPS.split()[int(named[1])] == named[2], path.name
+        assert "krn._internals" not in path.read_text(), path.name
         fields = dict(re.findall(r"^(Milestone|Topics|Needs): (.+)$", path.read_text(), re.MULTILINE))
         assert fields["Milestone"].isdigit() and fields["Topics"], path.name
         assert set(fields["Needs"].split(", ")) <= stems | {"none"}, path.name
