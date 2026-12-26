@@ -31,13 +31,14 @@ def fitted(a: Tensor, b: Tensor) -> tuple[int, int, int]:
     """The rows, columns and depth of the tile of a stack of products of `a` and `b`.
 
     Where each core has a unit that multiplies whole tiles of operands as they lie, it is one such tile over 128 of the
-    depth. Elsewhere it is 32 by 32 by 16 cut to the matrices, its columns widened while it holds 1,024 values. A tile
-    of 256 values is too small for a matrix unit: one product of 1,024 cubed in float16 took 559 us against 50 on an
-    RTX 5080, 9,077 against 656 on an M4 Pro and 1,551 against 45 in whole tiles on an M5 Ultra (2026-12-22). A tile
-    larger than the matrices is work for nothing: 1,024 products of 1 by 1,024 and 1,024 by 1 on a CPU, whose block is
-    one lane, took 3.4 ms in 16 by 16 tiles against 0.20 fitted. A tile has `WIDEST` columns at most: 1 by 1,024 by
-    4,096 in float16, the second operand stored by column, took an RTX 4090 745 us in 1,024 columns and 61 in 128,
-    and the 32 KB an Apple GPU's block shares do not hold 1,024 (2026-12-23).
+    depth. Elsewhere it is 32 by 32 by 32 cut to the matrices, its columns widened while it holds 1,024 values, and 16
+    deep on NVIDIA: 64 products of 256 cubed in float32 took 0.97 of the time 32 deep on an M4 Pro and 1.15 on an RTX
+    3090 (2026-12-26). A tile of 256 values is too small for a matrix unit: one product of 1,024 cubed in float16 took
+    559 us against 50 on an RTX 5080, 9,077 against 656 on an M4 Pro and 1,551 against 45 in whole tiles on an M5 Ultra
+    (2026-12-22). A tile larger than the matrices is work for nothing: 1,024 products of 1 by 1,024 and 1,024 by 1 on a
+    CPU, whose block is one lane, took 3.4 ms in 16 by 16 tiles against 0.20 fitted. A tile has `WIDEST` columns at
+    most: 1 by 1,024 by 4,096 in float16, the second operand stored by column, took an RTX 4090 745 us in 1,024 columns
+    and 61 in 128, and the 32 KB an Apple GPU's block shares do not hold 1,024 (2026-12-23).
 
     An AMD or Intel GPU takes 64 rows: 128 products of 512 by 1,024 by 512 took an R9700 12.4 ms in 32 and 10.0 so, and
     an Arc B70 10.9 and 6.3, 32 of the depth at a time. No more such blocks than units leave most of each idle: 256
@@ -46,7 +47,7 @@ def fitted(a: Tensor, b: Tensor) -> tuple[int, int, int]:
     (*stack, rows, inner), cols, target = a.shape, b.shape[-1], a.device.target
     if takes_whole_tiles(target, a.dtype) and all(each.layout.unit_axis in (1, 2) for each in (a, b)):
         return WHOLE
-    side, held, depth = SIDE, SIDE * SIDE, DEPTH
+    side, held, depth = SIDE, SIDE * SIDE, DEPTH if isinstance(target, NV) else 2 * DEPTH
     if isinstance(target, AMD | Intel):
         few = prod(stack) * large_blocks(rows, cols) <= target.units
         side, held = (DEPTH if cols >= DEPTH else SIDE, DEPTH * DEPTH) if few else (2 * SIDE, 2 * SIDE * SIDE)

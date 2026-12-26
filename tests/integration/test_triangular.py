@@ -15,7 +15,7 @@ def test_a_factor_and_its_two_solves_give_back_the_matrix_and_the_solution_on_ev
     rng = np.random.default_rng(11)
     eps = float(np.finfo(np.float32).eps)
     for device in krn.devices():
-        for n, *stack in ((1,), (7,), (64, 3), (65,), (129, 2), (500,)):
+        for n, *stack in ((1,), (7,), (64, 3), (65,), (129, 2), (200, 90), (500,)):
             a, b = definite(rng, n, *stack), rng.standard_normal((*stack, n, 3)).astype(np.float32)
             hidden = np.where(np.tri(n, dtype=bool), a, np.float32("nan"))
             lower = la.cholesky(krn.tensor(hidden, device=device))
