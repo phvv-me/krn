@@ -139,6 +139,24 @@ class Sustained:
         return 2 * bk * SIDE**2 * rounds / seconds / 1e9
 
 
+def raised(published: PeakRates, measured: PeakRates) -> PeakRates:
+    """The published rates, each replaced with its source by a measured one that is larger or fills a gap.
+
+    A measurement only raises a peak: a stack that reaches 80% of a published rate has not shown the device cannot do
+    the rest, and a lowered ceiling would call a faster library's row impossible."""
+    memory, memory_source = published.memory_bandwidth_gbs, published.memory_bandwidth_source
+    if measured.memory_bandwidth_gbs is not None and (memory is None or measured.memory_bandwidth_gbs > memory):
+        memory, memory_source = measured.memory_bandwidth_gbs, measured.memory_bandwidth_source
+    higher = {dtype: rate for dtype, rate in measured.flops.items() if rate > published.flops.get(dtype, 0.0)}
+    return PeakRates(
+        memory_bandwidth_gbs=memory,
+        memory_bandwidth_source=memory_source,
+        flops={**published.flops, **higher},
+        flops_sources={**published.flops_sources, **{dtype: measured.flops_sources[dtype] for dtype in higher}},
+        clock_mhz=published.clock_mhz,
+    )
+
+
 def peak_of(rates: PeakRates) -> Peak:
     """kbench's peak from a device's rates: TFLOP/s for each dtype name a row carries, the best of the rates its route
     can use with that rate's source, and the f32 rate for a dtype `RUNS_AT` leaves out."""

@@ -17,6 +17,10 @@ sm_120a = { f32 = 256, tf32 = 256, f16 = 512, bf16 = 512, fp8 = 2048, fp4 = 4096
 sm_121a = { f32 = 256, tf32 = 256, f16 = 512, bf16 = 512, fp8 = 2048, fp4 = 4096, int8 = 2048 }
 # https://rocmdocs.amd.com/en/develop/reference/gpu-arch/mi300.html
 gfx942 = { f64 = 256, f32 = 256, tf32 = 1024, f16 = 2048, bf16 = 2048, fp8 = 4096, int8 = 4096 }
+# https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html, over the 32 pairs of units HIP counts at 2,920 MHz: the vector units' rate for f32 and the matrix units' for the rest
+gfx1201 = { f32 = 512, f16 = 2048, bf16 = 2048, fp8 = 4096, int8 = 4096 }
+# https://www.intel.com/content/dam/www/central-libraries/us/en/documents/2026-03/datasheet-b70-gpu.pdf for int8, over 32 cores at 2,800 MHz; the matrix units take half as many f16, and f32 is 8 vector engines of 16 lanes
+xe2_hpg = { f32 = 256, f16 = 2048, int8 = 4096 }
 # https://github.com/philipturner/metal-benchmarks
 apple_m4 = { f32 = 256, f16 = 256, bf16 = 256 }
 # https://flopper.io/gpu/apple-m5-ultra for f32; the halves are the power of two over the 122 TOPS that the matrix units of 80 cores reached on 2026-12-22, since Apple publishes no rate
@@ -34,6 +38,11 @@ apple_m5 = { f32 = 256, f16 = 1024, bf16 = 1024 }
 "NVIDIA GB10" = 273.0
 # https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf
 "NVIDIA Thor" = 273.0
+
+# https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html
+"AMD Radeon AI PRO R9700" = 640.0
+# https://www.intel.com/content/dam/www/central-libraries/us/en/documents/2026-03/datasheet-b70-gpu.pdf
+"Intel(R) Arc(TM) Pro B70 Graphics" = 608.0
 
 # The top clock of an architecture whose driver reports none.
 [clock_mhz]

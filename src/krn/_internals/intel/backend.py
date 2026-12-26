@@ -19,6 +19,7 @@ from ...runtime.settings import current_settings
 from ..card_launch import Addresses, CardLaunch
 from ..dataclass import value
 from ..il.llvm.dialect import SPIRV_TRIPLE
+from ..jit import available
 from . import level_zero as ze
 from . import spirv
 
@@ -81,7 +82,7 @@ class IntelBackend(Compiling[Program]):
     route = ("spirv", "LLVM's SPIR-V backend writes the printed text as SPIR-V, which the driver builds")
 
     def unavailable_reason(self) -> str | None:
-        if not spirv.available():
+        if not available():
             return "llvmlite is not installed, so the intel backend cannot compile kernels: install krn[intel]"
         try:
             gpus = ze.loader().gpus

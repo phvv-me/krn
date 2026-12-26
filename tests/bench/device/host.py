@@ -21,7 +21,7 @@ from krn.runtime.api import Device
 from krn.runtime.api import device as default_device
 from krn.runtime.launcher import take_launch_device
 
-from .peaks import Sustained, peak_of
+from .peaks import Sustained, peak_of, raised
 from .sensors import during
 from .timers import AppleTimer, QueueTimer, timer_of
 
@@ -114,7 +114,7 @@ class KrnHost(Host):
             return None
         published = self._device.adapter.peak
         try:
-            return peak_of(published.raised_by(Sustained(self._device, self.timer).rates()))
+            return peak_of(raised(published, Sustained(self._device, self.timer).rates()))
         except TargetError as error:
             name = self._device.adapter.name
             log.warning("the peak of %s is its published one, since its probe did not compile: %s", name, error)

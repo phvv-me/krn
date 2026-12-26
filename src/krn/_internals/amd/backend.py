@@ -38,17 +38,9 @@ class Queue(ABC):
     """A HIP stream as a launch reads it: its handle, and what its device keeps for launches, the failure buffers and
     the function of a program it has loaded."""
 
-    @property
-    @abstractmethod
-    def failures(self) -> FailureBuffers: ...
-
-    @property
-    @abstractmethod
-    def handle(self) -> int: ...
-
-    @property
-    @abstractmethod
-    def ordinal(self) -> int: ...
+    failures: FailureBuffers
+    handle: int
+    ordinal: int
 
     @abstractmethod
     def function(self, program: Program) -> int:

@@ -57,23 +57,6 @@ class PeakRates:
             nbytes / (memory * GIGA) if nbytes and memory else 0.0
         )
 
-    def raised_by(self, measured: PeakRates) -> PeakRates:
-        """These rates, each replaced with its source by a measured one that is larger or fills a gap.
-
-        A measurement only raises a peak: a stack that reaches 80% of a published rate has not shown the device cannot
-        do the rest, and a lowered ceiling would call a faster library's row impossible."""
-        memory, memory_source = self.memory_bandwidth_gbs, self.memory_bandwidth_source
-        if measured.memory_bandwidth_gbs is not None and (memory is None or measured.memory_bandwidth_gbs > memory):
-            memory, memory_source = measured.memory_bandwidth_gbs, measured.memory_bandwidth_source
-        raised = {dtype: rate for dtype, rate in measured.flops.items() if rate > self.flops.get(dtype, 0.0)}
-        return PeakRates(
-            memory_bandwidth_gbs=memory,
-            memory_bandwidth_source=memory_source,
-            flops={**self.flops, **raised},
-            flops_sources={**self.flops_sources, **{dtype: measured.flops_sources[dtype] for dtype in raised}},
-            clock_mhz=self.clock_mhz,
-        )
-
 
 def positive(read: Callable[[], float | None]) -> float | None:
     """Unavailable properties and unsupported/sentinel values are unknown."""

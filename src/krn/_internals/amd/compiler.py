@@ -1,11 +1,15 @@
 import ctypes
+import re
 import sys
+from collections import defaultdict
 from functools import cache
+from itertools import accumulate
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...errors import CompileFailure, TargetError
 from ..announce import COMPILES, announced
+from ..il.llvm.amdgpu import HASTE
 from ..jit import _without_debug
 
 if TYPE_CHECKING:
@@ -23,6 +27,10 @@ REMEDY = "install llvmlite, which krn[amd] adds, and ROCm's code object manager 
 RELOCATABLE, EXECUTABLE, LINK = 0x7, 0x8, 0x7
 MATH_LIBRARY = "amdgcn/bitcode/ocml.bc"
 MATH_ROOTS = (sys.prefix, "/opt/rocm", "/usr/lib/x86_64-linux-gnu")
+HASTY_REGISTERS = 192
+LINE = re.compile(r"^  (?:(%[\w.$-]+) = (?!icmp|fcmp|extractelement|phi))?(.*)$", re.MULTILINE)
+NAME = re.compile(r"%[\w.$-]+")
+VECTOR = re.compile(r"load <(\d+) x (half|bfloat)?")
 
 
 class Handle(ctypes.Structure):
@@ -145,7 +153,11 @@ def _optimized(text: str, arch: str) -> llvm.ModuleRef:
     """The module `text` after LLVM's O3 pipeline.
 
     It is verified first without its debug information, which would make LLVM abort on a broken module instead of
-    raising. Code generation rewrites the module it reads, so each emission gets a parse of its own."""
+    raising. Code generation rewrites the module it reads, so each emission gets a parse of its own.
+
+    A module that needs more than `HASTY_REGISTERS` of a thread's 256 loses `HASTE`, which would spill them: the KL
+    divergences of 2,048 rows of 16,384 halves took an R9700 813 us with it and 574 without, and their registers took
+    LLVM 16 s to place against 1 (2026-12-26)."""
     target = machine(arch)
     try:
         llvm.parse_assembly(_without_debug(text)).verify()
@@ -159,7 +171,40 @@ def _optimized(text: str, arch: str) -> llvm.ModuleRef:
     builder = llvm.create_pass_builder(target, llvm.create_pipeline_tuning_options(speed_level=OPTIMIZATION))
     builder.getModulePassManager().run(module, builder)
     _refuse_external(module, arch)
-    return llvm.parse_assembly(str(module))
+    made = str(module)
+    return llvm.parse_assembly(made if _registers(made) <= HASTY_REGISTERS else made.replace(HASTE, ""))
+
+
+def _registers(text: str) -> float:
+    """The most 32-bit registers a block of the module `text` holds when each instruction runs as soon as it can.
+
+    `HASTE` comes near that order: of 383 kernels of the leaderboard, the 26 that spilled under it need 212 or more so,
+    and 353 of the others 172 or fewer."""
+    most = 0.0
+    for block in text.split("\n\n"):
+        ready: dict[str, int] = {}
+        last: dict[str, int] = {}
+        wide = {}
+        for name, operation in LINE.findall(block):
+            used = ready.keys() & NAME.findall(operation)
+            step = 1 + max((ready[each] for each in used), default=0)
+            last |= {each: max(step, last[each]) for each in used}
+            if name:
+                ready[name] = last[name] = step
+                wide[name] = _words(operation)
+        held = defaultdict[int, float](float)
+        for name, words in wide.items():
+            held[ready[name]] += words
+            held[last[name]] -= words
+        most = max(most, *accumulate(held[step] for step in sorted(held)), 0.0)
+    return most
+
+
+def _words(operation: str) -> float:
+    """The 32-bit registers of what a line of LLVM IR computes."""
+    if vector := VECTOR.match(operation):
+        return int(vector[1]) / (2 if vector[2] else 1)
+    return 2 if operation.startswith("getelementptr") or " i64" in operation or "double" in operation else 1
 
 
 @cache

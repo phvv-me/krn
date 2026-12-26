@@ -26,10 +26,8 @@ ADDRESS_SPACE = re.compile(r" addrspace\(\d+\)")
 
 @value
 class Host:
-    """This machine's LLVM target and the releases that compile for it."""
+    """This machine's LLVM target."""
 
-    llvmlite_version: str
-    llvm_version: str
     triple: str
     datalayout: str
     cpu: str
@@ -39,6 +37,13 @@ class Host:
 def available() -> bool:
     """Whether llvmlite is installed, so the host can be read and a module compiled."""
     return llvm is not None
+
+
+def version() -> str:
+    """The llvmlite and LLVM that compile, so an upgrade of either is a new toolchain."""
+    if llvm is None:
+        return "no llvmlite"
+    return f"llvmlite {llvmlite.__version__} with LLVM {'.'.join(map(str, llvm.llvm_version_info))}"
 
 
 @cache
@@ -75,8 +80,6 @@ def host() -> Host:
     features = llvm.get_host_cpu_features().flatten()
     machine = llvm.Target.from_triple(triple).create_target_machine(cpu=cpu, features=features, jit=True)
     return Host(
-        llvmlite_version=llvmlite.__version__,
-        llvm_version=".".join(str(part) for part in llvm.llvm_version_info),
         triple=triple,
         datalayout=str(machine.target_data),
         cpu=cpu,

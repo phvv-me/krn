@@ -55,6 +55,13 @@ def matmul_tiles[E: T.fp, D: T.fp](a: Matrix[E], b: Matrix[E], out: Matrix[D], b
 
 
 @kernel
+def runs_added[E: T.fp, D: T.fp](runs: Tensor[E, T.L[3]], out: Matrix[D]) -> None:
+    """The sum of the products of the runs of a depth, one in each plane of `runs`."""
+    for r, c in items(out):
+        out[r, c] = runs[:, r, c].sum()
+
+
+@kernel
 def widened[E: T.fp, D: T.fp](x: Matrix[E], y: Matrix[D]) -> None:
     """`y = x`, each element converted to the element type of `y`."""
     for r, c in items(x):

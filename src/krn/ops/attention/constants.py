@@ -1,6 +1,7 @@
 """What several modules of dense and masked attention share."""
 
 DEEP = 128
+FEW_SCORES = 1 << 14
 GRAPH = "mpsgraph"
 LIFT = 15.0
 LINE = 64

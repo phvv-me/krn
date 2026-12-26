@@ -16,6 +16,7 @@ PRIVATE_SPACE = 5
 KERNARG_SPACE = 4
 IDS = {"tid": "workitem", "ctaid": "workgroup"}
 HIDDEN = {"nctaid": (0, 32), "ntid": (12, 16)}
+HASTE = ' "amdgpu-sched-strategy"="max-ilp"'
 
 
 class AMDGPU(Dialect):
@@ -70,11 +71,12 @@ class AMDGPU(Dialect):
 
         A kernel launched with `threads` threads a block is bounded to them, so the register allocator does not reserve
         for the 1,024 a block may hold. LLVM orders the instructions of an AMD kernel for few registers unless told, so
-        that more waves fit, and krn plans the waves itself. `max-ilp` took attention over 4,000 keys from 4,850 to
-        3,300 us and the norms of 100,000 rows of 30 from 40 to 17 (R9700, 2026-12-25). Past `unrolled_operations` it
-        spills registers to memory, and a product of 100 rows went from 25 to 69."""
+        that more waves fit, and krn plans the waves itself. `HASTE` took attention over 4,000 keys from 4,850 to 3,300
+        us and the norms of 100,000 rows of 30 from 40 to 17 (R9700, 2026-12-25). Past `unrolled_operations` it spills
+        registers to memory, and a product of 100 rows went from 25 to 69. The compiler takes it back where the kernel
+        needs too many registers for it."""
         bound = f' "amdgpu-flat-work-group-size"="1,{threads}"' if threads else ""
-        return f'{bound} "amdgpu-sched-strategy"="max-ilp"'
+        return f"{bound}{HASTE}"
 
     def sreg(self, function: Function, register: str, axis: str) -> str:
         """The thread and block ids from `llvm.amdgcn`, and the block's threads and the grid's blocks from the hidden

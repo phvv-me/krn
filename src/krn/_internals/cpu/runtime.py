@@ -11,7 +11,7 @@ from ...runtime import held_calls
 from ...runtime.api import Event, Graph, HostArgument, Stream
 from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
-from ..jit import host
+from ..jit import host, version
 from ..runtime import COPY_OUT, SharedDevice, SharedTensor, span_of
 from .backend import backend
 from .graph import active, capture, refuse_capture
@@ -126,7 +126,7 @@ class CPUDevice(SharedDevice[CPUStream, CPUTensor]):
     @property
     def toolchain(self) -> str:
         layout = host()
-        return f"llvmlite {layout.llvmlite_version} with LLVM {layout.llvm_version} for {layout.cpu} ({layout.triple})"
+        return f"{version()} for {layout.cpu} ({layout.triple})"
 
     def __init__(self, adapter: Adapter, alias: int) -> None:
         super().__init__(adapter, alias)

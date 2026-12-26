@@ -145,11 +145,6 @@ class MemoryProperties(Chained):
     ]
 
 
-class CacheProperties(Chained):
-    STYPE = 0x9
-    _fields_ = [("flags", c_uint32), ("cacheSize", c_size_t)]
-
-
 class PCIAddress(ctypes.Structure):
     _fields_ = [("domain", c_uint32), ("bus", c_uint32), ("device", c_uint32), ("function", c_uint32)]
 
@@ -213,25 +208,6 @@ class ModuleDesc(Chained):
 class KernelDesc(Chained):
     STYPE = 0x1D
     _fields_ = [("flags", c_uint32), ("pKernelName", c_char_p)]
-
-
-class KernelProperties(Chained):
-    STYPE = 0x1E
-    _fields_ = [
-        ("numKernelArgs", c_uint32),
-        ("requiredGroupSizeX", c_uint32),
-        ("requiredGroupSizeY", c_uint32),
-        ("requiredGroupSizeZ", c_uint32),
-        ("requiredNumSubGroups", c_uint32),
-        ("requiredSubgroupSize", c_uint32),
-        ("maxSubgroupSize", c_uint32),
-        ("maxNumSubgroups", c_uint32),
-        ("localMemSize", c_uint32),
-        ("privateMemSize", c_uint32),
-        ("spillMemSize", c_uint32),
-        ("kid", c_uint8 * 16),
-        ("mid", c_uint8 * 16),
-    ]
 
 
 class Extent(ctypes.Structure):
@@ -440,18 +416,9 @@ class Context:
     def free(self, address: int) -> None:
         self.loader.call("zeMemFree", self.handle, c_void_p(address))
 
-    def queue(self) -> Queue:
-        """A new in-order queue on the GPU's compute engine: an immediate command list, which submits each command as it
-        is appended."""
-        return Queue(self)
-
-    def event(self) -> Event:
-        """A new event the host can wait for, signaled by the queue it is appended to."""
-        return Event(self)
-
-    def module(self, spirv: bytes, flags: str) -> Module:
-        """The module the driver builds from a SPIR-V binary with the OpenCL build `flags`. A binary the driver refuses
-        raises a `LevelZeroError` whose description is the driver's build log."""
+    def kernel(self, spirv: bytes, flags: str, name: str) -> Kernel:
+        """The kernel `name` of the module the driver builds from a SPIR-V binary with the OpenCL build `flags`. A
+        binary the driver refuses raises a `LevelZeroError` whose description is the driver's build log."""
         data = ctypes.create_string_buffer(spirv, len(spirv))
         desc = ModuleDesc(
             format=IL_SPIRV, inputSize=len(spirv), pInputModule=ctypes.addressof(data), pBuildFlags=flags.encode()
@@ -466,17 +433,7 @@ class Context:
         self.loader.call("zeModuleBuildLogDestroy", log)
         if status != SUCCESS:
             raise LevelZeroError("zeModuleCreate", status, text.value.decode(errors="replace").strip())
-        return Module(self, handle)
-
-
-class Module:
-    """A module the driver built for one GPU."""
-
-    def __init__(self, context: Context, handle: c_void_p) -> None:
-        self.context, self.handle = context, handle
-
-    def kernel(self, name: str) -> Kernel:
-        return Kernel(self, name)
+        return Kernel(self.loader, handle, name)
 
 
 class Kernel:
@@ -484,17 +441,10 @@ class Kernel:
     arguments it was last given and every queue of its device shares it, so a launch holds its lock from the first
     argument to the append."""
 
-    def __init__(self, module: Module, name: str) -> None:
-        self.module, self.name, self.handle = module, name, c_void_p()
+    def __init__(self, loader: Loader, module: c_void_p, name: str) -> None:
+        self.handle, self.lock = c_void_p(), threading.Lock()
         desc = KernelDesc(flags=0, pKernelName=name.encode())
-        module.context.loader.call("zeKernelCreate", module.handle, byref(desc), byref(self.handle))
-        self.lock = threading.Lock()
-
-    @cached_property
-    def properties(self) -> KernelProperties:
-        found = KernelProperties()
-        self.module.context.loader.call("zeKernelGetProperties", self.handle, byref(found))
-        return found
+        loader.call("zeKernelCreate", module, byref(desc), byref(self.handle))
 
 
 class Event:
@@ -519,8 +469,8 @@ class Event:
 
 
 class Queue:
-    """An in-order immediate command list on a GPU's compute engine. A lock keeps one thread appending at a time, which
-    the driver requires of a command list."""
+    """An in-order immediate command list on a GPU's compute engine, which submits each command as it is appended. A
+    lock keeps one thread appending at a time, which the driver requires of a command list."""
 
     def __init__(self, context: Context) -> None:
         self.context, self.loader, self.handle = context, context.loader, c_void_p()

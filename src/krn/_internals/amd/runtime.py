@@ -11,7 +11,7 @@ from ...runtime.completion import Marker, Waiter
 from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
 from ..announce import Clocked, quickest
-from ..jit import host
+from ..jit import version
 from ..runtime import CardDevice, CardStream, CardTensor, CopyKind
 from .backend import Program, Queue, backend
 from .failure import FailureBuffers
@@ -64,44 +64,31 @@ class Reading:
 
 
 class HIPStream(CardStream["HIPDevice", HIPEvent], Queue, Clocked):
-    """A HIP stream. HIP destroys it when it goes, or at exit, before HIP's own teardown would report its signals as
-    leaked."""
-
-    @property
-    def failures(self) -> FailureBuffers:
-        return self._device.failures
-
-    @property
-    def handle(self) -> int:
-        """The `hipStream_t` as an integer."""
-        return self._handle
-
-    @property
-    def ordinal(self) -> int:
-        return self._device.ordinal
+    """A HIP stream, `handle` its `hipStream_t`. HIP destroys it when it goes, or at exit, before HIP's own teardown
+    would report its signals as leaked."""
 
     def __init__(self, device: HIPDevice, handle: int) -> None:
         super().__init__(device, HIPEvent, device.allocated_bytes, device.waiter)
-        self._handle = handle
+        self.failures, self.handle, self.ordinal = device.failures, handle, device.ordinal
         weakref.finalize(self, hip().destroy_stream, handle)
 
     def _follow(self, event: HIPEvent) -> None:
-        hip().wait(self._handle, event.handle)
+        hip().wait(self.handle, event.handle)
 
     @cached_property
     def _origin(self) -> tuple[Reading, int]:
         """A reading of the device's clock, and the host's time as the device took it."""
-        return quickest(lambda: Reading(self._handle).reached())
+        return quickest(lambda: Reading(self.handle).reached())
 
     def copy(self, kind: CopyKind, target: int, origin: int, nbytes: int) -> None:
-        queue = partial(hip().copy, target, origin, nbytes, COPIES[kind], self._handle)
+        queue = partial(hip().copy, target, origin, nbytes, COPIES[kind], self.handle)
         self.clocked("", queue, stage=kind.name, nbytes=nbytes)
 
     def function(self, program: Program) -> int:
         return self._device.function(program)
 
     def mark(self) -> Callable[[], int]:
-        (origin, host_ns), reading = self._origin, Reading(self._handle)
+        (origin, host_ns), reading = self._origin, Reading(self.handle)
         return lambda: host_ns + round(hip().elapsed(origin.event, reading.reached().event) * 1e6)
 
 
@@ -133,8 +120,7 @@ class HIPDevice(CardDevice[HIPStream, HIPTensor]):
 
     @property
     def toolchain(self) -> str:
-        layout = host()
-        return f"llvmlite {layout.llvmlite_version} with LLVM {layout.llvm_version}, COMGR, HIP {hip().version()}"
+        return f"{version()}, COMGR, HIP {hip().version()}"
 
     def __init__(self, adapter: Adapter, alias: int) -> None:
         if (ordinal := adapter.ordinal) is None:

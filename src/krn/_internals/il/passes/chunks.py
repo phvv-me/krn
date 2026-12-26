@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from functools import cached_property
 from math import prod
@@ -130,7 +131,6 @@ ORDERED = frozenset({CombineOp.ADD, CombineOp.MUL})
 FIRST_PART = (("parts", "first"),)
 STREAMED = 9
 THREAD_VALUES = 16
-FEWEST_THREADS = 128
 FOLDED_BYTES = 256
 SCANNED_ELEMENTS = 256
 
@@ -418,6 +418,10 @@ class ChunkPass(Pass):
         _, n, machine = shape
         size = machine.size_class(n)
         whole = f"a {size} class row of {n} elements is one block of {machine.threads} threads"
+        full = machine.group_width > 1 and machine.rows >= machine.target.held(machine.threads)
+        if full and self._staged(reds, machine.target.shared_bytes) > 1:
+            with suppress(Kept):
+                return self._in_turn(flat, reds, shape, context), f"{whole} of the grid's x axis"
         if self._takes_chunks(flat, reds, shape):
             try:
                 built = self._chunked(flat, reds, shape, context)
@@ -428,8 +432,10 @@ class ChunkPass(Pass):
             grouped = self._blocked(flat, context, machine.group_width, "one group a row")
             return self._reaching(grouped, reds), f"a {size} class row of {n} elements is one block of a group of lanes"
         if size is SizeClass.BLOCK:
-            built, cut = self._in_turn(flat, reds, shape, context)
-            return built, f"{whole} of the grid's x axis{cut}"
+            try:
+                return self._in_turn(flat, reds, shape, context), f"{whole} of the grid's x axis"
+            except Kept:
+                return self._reaching(flat, reds), f"{whole} of the grid's x axis, with no cut"
         raise self._unmapped(shape)
 
     @classmethod
@@ -484,20 +490,18 @@ class ChunkPass(Pass):
         self._checked(built)
         return built
 
-    def _in_turn(
-        self, flat: Kernel, reds: Sequence[Declared | TileStore], shape: _Shape, context: Context
-    ) -> tuple[Kernel, str]:
-        """`flat` with one block a row, which scans a long row in chunks one after another, and how it is cut.
+    def _in_turn(self, flat: Kernel, reds: Sequence[Declared | TileStore], shape: _Shape, context: Context) -> Kernel:
+        """`flat` with one block a row, which scans a long row in chunks one after another.
 
         The threads of the block meet for each chunk, which the fewest do soonest: 30 running sums of 100,000 values
-        took an R9700 95 us with 512 threads and 44 with 128, and a Thor 99 and 55 (2026-12-25)."""
-        narrow = self._blocked(flat, context, FEWEST_THREADS, "the threads a row that is scanned in turn asks for")
+        took an R9700 95 us with 512 threads and 44 with 128, and a Thor 99 and 55 (2026-12-25). Long rows that fill a
+        GPU go so too, since a cut row's stage leaves shared memory for two blocks a unit: 4,096 rows of 32,768 took an
+        Arc B70 13.7 ms cut and 2.9 in turn (2026-12-26)."""
+        threads = context.target.scan_threads
+        narrow = self._blocked(flat, context, threads, "the threads a row that is scanned in turn asks for")
         lanes = context.launching(narrow)
-        try:
-            plan = self._streamed(narrow, shape[0], reds, self._shape(narrow, lanes, reds)[2])
-            return _Serial(narrow, plan, lanes).build(), ""
-        except Kept:
-            return self._reaching(flat, reds), ", with no cut"
+        plan = self._streamed(narrow, shape[0], reds, self._shape(narrow, lanes, reds)[2])
+        return _Serial(narrow, plan, lanes).build()
 
     @staticmethod
     def _stored_rows(kernel: Kernel, flat: Kernel) -> list[TileStore]:

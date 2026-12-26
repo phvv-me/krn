@@ -2,15 +2,17 @@
 
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 
 from ..._internals.arithmetic import ceildiv
 from ...facts.targets import AMD, CPU, NV, Apple, Dtype, Feature, Intel, Target
 from ...frontend.geometry import Tiles
 from ...runtime.api import Stream, current_stream
 from ...types.numbers.floating import bf16, f16, f32, f64, name_of
-from ..candidates import EIGHT, Compute, Declined, Operands, Problem
+from ..candidates import EIGHT, STACKED, Compute, Declined, Operands, Problem
 from ..tiles import takes_whole_tiles
 from .kernels import PRODUCT_TILE, matmul_tiles
+from .stacks import depth_runs
 
 type Tile = tuple[int, int, int, int]
 
@@ -20,9 +22,6 @@ SMALL_ELEMENTS = 256 * 256
 APPLE_SKINNY = (16, 32, 32, 64)
 APPLE_TILES = (64, 64, 128, 128)
 APPLE_ROW_TILES = (32, 128, 128, 128)
-AMD_LARGE = (64, 32, 16, 0)
-INTEL_LARGE = (64, 32, 32, 0)
-DEEP_SMALL = (16, 16, 32, 0)
 BYTES = (64, 64, 32, 128)
 STEP = 8
 
@@ -44,18 +43,6 @@ def _apple(target: Apple, problem: Problem, *, in_place: bool) -> Tile:
     return APPLE_SMALL if m * n <= SMALL_ELEMENTS else APPLE_LARGE
 
 
-def _deep(target: AMD | Intel, problem: Problem) -> Tile:
-    """The tile of a product on an AMD or Intel GPU, 16 or 32 of the depth at a time.
-
-    8 at a time left most of each wait for memory unused: 2,048 cubed in float16 took an R9700 6,075 us and an Arc B70
-    35,625 against 995 and 1,905 in the large tile. A small result has too few large blocks to fill the device: 256
-    cubed took 20 us in the kernel's own tile, 9.9 in the small one and 10.9 in the large (2026-12-26)."""
-    m, n, _ = problem.shape
-    if m * n <= SMALL_ELEMENTS:
-        return DEEP_SMALL
-    return AMD_LARGE if isinstance(target, AMD) else INTEL_LARGE
-
-
 def _tile(target: Target, problem: Problem, *, in_place: bool = True) -> Tile | None:
     """The rows, columns, depth and threads of a block, or None where the kernel's own 16 by 16 by 8 tile stands.
 
@@ -73,8 +60,6 @@ def _tile(target: Target, problem: Problem, *, in_place: bool = True) -> Tile | 
         return PRODUCT_TILE, PRODUCT_TILE, depth, target.warp_size
     if isinstance(target, CPU) and 0 < min(m, n) < PRODUCT_TILE:
         return min(m, PRODUCT_TILE), min(n, PRODUCT_TILE), STEP, 0
-    if isinstance(target, AMD | Intel):
-        return _deep(target, problem)
     return _apple(target, problem, in_place=in_place) if isinstance(target, Apple) else None
 
 
@@ -104,18 +89,21 @@ def prepare(operands: Operands, problem: Problem, stream: Stream | None) -> Call
     a, b, out = operands.a, operands.b, operands.out
     device = out.device
     _refuse(device.target, problem)
-    sizes, launch = {}, None
     in_place = a.layout.unit_axis is not None and b.layout.unit_axis is not None
-    if (tile := _tile(device.target, problem, in_place=in_place)) is not None:
+    if isinstance(device.target, AMD | Intel) and a.dtype in STACKED:
+        product = depth_runs(a, b, out)
+    elif (tile := _tile(device.target, problem, in_place=in_place)) is None:
+        product = partial(matmul_tiles, a, b, out)
+    else:
         rows, cols, step, threads = tile
-        sizes = {"bm": rows, "bn": cols, "bk": step}
         launch = replace(Tiles(out.shape, (rows, cols)).blocks, threads=threads) if threads else None
+        product = partial(matmul_tiles, a, b, out, launch=launch, bm=rows, bn=cols, bk=step)
 
     def run() -> None:
         if stream is None or (current_stream.get() or device.default_stream) is stream:
-            matmul_tiles(a, b, out, launch=launch, **sizes)
+            product()
             return
         with stream:
-            matmul_tiles(a, b, out, launch=launch, **sizes)
+            product()
 
     return run

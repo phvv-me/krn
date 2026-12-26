@@ -14,9 +14,9 @@ from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
 from .. import drm
 from ..announce import COMPILES, Clocked, announced, quickest
+from ..jit import version
 from ..runtime import CardDevice, CardStream, CardTensor, CopyKind
 from . import level_zero as ze
-from . import spirv
 from .backend import LevelZeroDevice, LevelZeroStream, Program, backend
 
 TICKS = 4096
@@ -30,7 +30,7 @@ class IntelEvent(Marker):
     def __init__(self, stream: IntelStream) -> None:
         super().__init__(stream)
         self.arch = stream.device.target.arch
-        self.native = stream.device.context.event()
+        self.native = ze.Event(stream.device.context)
         stream.queue.signal(self.native)
 
     def _reach(self) -> None:
@@ -140,7 +140,7 @@ class IntelGPUDevice(CardDevice[IntelStream, IntelTensor], LevelZeroDevice):
 
     @property
     def toolchain(self) -> str:
-        return f"{spirv.version()} to SPIR-V, Level Zero driver {self.gpu.driver_version}"
+        return f"{version()} to SPIR-V, Level Zero driver {self.gpu.driver_version}"
 
     def __init__(self, adapter: Adapter, alias: int) -> None:
         if not isinstance(adapter.target, Intel) or (ordinal := adapter.ordinal) is None:
@@ -166,14 +166,14 @@ class IntelGPUDevice(CardDevice[IntelStream, IntelTensor], LevelZeroDevice):
         return _Storage(self.context, nbytes)
 
     def _open(self) -> IntelStream:
-        return IntelStream(self, self.context.queue())
+        return IntelStream(self, ze.Queue(self.context))
 
     def load(self, program: Program) -> ze.Kernel:
         with self._kernels_lock:
             if (kernel := self._kernels.get(program.key)) is None:
                 with announced(COMPILES, program.name, "driver build"):
-                    module = self.context.module(program.spirv, program.flags)
-                    kernel = self._kernels[program.key] = module.kernel(program.name)
+                    kernel = self.context.kernel(program.spirv, program.flags, program.name)
+                self._kernels[program.key] = kernel
             return kernel
 
     def release_idle(self) -> None:

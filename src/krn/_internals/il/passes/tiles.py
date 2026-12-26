@@ -35,6 +35,7 @@ REPLICATED_ELEMENTS = 8
 ELEMENT_SCOPE = (("scope", "element"),)
 TREE_ROUNDS = 64
 UNROLLED = 8
+TRIP_BYTES = 512
 VECTOR_VALUES = 16
 WALKED_BYTES = 128
 WALKED_TOTALS = 16
@@ -2142,6 +2143,8 @@ class Lowering(Rewriter):
         )
         totals = self.side_totals(loads, run, rounds) if alone and run > 1 and rounds > UNROLLED else 0
         width = min(rounds, TREE_ROUNDS)
+        read = run * len(dict.fromkeys(loads)) * dtype.storage_bytes
+        trip = 1 << min(UNROLLED, max(1, TRIP_BYTES // max(1, read))).bit_length() - 1
         blocks = -(-rounds // width)
         grouped = blocked and self.plan.machine.group_width == 1 and blocks > TREE_ROUNDS
         joined = ("block" if lanes >= self.threads else "group") if tree else "no collective"
@@ -2216,13 +2219,17 @@ class Lowering(Rewriter):
             def block(first: Value | None, held: int, *, last: bool) -> Value:
                 """The `held` rounds from round `first` (the first round when None) folded in one balanced tree.
 
-                Up to `UNROLLED` rounds fold at a time in registers, round `p` with the rounds a stride after it: the
-                first levels of the tree, with one local store a step in place of one a round. A tree of fewer leaves
-                than a power of two passes on the leaf whose partner is missing, so only the stride that crosses the
-                end tests its rounds. A store a round made a sum of 32,000,000 values in chunks of 61 rounds 2.6 times
-                slower than one in chunks of 64 on an M4 Pro (2026-12-22). `last` says that the block ends the fold."""
+                Up to `UNROLLED` rounds, of `TRIP_BYTES` at most, fold at a time in registers, round `p` with the rounds
+                a stride after it: the first levels of the tree, with one local store a step in place of one a round. A
+                tree of fewer leaves than a power of two passes on the leaf whose partner is missing, so only the stride
+                that crosses the end tests its rounds. A store a round made a sum of 32,000,000 values in chunks of 61
+                rounds 2.6 times slower than one in chunks of 64 on an M4 Pro (2026-12-22). 8 rounds of 16 values of two
+                tensors filled the registers of an R9700: 2,048 KL divergences of 16,384 took 1,300 us so and 667 in 4
+                (2026-12-26). Checked rounds beside whole ones, which few tiles take, fold in `UNROLLED` steps at most.
+                `last` says that the block ends the fold."""
                 neutral = identity(b, combining, dtype)
-                groups = max(1, (1 << (held - 1).bit_length()) // UNROLLED)
+                size = 1 << (held - 1).bit_length()
+                groups = min(size, UNROLLED) if checked and spare else max(1, size // trip)
 
                 def join(left: Value, right: Value) -> Value:
                     return combine(b, combining, left, right)
@@ -2310,10 +2317,11 @@ class Lowering(Rewriter):
                     loop.yield_(grown if valid is None else b.select(valid, grown, loop.carried[0]))
             return loop.results[0]
 
-        entire = None
+        entire, spare = None, False
         if run > 1 and not is_held_run:
             reads = tuple(dict.fromkeys(loads))
             limit = self.paced_bytes if tree else None
+            spare = limit is None
             small = () if limit is None else (self.holds_under(load, limit) for load in reads)
             entire = self.conjoin(*(self.whole_tile(load, tile, run) for load in reads), *small)
         if entire is None:

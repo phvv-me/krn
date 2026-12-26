@@ -88,6 +88,17 @@ scanned_across.f32 = { mpsgraph_scan = [4.14e-05, 2.23], ours = [9.2e-06, 0.0092
 stacked.f16 = { ours = [1.19e-05, 0.642] }
 stacked.f32 = { ours = [7.34e-06, 0.424] }
 
+[gfx1201]
+attended.bf16 = { ours = [2.64e-05, 0.0143], products = [9.72e-05, 0.0359] }
+attended.f16 = { ours = [2.15e-05, 0.0136], products = [8.08e-05, 0.0403] }
+attended.f32 = { ours = [2.14e-05, 0.0442], products = [4.85e-05, 0.157] }
+attended_causal.bf16 = { ours = [2.23e-05, 0.0243], products = [0.000114, 0.0292] }
+attended_causal.f16 = { ours = [2.38e-05, 0.0243], products = [0.000124, 0.0359] }
+attended_causal.f32 = { ours = [2.19e-05, 0.0769], products = [7.66e-05, 0.137] }
+attended_row.bf16 = { ours = [3.52e-05, 1.07], products = [8.61e-05, 0.0305] }
+attended_row.f16 = { ours = [3.82e-05, 1.07], products = [0.000107, 0.0292] }
+attended_row.f32 = { ours = [3.53e-05, 1.2], products = [4.54e-05, 0.0843] }
+
 [sm]
 along.f16 = { ours = [4.77e-06, 4.89] }
 along.f32 = { ours = [4.7e-06, 4.36] }
@@ -232,3 +243,11 @@ scanned_across.f16 = { ours = [3.13e-05, 0.0092] }
 scanned_across.f32 = { ours = [1.91e-05, 0.0422] }
 stacked.f16 = { cublas_batch = [5.78e-06, 1.23], ours = [4.59e-05, 0.0403] }
 stacked.f32 = { cublas_batch = [6.08e-06, 0.405], ours = [4.63e-05, 0.0883] }
+
+[xe2_hpg]
+attended.f16 = { ours = [2.36e-05, 0.00714], products = [8.59e-05, 0.0232] }
+attended.f32 = { ours = [2.36e-05, 0.0432], products = [4.11e-05, 0.198] }
+attended_causal.f16 = { ours = [2.8e-05, 0.0124], products = [0.000113, 0.0216] }
+attended_causal.f32 = { ours = [2.23e-05, 0.0805], products = [7.83e-05, 0.193] }
+attended_row.f16 = { ours = [3.77e-05, 0.847], products = [8.85e-05, 0.0197] }
+attended_row.f32 = { ours = [3.72e-05, 0.951], products = [5.02e-05, 0.0769] }

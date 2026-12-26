@@ -28,10 +28,8 @@ SIGNATURES = {
     "hipHostMalloc": (VOID, SIZE, UINT),
     "hipHostFree": (VOID,),
     "hipMemcpyAsync": (VOID, VOID, SIZE, INT, VOID),
-    "hipMemsetAsync": (VOID, INT, SIZE, VOID),
     "hipStreamCreate": (VOID,),
     "hipStreamDestroy": (VOID,),
-    "hipStreamSynchronize": (VOID,),
     "hipStreamWaitEvent": (VOID, VOID, UINT),
     "hipEventCreate": (VOID,),
     "hipEventDestroy": (VOID,),
@@ -168,17 +166,11 @@ class HIP:
         the host array may change after; one to the host finishes when the stream passes it."""
         self._call("hipMemcpyAsync", destination, source, nbytes, kind, stream)
 
-    def fill(self, destination: int, byte: int, nbytes: int, stream: int) -> None:
-        self._call("hipMemsetAsync", destination, byte, nbytes, stream)
-
     def stream(self) -> int:
         return self._out(VOID, "hipStreamCreate").value or 0
 
     def destroy_stream(self, stream: int) -> None:
         self._call("hipStreamDestroy", stream)
-
-    def synchronize(self, stream: int) -> None:
-        self._call("hipStreamSynchronize", stream)
 
     def wait(self, stream: int, event: int) -> None:
         """Make later work on `stream` wait for `event`, without blocking the host."""

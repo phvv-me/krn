@@ -1,24 +1,12 @@
 """A SPIR-V binary from the LLVM text the SPIR-V dialect prints, by LLVM's own SPIR-V backend through llvmlite."""
 
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from ...errors import CompileFailure
-
-if TYPE_CHECKING:
-    import llvmlite
-    import llvmlite.binding as llvm
-else:
-    try:
-        import llvmlite
-        import llvmlite.binding as llvm
-    except ImportError:
-        llvmlite = None
-        llvm = None
+from ..jit import _without_debug, available
 
 REMEDY = "install llvmlite, which krn[intel] adds, since its LLVM writes the SPIR-V the driver reads"
 WRITER = Path(__file__).with_name("spirv_writer.py")
@@ -34,18 +22,6 @@ UNKNOWN_TO_LLVM = frozenset(
         "SPV_INTEL_unstructured_loop_controls",
     }
 )
-METADATA = re.compile(r",? ![A-Za-z][\w.]* !\d+")
-
-
-def available() -> bool:
-    return llvm is not None
-
-
-def version() -> str:
-    """The llvmlite and LLVM that write the SPIR-V, so an upgrade of either is a new toolchain."""
-    if llvm is None:
-        return "no llvmlite"
-    return f"llvmlite {llvmlite.__version__} with LLVM {'.'.join(map(str, llvm.llvm_version_info))}"
 
 
 def spirv(text: str, triple: str, extensions: frozenset[str], kernel: str, target: str) -> bytes:
@@ -56,9 +32,9 @@ def spirv(text: str, triple: str, extensions: frozenset[str], kernel: str, targe
     which the driver's compiler reads as a segmentation fault: so each module meets a fresh LLVM, a module that stops
     it is refused by name with LLVM's last words, and the caller lives. The child loads the writer by its path, never
     krn or the caller's `__main__`."""
-    if llvm is None:
+    if not available():
         raise CompileFailure(f"the SPIR-V of kernel {kernel}", target, "llvmlite is not installed", REMEDY, "")
-    bare = METADATA.sub("", "\n".join(line for line in text.splitlines() if not line.startswith("!")))
+    bare = _without_debug(text)
     request = {"module": bare, "triple": triple, "extensions": sorted(extensions - UNKNOWN_TO_LLVM)}
     command = [sys.executable, "-P", "-c", LOADER]
     done = subprocess.run(command, input=json.dumps(request).encode(), capture_output=True, check=False)

@@ -7,7 +7,7 @@ from ... import Blocks, T
 from ..._internals.arithmetic import ceildiv
 from ..._internals.dataclass import value
 from ...constants import TILE_SIDE
-from ...facts.targets import CPU, NV, Apple, MatrixUnit, Target
+from ...facts.targets import AMD, CPU, NV, Apple, Intel, MatrixUnit, Target
 from ...frontend.memory import Tensor
 from ...lang.apple import mpsgraph
 from ...layout import layout_of
@@ -22,7 +22,7 @@ from ..routes import Work, tensor_seconds
 from ..tensor_copy import contiguous, copy_into
 from ..tensor_scan import softmax_rows
 from ..tiles import grid_limits, launches, spans, takes_whole_tiles
-from .constants import DEEP, GRAPH, REGISTERS, ROW_LANES, STAGED, TILE, WIDE
+from .constants import DEEP, FEW_SCORES, GRAPH, REGISTERS, ROW_LANES, STAGED, TILE, WIDE
 from .kernels import attend, finite, joined, merge, prefill, visible
 from .striped import keeps_rules, priced_way, rows
 from .tiled import core_mma, fits, priced_parts, register_mma
@@ -52,8 +52,10 @@ def _costs(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool) -> Map
 
     Tiles that do not fit the call have none, nor has the general body on Apple, which rows beat at every size timed.
     Apple's graph has none where the tiles fit: of 168 such calls an M5 Ultra made it was the fastest in 2, by 5 and 8%,
-    and its price is too near the tiles' to tell (2026-12-24)."""
-    unpriced = (REGISTERS, OWN) if isinstance(q.device.target, Apple) else (REGISTERS,)
+    and its price is too near the tiles' to tell (2026-12-24). Nor have an AMD or Intel GPU's products under
+    `FEW_SCORES` a head: 1,024 heads of 10 queries took an R9700 219 us by rows and 2,416 so (2026-12-26)."""
+    few = isinstance(q.device.target, AMD | Intel) and q.shape[2] * k.shape[2] < FEW_SCORES
+    unpriced = (REGISTERS, *((OWN,) if isinstance(q.device.target, Apple) else ("products",) if few else ()))
     routed = tensor_seconds(q, "attended", Work.attention(q, k, v, causal=causal))
     costs = {label: cost for label, cost in routed.items() if label not in unpriced}
     if isinstance(q.device.target, NV | Apple):
@@ -83,7 +85,7 @@ def attended(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool) -> N
         fn(*args, launch=launch)
 
 
-@attended.on(NV | Apple | CPU, label="products")
+@attended.on(NV | Apple | AMD | Intel | CPU, label="products")
 def products(q: Tensor, k: Tensor, v: Tensor, out: Tensor, *, causal: bool) -> None:
     """The stacked product Q K^T, a softmax of its rows and a product with V, in passes of query rows.
 
