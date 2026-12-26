@@ -1,12 +1,12 @@
 name: Release
 
 # Releases are driven by the version in pyproject.toml, not by manual tags.
-# On every push to main: run the full CI gate, then — only if `v<version>` is not
-# already a tag — build, publish to PyPI (Trusted Publishing/OIDC), and tag the
-# released commit. So bumping the version IS the release; an unchanged version is
-# a no-op. The file stays named publish.yml because the PyPI trusted publisher is
-# registered against this exact workflow path. Publish runs BEFORE the tag so a
-# failed upload leaves no tag and simply retries on the next push.
+# Every push to main runs the full CI gate and publishes nothing. A release is started by
+# hand (Actions, Release, Run workflow, on main): the same gate, then, only if `v<version>` is
+# not already a tag, build, publish to PyPI (Trusted Publishing/OIDC), and tag the
+# released commit. An unchanged version is a no-op. The file stays named publish.yml
+# because the PyPI trusted publisher is registered against this exact workflow path. Publish runs BEFORE the tag so a
+# failed upload leaves no tag and simply retries on the next run.
 on:
   push:
     branches: [main]
@@ -19,6 +19,7 @@ jobs:
 
   release:
     needs: ci
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
