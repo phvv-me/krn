@@ -7,7 +7,7 @@ example records every warning and checks that none is repeated.
 
 Milestone: 1
 Topics: warnings, once per call site, software conversion, device notices
-Needs: 820_launch_read_profiler_notices_and_device_readings
+Needs: 100_language_write_saxpy_in_the_simt_style
 """
 
 import logging

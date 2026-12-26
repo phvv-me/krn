@@ -13,7 +13,7 @@ from .._internals.dataclass import differs, value
 from ..backends import Backend, resolve
 from ..compiler.contract import Invariance, Reproducibility
 from ..debug import Debug
-from ..enums import Mode, Policy
+from ..enums import Mode
 from ..errors import SettingError as SettingError
 from ..errors import TargetError
 from ..facts.portability import Portable
@@ -97,19 +97,6 @@ class Cache:
     def path(self) -> Path:
         """The configured cache directory, defaulting to `~/.cache/krn`."""
         return self.dir or Path.home() / ".cache" / "krn"
-
-
-@value
-class Precision:
-    floor_bits: int | None = field(default=None, metadata=SUPPORTED)
-    policy: Policy | None = field(default=None, metadata=SUPPORTED)
-    pins: Mapping[str, str] = field(default_factory=dict, metadata=SUPPORTED)
-
-    def __post_init__(self) -> None:
-        _positive("precision.floor_bits", self.floor_bits)
-        if self.policy is not None:
-            object.__setattr__(self, "policy", Policy(self.policy))
-        object.__setattr__(self, "pins", MappingProxyType(dict(self.pins)))
 
 
 @value
@@ -280,7 +267,6 @@ class Settings:
     debug: Debug = field(default_factory=Debug, metadata=SUPPORTED)
     dispatch: Dispatch = field(default_factory=Dispatch, metadata=SUPPORTED)
     cache: Cache = field(default_factory=Cache, metadata=SUPPORTED)
-    precision: Precision = field(default_factory=Precision, metadata=SUPPORTED)
     compile: Compile = field(default_factory=Compile, metadata=SUPPORTED)
     run: Run = field(default_factory=Run, metadata=SUPPORTED)
     errors: Errors = field(default_factory=Errors, metadata=SUPPORTED)
@@ -380,7 +366,6 @@ type Value = (
     | Debug
     | Dispatch
     | Cache
-    | Precision
     | Compile
     | BackendCompile
     | Run
@@ -426,7 +411,7 @@ def _change[T: DataclassInstance](snapshot: T, path: list[str], value: Value, do
     elif name == "backend" and isinstance(value, str):
         value = resolve(value)
     elif isinstance(
-        previous, (Debug, Dispatch, Cache, Precision, Compile, BackendCompile, Run, Warn, Errors, Log, Numerics)
+        previous, (Debug, Dispatch, Cache, Compile, BackendCompile, Run, Warn, Errors, Log, Numerics)
     ) and not isinstance(value, type(previous)):
         raise SettingError(name, str(value), type(previous).__name__)
     return replace(snapshot, **{name: value})
@@ -530,7 +515,6 @@ class Config:
     debug = GroupView("debug")
     dispatch = GroupView("dispatch")
     cache = GroupView("cache")
-    precision = GroupView("precision")
     compile = CompileView()
     run = GroupView("run")
     errors = GroupView("errors")

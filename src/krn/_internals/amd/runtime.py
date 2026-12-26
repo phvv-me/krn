@@ -6,21 +6,20 @@ from typing import Self
 from ..._devices.allocation import Allocation
 from ...frontend.tile import Rank
 from ...hw.devices.base import Adapter
-from ...profile.enums import SpanKind
 from ...runtime.completion import Marker, Waiter
 from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
 from ..jit import host
 from ..layout import Lowering
-from ..runtime import CardDevice, CardStream, CardTensor
+from ..runtime import CardDevice, CardStream, CardTensor, CopyKind
 from .backend import Program, Queue, backend
 from .failure import FailureBuffers
 from .hip import Copy, HIPError, hip
 
 COPIES = {
-    SpanKind.H2D: Copy.HOST_TO_DEVICE,
-    SpanKind.D2H: Copy.DEVICE_TO_HOST,
-    SpanKind.D2D: Copy.DEVICE_TO_DEVICE,
+    CopyKind.H2D: Copy.HOST_TO_DEVICE,
+    CopyKind.D2H: Copy.DEVICE_TO_HOST,
+    CopyKind.D2D: Copy.DEVICE_TO_DEVICE,
 }
 
 
@@ -74,7 +73,7 @@ class HIPStream(CardStream["HIPDevice", HIPEvent], Queue):
     def _follow(self, event: HIPEvent) -> None:
         hip().wait(self._handle, event.handle)
 
-    def copy(self, kind: SpanKind, target: int, origin: int, nbytes: int) -> None:
+    def copy(self, kind: CopyKind, target: int, origin: int, nbytes: int) -> None:
         hip().copy(target, origin, nbytes, COPIES[kind], self._handle)
 
     def function(self, program: Program) -> int:

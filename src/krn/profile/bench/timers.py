@@ -1,51 +1,75 @@
-from abc import abstractmethod
-from collections.abc import Callable
-from typing import TYPE_CHECKING, ClassVar
+from collections.abc import Callable, Iterable
+from functools import cache
+from typing import TYPE_CHECKING
 
-from kbench.timers import Timer as HostTimer
+from kbench.protocol import Flush
+from kbench.timers import CPUTimer, CUDATimer, MetalTimer, Timer
 
-from ...errors import TargetError
-from ..enums import Activity
-from ..profiler import Profiler
-from ..trace import busy_ns
+from ...hw.enums import DeviceKind, Vendor
+from ...runtime.api import Device
+
+try:
+    from ..._internals.apple.runtime import AppleGPUDevice as AppleDevice
+except ImportError:
+    AppleDevice = None
 
 if TYPE_CHECKING:
-    from ...runtime.api import Device
+    from ..._internals.apple.runtime import AppleGPUDevice
+
+NANOSECONDS = 1e9
 
 
-def ordinal(device: Device) -> int:
-    """The CUDA-visible ordinal the driver and CUPTI address the device by."""
-    if device.ordinal is None:
-        raise TargetError(
-            "device ordinal",
-            device.adapter.name,
-            "the driver lists no ordinal for this device",
-            "profile a listed device",
-        )
-    return device.ordinal
+class QueueTimer(Timer):
+    """The host clock of an AMD or Intel GPU, whose caches nothing here flushes."""
 
+    flush_kind = Flush.NONE
 
-def window_busy_ns(work: Callable[[], None], *, activities: Activity, device: Device) -> int:
-    """The busy time of the kernels and copies one run of `work` issued, in a native activity window."""
-    _, profile = Profiler.capture(work, activities=activities, device=device)
-    return busy_ns((record.start_ns, record.end_ns) for record in (*profile.kernels, *profile.memcpys))
-
-
-class Timer(HostTimer):
-    """The clock of one krn device, kbench's timer of its kind, so its flush is the one every language gets."""
-
-    activities: ClassVar[Activity] = Activity(0)
-
-    @abstractmethod
     def __init__(self, device: Device) -> None:
-        """Build the timer of `device` on its kbench base."""
+        self._device = device
+        self._nbytes = 0
 
-    @classmethod
-    @abstractmethod
-    def accepts(cls, device: Device) -> bool:
-        """Whether this timer times `device`."""
+    def flush(self) -> None:
+        """Leave the caches as they are, as `flush_kind` says."""
 
-    @property
-    def device_timed(self) -> bool:
-        """Whether a device window times a call on this device; a timer with no window reports host time only."""
-        return False
+    def synchronize(self) -> None:
+        self._device.sync()
+
+
+class AppleTimer(MetalTimer):
+    """kbench's Metal timer on krn's own queue, since Metal orders work within one queue only. Device time is the time
+    in which at least one of a call's command buffers ran."""
+
+    def __init__(self, device: AppleGPUDevice) -> None:
+        super().__init__()
+        self._device = device
+
+    def device_ns(self, work: Callable[[], None]) -> int:
+        self._device.sync()
+        with self._device.commands.timing() as commands:
+            work()
+            self._device.sync()
+        return round(NANOSECONDS * _covered((each.GPUStartTime(), each.GPUEndTime()) for each in commands))
+
+    def synchronize(self) -> None:
+        self._device.sync()
+
+
+@cache
+def timer_of(device: Device) -> Timer:
+    """The timer of `device`: kbench's for its kind, so its flush is the one every language gets."""
+    if device.kind is DeviceKind.CPU:
+        return CPUTimer()
+    if device.adapter.vendor is Vendor.NV:
+        return CUDATimer(device.ordinal or 0)
+    if AppleDevice is not None and isinstance(device, AppleDevice):
+        return AppleTimer(device)
+    return QueueTimer(device)
+
+
+def _covered(intervals: Iterable[tuple[float, float]]) -> float:
+    """The length of the union of `intervals`."""
+    total = reached = 0.0
+    for start, end in sorted(intervals):
+        total += max(end - max(start, reached), 0.0)
+        reached = max(reached, end)
+    return total

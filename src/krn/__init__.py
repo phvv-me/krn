@@ -3,7 +3,7 @@
 The language loads first, down to `__version__`. The libraries after it (`hw`, `la`, `lang`, `math`, `nn`, `ops`,
 `rng`) are written in krn, so they import these names and load second."""
 
-from . import debug, log, simd
+from . import debug, simd
 from . import types as T
 from ._internals.operation import seal_all as _seal_operations
 from .compiler.contract import Invariance, Reproducibility
@@ -53,10 +53,9 @@ from .frontend.scopes import (
 )
 from .frontend.tensor import ein
 from .frontend.variants import AmbiguousVariant, Family, family
-from .layout import Aligned, ColMajor, Layout, RowMajor
+from .layout import Layout
 from .math import bitcast
 from .ops.autodiff import Differentiable, differentiable
-from .receipts import Receipt, ReplayMismatch, record, replay
 from .runtime import host
 from .runtime.api import device, devices
 from .runtime.factories import asarray, full_like, ones, ones_like, tensor, zeros_like
@@ -68,7 +67,6 @@ from .runtime.settings import (
     Errors,
     Log,
     Numerics,
-    Precision,
     Run,
     Settings,
     Warn,
@@ -78,10 +76,8 @@ from .runtime.settings import (
 from .tracing import (
     Branch,
     BranchCheck,
-    DecisionChange,
     Execution,
     Invocation,
-    ResourceCheck,
     Trace,
     TraceEvent,
     Verification,
@@ -99,7 +95,6 @@ _seal_operations()
 __all__ = [
     "AUTO",
     "OUT",
-    "Aligned",
     "AmbiguousVariant",
     "Auto",
     "BackendCompile",
@@ -108,10 +103,8 @@ __all__ = [
     "BranchCheck",
     "Buffer",
     "Cache",
-    "ColMajor",
     "Compile",
     "Decision",
-    "DecisionChange",
     "Differentiable",
     "Dispatch",
     "Errors",
@@ -131,13 +124,8 @@ __all__ = [
     "Numerics",
     "PerformanceWarning",
     "Portable",
-    "Precision",
     "PrecisionWarning",
-    "Receipt",
-    "ReplayMismatch",
     "Reproducibility",
-    "ResourceCheck",
-    "RowMajor",
     "Run",
     "Schedule",
     "Settings",
@@ -188,15 +176,12 @@ __all__ = [
     "kernel",
     "la",
     "lang",
-    "log",
     "math",
     "nn",
     "ones",
     "ones_like",
     "ops",
     "pipelined",
-    "record",
-    "replay",
     "requires",
     "rng",
     "shared_array",

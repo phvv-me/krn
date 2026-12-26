@@ -7,12 +7,10 @@ import pytest
 import krn
 from krn import Items, T, host
 from krn.backends import Lowered
-from krn.profile import Profiler
 
 from ..helpers.example_kernels import saxpy
 
 THREADS = 8
-REFUSAL = "only one Profiler may be active in a process"
 
 
 def _first_launches(device: host.Device, n: int) -> list[tuple[Lowered, np.ndarray]]:
@@ -43,23 +41,3 @@ def test_first_launch_from_many_threads_compiles_once_and_agrees_with_numpy() ->
         x = np.arange(n, dtype=np.float32)
         for index, (_, got) in enumerate(results):
             np.testing.assert_allclose(got, np.float32(2.5) * x + index, rtol=1e-5, atol=1e-6)
-
-
-@pytest.mark.hardware
-def test_two_profilers_started_together_refuse_one_by_name() -> None:
-    barrier = threading.Barrier(2)
-    attempted = threading.Event()
-
-    def hold_profiler(_: int) -> str:
-        barrier.wait()
-        try:
-            with Profiler(features=Profiler.Feature.SPANS):
-                attempted.wait(timeout=30)
-                return "entered"
-        except RuntimeError as error:
-            attempted.set()
-            return str(error)
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = sorted(pool.map(hold_profiler, range(2)))
-    assert outcomes == ["entered", REFUSAL]

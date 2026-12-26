@@ -269,7 +269,6 @@ from .space import BINARY, iteration_space, joins, joins_value, nested, synchron
 from .steps import waits
 from .syntax import all_of, assign_to, call_to, located, name_read, name_set, shape_of, spelled
 from .tensor_folds import TensorFold, canonical_refusal
-from .touched import note as note_touched
 from .validity import children, lane_exchange, opens_at_zero, walk
 from .views import root, uses
 from .wellformed import runs_a_pass
@@ -810,7 +809,7 @@ RESERVED = frozenset(
 )
 COMPTIME_BUILTINS = {"range": range, "len": len, "min": min, "max": max, "abs": abs, "int": int}
 STDLIB_REPLACEMENTS = {
-    "itertools": "use `krn.itertools` (explicit ranges: `pairwise(x, start, stop)`)",
+    "itertools": "write the loop over an explicit `range`, or a generator of your own",
     "functools": "write the loop, or bind a `@kernel` with `functools.partial` outside the kernel",
     "hashlib": "use `krn.hashlib`",
     "operator": "write the operator, or pass a `@kernel` function",
@@ -1223,7 +1222,6 @@ def capture(path: Path | str, name: str, **inputs: Unpack[Inputs]) -> Kernel:
     builder, kernel = _captured(Module.read(Path(path)), name, inputs)
     refuse_float64(kernel, builder.target)
     refuse_float128(kernel, builder.target)
-    note_touched(kernel)
     return fold_locals(kernel)
 
 
@@ -2728,9 +2726,9 @@ class Builder:
         return self.written_constant(path, written, node)
 
     def written_constant(self, path: str, written: ast.expr, node: ast.AST) -> Binding:
-        """A module constant from its text: a number, or a tuple of numbers as a sequence of constants."""
+        """A module constant from its text: a number, or a tuple of them, nested to any depth, as a sequence."""
         if isinstance(written, ast.Tuple):
-            return Seq(tuple(self.expr(located(copy.deepcopy(part), node)) for part in written.elts), path)
+            return Seq(tuple(self.written_constant(path, part, node) for part in written.elts), path)
         return self.expr(located(copy.deepcopy(written), node))
 
     @staticmethod
@@ -10025,7 +10023,7 @@ class Builder:
             raise self.error(
                 node,
                 "a `for` loop in a kernel iterates `range`, `reversed`, `zip`, `enumerate`, `items`, `pipelined`, "
-                "`chunks`, a register sequence, or a generator from `krn.itertools`, not "
+                "`chunks`, a register sequence, or a generator of your own, not "
                 f"`{ast.unparse(loop)}`",
             )
 

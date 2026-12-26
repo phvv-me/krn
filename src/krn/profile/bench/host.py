@@ -1,67 +1,37 @@
 import logging
 import os
 from collections.abc import Callable
-from contextlib import nullcontext, suppress
-from functools import cache, cached_property
-from pathlib import Path
+from contextlib import suppress
+from functools import cached_property
 
-from kbench.callee import Callee, Guard, Metered
+from kbench.callee import Callee, Guard, Metered, Synchronized
 from kbench.capacity import CPUAllocation, shared_memory_budget
 from kbench.host import Host, Machine, gpu_name, local_cpu_name
 from kbench.languages import Clock, get
 from kbench.light import Peak
 from kbench.placement import Call, Probe, RanOn
-from kbench.profile import Kernel, ProfileUnavailable, Window, launch_threads
-from kbench.protocol import Conditions, Flush
+from kbench.protocol import Conditions
+from kbench.timers import Timer
 
-from ..._internals.dataclass import value
 from ...errors import ProbeError, TargetError
 from ...frontend.tensor import Tensor
-from ...hw.enums import DeviceKind, Vendor
+from ...hw.enums import DeviceKind
 from ...hw.host import Limits
 from ...runtime.api import Device
 from ...runtime.api import device as default_device
 from ...runtime.launcher import take_launch_device
-from ...tracing import Trace, trace
-from ..bottleneck.report import ProfileReport
-from ..profiler import Profiler
-from ..trace import busy_ns
-from .callee import InProcess
-from .cpu_timer import CPUTimer
-from .cuda_timer import CUDATimer
-from .metal_timer import MetalTimer
 from .peaks import Sustained, peak_of
-from .timers import Timer
-
-
-class QueueTimer(Timer):
-    """Time complete GPU work on the host when no device profiler is available."""
-
-    flush_kind = Flush.NONE
-
-    @classmethod
-    def accepts(cls, device: Device) -> bool:
-        return device.kind is DeviceKind.GPU and device.adapter.vendor in (Vendor.AMD, Vendor.INTEL)
-
-    def __init__(self, device: Device) -> None:
-        self._device = device
-        self._nbytes = 0
-
-    def synchronize(self) -> None:
-        self._device.sync()
-
-    def flush(self) -> None:
-        """Leave the cache untouched as reported by flush_kind."""
-
-
-TIMERS: tuple[type[Timer], ...] = (CUDATimer, MetalTimer, QueueTimer, CPUTimer)
+from .timers import AppleTimer, QueueTimer, timer_of
 
 log = logging.getLogger(__name__)
 
 
-@value
-class GPUReading(Metered):
-    clock_mode: str | None = None
+class InProcess(Synchronized):
+    """A krn call on the host clock, which Apple's timer can also time on the device."""
+
+    @property
+    def device_timed(self) -> bool:
+        return isinstance(self._timer, AppleTimer)
 
 
 class GPUWindows(Guard):
@@ -81,14 +51,10 @@ class GPUWindows(Guard):
 
     def meter[T](self, work: Callable[[], T]) -> tuple[T, Metered]:
         results: list[T] = []
-
-        def run() -> None:
-            results.append(work())
-
-        sensors = self.device.adapter.during(run)
+        sensors = self.device.adapter.during(lambda: results.append(work()))
         clock = sensors.clock_mhz
         mode = "residency" if sensors.clock_residency is not None else "endpoint"
-        return results[0], GPUReading(
+        return results[0], Metered(
             joules=sensors.energy_j if sensors.window_s is not None else None,
             clock_mhz=clock,
             off_share=None,
@@ -97,8 +63,7 @@ class GPUWindows(Guard):
 
 
 class KrnHost(Host):
-    """The host of one krn device. Its languages share the device's timer, and krn's own kernels are timed on the device
-    clock of their launches, which only krn can read."""
+    """The host of one krn device, whose timer all its languages share."""
 
     def __init__(self, device: Device) -> None:
         self._device = device
@@ -155,51 +120,13 @@ class KrnHost(Host):
 
     def callee(self, language: str, timed: Callable[[], None]) -> Callee[None]:
         if get(language).clock is Clock.KRN:
-            return InProcess(timed, self.timer, self.guard)
+            return InProcess(timed, self.timer, guard=self.guard)
         return super().callee(language, timed)
 
     def probe(self, language: str) -> Probe:
         if get(language).clock is Clock.KRN:
             return KrnProbe()
         return super().probe(language)
-
-    def profile(self, language: str, callee: Callee[None], artifact: Path | None) -> Window:
-        """Capture in-process CUDA work or a launch on krn's Metal queue."""
-        cuda = self._device.adapter.vendor is Vendor.NV
-        if get(language).clock is Clock.CHILD or not (cuda or (isinstance(callee, InProcess) and callee.device_timed)):
-            return super().profile(language, callee, artifact)
-
-        wall_ns = None if cuda else callee.call(device=False).host_ns
-        own_trace = get(language).clock is Clock.KRN and Trace.current() is None
-        try:
-            with trace(retain=False) if own_trace else nullcontext():
-                _, profile = Profiler.capture(lambda: callee.call(device=False), device=self._device)
-        except TargetError as error:
-            raise ProfileUnavailable(str(error)) from error
-        if artifact is not None:
-            artifact.parent.mkdir(parents=True, exist_ok=True)
-            profile.save(artifact)
-        kernels = tuple(
-            Kernel(
-                duration_ns=kernel.duration_ns,
-                name=kernel.name,
-                occupancy_pct=kernel.block_fill_pct if cuda else kernel.occupancy_pct or 0.0,
-                registers=kernel.registers,
-                shared_bytes=kernel.static_shared_mem + kernel.dynamic_shared_mem,
-                threads=launch_threads(kernel.grid, kernel.block) if cuda else kernel.threads,
-                wait_ns=kernel.wait_ns,
-            )
-            for kernel in profile.kernels
-        )
-        if wall_ns is None:
-            return Window(
-                bound=ProfileReport.from_profile(profile, iterations=1, peak_bandwidth_gbps=0.0).bound.value,
-                gpu_ns=sum(kernel.duration_ns for kernel in kernels),
-                kernels=kernels,
-                wall_ns=profile.windows[0].wall_ns,
-            )
-        busy = busy_ns((kernel.start_ns, kernel.end_ns) for kernel in profile.kernels)
-        return Window(bound=None, gpu_ns=busy, kernels=kernels, wall_ns=wall_ns)
 
 
 class KrnProbe(Probe):
@@ -212,12 +139,6 @@ class KrnProbe(Probe):
         if device is None:
             device = launched
         return RanOn.UNKNOWN if device is None else RanOn.of_kind(device.kind)
-
-
-@cache
-def timer_of(device: Device) -> Timer:
-    """The timer of `device`, the first of `TIMERS` that accepts it, built once for that device."""
-    return next(kind for kind in TIMERS if kind.accepts(device))(device)
 
 
 def default_host() -> Host:

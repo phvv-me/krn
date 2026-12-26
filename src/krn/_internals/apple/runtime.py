@@ -7,7 +7,8 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import contextmanager
 from functools import partial
 from typing import TYPE_CHECKING, Self
 
@@ -23,7 +24,6 @@ from ...errors import CompileFailure, DeviceLookupError, TargetError, first_mess
 from ...facts.targets import Apple
 from ...frontend.tile import Rank
 from ...hw.devices.base import Adapter
-from ...profile.providers.apple.tracer import is_observing, observe
 from ...runtime import held_calls
 from ...runtime.completion import Held, Joined, Marker, QueuedStream, Waiter
 from ...runtime.held import clear_held
@@ -93,6 +93,7 @@ class CommandBatch:
         self._queue, self._lock = queue, threading.Lock()
         self._command: MTLCommandBuffer | None = None
         self._last: MTLCommandBuffer | None = None
+        self.timed: list[MTLCommandBuffer] | None = None
         self._records: list[bytes] = []
         self._owners: list[Dispatch | MTLBuffer] = []
         self._count = 0
@@ -100,9 +101,16 @@ class CommandBatch:
     def _commit_open(self) -> MTLCommandBuffer:
         """Commit the open buffer with every launch it holds and return it. The caller holds the lock."""
         command = self._open()
-        command.commit()
-        self._last, self._command, self._count = command, None, 0
+        self._committed(command)
+        self._command, self._count = None, 0
         return command
+
+    def _committed(self, command: MTLCommandBuffer) -> None:
+        """Commit `command` as the newest of the queue. The caller holds the lock."""
+        command.commit()
+        self._last = command
+        if self.timed is not None:
+            self.timed.append(command)
 
     def _due(self) -> bool:
         """Whether the open buffer is committed now: it is full, or the queue runs none.
@@ -157,10 +165,10 @@ class CommandBatch:
         with self._lock:
             if self._count:
                 return self._commit_open()
-            if self._last is None:
-                self._last = self._queue.commandBuffer()
-                self._last.commit()
-            return self._last
+            if (last := self._last) is None:
+                last = self._queue.commandBuffer()
+                self._committed(last)
+            return last
 
     def holding(self) -> MTLCommandBuffer | None:
         """The command buffer that holds the newest launch, None before any."""
@@ -178,8 +186,7 @@ class CommandBatch:
     def submit(self, command: MTLCommandBuffer) -> None:
         """Keep standalone dispatches and graph replays in queue order with batched work."""
         with self._lock:
-            command.commit()
-            self._last = command
+            self._committed(command)
 
     def tail(self) -> MTLCommandBuffer:
         """The open command buffer, committed, or an empty one after the work queued so far when none is open."""
@@ -187,6 +194,15 @@ class CommandBatch:
             command = self._queue.commandBuffer()
             self.submit(command)
         return command
+
+    @contextmanager
+    def timing(self) -> Generator[list[MTLCommandBuffer]]:
+        """Collect the command buffers committed in the block, whose device time a benchmark reads once they end."""
+        self.timed = timed = []
+        try:
+            yield timed
+        finally:
+            self.timed = None
 
 
 class CommandFault(RuntimeError):
@@ -347,7 +363,6 @@ class AppleStream(QueuedStream["AppleGPUDevice", AppleEvent], MetalStream):
         encoder()(opened, [dispatch.record])
         opened.endEncoding()
         self._device.commands.submit(command)
-        observe(command, dispatch.name, dispatch.grid, dispatch.threads, dispatch.shared_bytes)
 
     def _command_buffer(self, sink: PrintSink | None) -> MTLCommandBuffer:
         """A command buffer of the queue, which carries the log state of `sink` when its launch prints."""
@@ -462,7 +477,7 @@ class AppleStream(QueuedStream["AppleGPUDevice", AppleEvent], MetalStream):
         pending: PendingLaunch | None = None,
     ) -> bool:
         """Queue a pinned launch from its words, and hold what its command buffer does not."""
-        if record is None or self._captured is not None or is_observing():
+        if record is None or self._captured is not None:
             return False
         self._device.commands.append(record)
         if pending is not None:
@@ -477,10 +492,10 @@ class AppleStream(QueuedStream["AppleGPUDevice", AppleEvent], MetalStream):
         return [each._storage for at in places if type(each := arguments[at]) is AppleTensor]
 
     def submit(self, dispatch: Dispatch) -> None:
-        """Take `dispatch` into the device's open command buffer, or a buffer of its own when it prints or is timed."""
+        """Take `dispatch` into the device's open command buffer, or a buffer of its own when it prints."""
         if (captured := self._captured) is not None:
             captured.append(dispatch)
-        elif dispatch.sink is None and not is_observing():
+        elif dispatch.sink is None:
             self._device.commands.append(dispatch.record, dispatch)
         else:
             self._alone(dispatch)

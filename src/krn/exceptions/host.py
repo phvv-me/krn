@@ -1,118 +1,52 @@
 from collections.abc import Sequence
+from operator import attrgetter
 
-from .._internals.records import CAUSE_TRUNCATED, EXPLICIT_CAUSE, SUPPRESS_CONTEXT, Scalar
-from ..errors import KernelError
-from .coalesce import coalesce
-from .counts import FailureCounts
-from .group import assemble
+from ..errors import KernelError, KernelErrorGroup
 from .records import ErrorEvent
 from .table import ErrorClassTable, importable
 
 
 def deliver(
-    table: ErrorClassTable,
-    events: Sequence[ErrorEvent],
-    counts: FailureCounts,
-    *,
-    kernel: str,
-    capacity: int,
-    tiled: bool,
-) -> Exception | None:
-    """What a launch raises for its retained failures and their counts: None, one failure bare, or a
-    KernelErrorGroup."""
-    members = coalesce(events, lambda event: _member(table, event, tiled))
-    for member in members:
-        if member.multiplicity > 1:
-            member.error.add_note(_identical(member.multiplicity - 1))
-    return assemble(
-        kernel,
-        members,
-        observed=None if counts.saturated else counts.observed,
-        lost=None if counts.saturated else counts.lost,
-        capacity=capacity,
-    )
+    table: ErrorClassTable, events: Sequence[ErrorEvent], lost: int, *, kernel: str, capacity: int, tiled: bool
+) -> Exception:
+    """What a launch raises for its retained failures: the one failure bare, else a KernelErrorGroup of the distinct
+    ones, equal failures of several lanes counted once each."""
+    groups: dict[tuple[int, str], list[ErrorEvent]] = {}
+    for event in sorted(events, key=attrgetter("block", "thread")):
+        groups.setdefault((event.site.id, repr(event.values)), []).append(event)
+    failures = [rebuild(table, same[0], tiled=tiled) for same in groups.values()]
+    counts = [len(same) for same in groups.values()]
+    if lost == 0 and counts == [1]:
+        return failures[0]
+    for failure, others in zip(failures, (count - 1 for count in counts), strict=True):
+        if others:
+            failure.add_note(f"{others} other {'lane' if others == 1 else 'lanes'} failed identically")
+    group = KernelErrorGroup(kernel, failures, counts, lost=lost)
+    if lost:
+        group.add_note(f"{lost} more failures were not recorded (errors.capacity={capacity})")
+    return group
 
 
-def rebuild(table: ErrorClassTable, event: ErrorEvent, *, tiled: bool) -> BaseException:
-    """The exception the kernel raised, built as its host class, or a KernelError when that class cannot be rebuilt."""
-    error = _construct(table.cls_of(event.class_id), event.site.arguments(event.values), event)
-    for note in _notes(event, tiled):
-        error.add_note(note)
-    _link(error, table, event, tiled)
+def rebuild(table: ErrorClassTable, event: ErrorEvent, *, tiled: bool) -> Exception:
+    """The exception the kernel raised, with notes of its source position and of the logical item when the raise sat in
+    an `items` loop, else of the block and thread that raised it."""
+    error, site = _construct(table, event), event.site
+    where = f"block {event.block}" if tiled else f"block {event.block}, thread {event.thread}"
+    error.add_note(f"raised in kernel {site.kernel} at {site.file}:{site.line}:{site.column}")
+    error.add_note(where if event.item is None else f"item {event.item} ({where})")
     return error
 
 
-def refused(table: ErrorClassTable, event: ErrorEvent) -> BaseException:
+def refused(table: ErrorClassTable, event: ErrorEvent) -> Exception:
     """The exception of a check that the host made before the launch, so that no lane raised it."""
-    error, site = _construct(table.cls_of(event.class_id), event.site.arguments(event.values), event), event.site
+    error, site = _construct(table, event), event.site
     error.add_note(f"raised in kernel {site.kernel} at {site.file}:{site.line}:{site.column}, before its launch")
     return error
 
 
-def _construct(cls: type[BaseException], arguments: tuple[Scalar | str, ...], event: ErrorEvent) -> BaseException:
-    if not importable(cls):
-        return _kernel_error(event, cls, arguments, cause=None)
-    try:
+def _construct(table: ErrorClassTable, event: ErrorEvent) -> Exception:
+    """The error as its host class, or a KernelError when no other name finds that class."""
+    cls, arguments = table.classes[event.class_id], event.site.arguments(event.values)
+    if issubclass(cls, Exception) and importable(cls):
         return cls(*arguments)
-    except BaseException as failure:
-        if not isinstance(failure, Exception):
-            raise
-        return _kernel_error(event, cls, arguments, cause=failure)
-
-
-def _link(error: BaseException, table: ErrorClassTable, event: ErrorEvent, tiled: bool) -> None:
-    """Chain the rebuilt error to the one it was raised from: as its explicit cause under `from e`, else as its context,
-    and with the context suppressed under `from None`."""
-    if event.cause is not None:
-        cause = rebuild(table, event.cause, tiled=tiled)
-        if event.flags & EXPLICIT_CAUSE and error.__cause__ is None:
-            error.__cause__ = cause
-        else:
-            error.__context__ = cause
-    elif event.flags & SUPPRESS_CONTEXT:
-        error.__suppress_context__ = True
-    if event.flags & CAUSE_TRUNCATED:
-        error.add_note("earlier context omitted")
-
-
-def _member(table: ErrorClassTable, event: ErrorEvent, tiled: bool) -> Exception:
-    error = rebuild(table, event, tiled=tiled)
-    if not isinstance(error, Exception):
-        raise error
-    return error
-
-
-def _kernel_error(
-    event: ErrorEvent,
-    cls: type[BaseException],
-    arguments: tuple[Scalar | str, ...],
-    cause: Exception | None,
-) -> KernelError:
-    site = event.site
-    class_name = f"{cls.__module__}.{cls.__qualname__}"
-    error = KernelError(
-        f"{class_name}: {', '.join(str(argument) for argument in arguments)}",
-        kernel=site.kernel,
-        site=(site.file, site.line),
-        class_name=class_name,
-        block=event.block,
-        thread=event.thread,
-        item=event.item,
-    )
-    error.__cause__ = cause
-    return error
-
-
-def _notes(event: ErrorEvent, tiled: bool) -> list[str]:
-    """Where the error was raised: the kernel and its source position, then the logical item when the raise sat in an
-    `items` loop, else the block and thread that raised it."""
-    site = event.site
-    where = f"block {event.block}" if tiled else f"block {event.block}, thread {event.thread}"
-    return [
-        f"raised in kernel {site.kernel} at {site.file}:{site.line}:{site.column}",
-        where if event.item is None else f"item {event.item} ({where})",
-    ]
-
-
-def _identical(others: int) -> str:
-    return f"{others} other {'lane' if others == 1 else 'lanes'} failed identically"
+    return KernelError(f"{cls.__module__}.{cls.__qualname__}: {', '.join(map(str, arguments))}")

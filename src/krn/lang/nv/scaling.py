@@ -1,10 +1,20 @@
 """Pack a 64-column slice of compressed rows directly into scaled matrix operands."""
 
 from ... import Kernel, Matrix, T, Vector, block, cg, grid, kernel, math, static_assert, warp
-from ...frontend.block_scaling import block_scale
 from ...la.sparse import gather_panel
 from ...la.sparse.rows import PackedRows
 from .instructions import redux_sync_or
+
+
+@kernel
+def block_scale(amax: T.f32, bad: bool, emax: T.i32) -> T.f32:
+    """The MX scale of a block whose largest size is `amax`: 2^(floor(log2 amax) - emax), inside an e8m0."""
+    if bad:
+        return math.sqrt(T.f32(-1.0))
+    if amax > 0.0:
+        power = math.min(math.ilogb(amax) - emax, T.i32(127))
+        return math.bitcast(T.i32(0x00400000) if power < -126 else (power + 127) << 23, T.f32)
+    return T.f32(1.0)
 
 
 @kernel

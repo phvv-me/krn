@@ -89,13 +89,9 @@ def check_instance_watch(device, query, value):
     stops = []
     x, y = [krn.tensor(np.eye(n, dtype=np.float32), device=device) for n in (13, 22)]
     with krn.configure(dispatch=krn.Dispatch(mode="ours")):
-        with krn.trace("step") as first:
-            value(x, weight=x)
-            query(x, weight=x)
-        watch = krn.Watch.within("step", "value") & krn.Watch.caller(value.__call__)
-        baseline = first.select(watch).decision(kind="selection")
-        changed = watch & krn.Watch(changed_from=baseline, kind="selection")
-        with pytest.MonkeyPatch.context() as python, krn.trace("step", break_when=changed):
+        value(x, weight=x)
+        watch = krn.Watch.within("step", "value") & krn.Watch(kind="selection")
+        with pytest.MonkeyPatch.context() as python, krn.trace("step", break_when=watch):
             python.setattr(sys, "breakpointhook", lambda: stops.append("value"))
             query(y, weight=y)
             result = value(y, weight=y)

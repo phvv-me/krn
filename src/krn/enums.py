@@ -38,10 +38,3 @@ class Mode(StrEnum):
     NPU = auto()
     OURS = auto()
     VENDOR = auto()
-
-
-class Policy(StrEnum):
-    """How a precision ladder trades decode work for bytes moved."""
-
-    COMPUTE_BOUND = auto()
-    MEMORY_BOUND = auto()

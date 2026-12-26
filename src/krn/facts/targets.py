@@ -9,7 +9,7 @@ from types import MappingProxyType, UnionType
 from typing import ClassVar, Self, get_args
 
 from .._internals.dataclass import node, value
-from ..quantization import E4M3FN, E8M0, FloatFormat, Format, IntFormat, ScalePlacement, Special
+from ..quantization import E4M3FN, E8M0, BlockFormat, FloatFormat, Special
 from . import constants
 
 
@@ -70,13 +70,9 @@ class Dtype(StrEnum):
     I32 = auto()
 
     @classmethod
-    def of(cls, element: FloatFormat | IntFormat) -> Dtype:
+    def of(cls, element: FloatFormat) -> Dtype:
         """The token of an element format. The mapping covers the formats the sketch names."""
         match element:
-            case IntFormat(bits=8):
-                return cls.I8
-            case IntFormat(bits=4):
-                return cls.I4
             case FloatFormat(exp_bits=11, man_bits=52):
                 return cls.F64
             case FloatFormat(exp_bits=8, man_bits=23):
@@ -537,10 +533,9 @@ class Target(metaclass=Vendor):
     def has(self, feature: Feature) -> bool:
         return feature in self.features
 
-    def mma_native(self, fmt: Format) -> bool:
+    def mma_native(self, fmt: BlockFormat) -> bool:
         """Does the matrix unit multiply this format natively?"""
-        in_unit = fmt.placement is ScalePlacement.SWIZZLED
-        return Dtype.of(fmt.elem) in self.mma and (not in_unit or fmt.name in self.scaled)
+        return Dtype.of(fmt.elem) in self.mma and fmt.name in self.scaled
 
     def refined(
         self,

@@ -19,17 +19,15 @@ from threading import Lock
 from time import perf_counter_ns
 from typing import TYPE_CHECKING, TypeGuard, cast
 
-from .. import receipts, tracing
+from .. import tracing
 from .._internals.launch.repeat import matches_kept
 from ..frontend.kernel import Keyword, View, holds_device_values, numbers_partial, sharing, view_key
 from ..frontend.memory import Tensor
-from ..profile import launches as profiling
-from ..profile.ladder import register_held
 from ..runtime import held as retention
 from ..runtime.held_calls import Recorder, active
 from ..runtime.launcher import Context, HeldLaunch, launches, same_view
 from ..runtime.words import as_words, matches_words
-from ..structure import Decision, structure
+from ..structure import Decision
 from . import modifiers
 
 if TYPE_CHECKING:
@@ -426,20 +424,6 @@ class Recording(Recorder):
 
 
 @dataclass(frozen=True, slots=True)
-class Split:
-    """A replay in its parts: `match` places the call's tensors among the recording's, `current` checks the call's
-    context, `allocate` makes the call's tensors, `queue` builds each launch's operands of such tensors, checks and
-    queues them, and `launches` holds each launch to one such set."""
-
-    match: Callable[[], list[Tensor] | tuple[HostArgument, ...] | None]
-    current: Callable[[], bool]
-    allocate: Callable[[], Sequence[Tensor]]
-    queue: Callable[[Sequence[Tensor]], bool]
-    launches: tuple[tuple[HeldLaunch, tuple[HostArgument, ...]], ...]
-    workspace_bytes: int = 0
-
-
-@dataclass(frozen=True, slots=True)
 class Binding:
     """One launch takes the first `width` inputs, fresh storage and a recorded tail."""
 
@@ -464,7 +448,7 @@ class Workspace:
     """The steps of a recording with its private allocations made once, for one submission at a time.
 
     Two threads that queued one call's launches in turns would read each other's scratch, so the second makes its own.
-    `made` holds every step and `lean` those a launch of bare addresses needs."""
+    `lean` holds the steps a launch of bare addresses needs."""
 
     def __init__(self, recording: Recording, lean: Sequence[Step]) -> None:
         first = len(recording.inputs)
@@ -473,10 +457,7 @@ class Workspace:
             for at, step in enumerate(recording.made)
             if first + at in recording.private and isinstance(step, Empty)
         }
-        self.made, self.lean = (
-            tuple(scratch.get(at, step) for at, step in enumerate(steps)) for steps in (recording.made, lean)
-        )
-        self.nbytes = sum(structure(each.tensor).nbytes for each in scratch.values())
+        self.lean = tuple(scratch.get(at, step) for at, step in enumerate(lean))
         self.lock = Lock()
 
 
@@ -508,7 +489,7 @@ class HeldCall:
     def __call__(self, values: tuple[Keyword, ...], keys: tuple[str, ...]) -> Returned | Absent:
         """The result of replaying the recording for a call of `values` under the keywords `keys`, or ABSENT."""
         placed = self._placed(values, keys)
-        if placed is None or receipts.session() is not None or not self._context.current():
+        if placed is None or not self._context.current():
             return Absent.ABSENT
         if isinstance(placed, list):
             return self._replayed(values, placed)
@@ -549,13 +530,10 @@ class HeldCall:
         refs.update((at, ref) for at, _, _, ref in self._places)
         return refs[0], refs[1]
 
-    def _allocated(
-        self, placed: list[Tensor], workspace: Workspace | None = None, *, fresh: bool = False
-    ) -> list[Tensor]:
-        """Build launch arguments, keeping original views for profiling."""
-        tensors = placed if fresh and len(placed) == len(self._inputs) else [placed[at] for at in self._inputs]
-        made, lean = (self._made, self._lean) if workspace is None else (workspace.made, workspace.lean)
-        for step in made if profiling.session is not None else lean:
+    def _allocated(self, placed: list[Tensor], workspace: Workspace | None = None) -> list[Tensor]:
+        """The tensors the launches take, `placed` first and grown in place where every input is one of them."""
+        tensors = placed if len(placed) == len(self._inputs) else [placed[at] for at in self._inputs]
+        for step in self._lean if workspace is None else workspace.lean:
             tensors.append(step.made(tensors))
         return tensors
 
@@ -638,10 +616,10 @@ class HeldCall:
         """Queue every launch on the call's tensors, with the held scratch unless another thread is using it."""
         workspace = self._workspace
         if workspace is None or not workspace.lock.acquire(blocking=False):
-            tensors = self._allocated(placed, fresh=True)
+            tensors = self._allocated(placed)
             return self._result.built(tensors) if self._queue(values, tensors) else Absent.ABSENT
         try:
-            tensors = self._allocated(placed, workspace, fresh=True)
+            tensors = self._allocated(placed, workspace)
             return self._result.built(tensors) if self._queue(values, tensors, "workspace") else Absent.ABSENT
         finally:
             workspace.lock.release()
@@ -697,24 +675,10 @@ class HeldCall:
             if values[at] is not ref() or values[at] is None:
                 return None
         direct = self._direct
-        if direct is not None and (direct.kind == "direct" or profiling.session is None):
+        if direct is not None:
             inputs = values[: direct.width]
             return inputs if self._compatible(inputs) else None
         return self._views(values)
-
-    def _matches_pair(self, values: tuple[Keyword, ...]) -> TypeGuard[tuple[HostArgument, HostArgument]]:
-        """Only live operands match. Replacements take normal dispatch."""
-        pair = self.pair_refs
-        return (
-            pair is not None
-            and values[0] is not None
-            and pair[0]() is values[0]
-            and values[1] is not None
-            and pair[1]() is values[1]
-        )
-
-    def _original_pair(self, values: tuple[Keyword, ...]) -> tuple[HostArgument, HostArgument] | None:
-        return values if self._matches_pair(values) else None
 
     def _compatible(self, inputs: tuple[Keyword, ...]) -> TypeGuard[tuple[HostArgument, ...]]:
         """Reuse live inputs directly. A replacement needs the full view and sharing check."""
@@ -746,33 +710,6 @@ class HeldCall:
                 ):
                     return None
         return placed if unchanged or len(placed) < 2 or sharing(placed) == self._sharing else None
-
-    def split(self, values: tuple[Keyword, ...], keys: tuple[str, ...] | None) -> Split | None:
-        """Time the operator's identity match or the general call's argument binding."""
-        match = partial(self._original_pair, values) if keys is None else partial(self._placed, values, keys)
-        if (placed := match()) is None:
-            return None
-        if isinstance(placed, tuple):
-            direct = self._direct
-            assert direct is not None
-            inputs = placed
-            return Split(
-                match,
-                self._context.current,
-                lambda: [direct.make()],
-                lambda outputs: self._submit(direct.hot, (*inputs, outputs[0], *direct.tail), direct.kind),
-                ((direct.hot, (*inputs, direct.make(), *direct.tail)),),
-            )
-        workspace = self._workspace
-        tensors = self._allocated(placed, workspace)
-        return Split(
-            match,
-            self._context.current,
-            partial(self._allocated, placed, workspace),
-            partial(self._queue, values, binding="template" if workspace is None else "workspace"),
-            tuple((each.hot, each.operands(tensors)) for each in self._queued),
-            0 if workspace is None else workspace.nbytes,
-        )
 
 
 class Held(retention.Held):
@@ -817,7 +754,7 @@ class Held(retention.Held):
 
     def pair(self, left: HostArgument, right: HostArgument) -> Tensor | Absent:
         """Try a recorded two-input launch before resolving general overloads."""
-        if tracing.active() or active.get() is not None or receipts.session() is not None:
+        if tracing.active() or active.get() is not None:
             return Absent.ABSENT
         if left is None or right is None:
             return Absent.ABSENT
@@ -870,10 +807,6 @@ class Held(retention.Held):
             active.reset(token)
         self._keep(recording if recording.read(returned, launches() - start) else None)
         return returned
-
-
-register_held(Held.__call__.__code__, HeldCall.__call__.__code__, Absent.ABSENT)
-register_held(Held.pair.__code__, HeldCall.pair.__code__, Absent.ABSENT)
 
 
 @contextmanager

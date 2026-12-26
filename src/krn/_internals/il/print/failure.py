@@ -7,8 +7,7 @@ from ....compiler.ir import Kernel as IrKernel
 from ....compiler.validity import walk
 from ....exceptions.program import ProgramErrors
 from ....exceptions.sites import RaiseSite
-from ...records import Tag
-from ...records.envelope import HAS_CLASS, SUPPRESS_CONTEXT
+from ...records import HAS_CLASS, SUPPRESS_CONTEXT, Tag
 from ..llvm.coordinates import Coordinates
 from ..llvm.dialect import Dialect
 from ..llvm.function import Function

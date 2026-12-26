@@ -2,15 +2,14 @@ import ctypes
 import hashlib
 import threading
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import field
 from functools import cached_property
 
 import numpy as np
 
 from .._internals.dataclass import value
-from ..errors import LaunchOrigin
-from .group import located
+from ..errors import KernelErrorGroup, LaunchOrigin
 from .host import deliver
 from .records import ErrorBuffer
 from .sites import ErrorSiteTable
@@ -42,11 +41,13 @@ class ProgramErrors:
         if not memory[:8].view(np.uint32).any():
             return None
         buffer = ErrorBuffer.of(memory, self.slots)
-        events, counts = buffer.read(memory, self.sites)
-        failure = deliver(self.classes, events, counts, kernel=self.kernel, capacity=buffer.capacity, tiled=self.tiled)
-        if failure is None or origin is None:
-            return failure
-        return located(failure, origin())
+        events, lost = buffer.read(memory, self.sites)
+        failure = deliver(self.classes, events, lost, kernel=self.kernel, capacity=buffer.capacity, tiled=self.tiled)
+        if origin is not None:
+            failure.add_note((launched := origin()).note())
+            if isinstance(failure, KernelErrorGroup):
+                failure.origin = launched
+        return failure
 
 
 @value
@@ -74,11 +75,6 @@ class PendingLaunch:
             for callback in self.on_failure:
                 callback(failure)
         return failure
-
-
-def settle_all(pending: Sequence[PendingLaunch]) -> Exception | None:
-    """The one failure of these launches in launch order, None when none failed, or an ExceptionGroup of several."""
-    return _failure_of([failure for launch in pending if (failure := launch.settle()) is not None], "launches")
 
 
 class ExpectedLaunches:
@@ -124,15 +120,6 @@ class ExpectedLaunches:
             failures: list[Exception] = []
             while self._failed and self._failed[0][0] <= covered:
                 failures.append(self._failed.popleft()[1])
-        return _failure_of(failures, "launches")
-
-
-def _failure_of(failures: Sequence[Exception], unit: str) -> Exception | None:
-    """What these failures raise together.
-
-    The one failure bare, None when there are none, or an ExceptionGroup of the several `unit` that failed."""
-    if len(failures) == 1:
-        return failures[0]
-    if not failures:
-        return None
-    return ExceptionGroup(f"{len(failures)} {unit} failed", failures)
+        if len(failures) > 1:
+            return ExceptionGroup(f"{len(failures)} launches failed", failures)
+        return failures[0] if failures else None

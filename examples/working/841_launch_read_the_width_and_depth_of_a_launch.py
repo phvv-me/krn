@@ -11,7 +11,7 @@ run and checked against NumPy.
 
 Milestone: 7
 Topics: explain, launch width, launch depth, loop passes
-Needs: 840_launch_split_a_call_into_wait_and_device_time
+Needs: 100_language_write_saxpy_in_the_simt_style
 """
 
 import logging

@@ -1,19 +1,10 @@
 import math
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
 from functools import cached_property
-from importlib import import_module
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
-from ._internals.dataclass import Record
-
-if TYPE_CHECKING:
-    from .frontend.block_scaling import dequantize as dequantize
-    from .frontend.block_scaling import dequantize_nvfp4 as dequantize_nvfp4
-    from .frontend.block_scaling import quantize as quantize
-    from .frontend.block_scaling import quantize_nvfp4 as quantize_nvfp4
-    from .frontend.kernel import Kernel
+from ._internals.dataclass import value
 
 
 class Special(StrEnum):
@@ -22,18 +13,6 @@ class Special(StrEnum):
     FNUZ = auto()
     FNU = auto()
     NONE = auto()
-
-
-class Storage(StrEnum):
-    BYTE = auto()
-    X2 = auto()
-    PACKED = auto()
-
-
-class ScalePlacement(StrEnum):
-    NONE = auto()
-    SWIZZLED = auto()
-    PARTIAL_SUMS = auto()
 
 
 @dataclass(frozen=True)
@@ -83,121 +62,53 @@ class FloatFormat:
         return max(v for v in self.table if math.isfinite(v))
 
 
-@dataclass(frozen=True)
-class IntFormat:
-    bits: int
-    signed: bool = True
-
-
 E5M2 = FloatFormat(5, 2)
-E4M3 = FloatFormat(4, 3)
 E4M3FN = FloatFormat(4, 3, special=Special.FN)
 E4M3FNUZ = FloatFormat(4, 3, special=Special.FNUZ)
 E5M2FNUZ = FloatFormat(5, 2, special=Special.FNUZ)
 E8M0 = FloatFormat(8, 0, signed=False, special=Special.FNU, bias=127, subnormals=False)
-UE5M3 = FloatFormat(5, 3, signed=False, special=Special.FNU)
 E2M1 = FloatFormat(2, 1, special=Special.NONE)
 E2M3 = FloatFormat(2, 3, special=Special.NONE)
 E3M2 = FloatFormat(3, 2, special=Special.NONE)
 FP32 = FloatFormat(8, 23)
-BF16 = FloatFormat(8, 7)
-FP16 = FloatFormat(5, 10)
 
 
-class Format(Record, ABC):
-    """An element type: `elem` is what a code means, `storage` how codes pack, and `placement` where the hardware reads
-    the scales beside them. `bits_per_value` is what one value costs in storage, its scale's share included."""
+@value
+class BlockFormat:
+    """Codes that share a scale: `elem` is what a code means, and `scale` the format of the one scale per `block` values
+    along the last axis, held in a second tensor beside the codes. `block=(1, 32)` scales 32 values along K."""
 
     name: ClassVar[str]
-    elem: FloatFormat | IntFormat
-    storage: Storage = Storage.BYTE
-
-    @cached_property
-    def bits_per_value(self) -> float:
-        return self.elem.bits
-
-    @property
-    @abstractmethod
-    def placement(self) -> ScalePlacement:
-        """Where the scales the hardware reads sit beside the codes."""
-
-
-class Plain(Format):
-    """An unscaled element format: the codes are the values, so no scale sits beside them."""
-
-    @cached_property
-    def placement(self) -> ScalePlacement:
-        return ScalePlacement.NONE
-
-
-class Plain16(Plain):
-    """Unscaled float16 stored as is: the last rung of every ladder."""
-
-    name: ClassVar[str] = "fp16"
-    elem: FloatFormat = FP16
-
-
-class PlainBF16(Plain):
-    name: ClassVar[str] = "bf16"
-    elem: FloatFormat = BF16
-
-
-class Plain32(Plain):
-    """Unscaled float32: the rung every target multiplies natively, so a ladder that ends here always resolves."""
-
-    name: ClassVar[str] = "fp32"
-    elem: FloatFormat = FP32
-
-
-class BlockFormat(Format):
-    """Element format, scale format and block shape: one scale per `block` values along the last axis, held in a second
-    tensor beside the codes. `block=(1, 32)` scales 32 values along K."""
-
-    scale: FloatFormat
-    block: tuple[int, int]
+    elem: FloatFormat
+    scale: FloatFormat = E8M0
+    block: tuple[int, int] = (1, 32)
     tensor_scale: FloatFormat | None = None
 
-    @cached_property
-    def bits_per_value(self) -> float:
-        """Element bits plus the scale's share of its block; a tensor scale covers a whole tensor and is not counted."""
-        return self.elem.bits + self.scale.bits / (self.block[0] * self.block[1])
 
-    @cached_property
-    def placement(self) -> ScalePlacement:
-        return ScalePlacement.SWIZZLED if self.block[1] <= 32 else ScalePlacement.PARTIAL_SUMS
-
-
+@value
 class MXFP4(BlockFormat):
     name: ClassVar[str] = "mxfp4"
     elem: FloatFormat = E2M1
-    scale: FloatFormat = E8M0
-    block: tuple[int, int] = (1, 32)
-    storage: Storage = Storage.X2
 
 
+@value
 class MXFP6(BlockFormat):
-    """OCP E2M3 FP6 with one E8M0 scale per 32 values."""
-
     name: ClassVar[str] = "mxfp6"
     elem: FloatFormat = E2M3
-    scale: FloatFormat = E8M0
-    block: tuple[int, int] = (1, 32)
-    storage: Storage = Storage.PACKED
 
 
+@value
 class MXFP8(BlockFormat):
     name: ClassVar[str] = "mxfp8"
     elem: FloatFormat = E4M3FN
-    scale: FloatFormat = E8M0
-    block: tuple[int, int] = (1, 32)
 
 
+@value
 class NVFP4(BlockFormat):
     name: ClassVar[str] = "nvfp4"
     elem: FloatFormat = E2M1
     scale: FloatFormat = E4M3FN
     block: tuple[int, int] = (1, 16)
-    storage: Storage = Storage.X2
     tensor_scale: FloatFormat | None = FP32
 
 
@@ -228,29 +139,3 @@ class Residuals:
     def products(self) -> int:
         omitted = self.degree + 1 - self.plane_count
         return (self.degree + 1) * (self.degree + 2) // 2 - omitted * (omitted + 1)
-
-
-mx4 = MXFP4
-mx6 = MXFP6
-mx8 = MXFP8
-nv4 = NVFP4
-
-
-_FRONTEND = {
-    "quantize": "krn.frontend.block_scaling",
-    "quantize_integers": "krn.frontend.block_scaling",
-    "quantize_affine": "krn.frontend.block_scaling",
-    "dequantize_affine": "krn.frontend.block_scaling",
-    "scaled_product": "krn.frontend.block_scaling",
-    "scaled_sum": "krn.frontend.block_scaling",
-    "dequantize": "krn.frontend.block_scaling",
-    "quantize_nvfp4": "krn.frontend.block_scaling",
-    "dequantize_nvfp4": "krn.frontend.block_scaling",
-    "mapped": "krn.frontend.block_scaling",
-}
-
-
-def __getattr__(name: str) -> type | Kernel:
-    if name not in _FRONTEND:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    return getattr(import_module(_FRONTEND[name]), name)

@@ -76,10 +76,6 @@ class CoreKernel:
             )
         launch(stream.core, config, self.kernel, *arguments)
 
-    def local_bytes(self, device: int) -> int:
-        """Local memory per thread, including any stack allocations."""
-        return self._attribute(device, cu.CUfunction_attribute.CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES)
-
     def occupancy(self, device: int, block: int, shared_bytes: int) -> float:
         """Theoretical occupancy in percent: resident threads over the device's threads per multiprocessor."""
         status, threads = cu.cuDeviceGetAttribute(

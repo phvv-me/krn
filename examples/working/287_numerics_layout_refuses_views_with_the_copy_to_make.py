@@ -10,7 +10,7 @@ copied without a refusal on both devices, and the item expects a refusal; that i
 
 Milestone: 2
 Topics: unsupported views, C-contiguous memory, strides in messages, explicit copies, layout promise
-Needs: 152_language_read_a_tensor_layout
+Needs: 125_language_view_a_transpose_without_copying
 """
 
 import logging

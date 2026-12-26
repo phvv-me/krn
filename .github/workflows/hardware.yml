@@ -25,7 +25,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       labels: ${{ steps.runner.outputs.labels }}
-      backend: ${{ steps.runner.outputs.backend }}
       extra: ${{ steps.runner.outputs.extra }}
     steps:
       - id: runner
@@ -35,8 +34,8 @@ jobs:
         run: |
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo 'revision must be a full 40-character lowercase commit SHA.'; exit 1; }
           case "$CHOICE" in
-            owned-metal) echo 'labels=["self-hosted","krn","metal"]' >> "$GITHUB_OUTPUT"; echo 'backend=metal' >> "$GITHUB_OUTPUT"; echo 'extra=apple' >> "$GITHUB_OUTPUT" ;;
-            owned-cuda) echo 'labels=["self-hosted","krn","cuda"]' >> "$GITHUB_OUTPUT"; echo 'backend=cuda' >> "$GITHUB_OUTPUT"; echo 'extra=nvidia' >> "$GITHUB_OUTPUT" ;;
+            owned-metal) echo 'labels=["self-hosted","krn","metal"]' >> "$GITHUB_OUTPUT"; echo 'extra=apple' >> "$GITHUB_OUTPUT" ;;
+            owned-cuda) echo 'labels=["self-hosted","krn","cuda"]' >> "$GITHUB_OUTPUT"; echo 'extra=nvidia' >> "$GITHUB_OUTPUT" ;;
             *) echo "unknown runner: $CHOICE" >&2; exit 1 ;;
           esac
   hardware:
@@ -56,18 +55,16 @@ jobs:
         with:
           python-version: "3.14"
       - run: uv sync --extra dev --extra ${{ needs.admission.outputs.extra }}
-      - run: uv run pytest -m '${{ needs.admission.outputs.backend }}' --require-hardware --junitxml=${{ runner.temp }}/krn-hardware.xml --compat-out=${{ runner.temp }}/krn-compat
-      - name: Retain raw receipts for Mainboard lake collection
+      - run: uv run pytest -m hardware --require-hardware --junitxml=${{ runner.temp }}/krn-hardware.xml
+      - name: Retain the results for Mainboard lake collection
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: hardware-${{ inputs.runner }}
           retention-days: 7
           if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/krn-hardware.xml
-            ${{ runner.temp }}/krn-compat/
-      # A self-hosted runner keeps the job's venv, uv cache and receipts; remove them once the upload has run.
+          path: ${{ runner.temp }}/krn-hardware.xml
+      # A self-hosted runner keeps the job's venv, uv cache and results; remove them once the upload has run.
       - name: Reset job state on the runner
         if: always()
-        run: rm -rf .venv "$UV_CACHE_DIR" "${{ runner.temp }}/krn-hardware.xml" "${{ runner.temp }}/krn-compat"
+        run: rm -rf .venv "$UV_CACHE_DIR" "${{ runner.temp }}/krn-hardware.xml"

@@ -1,112 +1,36 @@
 import logging
-import math
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import wraps
 
-import numpy as np
+from .runtime.api import Device, devices
 
-import krn
-
-from .runtime.api import Device
-from .runtime.arguments import numpy_dtype
-from .types.numbers.scalar import Scalar
-
-__all__ = ["assert_close", "each_device", "label", "on_each_device", "refuses"]
+__all__ = ["on_each_device", "refuses"]
 
 log = logging.getLogger(__name__)
-
-_FACTOR = 4
-
-
-def assert_close(
-    actual: krn.Tensor | np.ndarray | np.generic | float,
-    expected: krn.Tensor | np.ndarray | np.generic | float,
-    *,
-    dtype: type[Scalar] | None = None,
-    accumulation: int = 1,
-    ulp: float | None = None,
-) -> None:
-    """Fail with AssertionError unless `actual` matches `expected` at the precision of `dtype`."""
-    got, want = _host(actual), _host(expected)
-    if got.shape != want.shape:
-        raise AssertionError(f"assert_close: shape {got.shape} is not the expected shape {want.shape}")
-    element = numpy_dtype(dtype) if dtype is not None else got.dtype
-    if not np.issubdtype(element, np.floating):
-        _first_mismatch(got == want, got, want, None, f"exact equality for {element}")
-        return
-    with np.errstate(all="ignore"):
-        rounded = want.astype(element)
-        got64, want64 = got.astype(element).astype(np.float64), rounded.astype(np.float64)
-        finite = np.isfinite(want64)
-        error = np.abs(got64 - want64)
-        special = (got64 == want64) | (np.isnan(got64) & np.isnan(want64))
-        if ulp is None:
-            eps = np.finfo(element).eps
-            scale = float(np.max(np.abs(want64), initial=0.0, where=finite))
-            bound = _FACTOR * eps * math.sqrt(accumulation) * scale
-            formula = f"{_FACTOR} * eps {eps:.3g} * sqrt(accumulation {accumulation}) * max|expected| {scale:.3g}"
-            measured, tolerance = error, f"{bound:.3g} = {formula}"
-        else:
-            measured, bound, tolerance = error / np.spacing(rounded), ulp, f"{ulp:g} ulp of {element}"
-        ok = np.where(finite, measured <= bound, special)
-    _first_mismatch(ok, got, want, measured, tolerance)
-
-
-def _host(value: krn.Tensor | np.ndarray | np.generic | float) -> np.ndarray:
-    """The host copy of `value`: a tensor's `numpy()`, which waits for the work that produced it."""
-    return value.numpy() if isinstance(value, krn.Tensor) else np.asarray(value)
-
-
-def _first_mismatch(
-    ok: np.ndarray, got: np.ndarray, want: np.ndarray, measured: np.ndarray | None, tolerance: str
-) -> None:
-    """Raise AssertionError at the first element where `ok` is False, naming its index, both values, the measured
-    difference and the tolerance."""
-    if ok.all():
-        return
-    index = tuple(int(i) for i in np.unravel_index(np.argmin(ok), ok.shape))
-    shown = "" if measured is None else f", |difference| {measured[index]:.3g}"
-    raise AssertionError(
-        f"assert_close: first mismatch at index {index}: actual {got[index].item()!r}, expected "
-        f"{want[index].item()!r}{shown}; the tolerance is {tolerance}"
-    )
 
 
 @contextmanager
 def refuses(error_type: type[BaseException], *says: str) -> Generator[None]:
-    """Expect `error_type` from the block, with each of `says` in its message, and log the message's first line.
-
-    Fails with AssertionError when nothing is raised or a text is missing; any other error propagates."""
+    """Expect `error_type` from the block, with each of `says` in its message, and log the message's first line."""
     try:
         yield
     except error_type as error:
         message = str(error)
-        missing = [text for text in says if text not in message]
-        if missing:
+        if missing := [text for text in says if text not in message]:
             raise AssertionError(f"{type(error).__name__} says {message!r} without {missing}") from error
         log.info("refused with %s: %s", type(error).__name__, message.partition("\n")[0])
         return
     raise AssertionError(f"expected {error_type.__name__}, but nothing was raised")
 
 
-def label(device: Device) -> str:
-    """The tag a report line starts with for `device`, such as `[device apple_m4]`."""
-    return device.label
-
-
-def each_device() -> Iterator[Device]:
-    """Each device krn can launch on here, in alias order: `krn.devices()`."""
-    yield from krn.devices()
-
-
 def on_each_device(main: Callable[[Device], None]) -> Callable[[], None]:
-    """Run `main(device)` for each device of `krn.devices()`, in order, with the report configured and each named."""
+    """Run `main(device)` for each device of `krn.devices()`, in order, with its label logged before it."""
 
     @wraps(main)
     def run() -> None:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
-        for device in each_device():
+        for device in devices():
             log.info(device.label)
             main(device)
 

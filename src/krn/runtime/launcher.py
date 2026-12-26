@@ -4,7 +4,7 @@ import sys
 import threading
 import weakref
 from collections.abc import Callable, Collection, Generator, Hashable, Mapping, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, is_dataclass, replace
 from fractions import Fraction
@@ -41,7 +41,6 @@ from ..compiler.plan import Plan, plan
 from ..compiler.program.errors import StepError
 from ..compiler.returns import plan_output, refuse_unawaited, refuse_unbound
 from ..compiler.timing import BuildTime, measure
-from ..compiler.touched import note as note_touched
 from ..compiler.validity import EmptyMean, empty_mean_extents
 from ..constants import AS_WRITTEN
 from ..debug import Explanation
@@ -69,8 +68,7 @@ from ..frontend.kernel import (
     view_key,
 )
 from ..frontend.memory import Tensor
-from ..layout import assertions_of, check_layouts, layout_of
-from ..profile.spans import span
+from ..layout import layout_of
 from ..trees import pinned
 from ..types.numbers.scalar import Scalar
 from .api import (
@@ -164,8 +162,7 @@ def _stride_rows(arguments: Mapping[str, HostArgument]) -> tuple[tuple[str, str,
     return tuple(
         (
             "strides",
-            f"{name}: byte strides {view.byte_strides}, offset {view.byte_offset}, "
-            f"layout {layout_of(argument).describe()}",
+            f"{name}: byte strides {view.byte_strides}, offset {view.byte_offset}, {layout_of(argument)}",
             "the launch reads the view in place with these strides",
         )
         for name, argument in arguments.items()
@@ -648,7 +645,6 @@ class Launcher[**P]:
         self._buffers: dict[Hashable, Tensor] = {}
         self._constants = constant_parameters(kernel)
         self._size_classes = lru_cache(maxsize=KEPT_SHAPES)(partial(il_path.size_classes, device.target))
-        self._assertions = assertions_of(kernel.fn)
         self._lock, self._turn = threading.RLock(), threading.RLock()
         self._stepped: dict[tuple[int, ...], Steps | None] = {}
         self._recent: tuple[Repeat, ...] = ()
@@ -753,7 +749,6 @@ class Launcher[**P]:
             if name in constants:
                 number_type(self.kernel.name, name, argument)
         check_extents(self.kernel.name, self.kernel.extents(), arguments)
-        check_layouts(self.kernel.name, self._assertions, arguments)
 
     @staticmethod
     def _resources(
@@ -1064,7 +1059,6 @@ class Launcher[**P]:
                 exact = il_path.holds_grid(self._plans[key][1].launch)
             found = self._plans[key]
             trace = self._traces[key] if started is not None else None
-        note_touched(found[0])
         if found[2]:
             space.check_empty_means(found[0], found[2], tuple(operands(found[0], arguments).values()))
         check_bulk_views(found[3], arguments)
@@ -1213,8 +1207,7 @@ class Launcher[**P]:
         if not planned:
             self.check(arguments)
         plans = [plan_output(handle, arguments, target=self.device.target.arch) for handle in ir.outputs]
-        with span(f"allocate {ir.name} outputs") if plans else nullcontext():
-            outputs = {plan.name: self._allocate(plan) for plan in plans}
+        outputs = {plan.name: self._allocate(plan) for plan in plans}
         if plans and all(plan.zero_work for plan in plans) and ir.written <= {(plan.name,) for plan in plans}:
             record_launch_device(self.device)
             stream = self.device.launch_stream()

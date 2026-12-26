@@ -9,7 +9,7 @@ positive number.
 
 Milestone: 8
 Topics: device readings, timestamps, sampling intervals, unavailable fields
-Needs: 820_launch_read_profiler_notices_and_device_readings
+Needs: 100_language_write_saxpy_in_the_simt_style
 """
 
 import logging

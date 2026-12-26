@@ -114,6 +114,6 @@ strictness = "bit exact: integer arithmetic only"
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/hashlib/*.py",
+    "../../../src/krn/hashlib.py",
     "../../../src/krn/frontend/bits.py",
 ]

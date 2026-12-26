@@ -14,7 +14,7 @@ run, so they are logged as observations; the result of the kernel is checked aga
 
 Milestone: 7
 Topics: device readings, clock, energy, power, counters
-Needs: 840_launch_split_a_call_into_wait_and_device_time
+Needs: 100_language_write_saxpy_in_the_simt_style
 """
 
 import logging

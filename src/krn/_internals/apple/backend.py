@@ -26,8 +26,6 @@ from ...compiler.validity import walk
 from ...errors import CompileFailure, TargetError, first_message
 from ...exceptions.program import PendingLaunch, ProgramErrors
 from ...facts.targets import Apple
-from ...profile import launches
-from ...profile.launches import marked
 from ...runtime.api import Stream
 from ...runtime.launch_arguments import FORMATS, LaunchTensor, Number, Value, flatten, tensors_of, value_of
 from ...runtime.launcher import current_origin
@@ -282,8 +280,7 @@ class Encoded(Staged):
             readback = None if self.errors is None or self.device is None else ErrorReadback(self.device, self.errors)
             if readback is not None:
                 dispatch = self._reading(dispatch, readback.buffer, arguments)
-            with marked(self.name, self.arch, id(stream), lambda: 0):
-                queue.submit(dispatch)
+            queue.submit(dispatch)
             if dispatch.sink is not None:
                 queue.defer_print(dispatch.sink.flush)
             if readback is not None:
@@ -394,7 +391,7 @@ class PinnedDispatch(Pinned):
     )
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
-        if launches.session is not None or not self._stream.repeat(self, self.record, arguments):
+        if not self._stream.repeat(self, self.record, arguments):
             self._prepared.start(self._stream, arguments)
 
     def __init__(
@@ -450,7 +447,7 @@ class PinnedFailing(PinnedDispatch):
     __slots__ = ("_quiet",)
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
-        if launches.session is not None or (record := self.record) is None:
+        if (record := self.record) is None:
             self._prepared.start(self._stream, arguments)
             return
         try:

@@ -25,11 +25,11 @@ from pace import slope
 import krn
 from krn import Tensor, debug
 from krn import types as T
-from krn._internals.compat.tree_digest import package_digest
 from krn._internals.il import row_walk
 from krn._internals.il.passes import chunks
 from krn._internals.il.row_walk import RowWalk
 from krn._internals.launch import il_path
+from krn._internals.package_digest import package_digest
 from krn.errors import CaptureError
 from krn.facts.targets import CPU, Target
 from krn.runtime.api import Device

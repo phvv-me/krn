@@ -19,7 +19,6 @@ __all__ = [
     "ConstantZeroDivisionError",
     "DeviceError",
     "DeviceLookupError",
-    "DiagnosticsLostError",
     "EinError",
     "HardwareError",
     "KernelError",
@@ -301,70 +300,31 @@ class LaunchOrigin:
         return f"{LAUNCHED}{where} (kernel {self.kernel} on {self.target})"
 
 
-class DiagnosticsLostError(Exception):
-    """Failures the device counted but did not retain. lost is None when their number is unknown."""
-
-    def __init__(self, lost: int | None, *, capacity: int, reason: str) -> None:
-        self.lost = lost
-        self.capacity = capacity
-        super().__init__(
-            f"{lost} more failures were not recorded (errors.capacity={capacity})"
-            if lost is not None
-            else f"the number of failures is unknown: {reason}"
-        )
-
-
 class KernelErrorGroup(ExceptionGroup):
-    """The failures of one kernel launch: each distinct failure once, with the occurrences it stands for."""
+    """The failures of one kernel launch: each distinct failure once, with the number of lanes that raised it.
+
+    multiplicities: how many lanes each member stands for, in order.
+    lost: the failures whose records found no room (`errors.capacity`).
+    """
 
     def __new__(
-        cls,
-        kernel: str,
-        exceptions: Sequence[Exception],
-        multiplicities: Sequence[int],
-        *,
-        origin: LaunchOrigin | None = None,
+        cls, kernel: str, exceptions: Sequence[Exception], multiplicities: Sequence[int], lost: int = 0
     ) -> Self:
         return super().__new__(cls, kernel, exceptions)
 
     def __init__(
-        self,
-        kernel: str,
-        exceptions: Sequence[Exception],
-        multiplicities: Sequence[int],
-        *,
-        origin: LaunchOrigin | None = None,
+        self, kernel: str, exceptions: Sequence[Exception], multiplicities: Sequence[int], lost: int = 0
     ) -> None:
-        if len(exceptions) != len(multiplicities):
-            raise ValueError("a multiplicity is given for each exception of the group")
         super().__init__(kernel, exceptions)
-        losses = [error for error in self.exceptions if isinstance(error, DiagnosticsLostError)]
-        if len(losses) > 1:
-            raise ValueError("a group holds at most one DiagnosticsLostError")
         self.kernel = kernel
-        self.origin = origin
+        self.lost = lost
         self.multiplicities = tuple(multiplicities)
-        self._multiplicity = {
-            id(error): count for error, count in zip(self.exceptions, self.multiplicities, strict=True)
-        }
-        self.lost: int | None = losses[0].lost if losses else 0
-        self._bounded = False
-        counted = sum(
-            count
-            for error, count in zip(self.exceptions, self.multiplicities, strict=True)
-            if not isinstance(error, DiagnosticsLostError)
-        )
-        self.total_observed = counted + (self.lost or 0)
+        self.origin: LaunchOrigin | None = None
 
     @property
-    def unclassified(self) -> int | None:
-        """The failures of the loss member, None when their number is unknown; 0 when there is no loss member."""
-        return self.lost
-
-    @property
-    def exact(self) -> bool:
-        """Whether total_observed is a count: the loss, if any, is known and no unclassified failure was left out."""
-        return self.lost is not None and not self._bounded
+    def total_observed(self) -> int:
+        """The lanes that failed, those with no record included."""
+        return sum(self.multiplicities) + self.lost
 
     @overload
     def derive[E: Exception](self, excs: Sequence[E], /) -> ExceptionGroup[E]: ...
@@ -373,37 +333,11 @@ class KernelErrorGroup(ExceptionGroup):
     def derive[E: BaseException](self, excs: Sequence[E], /) -> BaseExceptionGroup[E]: ...
 
     def derive(self, excs: Sequence[BaseException], /) -> BaseExceptionGroup[BaseException]:
-        """The group of these members of this group, each keeping its multiplicity; a foreign exception is refused."""
-        try:
-            multiplicities = [self._multiplicity[id(error)] for error in excs]
-        except KeyError as foreign:
-            raise ValueError("a derived group takes only members of the group it derives from") from foreign
+        """The group of these members of this group, as `except*` asks for, each keeping its multiplicity."""
+        counts = {id(error): count for error, count in zip(self.exceptions, self.multiplicities, strict=True)}
         members = [error for error in excs if isinstance(error, Exception)]
-        derived = type(self)(self.kernel, members, multiplicities, origin=self.origin)
-        leaves_out = len(excs) < len(self.exceptions)
-        only_loss = all(isinstance(error, DiagnosticsLostError) for error in excs)
-        derived._bounded = self._bounded or (leaves_out and self.unclassified != 0 and not only_loss)
-        return derived
+        return type(self)(self.kernel, members, [counts.get(id(error), 1) for error in members])
 
 
 class KernelError(RuntimeError):
-    """An error the host could not rebuild as the class the kernel raised."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        kernel: str,
-        site: tuple[str, int],
-        class_name: str,
-        block: int,
-        thread: int,
-        item: int | None,
-    ) -> None:
-        super().__init__(message)
-        self.kernel = kernel
-        self.site = site
-        self.class_name = class_name
-        self.block = block
-        self.thread = thread
-        self.item = item
+    """An error the host could not rebuild as the class the kernel raised: its class is not importable by name."""

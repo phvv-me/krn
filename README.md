@@ -96,8 +96,7 @@ nanoseconds. A replay can run without choosing a route again.
   [`plan.source_map.ranked()`](docs/guide.md#inspecting-a-specialization) the Python lines that grew most.
 - **During a run**, a [watch](docs/guide.md#reusing-a-watch) filters events or stops in Python where a choice changes.
   `krn.Watch.compiler("casts")` follows [one decision of the compiler](docs/guide.md#watch-a-compiler-choice).
-- **On the GPU**, use [`with krn.trace(profile=True) as run`](docs/guide.md#profiling-a-gpu-trace) and read
-  `run.profile`. `profile="auto"` adds native kernels where the device reports them.
+- **On the GPU**, Mainboard profiles time and memory.
 - **From Python**, [`krn.Watch.caller(layer.forward)`](docs/guide.md#following-a-python-call) follows one method, and
   `inspect.getsource` and `inspect.signature` work on [kernels and dispatchers](docs/guide.md#python-inspection-and-debugging).
 - **In a long-running worker**, a [recorder](docs/guide.md#inspecting-a-live-worker) keeps the last decisions.
@@ -125,14 +124,13 @@ plan = krn.la.explain_matmul(a, b)
 with krn.trace() as run:
     c = a @ b
 choice = run.decision("spmm")
-assert plan.decision is not None and plan.decision.diff(choice) == {}
+assert plan.decision == choice
 np.testing.assert_array_equal(c.numpy(), b.numpy())
 ```
 
 `krn.structure(a)` reports buffers, sizes, strides and layout parameters without copying data to the host.
 A decision holds the operands, the target, the bodies that could run, why each other one did not, and the
-parameters of the one that did. `before.diff(after)` compares two of them, and `first.diff(second)` two
-[whole steps](docs/guide.md#comparing-a-whole-step).
+parameters of the one that did.
 
 CSR, ELL, BSR and COO multiply dense matrices and vectors. A right-hand CSR, ELL or BSR accepts a contiguous
 row-major matrix or another row layout. Outputs are dense. NVIDIA 2:4 takes a packed `NM` left operand of FP16 or
@@ -216,12 +214,11 @@ A score or mask callback is a plain Python function or lambda, and krn compiles 
 A closure reads the current value. A default like `window=width` captures it at definition.
 
 ```python
-with krn.trace(profile=True) as run:
+with krn.trace() as run:
     y = krn.nn.attn(q, k, v, causal=True,
                     mask=lambda b, h, i, j: i - j < 128,
                     score_mod=lambda s, b, h, i, j: s * 0.5)
 print(run.decision("attention").implementation)
-print(run.profile.report())
 ```
 
 [Compose callbacks](docs/guide.md#composing-attention-callbacks) with `krn.nn.and_masks`, `krn.nn.or_masks` and

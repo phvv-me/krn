@@ -50,6 +50,4 @@ def breakpoint_fault(fault: CUDAError, sites: tuple[Span, ...]) -> BreakpointFau
         f"none attached the device trapped and the launch faulted with status {fault.status}. Run the program under "
         f"cuda-gdb, attach with `cuda-gdb -p {os.getpid()}`, or remove the breakpoint()",
         status=fault.status,
-        call=fault.call,
-        log=fault.log,
     )

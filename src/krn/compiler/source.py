@@ -478,10 +478,15 @@ class Module:
             if not isinstance(statement, ast.Assign | ast.AnnAssign) or statement.value is None:
                 continue
             value, names = statement.value, _assigned(statement)
-            parts = value.elts if isinstance(value, ast.Tuple) else [value]
-            if len(names) == 1 and bound[names[0]] == 1 and parts and all(self._is_number(part) for part in parts):
+            if len(names) == 1 and bound[names[0]] == 1 and self._is_table(value):
                 found[names[0]] = value
         return found
+
+    def _is_table(self, value: ast.expr) -> bool:
+        """Whether `value` writes a number, or a tuple of them, nested to any depth."""
+        if isinstance(value, ast.Tuple):
+            return bool(value.elts) and all(map(self._is_table, value.elts))
+        return self._is_number(value)
 
     def imported_constant(self, name: str) -> ast.expr | None:
         """The literal of a constant this file imports from a sibling module, or None."""

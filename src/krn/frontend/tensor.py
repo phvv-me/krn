@@ -129,8 +129,8 @@ class Tensor[E: Scalar, R: Rank = Rank, Storage = None]:
 
     @property
     def layout(self) -> Layout:
-        """The layout class of this array's storage: its axis order, unit axis, contiguity, broadcast axes, alignment
-        and divisibility. A launch keys its specialization by it; a `RowMajor` or `Aligned[N]` assertion reads it."""
+        """The layout class of this array's storage, which a launch keys its specialization by: its axis order, unit
+        axis, contiguity, broadcast axes and whether a 32-bit offset reaches it."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage layout")
 
     @property

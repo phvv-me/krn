@@ -24,8 +24,6 @@ from ...facts.targets import NV
 from ...frontend.memory import SupportsDLPack
 from ...frontend.tile import Rank
 from ...hw.devices.base import Adapter
-from ...profile.enums import SpanKind
-from ...profile.launches import marked
 from ...runtime import held_calls
 from ...runtime.arguments import (
     CARD_NUMPY,
@@ -49,7 +47,7 @@ from ...types.numbers.integer import u64
 from ...types.numbers.scalar import Scalar
 from ..driver import CUDAError
 from ..layout import Lowering, ViewDescriptor
-from ..runtime import CardDevice, CardStream, CardTensor
+from ..runtime import CardDevice, CardStream, CardTensor, CopyKind
 from .backend import ContextDevice, Program, backend, core_stack
 from .buffer import DeviceBuffer
 from .context import ThreadContext
@@ -156,17 +154,14 @@ class CUDAStream(CardStream["CUDADevice", CUDAEvent]):
 
         return run
 
-    def copy(self, kind: SpanKind, target: int, origin: int, nbytes: int) -> None:
-        """Queue a copy, whose launch span only a profiling session that collects spans records."""
+    def copy(self, kind: CopyKind, target: int, origin: int, nbytes: int) -> None:
         self.device.activate()
         queue = {
-            SpanKind.H2D: self.core.upload,
-            SpanKind.D2H: self.core.read_to_host,
-            SpanKind.D2D: self.core.copy,
+            CopyKind.H2D: self.core.upload,
+            CopyKind.D2H: self.core.read_to_host,
+            CopyKind.D2D: self.core.copy,
         }[kind]
-        arch, handle = self.device.target.arch, self.handle
-        with marked(f"copy {kind}", arch, id(self), lambda: handle, kind=kind, nbytes=nbytes):
-            queue(target, origin, nbytes)
+        queue(target, origin, nbytes)
 
     def describe(self) -> dict[str, debug.Json]:
         result: dict[str, debug.Json] = {"type": "CUDAStream", "handle": self.handle, "capturing": self.capturing}

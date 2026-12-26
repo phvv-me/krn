@@ -3,13 +3,13 @@
 A kernel raises classes it names by their plain name, with arguments it can read on the device. A raise of an attribute
 (`errors.CaptureError`), of a value that is not a class, of an instance held in a variable, of a call with keywords or
 star arguments, of a Vector, of `KeyboardInterrupt`, and a bare `raise` outside any handler are each refused before
-anything runs. A handler that names a host class such as `OSError`, or a kernel-local class that is not device safe, is
-refused the same way. The refusals name the form, and the example checks each message. A type checker refuses three of
+anything runs. A handler that names a host class such as `OSError` is refused the same way. The refusals
+name the form, and the example checks each message. A type checker refuses three of
 the raises as well, so the example holds those kernels as text (`krn.debug.from_text`).
 
 Milestone: 1
-Topics: raise forms, payload rule, host classes in handlers, device-safe classes, refusal messages
-Needs: 166_language_refused_handlers_and_barriers
+Topics: raise forms, payload rule, host classes in handlers, refusal messages
+Needs: none
 """
 
 import logging
@@ -52,14 +52,6 @@ REFUSED = debug.from_text(
 log = logging.getLogger("136_language_refuse_raise_forms_and_handler_classes")
 
 
-class Mine(ValueError):
-    """A kernel-local class with a property, which the device cannot construct, so a handler on it is refused."""
-
-    @property
-    def code(self) -> int:
-        return 1
-
-
 @kernel
 def instance_raise(x: T.vf32, out: T.vf32) -> None:
     for _ in items(out):
@@ -95,15 +87,6 @@ def host_handler(x: T.vf32, out: T.vf32) -> None:
             out[i] = -1.0
 
 
-@kernel
-def local_class_handler(x: T.vf32, out: T.vf32) -> None:
-    for i in items(out):
-        try:
-            out[i] = 1.0
-        except Mine:
-            out[i] = -1.0
-
-
 @testing.on_each_device
 def main(device: krn.host.Device) -> None:
     with device:
@@ -118,7 +101,6 @@ def main(device: krn.host.Device) -> None:
             ("KeyboardInterrupt", keyboard_raise),
             ("no active exception", bare_raise_outside_handler),
             ("host resources", host_handler),
-            ("Mine.code is a property", local_class_handler),
         ]
         for fragment, kern in cases:
             with testing.refuses(CaptureError, fragment):

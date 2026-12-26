@@ -16,13 +16,7 @@ from krn.errors import FormNotImplemented
 from krn.hw.devices import intel
 from krn.runtime import settings as settings_state
 
-pytest_plugins = [
-    "tests.helpers.marks",
-    "tests.helpers.compat.plugin",
-    "tests.helpers.lease",
-    "tests.helpers.sticky",
-    "tests.helpers.refusal_summary",
-]
+pytest_plugins = ["tests.helpers.sticky", "tests.helpers.refusal_summary"]
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = Path(__file__).resolve().parent
@@ -104,7 +98,7 @@ def _comments() -> list[str]:
     """Where `src`, `tests`, `examples` and `docs` hold a comment that is neither a `TODO` nor a `FIXME`."""
     trees = ("src", "tests", "examples", "docs")
     files = (p for tree in trees for p in sources(ROOT / tree) if not _hidden(p))
-    return [f"{found.path.relative_to(ROOT)}:{found.line}" for p in files for found in comments(p)]
+    return [f"{p.relative_to(ROOT)}:{line}" for p in files for line in comments(p)]
 
 
 def _long_loops() -> list[str]:
@@ -162,14 +156,22 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--hardware", action="store_true", help="run tests that use devices on this host")
     parser.addoption("--krn-target", help="pin run.target for tests and their example scripts and notebooks")
-    parser.addoption("--release", action="store_true", help="test installable release artifacts")
-    parser.addoption("--release-index", metavar="VERSION", help="test an installed index release at this version")
     parser.addoption("--require-hardware", action="store_true", help="fail if no selected device test passes")
 
 
 def pytest_configure(config: pytest.Config) -> None:
     if config.getoption("require_hardware"):
         config.option.hardware = True
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Every test of the integration and the property suite runs on the devices of this host, so only with
+    `--hardware`."""
+    for item in items:
+        if item.path.is_relative_to(TESTS) and item.path.relative_to(TESTS).parts[0] in ("integration", "properties"):
+            item.add_marker("hardware")
+        if "hardware" in item.keywords and not config.getoption("hardware"):
+            item.add_marker(pytest.mark.skip(reason="pass --hardware to use the devices of this host"))
 
 
 def _gil_reenabled() -> bool:

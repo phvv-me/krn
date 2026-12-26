@@ -27,7 +27,7 @@ from kbench.sparsity import MODES
 
 import krn
 from krn import quantization as quant
-from krn._internals.compat.tree_digest import package_digest
+from krn._internals.package_digest import package_digest
 from krn.errors import TargetError
 from krn.facts.targets import CPU, Dtype, Target
 from krn.ops import NoCandidate

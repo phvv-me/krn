@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal, TypeGuard, cast, get_args, get_origin
 
 import numpy as np
 
-from .. import receipts, tracing
+from .. import tracing
 from .._devices import DeviceLookupError, PlacementError
 from .._internals import operation
 from .._internals.annotations import annotated, parts, signature
@@ -180,7 +180,7 @@ class Kernel[**P, R = None]:
     ) -> Return | None:
         """Launch on the device these arguments place it on, evaluating the body's iteration space on them."""
         placed = self._placed
-        for hot in placed.hots if receipts.session() is None else ():
+        for hot in placed.hots:
             if took := hot.take(args, launch, kwargs):
                 if took is Match.SIMILAR:
                     placed.lead(hot)
@@ -708,8 +708,6 @@ class Placed[**P, R]:
     def __call__[Return](
         self: Placed[P, Return], *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword
     ) -> Return:
-        if (active := receipts.session()) is not None:
-            return cast("Return", active.launched(self, args, launch, kwargs))
         kwargs = self._sized(kwargs)
         for hot in self.hots:
             if took := hot.take(args, launch, kwargs):

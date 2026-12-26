@@ -26,10 +26,6 @@ from ...exceptions.device_trap import refuse_without_debugger
 from ...exceptions.program import ProgramErrors
 from ...facts.targets import NV, Target
 from ...frontend.geometry import Blocks, Items, Tiles
-from ...profile import launches
-from ...profile.enums import SpanKind
-from ...profile.launches import marked
-from ...profile.trace import FunctionFacts
 from ...runtime.compile_options import Opt
 from ...runtime.launch_arguments import LaunchTensor
 from ...runtime.launcher import Launcher, current_origin
@@ -120,19 +116,8 @@ class Encoded(Staged):
     placed: bool = True
 
     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
-        """Queue the launch, in its span while a profiling session collects them."""
-        if (grid := self.grid) is not None:
-            handle = _handle(stream)
-            if launches.session is None:
-                self._enqueue(stream, handle, grid)
-            else:
-                native, threads, shared = self.native, self.threads, self.shared
-
-                def facts() -> FunctionFacts:
-                    return _function_facts(native, stream.device, threads, shared)
-
-                with marked(self.name, self.arch, id(stream), lambda: handle, facts=facts):
-                    self._enqueue(stream, handle, grid)
+        if self.grid is not None:
+            self._enqueue(stream, _handle(stream), self.grid)
         stream.note_traps(self.name, self.traps)
         stream.produced(arguments[index] for index in self.written)
         stream.keep_launch(self.name, tuple(arguments))
@@ -243,11 +228,8 @@ class PinnedLaunch(Pinned):
         return self._launch
 
     def __call__(self, arguments: tuple[HostArgument, ...]) -> None:
-        """Queue the launch.
-
-        A failing kernel's under a capture or a profiling session takes the prepared start, which refuses the capture
-        or spans the launch."""
-        if launches.session is not None or (self._failures is not None and self._core.capturing):
+        """Queue the launch. A failing kernel's under a capture takes the prepared start, which refuses the capture."""
+        if self._failures is not None and self._core.capturing:
             self._prepared.start(self._stream, arguments)
             return
         if self._failures is None:
@@ -377,24 +359,17 @@ class NVBackend(Compiling[Program]):
         if kernel.cooperative:
             x, y, z, threads = self._resident(native, kernel, (x, y, z, threads), shared, geometry, stream)
         if 0 not in (x, y, z):
-            with marked(
-                lowered.kernel.name,
+            self._enqueue(
+                native,
+                kernel,
+                (x, y, z),
+                threads,
+                _cluster_shape(geometry),
+                shared,
+                arguments,
+                stream,
                 lowered.target.arch,
-                id(stream),
-                lambda: _handle(stream),
-                facts=lambda: _function_facts(native, stream.device, threads, shared),
-            ):
-                self._enqueue(
-                    native,
-                    kernel,
-                    (x, y, z),
-                    threads,
-                    _cluster_shape(geometry),
-                    shared,
-                    arguments,
-                    stream,
-                    lowered.target.arch,
-                )
+            )
         stream.note_traps(lowered.kernel.name, program.traps)
         stream.produced(arguments[index] for index in kernel.writes)
         stream.keep_launch(lowered.kernel.name, tuple(arguments))
@@ -507,17 +482,7 @@ class NVBackend(Compiling[Program]):
         workspace = None
         if kernel.cooperative:
             workspace = core.allocate(GRID_WORKSPACE_BYTES)
-            with marked(
-                f"workspace {kernel.name}",
-                target,
-                id(stream),
-                lambda: _handle(stream),
-                kind=SpanKind.MEMSET,
-                nbytes=GRID_WORKSPACE_BYTES,
-                internal=True,
-                launch=kernel.name,
-            ):
-                core.zero(workspace, GRID_WORKSPACE_BYTES)
+            core.zero(workspace, GRID_WORKSPACE_BYTES)
             parameters.append(ctypes.c_uint64(workspace))
         native.launch(
             core, grid, threads, shared_bytes, tuple(parameters), cooperative=kernel.cooperative, cluster=cluster
@@ -525,18 +490,7 @@ class NVBackend(Compiling[Program]):
         if workspace is not None:
             core.free(workspace)
         if failures is not None:
-            with marked(
-                f"readback {kernel.name}",
-                target,
-                id(stream),
-                lambda: _handle(stream),
-                kind=SpanKind.D2H,
-                nbytes=failures.layout.nbytes,
-                internal=True,
-                launch=kernel.name,
-            ):
-                pending = failures.read(current_origin())
-            stream.expect(pending)
+            stream.expect(failures.read(current_origin()))
 
     def launcher[**P, R](
         self,
@@ -732,20 +686,6 @@ def _speaks_cuda(stream: Stream) -> TypeGuard[CudaStream]:
     if (speaks := _CUDA_TYPES.get(kind)) is None:
         speaks = _CUDA_TYPES[kind] = issubclass(kind, CudaStream)
     return speaks
-
-
-@lru_cache(maxsize=SPECIALIZATIONS)
-def _function_facts(native: CoreKernel, device: Device, block: int, shared: int) -> FunctionFacts:
-    """The launched function's local bytes, theoretical occupancy and resident blocks on `device`.
-
-    They depend only on the function, the card and the geometry (`block`, `shared`), so launches share one reading."""
-    if (ordinal := device.ordinal) is None:
-        raise TypeError(f"{device.adapter.name} has no CUDA ordinal, so its kernel has no occupancy")
-    return FunctionFacts(
-        local_bytes=native.local_bytes(ordinal),
-        occupancy_pct=native.occupancy(ordinal, block, shared),
-        resident_blocks=native.resident_blocks(block, shared),
-    )
 
 
 def _context_device(stream: Stream) -> ContextDevice:

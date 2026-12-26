@@ -8,7 +8,7 @@ import ast
 from dataclasses import dataclass
 from pathlib import Path
 
-from krn._internals.spec.notebook import read as read_notebook
+from ..helpers.notebook_run import read_notebook
 
 LOGGERS = frozenset({"logging", "log", "logger"})
 LOG_METHODS = frozenset({"debug", "info", "warning", "warn", "error", "exception", "critical", "log"})
@@ -28,7 +28,9 @@ class Violation:
 
 def source_of(path: Path) -> str:
     """The text the rules read: a script's file, or the code cells of a notebook in order."""
-    return read_notebook(path).source if path.suffix == ".ipynb" else path.read_text()
+    if path.suffix != ".ipynb":
+        return path.read_text()
+    return "\n\n".join(cell.source for cell in read_notebook(path).cells if cell.cell_type == "code") + "\n"
 
 
 def check(path: Path) -> list[Violation]:

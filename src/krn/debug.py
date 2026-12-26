@@ -443,7 +443,6 @@ class Recorder(Described):
         if decision is not None:
             details["operation"] = decision.operation
             details["implementation"] = decision.implementation
-            details["failed_checks"] = [key for key, limit in decision.constraints().items() if not limit.passed]
         return details
 
     def describe(self) -> dict[str, Json]:

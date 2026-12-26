@@ -211,7 +211,7 @@ Every change:      mb run --timeout 1500 --env krn krn-board (4.5 minutes on the
 A language change: mb run --timeout 3000 --env krn krn-contact --random 400 (programs that others wrote, with Python as the referee)
 A shared path:     the whole device suite on one host before a commit (the capture, the IL passes, the launch path)
 A target semantic: the hardware batch on every host whose architecture the change affects
-Release:           krn-ci, krn-hardware on the declared lanes, and the clean-install rows of tests/examples/test_clean_install.py
+Release:           krn-ci, krn-hardware on the declared lanes, and the wheel's smoke run in .github/workflows/ci.yml
 ```
 
 Mainboard's maintainability rules run after each feature on the files it touched; a finding the change introduced is fixed before the change is done, and a finding that was there before stays visible:

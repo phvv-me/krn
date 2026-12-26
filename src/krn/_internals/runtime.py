@@ -2,6 +2,7 @@ import ctypes
 from abc import abstractmethod
 from collections.abc import Callable
 from dataclasses import replace
+from enum import Enum, auto
 from functools import cached_property, partial
 from types import CapsuleType
 from typing import ClassVar, NoReturn, cast
@@ -17,7 +18,6 @@ from ..frontend.memory import SupportsDLPack
 from ..frontend.tile import Rank
 from ..hw.devices.base import Adapter
 from ..ops.host_tensor import HostTensor
-from ..profile.enums import SpanKind
 from ..runtime import held_calls
 from ..runtime.api import Device, Event, Stream, current_stream, require_byte_range
 from ..runtime.arguments import host_element, host_view, packed_image, refuse_sub_byte
@@ -39,11 +39,19 @@ def span_of(array: np.ndarray, nbytes: int) -> np.ndarray:
     return np.ctypeslib.as_array((ctypes.c_uint8 * nbytes).from_address(array.ctypes.data))
 
 
+class CopyKind(Enum):
+    """Where the bytes of a queued copy come from and go to: the host (H) or the device (D)."""
+
+    H2D = auto()
+    D2H = auto()
+    D2D = auto()
+
+
 class CardStream[D: Device, M: Marker](QueuedStream[D, M]):
     """A stream of a GPU with memory of its own, which every byte reaches or leaves through a copy the stream queues."""
 
     @abstractmethod
-    def copy(self, kind: SpanKind, target: int, origin: int, nbytes: int) -> None:
+    def copy(self, kind: CopyKind, target: int, origin: int, nbytes: int) -> None:
         """Queue a copy between two addresses. Host memory a copy reads may change once this returns."""
 
 
@@ -94,7 +102,7 @@ class CardTensor[E: Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, D:
         if self.producer is not None and self.producer is not stream:
             self.producer.sync()
         span = np.empty(max(self.nbytes, 1), np.uint8)
-        stream.copy(SpanKind.D2H, span.ctypes.data, self._reached, self.nbytes)
+        stream.copy(CopyKind.D2H, span.ctypes.data, self._reached, self.nbytes)
         stream.sync()
         return self._over(span)
 
@@ -261,7 +269,7 @@ class CardDevice[S: CardStream, H: CardTensor](StreamDevice[S, H]):
 
     def _fill(self, tensor: H, image: np.ndarray) -> None:
         stream = self.launch_stream()
-        stream.copy(SpanKind.H2D, tensor._reached, image.ctypes.data, tensor.nbytes)
+        stream.copy(CopyKind.H2D, tensor._reached, image.ctypes.data, tensor.nbytes)
         stream.keep_launch("upload", (image, tensor))
         stream.produced((tensor,))
 
@@ -275,7 +283,7 @@ class CardDevice[S: CardStream, H: CardTensor](StreamDevice[S, H]):
         stream = self.launch_stream()
         stream.wait(after)
         stream.follow(origin)
-        stream.copy(SpanKind.D2D, into._reached + destination_offset, origin._reached, nbytes)
+        stream.copy(CopyKind.D2D, into._reached + destination_offset, origin._reached, nbytes)
         stream.keep_launch("copy_bytes", (origin, into))
         stream.produced((into,))
         return stream.record()
@@ -286,7 +294,7 @@ class CardDevice[S: CardStream, H: CardTensor](StreamDevice[S, H]):
         held_calls.spoil()
         origin, stream = self._own(source, COPY_OUT), self.launch_stream()
         stream.follow(origin)
-        stream.copy(SpanKind.D2H, destination.ctypes.data, origin._reached, origin.nbytes)
+        stream.copy(CopyKind.D2H, destination.ctypes.data, origin._reached, origin.nbytes)
         stream.keep_launch("copy_out", (destination, origin))
         return stream.record()
 

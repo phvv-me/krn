@@ -71,6 +71,6 @@ strictness = "bit exact: integer arithmetic only"
 
 [sources]
 "_krn.py" = [
-    "../../../src/krn/frontend/rng.py",
+    "../../../src/krn/rng.py",
     "../../../src/krn/frontend/bits.py",
 ]

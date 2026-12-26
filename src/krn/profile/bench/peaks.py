@@ -7,15 +7,15 @@ import logging
 import math
 from collections.abc import Callable, Iterable, Mapping
 
+from kbench.callee import Synchronized
 from kbench.light import Peak
+from kbench.timers import Timer
 
 from ... import Matrix, T, Vector, block, empty, full, items, kernel, zeros
 from ...errors import CaptureError
 from ...hw.peaks import PeakRates, PeakSource
 from ...runtime.api import Device
 from ...types.numbers.floating import FloatingPoint, name_of
-from .callee import InProcess
-from .timers import Timer
 
 log = logging.getLogger("krn.profile.bench.peaks")
 
@@ -86,9 +86,9 @@ class Sustained:
 
     def _seconds(self, call: Callable[[], None], calls: int, batches: int = BATCHES) -> float:
         """The least time of one call over `batches` batches of `calls` back-to-back calls, synchronized at each end."""
-        callee = InProcess(call, self._timer)
-        callee.batch(1)
-        return min(callee.batch(calls) for _ in range(batches)) / calls / 1e9
+        batch = Synchronized(call, self._timer).batch
+        batch(1)
+        return min(batch(calls) for _ in range(batches)) / calls / 1e9
 
     def _memory(self) -> float:
         source = full(COPY_ELEMENTS, VALUE, dtype=T.f32, device=self._device)

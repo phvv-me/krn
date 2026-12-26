@@ -27,7 +27,6 @@ from ...ops.candidates import (
     Problem,
     ProductOptions,
 )
-from ...profile import launches
 from ...runtime.api import Stream
 from ...runtime.budget import BoundedMap
 from ...types.numbers.floating import (
@@ -513,14 +512,7 @@ class Plan:
             self._attribute(self.api.MatmulDescAttribute.BIAS_POINTER, ctypes.c_void_p(pointer))
             self.bias = pointer
 
-    def enqueue(self, handle: int, pointers: Pointers, workspace: tuple[int, int], queue: int, stream: Stream) -> None:
-        if launches.session is None:
-            self._submit(handle, pointers, workspace, queue)
-            return
-        with launches.marked("cuBLASLtMatmul", stream.device.target.arch, id(stream), lambda: queue):
-            self._submit(handle, pointers, workspace, queue)
-
-    def _submit(self, handle: int, pointers: Pointers, workspace: tuple[int, int], stream: int) -> None:
+    def enqueue(self, handle: int, pointers: Pointers, workspace: tuple[int, int], stream: int) -> None:
         if workspace[1] < self.result.workspace_size:
             raise Declined(f"cuBLASLt needs {self.result.workspace_size} workspace bytes, got {workspace[1]}")
         if workspace[0] % 256 or (workspace[1] and not workspace[0]):
@@ -581,7 +573,7 @@ def _prepared(
     held = tuple(each for each in (operands.a, operands.b, operands.out, operands.bias, workspace) if each is not None)
 
     def run() -> None:
-        plan.enqueue(handle, pointers, address, queue, stream)
+        plan.enqueue(handle, pointers, address, queue)
         stream.keep(*held)
 
     return run

@@ -2,7 +2,6 @@
 
 import sys
 import traceback
-from collections import Counter
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
@@ -20,26 +19,18 @@ from weakref import ReferenceType, ref
 from ._internals.dataclass import value
 from .errors import Span
 from .invocation import Invocation, identities, invocation_key
-from .structure import Decision, DecisionDiff, schedule_key
+from .structure import Decision
 
 if TYPE_CHECKING:
-    import cProfile
-
     from .compiler.choice import CompilerChoice
     from .compiler.timing import BuildTime
     from .debug import Recorder, SourceMap, _History
-    from .profile.profiler import Profiler
-    from .profile.result import Profile
-    from .profile.result.work import DeviceWork
-    from .profile.session import Feature
 
 __all__ = [
     "Branch",
     "BranchCheck",
-    "DecisionChange",
     "Execution",
     "Invocation",
-    "ResourceCheck",
     "Trace",
     "TraceEvent",
     "Verification",
@@ -228,16 +219,10 @@ class TraceEvent:
         """Match any enclosing named invocation."""
         return any(name == label for name, _ in self.path)
 
-    def changes_from(self, baseline: Decision) -> DecisionDiff:
-        """Compare decisions for the same operation. Ignore unrelated events."""
-        if self.decision is None or self.decision.operation != baseline.operation:
-            return {}
-        return baseline.diff(self.decision)
-
 
 @value
 class Watch:
-    """Match a host event by scope, dispatch facts and changes from a decision."""
+    """Match a host event by scope and dispatch facts."""
 
     call: str | None = None
     name: str | None = None
@@ -248,19 +233,9 @@ class Watch:
     target: str | None = None
     route: str | None = None
     predicate: Callable[[TraceEvent], bool] | None = None
-    changed_from: Decision | None = None
-    fields: tuple[str, ...] = ()
     invocation_id: int | None = None
     binding: Binding | None = None
     rebound: tuple[int, ...] | None = None
-
-    def __post_init__(self) -> None:
-        if self.fields and self.changed_from is None:
-            raise ValueError("Watch fields require a changed_from decision")
-        if isinstance(self.fields, str):
-            raise TypeError("pass field names as a tuple, such as ('implementation',)")
-        if self.changed_from is not None and self.operation not in (None, self.changed_from.operation):
-            raise ValueError("Watch operation must match the changed_from decision")
 
     @staticmethod
     def _caller_code(function: Callable) -> CodeType:
@@ -341,18 +316,6 @@ class Watch:
         )
 
     @classmethod
-    def constraint(cls, name: str, *, passed: bool = False) -> Watch:
-        """Match a failed or successful bound. An unreported check matches neither."""
-
-        def matches(event: TraceEvent) -> bool:
-            if event.decision is None:
-                return False
-            limit = event.decision.constraints().get(name)
-            return limit is not None and limit.passed == passed
-
-        return cls(predicate=matches)
-
-    @classmethod
     def parameter(cls, name: str, expected: str | int) -> Watch:
         """Match decisions declaring this parameter and value."""
         return cls(predicate=lambda event: event.decision is not None and (name, expected) in event.decision.parameters)
@@ -383,44 +346,7 @@ class Watch:
     def __call__(self, event: TraceEvent) -> bool:
         if not self._matches(event) or (self.predicate is not None and not self.predicate(event)):
             return False
-        if self.operation is not None and (event.decision is None or event.decision.operation != self.operation):
-            return False
-        if self.changed_from is None:
-            return True
-        changes = event.changes_from(self.changed_from)
-        return any(name in changes for name in self.fields) if self.fields else bool(changes)
-
-
-@value
-class DecisionChange:
-    """One changed, added or removed decision and the events that explain it."""
-
-    operation: str
-    index: int
-    before: TraceEvent | None
-    after: TraceEvent | None
-    call_path: PathLabels = ()
-
-    @property
-    def changes(self) -> DecisionDiff:
-        """Compare fields when both decisions exist."""
-        if self.before is None or self.before.decision is None or self.after is None:
-            return {}
-        return self.after.changes_from(self.before.decision)
-
-
-@value
-class ResourceCheck:
-    """A declared resource and its measurement, when attributable to one launch."""
-
-    expected: int
-    observed: int | None
-
-    @property
-    def status(self) -> Literal["unmeasured", "match", "mismatch"]:
-        if self.observed is None:
-            return "unmeasured"
-        return "match" if self.expected == self.observed else "mismatch"
+        return self.operation is None or (event.decision is not None and event.decision.operation == self.operation)
 
 
 @value
@@ -441,25 +367,6 @@ class Execution:
     def decision(self) -> Decision:
         return self.invocation.decision
 
-    def work(self, profile: DeviceWork, *, nested: bool = True) -> DeviceWork:
-        """Join this subtree to a capture, independently of host event filters."""
-        return profile.for_invocation(self.invocation, nested=nested)
-
-    def resources(self, profile: DeviceWork) -> dict[str, ResourceCheck]:
-        """Match repeated named stages in declaration order only for complete captures."""
-        kernels = self.work(profile, nested=False).kernels
-        stages = self.decision.launch_order()
-        parameters = dict(self.decision.parameters)
-        complete = tuple(kernel.name for kernel in kernels) == tuple(stages.values())
-        checks = {}
-        for index, prefix in enumerate(stages):
-            observed = kernels[index].resources() if complete else {}
-            for key in ("grid_x", "grid_y", "grid_z", "grid_blocks", "threads_per_block", "shared_bytes"):
-                expected = parameters.get(prefix + key)
-                if isinstance(expected, int):
-                    checks[prefix + key] = ResourceCheck(expected=expected, observed=observed.get(key))
-        return checks
-
 
 @dataclass(slots=True)
 class Trace:
@@ -467,9 +374,6 @@ class Trace:
 
     events: list[TraceEvent] | _History[TraceEvent] = field(default_factory=list, init=False)
     recorder: Recorder | None = field(default=None, kw_only=True, repr=False, compare=False)
-    call_id: int | None = field(default=None, init=False, compare=False)
-    profile: Profile | None = field(default=None, init=False, repr=False, compare=False)
-    python: cProfile.Profile | None = field(default=None, init=False, repr=False, compare=False)
     on_event: Callable[[TraceEvent], None] | None = None
     break_when: Callable[[TraceEvent], bool] | None = None
     where: Callable[[TraceEvent], bool] | None = None
@@ -560,9 +464,6 @@ class Trace:
     def _snapshot(self, path: PathLabels, events: list[TraceEvent]) -> Trace:
         scope = type(self)(path=path, stack_limit=self.stack_limit)
         scope.events = events
-        scope.call_id = self.call_id
-        scope.profile = self.profile
-        scope.python = self.python
         scope._closed = True
         return scope
 
@@ -578,17 +479,6 @@ class Trace:
             if (item := event.invocation) is not None and (operation is None or item.decision.operation == operation)
         }
         return tuple(found[key] for key in sorted(found))
-
-    def work(self, profile: DeviceWork | None = None, *, nested: bool = True) -> DeviceWork:
-        """Select native activity for the retained invocations from this trace or a supplied profile."""
-        if profile is None:
-            profile = self.profile
-        if profile is None:
-            raise ValueError("pass a profile or record native activity with krn.trace(profile=Feature.ACTIVITY)")
-        owners = {call.id for call in self.invocations()}
-        if nested:
-            return profile.select(lambda span: not owners.isdisjoint(span.invocation_path))
-        return profile.select(lambda span: span.invocation_id in owners)
 
     def executions(self, *, nested: bool = False) -> tuple[Execution, ...]:
         """Return root schedules or every node in entry order, retaining ancestors of filtered events."""
@@ -622,10 +512,6 @@ class Trace:
         if not nested:
             return self.select(Watch(invocation_id=key))
         return self.select(lambda event: event.invocation is not None and key in event.invocation.path)
-
-    def for_schedule(self, schedule: Decision | str) -> Trace:
-        """Include child events across all invocations of this schedule."""
-        return self.select(Watch(schedule_id=schedule_key(schedule)))
 
     def children(self) -> tuple[Trace, ...]:
         """Direct named calls in entry order, each including its descendants."""
@@ -668,40 +554,6 @@ class Trace:
                 "Use decisions() to inspect the sequence."
             )
         return matches[0]
-
-    def _relative_paths(self) -> dict[PathLabels, PathLabels]:
-        """Number retained siblings with the same label in entry order."""
-        depth = len(self.path)
-        paths = {event.path[:i] for event in self.events for i in range(depth + 1, len(event.path) + 1)}
-        counts: Counter[tuple[PathLabels, str]] = Counter()
-        relative: dict[PathLabels, PathLabels] = {self.path: ()}
-        for path in sorted(paths, key=lambda path: path[-1][1]):
-            parent, label = path[:-1], path[-1][0]
-            relative[path] = (*relative[parent], (label, counts[parent, label]))
-            counts[parent, label] += 1
-        return relative
-
-    def _indexed(self, *, by_call: bool) -> dict[tuple[PathLabels, str, int], TraceEvent]:
-        paths = self._relative_paths() if by_call else {}
-        counts: Counter[tuple[PathLabels, str]] = Counter()
-        indexed = {}
-        for event in self.events:
-            if event.decision is not None:
-                path, name = paths.get(event.path, ()), event.decision.operation
-                indexed[path, name, counts[path, name]] = event
-                counts[path, name] += 1
-        return indexed
-
-    def diff(self, other: Trace, *, by_call: bool = False) -> tuple[DecisionChange, ...]:
-        """Match by operation and occurrence, optionally within corresponding named calls."""
-        left, right = self._indexed(by_call=by_call), other._indexed(by_call=by_call)
-        result = []
-        for key in left | right:
-            before, after = left.get(key), right.get(key)
-            if before is not None and after is not None and before.decision == after.decision:
-                continue
-            result.append(DecisionChange(call_path=key[0], operation=key[1], index=key[2], before=before, after=after))
-        return tuple(result)
 
     def runfunc[**P, R](self, func: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> R:
         """Call a synchronous function and accumulate its events, returning its result."""
@@ -773,7 +625,6 @@ def trace(
     *,
     specializations: bool = False,
     branches: bool = False,
-    profile: bool | Literal["auto"] | Feature | Profiler = False,
     limit: int | None = None,
     retain: bool = True,
     stack_limit: int = 1,
@@ -804,17 +655,7 @@ def trace(
         on_event=on_event,
         break_when=break_when,
     ) as scope:
-        if profile is False:
-            yield scope
-            return
-        from .profile.profiler import Profiler
-
-        profiler = Profiler.for_trace(profile)
-        with profiler.measure(label or "trace") as call_id:
-            scope.call_id = call_id
-            scope.python = profiler.python
-            yield scope
-        scope.profile = profiler.result()
+        yield scope
 
 
 _current: ContextVar[Invocation | None] = ContextVar("krn_invocation", default=None)

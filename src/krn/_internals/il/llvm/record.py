@@ -1,5 +1,5 @@
 from ....exceptions.transport import COUNTER_MAX, FLAG_SATURATED, HEADER_BYTES
-from ...records.envelope import VERSION, RecordKind, envelope_size
+from ...records import VERSION, RecordKind, envelope_size
 from .dialect import Dialect
 from .function import Function
 

@@ -397,25 +397,10 @@ def _check_profile(path: Path, raw: Mapping, schedule: Mapping) -> None:
     root = path.with_suffix(".profiles").resolve()
     if not artifact or (source := (path.parent / artifact).resolve()).parent != root or not source.is_file():
         raise ValueError("Missing CUDA launch profile")
-    capture = json.loads(source.read_text())
-    spans, kernels = capture["launch_spans"], capture["kernels"]
-    invocation = spans[0]["invocation_path"] if spans else None
-    seen = set()
-    for (prefix, name), span, kernel in zip(order.items(), spans, kernels, strict=True):
-        link = span["external_id"]
-        if not (
-            span["schedule_id"] == schedule["schedule_id"]
-            and invocation
-            and span["invocation_path"] == invocation
-            and span["target"] == kernel["target"] == raw["arch"]
-            and span["name"] == kernel["name"] == name
-            and link is not None
-            and link == kernel["external_id"]
-            and link not in seen
-            and not span["failed"]
-        ):
+    kernels = json.loads(source.read_text())["kernels"]
+    for (prefix, name), kernel in zip(order.items(), kernels, strict=True):
+        if kernel["name"] != name:
             raise ValueError(f"Unmatched profile launch for {name}")
-        seen.add(link)
         grid = tuple(map(int, kernel["grid"].split("x")))
         if any(prefix + f"grid_{axis}" in facts for axis in "xyz"):
             expected = tuple(facts.get(prefix + f"grid_{axis}") for axis in "xyz")
@@ -715,7 +700,7 @@ def recorded_table(rows: list[dict]) -> tuple[int, pa.Table]:
 def export(
     source: Path | list[Path], destination: Path, train: str, trees: list[str] | None = None, *, recount: bool = False
 ) -> None:
-    from krn._internals.compat.tree_digest import package_digest
+    from krn._internals.package_digest import package_digest
 
     rows = observations(source, train, recount)
     hashes = {}

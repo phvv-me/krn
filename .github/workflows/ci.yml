@@ -50,7 +50,7 @@ jobs:
       - run: uv run ruff format --check src tests examples
       - run: uv run ty check src tests examples
       - run: uv run pyrefly check
-      - run: uv run pytest -m "not hardware" --cov-report=json:${{ runner.temp }}/coverage.json --junitxml=${{ runner.temp }}/tests.xml
+      - run: uv run pytest -m "not hardware" --junitxml=${{ runner.temp }}/tests.xml
       - name: Verify an installed wheel outside the checkout
         shell: bash
         run: |
@@ -66,12 +66,10 @@ jobs:
           krn.configure(device=0)
           runpy.run_path("krn-smoke.py", run_name="__main__")
           PY
-      - name: Retain campaign receipts for lake collection
+      - name: Retain the test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checks-${{ matrix.os }}-${{ matrix.python }}
           retention-days: 7
-          path: |
-            ${{ runner.temp }}/coverage.json
-            ${{ runner.temp }}/tests.xml
+          path: ${{ runner.temp }}/tests.xml

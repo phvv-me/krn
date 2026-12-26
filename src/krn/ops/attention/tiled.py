@@ -126,7 +126,7 @@ def aligned_panel(x: Tensor) -> bool:
         0 < x.shape[-1] <= WIDEST
         and x.shape[-1] % 16 == 0
         and x.strides[-1] == 2
-        and x.layout.alignment >= 16
+        and (x.view.base_mod_16 + x.view.byte_offset) % 16 == 0
         and all(s % 16 == 0 for s in x.strides[:-1])
     )
 

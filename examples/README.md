@@ -62,7 +62,6 @@ Numbers: bit tricks, the versions of a math function, accumulators, reproducible
 | [`215_numerics_request_reproducible_sums.py`](working/215_numerics_request_reproducible_sums.py) | One cancellation-heavy sum under native, repeatable and portable requests, and the four refusals that bound them | pass, 5 GPU kernels | pass, 5 GPU kernels | pass, 5 GPU kernels |
 | [`220_numerics_total_into_a_one_element_vector.py`](working/220_numerics_total_into_a_one_element_vector.py) | Totals into a one-element vector: `full` starts it at 0, atomics add each item into it, and `.item()` reads it | not run yet | not run yet | not run yet |
 | [`224_numerics_add_four_byte_products_with_dp4a.py`](working/224_numerics_add_four_byte_products_with_dp4a.py) | Four signed byte products added to a word by `math.dp4a`, the step of an int8 matrix product, with the same bits on every device | not run yet | not run yet | not run yet |
-| [`298_numerics_record_and_replay_a_receipt.py`](working/298_numerics_record_and_replay_a_receipt.py) | Record what decided the bits of a row sum and a layer normalization (each reduction's tree, digests, no values), save the receipt, and replay it: on the same device, one launch alone, and on every other device, where a kernel folds each reduction in the recorded tree | not run yet | not run yet | not run yet |
 
 ### 3xx diagnostics
 
@@ -83,7 +82,6 @@ Threads working together: atomics, hashing, hash tables, block and warp reductio
 | --- | --- | --- | --- | --- |
 | [`400_threads_update_memory_with_atomics.py`](working/400_threads_update_memory_with_atomics.py) | Atomic updates on the card: histograms, a running maximum, a wrapping ticket counter and a lock | pass, 6 GPU kernels | pass, 6 GPU kernels | pass, 6 GPU kernels |
 | [`405_threads_find_a_bin_outside_the_array_with_the_sanitizer.py`](working/405_threads_find_a_bin_outside_the_array_with_the_sanitizer.py) | Find a bin outside the array with the sanitizer: an unchecked histogram update past the end runs, and the sanitizer names it (on an Apple GPU through its store, since the validation layer does not check atomics) | not run on the cards yet | not run on the cards yet | not run on the cards yet |
-| [`410_threads_hash_keys_with_hashlib.py`](working/410_threads_hash_keys_with_hashlib.py) | Hashes on the card: a 64-bit mixer checked against Python integers, an ordered chain, and SHA-256, SHA-512 and MD5 | rerun pending: digests added 2026-12-01 | rerun pending | rerun pending |
 | [`420_threads_reduce_a_block_through_shared_memory.py`](working/420_threads_reduce_a_block_through_shared_memory.py) | A block-wide sum and vote through shared memory and barriers, run on the card, thread by thread | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
 | [`425_threads_exchange_values_between_warp_lanes.py`](working/425_threads_exchange_values_between_warp_lanes.py) | Warp collectives on the card: a butterfly sum, an inclusive scan, a ballot and a vote, checked per warp against NumPy | pass, 3 GPU kernels | pass, 3 GPU kernels | pass, 3 GPU kernels |
 | [`430_threads_reduce_and_scan_with_cooperative_groups.py`](planned/430_threads_reduce_and_scan_with_cooperative_groups.py) | Cooperative groups on the card: tile sums and a block scan with the collectives of a group, over ragged input | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
@@ -118,7 +116,6 @@ Dense linear algebra and attention: GEMMs, factorizations, precision, flash and 
 | [`610_dense_write_one_gemm_as_a_template.py`](working/610_dense_write_one_gemm_as_a_template.py) | A GEMM written once as a template: configuration in brackets, data in parentheses, float type by the target | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
 | [`620_dense_call_the_vendor_matmul_when_faster.py`](working/620_dense_call_the_vendor_matmul_when_faster.py) | One `lib.matmul` call picks a vendor library or our kernel, `explain_matmul` names the choice, and a bias-GELU feed-forward block is checked against NumPy | not run on the cards yet | not run on the cards yet | not run on the cards yet |
 | [`625_dense_halve_the_lower_triangle_of_a_tile.py`](working/625_dense_halve_the_lower_triangle_of_a_tile.py) | The Phi operator of the Cholesky adjoint: `tril_half_diagonal` keeps the lower triangle of a tile and halves its diagonal, checked exactly against NumPy at four sizes | not run on the cards yet | not run on the cards yet | not run on the cards yet |
-| [`630_dense_resolve_the_precision_ladder.py`](working/630_dense_resolve_the_precision_ladder.py) | Resolve the precision ladder per target, store weights in the rung the machine keeps natively, and refuse a pin outside the ladder | not run on the cards yet | not run on the cards yet | not run on the cards yet |
 | [`635_dense_update_in_scaled_low_precision.py`](working/635_dense_update_in_scaled_low_precision.py) | A scaled low precision update, C - (U V^T) times the scales, from e4m3 operands with float32 accumulation, checked exactly | not run on the cards yet | not run on the cards yet | not run on the cards yet |
 | [`645_dense_pipeline_gemm_with_async_copies.py`](working/645_dense_pipeline_gemm_with_async_copies.py) | A pipelined GEMM at two stage depths, one deeper than the K tiles, and an explicit WarpSpecialized schedule refused by name before launch | not run on the cards yet | not run on the cards yet | not run on the cards yet |
 | [`646_dense_multiply_fp8_as_stored.py`](working/646_dense_multiply_fp8_as_stored.py) | A tiled product of fp8, fp6 and fp4 tiles in four pairings multiplies the stored bytes where the matrix unit has the instruction (`explain()` names it), exact against NumPy | not run on the cards yet | not run on the cards yet | not run on the cards yet |
@@ -153,16 +150,14 @@ Workloads: sparse formats, gathers and scatters, 2:4 sparsity, text spans
 
 ### 8xx launch
 
-Getting work to the device: streams and asyncio, graphs, launch cost, profiler notices
+Getting work to the device: streams and asyncio, graphs, launch cost, device readings
 
 | Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
 | --- | --- | --- | --- | --- |
 | [`800_launch_overlap_device_and_python_work.py`](working/800_launch_overlap_device_and_python_work.py) | Overlapping device work and Python work with async/await: six batches of a GEMM and its GELU, one stream per task | pass, 12 GPU kernels | pass, 12 GPU kernels | pass, 12 GPU kernels |
 | [`801_launch_await_a_launch_from_asyncio.py`](working/801_launch_await_a_launch_from_asyncio.py) | Await a launch from asyncio: `await device.record()` suspends the task until the work queued on the device has run | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
 | [`805_launch_replay_launches_as_a_graph.py`](working/805_launch_replay_launches_as_a_graph.py) | Record a GEMM and its bias with GELU once as a device graph, then replay it with one call | pass, 3 graph replays | pass, 3 graph replays | pass, 3 graph replays |
-| [`810_launch_time_a_launch_with_benchmark.ipynb`](working/810_launch_time_a_launch_with_benchmark.ipynb) | Timing a launch with `benchmark`: warm-up calls, one sample per timed run, and a synchronized end for each sample | pass, 7 GPU kernels | pass, 7 GPU kernels | pass, 7 GPU kernels |
-| [`815_launch_keep_python_out_of_the_launch_loop.py`](working/815_launch_keep_python_out_of_the_launch_loop.py) | Keeping the Python in the loop out of the way: three paths for one saxpy, each timed with benchmark samples | pass, 26 GPU kernels | pass, 26 GPU kernels | pass, 26 GPU kernels |
-| [`820_launch_read_profiler_notices_and_device_readings.py`](working/820_launch_read_profiler_notices_and_device_readings.py) | Profiler notices and device readings: a feature the machine refuses is a notice, a reading it lacks is an error | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
+| [`815_launch_keep_python_out_of_the_launch_loop.py`](working/815_launch_keep_python_out_of_the_launch_loop.py) | Keeping the Python in the loop out of the way: three paths for one saxpy | pass, 26 GPU kernels | pass, 26 GPU kernels | pass, 26 GPU kernels |
 
 ### 9xx debugging
 

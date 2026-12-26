@@ -18,8 +18,6 @@ from pathlib import Path
 
 import pytest
 
-import krn
-
 from ..conftest import EXAMPLE_ROOT
 from ..helpers.notebook_run import read_notebook
 
@@ -125,37 +123,3 @@ def test_the_example_runs_on_a_card(example: Path, tmp_path: Path, pytestconfig:
     output = done.stdout + done.stderr
     assert done.returncode == 0, output[-2500:]
     assert DEVICE_LINE.search(output) or HOST_ONLY.get(example.name, "[device ") in output, output[-2500:]
-
-
-CAPSTONES = [path for path in RUNNABLE if path.name[:3] in {"000", "005", "010", "015", "300"}]
-DEVICE_TAG = re.compile(r"^\[device (\w+)\]", re.MULTILINE)
-
-
-@pytest.mark.hardware
-@pytest.mark.parametrize("example", CAPSTONES, ids=lambda path: path.name)
-def test_the_capstone_runs_on_this_machine(example: Path, request: pytest.FixtureRequest, tmp_path: Path) -> None:
-    """Run one capstone as a user does on this machine, and write its receipt at level device on the device its report
-    names; the receipt plugin matches that arch to the devices `krn.devices()` lists."""
-    request.node.add_marker(pytest.mark.receipt(case=f"example-{example.name[:3]}", level="device"))
-    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
-    environment.pop("PYTHONBREAKPOINT", None)
-    done = subprocess.run(
-        _command(example, request.config),
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        env=environment,
-        stdin=subprocess.DEVNULL,
-        timeout=TIMEOUT,
-        check=False,
-    )
-    output = done.stdout + done.stderr
-    assert done.returncode == 0, output[-2500:]
-    tag = DEVICE_TAG.search(output)
-    assert tag, output[-2500:]
-    arch = tag[1]
-    if any(device.target.arch == arch and device.target.vendor == "cpu" for device in krn.devices()):
-        pytest.skip(
-            f"the example ran on the CPU ({arch}): a device receipt needs an accelerator, and there is no cpu level"
-        )
-    request.node.user_properties.append(("krn.device", arch))

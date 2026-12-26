@@ -9,13 +9,12 @@ from ...errors import TargetError
 from ...facts.targets import Intel
 from ...frontend.tile import Rank
 from ...hw.devices.base import Adapter
-from ...profile.enums import SpanKind
 from ...runtime.completion import Marker, Waiter
 from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
 from .. import drm
 from ..layout import Lowering
-from ..runtime import CardDevice, CardStream, CardTensor
+from ..runtime import CardDevice, CardStream, CardTensor, CopyKind
 from . import level_zero as ze
 from . import spirv
 from .backend import LevelZeroDevice, LevelZeroStream, Program, backend
@@ -57,7 +56,7 @@ class IntelStream(CardStream["IntelGPUDevice", IntelEvent], LevelZeroStream):
     def _follow(self, event: IntelEvent) -> None:
         self.queue.wait(event.native)
 
-    def copy(self, kind: SpanKind, target: int, origin: int, nbytes: int) -> None:
+    def copy(self, kind: CopyKind, target: int, origin: int, nbytes: int) -> None:
         self.queue.copy(target, origin, nbytes)
 
 

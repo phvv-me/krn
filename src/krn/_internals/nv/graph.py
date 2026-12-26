@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from ...runtime.completion import Held
 from ...runtime.retained import Retained
-from ..driver.errors import CUDAError
+from ..driver import CUDAError
 
 if TYPE_CHECKING:
     from .core.graph import CoreGraph

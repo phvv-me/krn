@@ -95,12 +95,10 @@ probe = [
   "wgpu>=0.32,<1",
   "pyhwloc>=3,<4; sys_platform == 'linux'",
 ]
-# The profiler's vendor tracers (`krn.profile`): CUPTI activity and NVTX ranges on NVIDIA, os_signpost intervals on Apple.
-# ROCTx and the Level Zero tracer load through `krn.hw.libraries` from the ROCm and oneAPI installs.
+# The leaderboard's device window on NVIDIA: mainboard's profiler reads CUPTI activity through these.
 perf = [
   "cupti-python>=13.4,<14; sys_platform == 'linux'",
   "nvtx>=0.2.16,<0.3; sys_platform == 'linux'",
-  "os-signpost>=0.0.3,<1; sys_platform == 'darwin'",
 ]
 # Torch interop (DLPack and the CUDA Array Interface with torch tensors). Never a core import, and kept apart from `perf`:
 # torch 2.15 pins a CUPTI that cupti-python 13.4 rejects, so `krn-interop` installs torch without it.
@@ -113,23 +111,16 @@ bench = [
 ]
 # The CPU backend (`krn.backends.cpu`): llvmlite compiles the host's LLVM IR in process, so the host CPU is a device.
 cpu = ["llvmlite>=0.50,<1"]
-secure = ["cryptography>=50"]
 dev = [
   "cyclopts>=5.3.2,<6",
   "ruff>=0.17.3",
   "ty>=0.0.95",
   "pyrefly>=1.4.0",
   "pytest>=9.2",
-  "pytest-cov>=7.1",
-  "pytest-subprocess>=1.6",
   "pytest-timeout>=2.4",
-  "griffe>=2.4.1, <3",
   "hypothesis>=6.170",
   "mpmath>=1.3,<2",  # the references of the math table, of the narrow grids and of the f128 tests; Linux had it from no extra
-  "jsonschema>=4.26.0, <5",
   "lark>=1.3.1, <2",  # the grammar of the IR text (owner, 2026-11-16: use lark, drop the hand-written reader)
-  "mmh3>=5.3",
-  "xxhash>=4.0",
   "wgpu>=0.32,<1",
   # Parses and verifies printed NVVM IR on any host, NVIDIA or not; later the CPU backend's JIT.
   "llvmlite>=0.50,<1",
@@ -278,10 +269,6 @@ pythonpath = ["src", ".", "tests/bench/harness/src"]
 timeout = 300
 markers = [
   "hardware: needs a card or a host probe, so it runs with --hardware; every test in tests/integration and tests/properties is one",
-  "bench: identifies benchmark functions imported by integration tests",
-  "cuda: executes on an NVIDIA CUDA device",
-  "requires(backend, feature, dtype, memory, isa, arch): what the test needs from the machine, checked at setup; see tests/helpers/marks.py",
-  "release: builds, installs or runs the release artifacts; requires --release or --release-index VERSION",
 ]
 
 # Off (owner, 2026-11-06): fluent and arithmetic signatures take same-typed values positionally, as numpy and torch do.
