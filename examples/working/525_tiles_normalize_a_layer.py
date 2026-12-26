@@ -7,7 +7,7 @@ columns, so they broadcast over the rows. The fixture is exact in float32: x = [
 and epsilon 3 gives [[0, 2]], because the variance is 1 and the square root of 1 + 3 is 2. Only the forward pass is
 here; the backward pass is a separate contract. Not shown: a refusal for a weight or bias whose length is not the
 columns of `x`. No annotation says that length yet (#api-shapes), so such a weight is read past its end on the device;
-the device does not check indices (math-semantics rule 13), and example 445 shows the sanitizer that finds that read.
+the device does not check indices (math-semantics rule 13).
 
 Milestone: 5
 Topics: row statistics, population variance, broadcasting along rows, invalid lanes, epsilon

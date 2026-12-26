@@ -1,4 +1,5 @@
-"""Use fused PyTorch operations where available."""
+"""The softmax of each row in eager PyTorch, on CUDA or MPS, through the fused operation where there is one. float16 and
+bfloat16 run in torch's own kernel; float8 decodes to float32 and encodes back."""
 
 from functools import partial
 
@@ -21,9 +22,15 @@ def normalized(x: torch.Tensor, *, by: str, then: str) -> torch.Tensor:
     return result.to(x.dtype)
 
 
+def library(codec: Codec, x: torch.Tensor, *, function: str) -> torch.Tensor:
+    return codec.encode(getattr(torch, function)(codec.decode(x), dim=1), x.dtype)
+
+
 @setup
 def check(data, bench):
     if (name := best_device()) is None:
         pytest.skip("unsupported: torch needs a CUDA or MPS device")
     (x,) = data.inputs
-    data.check(to_numpy(bench(partial(normalized, **data.params))(Codec(name).hold(x))))
+    codec = Codec(name)
+    call = partial(library, codec) if "function" in data.params else normalized
+    data.check(to_numpy(bench(partial(call, **data.params))(codec.hold(x))))

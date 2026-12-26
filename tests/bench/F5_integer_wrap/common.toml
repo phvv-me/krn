@@ -44,9 +44,6 @@ bytes = "5 * codes"
 [provenance.krn]
 source = "written for krn: one item per pair, the three plain operators on int8 tiles"
 
-[provenance.numpy]
-source = "numpy int8 arrays from the two bytes of each pattern; the operators wrap in int8 arithmetic"
-
 [provenance.torch]
 source = "written for this folder: +, - and * on int8 tensors, which wrap (torch 2.15)"
 strictness = "exact: every row compared bit for bit with common.py"

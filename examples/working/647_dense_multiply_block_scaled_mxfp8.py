@@ -10,7 +10,7 @@ example checks that refusal.
 
 Milestone: 6
 Topics: block scaling, MXFP8, matrix instructions, refusals by name
-Needs: 646_dense_multiply_fp8_as_stored
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

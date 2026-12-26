@@ -1,10 +1,8 @@
 import numpy as np
-import pytest
 
 import krn
 
 
-@pytest.mark.hardware
 def test_argmax_and_argmin_match_numpy_on_every_axis_and_the_flat_tensor_on_every_device() -> None:
     """Planted ties and NaNs in a ragged rank-3 tensor: every axis, every keepdims and the flat form agree with NumPy
     bit for bit. A tie keeps the first position, the first NaN wins both argmax and argmin, and the result is int32."""

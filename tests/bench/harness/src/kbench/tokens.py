@@ -84,8 +84,8 @@ class Tokens:
 
 def measure(path: Path) -> Tokens:
     """
-    The size of one version file in the language its suffix names, as `minimize.reduce` leaves its kernel and its
-    implementation. Both are counted by the two tokenizers and by their lines.
+    The size of one version file, as `minimize.reduce` leaves its kernel and its implementation. Both are counted by
+    the two tokenizers and by their lines.
     """
     reduced = reduce(path)
     if (unavailable := _unavailable()) is not None:

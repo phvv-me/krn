@@ -1,26 +1,10 @@
 operation = "Array reductions"
 decade_axes = ["batch", "dim1", "dim2"]
 # KernelBench level 1, the reductions over dimension 1 of a float32 (batch, dim1, dim2) tensor: `params.op` is the
-# mean, the max, the min, or the first index of the max or the min (argmax, argmin, checked exactly as int64). The sum
-# is L1_047, which keeps every language's version.
+# sum, the mean, the max, the min, or the first index of the max or the min (argmax, argmin, checked exactly as int64).
+# GM_05 is GPU MODE's problem 5, the sum of a whole vector; its kernelbench_level 0 means "not a KernelBench level".
 kernelbench_level = 1
 seed = 20261111
-
-[sizes.kb]
-batch = 128
-dim1 = 4096
-dim2 = 4095
-
-[sizes.mid]
-batch = 16
-dim1 = 4096
-dim2 = 4095
-
-[sizes.small]
-batch = 3
-
-[check]
-batch = "batch"
 
 [inputs.x]
 dtype = "float32"
@@ -50,91 +34,6 @@ license = "BSD-3-Clause"
 adapted = "sum_kernel of examples/sum.py over the middle axis of a 3D tensor, as in L1_047: tiles of 1 batch row by 128 columns and 64 reduced rows, a float32 accumulator divided once by dim1; a fixed Config of [1, 128, 64] and 4 warps; no autotuning"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; the sum order is the compiler's tile reduction"
 
-[problems.L1_048_mean_reduction]
-types = { by_language = { mlx = [] } }
-title = "Mean reduction over a dimension"
-kernelbench_id = 48
-topics = ["reduction", "mean"]
-
-[problems.L1_048_mean_reduction.sizes.small]
-dim1 = 5
-dim2 = 7
-
-[problems.L1_048_mean_reduction.tolerance]
-rtol = 0.0001
-atol = 1e-06
-
-[problems.L1_048_mean_reduction.params]
-op = "mean"
-
-
-[problems.L1_049_max_reduction_over_a_dimension]
-title = "Max reduction over a dimension"
-kernelbench_id = 49
-topics = ["reductions", "max"]
-
-[problems.L1_049_max_reduction_over_a_dimension.sizes.small]
-dim1 = 70
-dim2 = 37
-
-[problems.L1_049_max_reduction_over_a_dimension.tolerance]
-rtol = 0.0
-atol = 0.0
-
-[problems.L1_049_max_reduction_over_a_dimension.params]
-op = "max"
-
-
-[problems.L1_051_argmax_over_a_dimension]
-title = "Argmax over a dimension"
-kernelbench_id = 51
-topics = ["reductions", "indices"]
-
-[problems.L1_051_argmax_over_a_dimension.sizes.small]
-dim1 = 70
-dim2 = 37
-
-[problems.L1_051_argmax_over_a_dimension.tolerance]
-rtol = 0.0
-atol = 0.0
-
-[problems.L1_051_argmax_over_a_dimension.params]
-op = "argmax"
-
-
-[problems.L1_052_argmin_over_a_dimension]
-title = "Argmin over a dimension"
-kernelbench_id = 52
-topics = ["reductions", "indices"]
-
-[problems.L1_052_argmin_over_a_dimension.sizes.small]
-dim1 = 70
-dim2 = 37
-
-[problems.L1_052_argmin_over_a_dimension.tolerance]
-rtol = 0.0
-atol = 0.0
-
-[problems.L1_052_argmin_over_a_dimension.params]
-op = "argmin"
-
-
-[problems.L1_053_min_reduction_over_a_dimension]
-title = "Min reduction over a dimension"
-kernelbench_id = 53
-topics = ["reductions", "min"]
-
-[problems.L1_053_min_reduction_over_a_dimension.sizes.small]
-dim1 = 70
-dim2 = 37
-
-[problems.L1_053_min_reduction_over_a_dimension.tolerance]
-rtol = 0.0
-atol = 0.0
-
-[problems.L1_053_min_reduction_over_a_dimension.params]
-op = "min"
-
 [types]
 names = ["float16", "bfloat16"]
 languages = ["krn"]
@@ -145,3 +44,185 @@ by_language.mlx = ["float16", "bfloat16"]
 
 [provenance.krn]
 source = "Native floating inputs retain their dtype. The four packed formats decode on device into FP32 inside each timed call."
+
+[provenance.torch]
+source = "KernelBench level1/47_Sum_reduction_over_a_dimension.py, Model.forward: torch.sum with keepdim=True"
+
+[provenance.mlx]
+source = "https://github.com/ml-explore/mlx"
+path = "python/tests/test_reduce.py"
+revision = "fc344c986c4169d99f76b5d95ae6b4a58a359a63"
+license = "MIT"
+adapted = "mx.sum over axis 1 with keepdims, one library call and one mx.eval"
+strictness = "float32; MLX reduction accumulates in float32 on the GPU"
+
+[provenance.warp]
+source = "https://github.com/NVIDIA/warp"
+path = "warp/tests/test_launch.py"
+revision = "fef20ee6eddb6bd3b51f36845def738bf876b177"
+license = "Apache-2.0"
+adapted = "the same serial reduction in a 2D wp.launch over (batch, column)"
+strictness = "wp.set_module_options({\"fast_math\": False}); f32 accumulation"
+
+[provenance.cuda]
+source = "https://github.com/NVIDIA/numba-cuda"
+path = "numba_cuda/numba/cuda/tests/doc_examples/test_matmul.py"
+revision = "a665c187a9c09c50470e6b15a4948cfb288be740"
+license = "BSD-2-Clause"
+adapted = "the naive per-thread product loop of test_matmul.py with the sum in place of the product: one output per thread on a cuda.grid(2) guard, the reduced axis folded in order, the output columns across threads so the loads coalesce; no study version exists"
+strictness = "fastmath off; float32 constants and one float32 accumulator per output, summed in ascending index of the reduced axis; a pure sum has no multiply, so no fma contraction applies"
+
+[provenance.tilelang]
+source = "written from the TileLang documentation"
+path = "docs/programming_guides/instructions.md"
+revision = "348e8072a824e217caf6d09c70272a8a5661c25f"
+license = "MIT"
+adapted = "one 256-column block walks the reduced axis serially, each lane holding a float32 partial sum in a fragment; no tile reduction, since Metal has none"
+strictness = "no pass_configs set; float32 adds in serial order, no fused multiply-add is written"
+
+[provenance.cute]
+source = "https://github.com/NVIDIA/cutlass"
+path = "examples/python/CuTeDSL/notebooks/2_primitives/04_tiled_gemm.ipynb"
+revision = "b2f249acd20392beeb16f5e5a31f4f1a4e38b3bd"
+license = "BSD-3-Clause"
+adapted = "naive_gemm_kernel's thread-per-output form, with the dot product replaced by the serial sum over dimension 1 of the input; 256 threads per block; flat int32 indices, which reach 2146959359 at kb"
+strictness = "exact float32 accumulation in order over dimension 1; the loop adds loads with no multiply, so no fma is formed"
+
+[provenance.cutile]
+source = "https://github.com/NVIDIA/cutile-python"
+path = "src/cuda/tile/_stub.py"
+revision = "5fe1aef19a12a74978590f13c96efe9a09133c43"
+license = "Apache-2.0"
+adapted = "no upstream sample applies: each block loads (1, 64, 128) tiles along the reduced axis with zero padding, accumulates them per lane in float32, and stores one ct.sum over the reduced axis; written from the API reference"
+strictness = "exact float32: float32 accumulation through ct.sum at its default settings; no multiply, so no contraction"
+
+[provenance.jax]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/numpy/reductions.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "jnp.sum over axis 1 with keepdims, inside a jax.jit function"
+strictness = "float32 sum; XLA chooses the reduction order. XLA GPU autotuning is off (xla_gpu_autotune_level 0): autotuning measures each candidate on redzone buffers that copy the 8 GiB input, which a 24 GB card cannot hold beside it at kb"
+
+[provenance.cupy]
+source = "https://github.com/cupy/cupy, tag v14.2.0"
+path = "cupy/_math/sumprod.py"
+revision = "dc1552a32f5489bdf6a5a721dfd952a92d47d934"
+license = "MIT"
+adapted = "cp.sum over axis 1 with keepdims, then the null stream is synchronized"
+strictness = "float32 reduction in CuPy's reduction kernel; the order is CuPy's"
+
+[provenance.pallas]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "none at this pin; the row loop follows jax/experimental/pallas/ops/gpu/layer_norm.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "a 64 by 128 tile accumulator streamed over dimension 1 in 64-row blocks with fori_loop, summed over its rows at the end; grid of batch rows by 128-column blocks, 8 warps, masks for the ragged edges"
+strictness = "float32 accumulation in tile order, not sequential; the Triton backend is deprecated at jax 0.12.0.1"
+
+[provenance.torch_compile]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch.compile(mode='max-autotune-no-cudagraphs', dynamic=False) of this folder's _torch.py program"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the eager torch.sum compiled once per size class outside the timed call; the body's first call compiles, the protocol's warmup then times the compiled graph; CUDA graphs off"
+strictness = "float32 accumulation; Inductor keeps float32 math with no fast-math switch and chooses the reduction order"
+tuning = "max-autotune searches GEMM templates only, so this program has no template to search: Inductor's own heuristics build the reduction in the first call, and no config search is claimed"
+
+# The problems a language's version solves, where it does not solve them all.
+[covers]
+cuda = ["L1_047_sum_over_a_dimension"]
+cupy = ["L1_047_sum_over_a_dimension"]
+cute = ["L1_047_sum_over_a_dimension"]
+cutile = ["L1_047_sum_over_a_dimension"]
+jax = ["L1_047_sum_over_a_dimension"]
+pallas = ["L1_047_sum_over_a_dimension"]
+tilelang = ["L1_047_sum_over_a_dimension"]
+warp = ["L1_047_sum_over_a_dimension"]
+
+[problems.L1_048_mean_reduction]
+title = "Mean reduction over a dimension"
+kernelbench_id = 48
+topics = ["reduction", "mean"]
+params.op = "mean"
+sizes.small = { batch = 3, dim1 = 5, dim2 = 7 }
+sizes.mid = { dim2 = 4095, dim1 = 4096, batch = 16 }
+sizes.kb = { dim2 = 4095, dim1 = 4096, batch = 128 }
+check.batch = "batch"
+tolerance = { rtol = 0.0001, atol = 1e-06 }
+types.by_language.mlx = []
+
+[problems.L1_049_max_reduction_over_a_dimension]
+title = "Max reduction over a dimension"
+kernelbench_id = 49
+topics = ["reductions", "max"]
+params.op = "max"
+sizes.small = { batch = 3, dim1 = 70, dim2 = 37 }
+sizes.mid = { dim2 = 4095, dim1 = 4096, batch = 16 }
+sizes.kb = { dim2 = 4095, dim1 = 4096, batch = 128 }
+check.batch = "batch"
+tolerance = { rtol = 0.0, atol = 0.0 }
+
+[problems.L1_051_argmax_over_a_dimension]
+title = "Argmax over a dimension"
+kernelbench_id = 51
+topics = ["reductions", "indices"]
+params.op = "argmax"
+sizes.small = { batch = 3, dim1 = 70, dim2 = 37 }
+sizes.mid = { dim2 = 4095, dim1 = 4096, batch = 16 }
+sizes.kb = { dim2 = 4095, dim1 = 4096, batch = 128 }
+check.batch = "batch"
+tolerance = { rtol = 0.0, atol = 0.0 }
+
+[problems.L1_052_argmin_over_a_dimension]
+title = "Argmin over a dimension"
+kernelbench_id = 52
+topics = ["reductions", "indices"]
+params.op = "argmin"
+sizes.small = { batch = 3, dim1 = 70, dim2 = 37 }
+sizes.mid = { dim2 = 4095, dim1 = 4096, batch = 16 }
+sizes.kb = { dim2 = 4095, dim1 = 4096, batch = 128 }
+check.batch = "batch"
+tolerance = { rtol = 0.0, atol = 0.0 }
+
+[problems.L1_053_min_reduction_over_a_dimension]
+title = "Min reduction over a dimension"
+kernelbench_id = 53
+topics = ["reductions", "min"]
+params.op = "min"
+sizes.small = { batch = 3, dim1 = 70, dim2 = 37 }
+sizes.mid = { dim2 = 4095, dim1 = 4096, batch = 16 }
+sizes.kb = { dim2 = 4095, dim1 = 4096, batch = 128 }
+check.batch = "batch"
+tolerance = { rtol = 0.0, atol = 0.0 }
+
+[problems.L1_047_sum_over_a_dimension]
+title = "Sum over a dimension, kept as an axis of length one"
+kernelbench_id = 47
+topics = ["reductions", "keepdim", "items", "tiles"]
+params = { op = "sum", keepdims = true }
+sizes.small = { batch = 3, dim1 = 70, dim2 = 37 }
+sizes.mid = { dim2 = 4095, dim1 = 4096, batch = 16 }
+sizes.kb = { dim2 = 4095, dim1 = 4096, batch = 128 }
+check.batch = "batch"
+inputs.x.low = 0.0
+tolerance = { rtol = 0.0001, atol = 1e-05, ulp = 16 }
+work.bytes = "4 * batch * dim1 * dim2 + 4 * batch * dim2"
+types.by_language = { cuda = ["float16"], mlx = [] }
+types.languages = ["krn", "torch", "triton", "helion", "cupy", "jax", "mlx"]
+
+[problems.GM_05_reduction]
+title = "Sum reduction"
+kernelbench_id = 5
+kernelbench_level = 0
+topics = ["reduction", "atomics"]
+params = { op = "sum", whole = true }
+decade_axes = ["n"]
+sizes.kb.n = 16777216
+sizes.mid.n = 2097152
+sizes.small.n = 1000
+inputs.x = { shape = ["n"], low = 0.0 }
+tolerance = { rtol = 0.001, atol = 1.0, ulp = 8 }
+work = { ops = "n", bytes = "4 * (n + 1)" }
+types.languages = ["krn", "torch", "triton", "helion", "mlx"]
+types.by_language.mlx = []

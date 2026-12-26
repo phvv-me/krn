@@ -40,9 +40,6 @@ bytes = "8 * n"
 [provenance.krn]
 source = "krn.math.rsqrt: its approximate version on each device, with the bound it states"
 
-[provenance.numpy]
-source = "numpy float32 1 / sqrt(x), against the float64 reference of common.py"
-
 [provenance.torch]
 source = "written for this folder: torch.rsqrt, torch's one reciprocal square root (CUDA's rsqrtf), which stands in for an opt-in approximate form since torch has none (torch 2.15)"
 strictness = "float32; checked within the folder's manifest tolerance"
@@ -65,6 +62,6 @@ strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable 
 
 [types]
 names = ["float16", "bfloat16"]
-languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+languages = ["krn", "torch", "triton", "helion", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]

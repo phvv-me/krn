@@ -1,16 +1,9 @@
-# The owned CUDA hosts' device-test round for krn: one job per host, each with its own JUnit file and measured
-# record under krn/krn.py/evidence/cuda, fetched back when the job settles. Run from the workspace root:
-#   mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --estimate        (prices the plan, dispatches nothing)
-#   mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --yes --wait      (the manager's round, on a quiet tree)
-# Narrow to a feature with --set select="cuda and sparse", and to some hosts with --only loki,odin.
-# Hosts left out until `mb host setup <host> --env krn` succeeds, each with the reason it is out today:
-# silo owes 28 runs an outcome (multi-gpu-batch-survey-v1, 2026-11-02; its pueue daemon is down, so they cannot be running) and gold owes 5 (2026-10-31, paused in its pueue),
-# so setup refuses to replace the environment they wait on; purple has 8 GB free where a target wants 20,
-# and the card its export selects is at 99% use by other users' processes. miyabi-g is unreachable and joins as a held queue.
+# The owned CUDA hosts' device tests: one job a host, each with its own JUnit file, fetched back when it settles. From
+# the workspace root, on a quiet tree:
+#   mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --estimate
+#   mb job submit --batch krn/krn.py/tests/hardware/cuda.toml --yes --wait
+# `--only loki,odin` takes some hosts.
 name = "krn-cuda"
-
-[vars]
-select = "cuda"
 
 [defaults]
 env = "krn"
@@ -20,24 +13,9 @@ fetch = "krn/krn.py/evidence/cuda"
 [[jobs]]
 name = "loki"
 target = "loki"
-command = "CUDA_VISIBLE_DEVICES=GPU-2971eddb-2fcf-9baf-5b0e-0d634e91b555 mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=evidence/cuda/loki.xml --compat-out=evidence/cuda/loki"
-
-# [[jobs]]
-# name = "gold"
-# target = "gold"
-# command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=evidence/cuda/gold.xml --compat-out=evidence/cuda/gold"
-
-# [[jobs]]
-# name = "silo"
-# target = "silo"
-# command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=evidence/cuda/silo.xml --compat-out=evidence/cuda/silo"
+command = "CUDA_VISIBLE_DEVICES=GPU-2971eddb-2fcf-9baf-5b0e-0d634e91b555 mb run --env krn krn-hardware --junitxml=evidence/cuda/loki.xml"
 
 [[jobs]]
 name = "odin"
 target = "odin"
-command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=evidence/cuda/odin.xml --compat-out=evidence/cuda/odin"
-
-# [[jobs]]
-# name = "purple"
-# target = "purple"
-# command = "mb run --env krn krn-hardware -k '{{ vars.select }}' --junitxml=evidence/cuda/purple.xml --compat-out=evidence/cuda/purple"
+command = "mb run --env krn krn-hardware --junitxml=evidence/cuda/odin.xml"

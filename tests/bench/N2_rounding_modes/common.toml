@@ -46,9 +46,6 @@ bytes = "22 * codes"
 [provenance.krn]
 source = "written for krn: each pattern widened with .to(T.f32), then floor, ceil, trunc, round and round_away"
 
-[provenance.numpy]
-source = "NumPy widens the float16 view to float32 and returns five float32 results using floor, ceil, trunc, round to even and copysign for ties away."
-
 [provenance.torch]
 source = "written for this folder: torch.floor, torch.ceil, torch.trunc, torch.round (ties to even) and, since torch has no round-half-away, copysign(floor(|x| + 1/2), x), exact for float16 values (torch 2.15)"
 strictness = "exact: every row compared bit for bit with common.py"

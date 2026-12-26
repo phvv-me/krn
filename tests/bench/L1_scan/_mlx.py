@@ -1,42 +1,37 @@
-"""KernelBench level 1, the scans along rows in MLX."""
+"""The scans in MLX, along rows and of an int32 vector, whose sums wrap."""
+
+from functools import partial
 
 import mlx.core as mx
+import numpy as np
 from kbench import setup
 from kbench.mlx import hold, to_numpy
 
-
-def cumprod_rows(x: mx.array) -> mx.array:
-    out = mx.cumprod(x, axis=1)
-    mx.async_eval(out)
-    return out
+from tests.bench.L1_scan.common import mixed
 
 
-def cumsum_reverse(x: mx.array) -> mx.array:
-    out = mx.cumsum(x, axis=1, reverse=True)
-    mx.async_eval(out)
-    return out
+def wrapped(x: mx.array) -> mx.array:
+    inclusive = mx.cumsum(x, axis=0)
+    return mx.stack((inclusive, inclusive - x), axis=1)
 
 
-def cumsum_exclusive(x: mx.array) -> mx.array:
-    out = mx.cumsum(x, axis=1, inclusive=False)
-    mx.async_eval(out)
-    return out
-
-
-def masked_cumsum(x: mx.array, mask: mx.array) -> mx.array:
-    out = mx.cumsum(mx.where(mask >= 0.5, x, 0.0), axis=1)
-    mx.async_eval(out)
-    return out
-
-
-VERSIONS = {
-    "L1_090_cumprod": cumprod_rows,
-    "L1_091_cumsum_reverse": cumsum_reverse,
-    "L1_092_cumsum_exclusive": cumsum_exclusive,
-    "L1_093_masked_cumsum": masked_cumsum,
+SCANS = {
+    "cumprod": lambda x: mx.cumprod(x, axis=1),
+    "reverse": lambda x: mx.cumsum(x, axis=1, reverse=True),
+    "exclusive": lambda x: mx.cumsum(x, axis=1, inclusive=False),
+    "masked": lambda x, mask: mx.cumsum(mx.where(mask >= 0.5, x, 0.0), axis=1),
+    "wrapped": wrapped,
 }
+
+
+def scanned(scan: str, *held: mx.array) -> mx.array:
+    out = SCANS[scan](*held)
+    mx.async_eval(out)
+    return out
 
 
 @setup
 def check(data, bench):
-    data.check(to_numpy(bench(VERSIONS[data.problem])(*map(hold, data.inputs))))
+    scan = data.params["scan"]
+    held = [mx.array(mixed(*data.inputs))] if scan == "wrapped" else [hold(v) for v in data.inputs]
+    data.check(to_numpy(bench(partial(scanned, scan))(*held)).astype(np.float64))

@@ -145,16 +145,10 @@ two that scales small operands.
 
 ## AMD and Intel
 
-Use the [read-only probe](../tests/hardware/vendor_probe.py) on Linux in the frozen krn
-environment. It checks LLVM targets and runtime counts. Run before installing packages.
 On Ubuntu 26.04 the observed AMD stack includes libamdhip64-7, libamd-comgr3,
 libhsa-runtime64 and rocminfo. Check access to /dev/kfd and the render nodes. Intel needs
 libze1, libze-intel-gpu1, the compatible compiler libraries and access to its xe render node.
-Run the Level Zero check in a separate process. A successful library load alone is insufficient.
-
-```sh
-mb job submit --on loki --name krn-vendor-probe --env krn --yes --walltime 00:03:00 -- python krn/krn.py/tests/hardware/vendor_probe.py
-```
+`krn.devices()` lists what works. A successful library load alone is insufficient.
 
 HIP and Level Zero ran the FP32 examples and the sparse tests on loki, compressed products and invalid inputs
 included. Both time synchronized host calls with no cache flush. A matched 2:4 comparison

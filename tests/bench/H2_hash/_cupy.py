@@ -45,6 +45,11 @@ def _xxh32(keys: cp.ndarray, seed: int) -> cp.ndarray:
     return _mix(state, (15, 13, 16), (P32[1], P32[2]))
 
 
+def _both_seeds(keys: cp.ndarray, seed: int) -> cp.ndarray:
+    hashes = [hashed(keys, by) for by in (0, seed) for hashed in (_murmur3_32, _xxh32)]
+    return cp.stack(hashes, axis=1)
+
+
 def _as_words(block: cp.ndarray, size: int) -> cp.ndarray:
     return cp.ascontiguousarray(block).view({1: cp.uint8, 4: cp.uint32, 8: cp.uint64}[size]).astype(U64, copy=False)
 
@@ -99,6 +104,7 @@ def _sha256_rows(rows: cp.ndarray, _: int) -> cp.ndarray:
 
 
 HASHES = {
+    "both_seeds": _both_seeds,
     "murmur3_32": _murmur3_32,
     "xxh32": _xxh32,
     "xxh64": _xxh64,

@@ -47,9 +47,6 @@ bytes = "2 * codes + 12 * bins"
 [provenance.krn]
 source = "written for krn: one item per pattern, atomic.add of one into the bin of its low byte, for u32, f16 and bf16 bins"
 
-[provenance.numpy]
-source = "numpy bincount of the low bytes, in int64, for each bin column"
-
 [provenance.torch]
 source = "written for this folder: torch.bincount of the low bytes, torch's histogram call (atomic adds into the bins on CUDA), one count cast into the u32, float16 and bfloat16 bins"
 strictness = "exact integer counts; every count (256) is exact in float16 and bfloat16"

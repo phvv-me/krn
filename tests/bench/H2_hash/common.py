@@ -88,7 +88,12 @@ def _halves(word: int) -> tuple[int, int]:
     return word & M32, word >> 32
 
 
+def _both(key: int, seed: int) -> tuple[int, ...]:
+    return murmur3_32(key, 0), xxh32(key, 0), murmur3_32(key, seed), xxh32(key, seed)
+
+
 ITEMS = {
+    "both_seeds": ((4,), lambda key, seed: _both(int(key), seed)),
     "murmur3_32": ((), lambda key, seed: murmur3_32(int(key), seed)),
     "xxh32": ((), lambda key, seed: xxh32(int(key), seed)),
     "xxh64": ((2,), lambda key, seed: _halves(xxh64(int(key).to_bytes(8, "little"), seed))),
@@ -103,7 +108,7 @@ def reference(x: np.ndarray, *, hash: str, seed: int) -> np.ndarray:
     """The hash of every key, row or block of `x`, a float64 array of exact 32-bit words.
 
     Its shape is (len(x),) for one word a hash, (len(x), 2) for a 64-bit hash, low half first, and (len(x), k) for a
-    digest of k words.
+    digest of k words, or for the 4 hashes of `both_seeds`: murmur3_32 and xxh32 at seed 0, then both at `seed`.
     hash: `murmur3_32` or `xxh32` of uint32 keys, `xxh64` of uint64 keys, `xxh64_rows` of the rows of a uint8 matrix,
         `crc32_blocks` of the rows of a uint8 matrix, or `md5_rows` and `sha256_rows`, the digests of its rows.
     seed: the seed of each hash, and the running value a CRC continues.

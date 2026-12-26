@@ -12,7 +12,7 @@ half precision arithmetic of the parts. A function with no `c32` form refuses it
 
 Milestone: 2
 Topics: complex numbers, branch cuts, target refusals
-Needs: 207_numerics_number_protocols_on_the_host_and_in_kernels
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

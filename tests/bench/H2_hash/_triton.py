@@ -28,25 +28,47 @@ def lanes():
 
 
 @triton.jit
-def murmur3_kernel(out_ptr, keys_ptr, n, seed):
-    offsets = lanes()
-    mask = offsets < n
-    scrambled = rotl(tl.load(keys_ptr + offsets, mask=mask) * 0xCC9E2D51, 15, 32) * 0x1B873593
+def murmur3_32(key, seed):
+    scrambled = rotl(key * 0xCC9E2D51, 15, 32) * 0x1B873593
     state = (rotl(seed.to(tl.uint32) ^ scrambled, 13, 32) * 5 + 0xE6546B64) ^ 4
     state = (state ^ (state >> 16)) * 0x85EBCA6B
     state = (state ^ (state >> 13)) * 0xC2B2AE35
-    tl.store(out_ptr + offsets, state ^ (state >> 16), mask=mask)
+    return state ^ (state >> 16)
+
+
+@triton.jit
+def xxh32(key, seed):
+    state = rotl(seed.to(tl.uint32) + 0x165667B1 + 4 + key * 0xC2B2AE3D, 17, 32) * 0x27D4EB2F
+    state = (state ^ (state >> 15)) * 0x85EBCA77
+    state = (state ^ (state >> 13)) * 0xC2B2AE3D
+    return state ^ (state >> 16)
+
+
+@triton.jit
+def murmur3_kernel(out_ptr, keys_ptr, n, seed):
+    offsets = lanes()
+    mask = offsets < n
+    tl.store(out_ptr + offsets, murmur3_32(tl.load(keys_ptr + offsets, mask=mask), seed), mask=mask)
 
 
 @triton.jit
 def xxh32_kernel(out_ptr, keys_ptr, n, seed):
     offsets = lanes()
     mask = offsets < n
+    tl.store(out_ptr + offsets, xxh32(tl.load(keys_ptr + offsets, mask=mask), seed), mask=mask)
+
+
+@triton.jit
+def both_seeds_kernel(out_ptr, keys_ptr, n, seed):
+    offsets = lanes()
+    mask = offsets < n
     key = tl.load(keys_ptr + offsets, mask=mask)
-    state = rotl(seed.to(tl.uint32) + 0x165667B1 + 4 + key * 0xC2B2AE3D, 17, 32) * 0x27D4EB2F
-    state = (state ^ (state >> 15)) * 0x85EBCA77
-    state = (state ^ (state >> 13)) * 0xC2B2AE3D
-    tl.store(out_ptr + offsets, state ^ (state >> 16), mask=mask)
+    zero = tl.zeros_like(key)
+    row = out_ptr + offsets * 4
+    tl.store(row, murmur3_32(key, zero), mask=mask)
+    tl.store(row + 1, xxh32(key, zero), mask=mask)
+    tl.store(row + 2, murmur3_32(key, seed), mask=mask)
+    tl.store(row + 3, xxh32(key, seed), mask=mask)
 
 
 @triton.jit
@@ -146,6 +168,7 @@ def _table(device: torch.device) -> torch.Tensor:
 
 
 KERNELS = {
+    "both_seeds": (both_seeds_kernel, torch.uint32),
     "murmur3_32": (murmur3_kernel, torch.uint32),
     "xxh32": (xxh32_kernel, torch.uint32),
     "xxh64": (xxh64_kernel, torch.uint64),
@@ -158,7 +181,7 @@ def _hashed(name: str, x: torch.Tensor, seed: int) -> torch.Tensor:
     n = x.shape[0]
     grid = (triton.cdiv(n, BLOCK.value),)
     kernel, word = KERNELS[name]
-    out = torch.empty(n, dtype=word, device=x.device)
+    out = torch.empty((n, 4) if name == "both_seeds" else n, dtype=word, device=x.device)
     if n:
         table = (_table(x.device),) if name == "crc32_blocks" else ()
         kernel[grid](out, x, *table, n, seed, *x.shape[1:])

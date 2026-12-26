@@ -1,16 +1,11 @@
 """
-The minimizer: a version file reduced to the texts its size is measured on, in the language its suffix names.
+The minimizer: a version file reduced to the texts its size is measured on.
 
-A Python file loses its comments, docstrings and spare whitespace, and each name the code defines (functions, classes,
+A file loses its comments, docstrings and spare whitespace, and each name the code defines (functions, classes,
 parameters, locals, fields) is renamed to a short canonical name in order of first appearance. Library names, keywords,
 literals, attributes of library values and annotations stay, so naming style never decides a comparison. Its
 implementation excludes the module docstring and functions marked `setup` or `preparation`. Its kernel includes
 functions marked `kernel` or, by default, all remaining top-level functions.
-
-A Mojo or Julia file keeps every name, since its names are its own, and loses its comments, docstrings, blank lines and
-spare whitespace. Its implementation is the whole file, because the test and driver glue of such a version lives in its
-host and never in the file. Its kernel is the top-level functions the file launches, named in `enqueue_function[...]`
-for Mojo and in `launch(...)` for Julia.
 """
 
 import ast
@@ -23,9 +18,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pygments.lexer import Lexer
-from pygments.lexers.julia import JuliaLexer
-from pygments.lexers.mojo import MojoLexer
 from pygments.lexers.python import PythonLexer
 from pygments.token import Comment, Keyword, Name, Punctuation, String, Whitespace, _TokenType
 
@@ -377,42 +369,10 @@ class Reduced:
     cyclomatic_implementation: int | None = None
 
 
-@node
-class Dialect:
-    """A language a version file is minimized in: its Pygments lexer, the keyword that opens a top-level function, and
-    the launch of a kernel, a call of `launcher` whose first argument after `opener` names the kernel."""
-
-    lexer: type[Lexer]
-    defines: str
-    launcher: str
-    opener: str
-
-
-DIALECTS: dict[str, Dialect] = {
-    ".jl": Dialect(lexer=JuliaLexer, defines="function", launcher="launch", opener="("),
-    ".mojo": Dialect(lexer=MojoLexer, defines="def", launcher="enqueue_function", opener="["),
-}
-
-
 def reduce(path: Path) -> Reduced:
-    """The implementation and kernel of a version file as minimized text, by its suffix: see the module docstring."""
+    """The implementation and kernel of a version file as minimized text: see the module docstring."""
     source = path.read_text()
     source += "".join(_shared(path, source))
-    if path.suffix == ".py":
-        return _python(source)
-    return _foreign(source, DIALECTS[path.suffix])
-
-
-def _shared(path: Path, source: str) -> list[str]:
-    """The text of each shared module a version imports (`from <module> import`, or Julia's `share("<module>")`), from
-    `common/<language>` beside the example folders: a version is its file and what it shares with the others of its
-    language, so its size counts both."""
-    modules = sorted((path.parent.parent / "common" / path.suffix[1:]).glob(f"*{path.suffix}"))
-    imported = r'^from (?:tests\.bench\.common\.py\.)?{0} import |^share\(.*"{0}"'
-    return ["\n" + module.read_text() for module in modules if re.search(imported.format(module.stem), source, re.M)]
-
-
-def _python(source: str) -> Reduced:
     tree = ast.parse(source)
     implementation, kernel = _selections(source, tree)
     minimizer = Minimizer(source)
@@ -424,6 +384,14 @@ def _python(source: str) -> Reduced:
         cyclomatic_kernel=_complexity(tree, kernel),
         cyclomatic_implementation=_complexity(tree, implementation),
     )
+
+
+def _shared(path: Path, source: str) -> list[str]:
+    """The text of each shared module of `common/py` a version imports: a version is its file and what it shares with
+    the others of its language, so its size counts both."""
+    modules = sorted((path.parent.parent / "common" / "py").glob("*.py"))
+    imported = r"^from (?:tests\.bench\.common\.py\.)?{0} import "
+    return ["\n" + module.read_text() for module in modules if re.search(imported.format(module.stem), source, re.M)]
 
 
 def _complexity(tree: ast.Module, selected: frozenset[int]) -> int | None:
@@ -508,64 +476,3 @@ def _span(statement: ast.stmt) -> range:
 def _lexical(text: str) -> int:
     """The Python tokens of a minimized text, without its line and block structure."""
     return sum(token.type not in _STRUCTURE for token in tokenize.generate_tokens(io.StringIO(text).readline))
-
-
-def _foreign(source: str, dialect: Dialect) -> Reduced:
-    minimizer = Foreign(source, dialect)
-    return Reduced(
-        implementation=minimizer.text(),
-        kernel=minimizer.text(minimizer.kernel()),
-        lexical=minimizer.lexical(),
-    )
-
-
-class Foreign:
-    """A version file in Mojo or Julia, lexed by its dialect: comments, docstrings and blank lines go, whitespace is
-    normalized, and every name keeps its spelling."""
-
-    def __init__(self, source: str, dialect: Dialect) -> None:
-        self.dialect = dialect
-        self.tokens = _stream(dialect.lexer().get_tokens(source))
-        self.functions = _functions(source, dialect.defines)
-
-    def text(self, lines: frozenset[int] | None = None) -> str:
-        """The minimized text of `lines`, or of the whole file when None: one line per source line that holds code."""
-        rows: dict[int, list[str]] = {}
-        for token in self.tokens:
-            if not token.newline and (lines is None or token.line in lines):
-                rows.setdefault(token.line, []).append(token.text)
-        return "\n".join(_spaced(words) for words in rows.values())
-
-    def kernel(self) -> frozenset[int]:
-        """The lines of the top-level functions the file launches: the first argument of each launcher call."""
-        texts = [token.text for token in self.tokens if not token.newline]
-        launched = {
-            texts[i + 2]
-            for i in range(len(texts) - 2)
-            if texts[i] == self.dialect.launcher and texts[i + 1] == self.dialect.opener
-        }
-        return frozenset().union(*(self.functions.get(name, frozenset()) for name in launched))
-
-    def lexical(self) -> int:
-        return sum(not token.newline for token in self.tokens)
-
-
-def _functions(source: str, defines: str) -> dict[str, frozenset[int]]:
-    """The lines of each top-level function, from its definition to the line before the next statement that starts at
-    column zero. A Julia `end` at column zero still closes its function, so it starts no statement."""
-    lines = source.splitlines()
-    starts = [i for i, line in enumerate(lines) if line[:1] not in ("", " ", "\t", "#") and line.rstrip() != "end"]
-    functions: dict[str, frozenset[int]] = {}
-    for position, start in enumerate(starts):
-        if (match := re.match(rf"{defines} ([\w!]+)", lines[start])) is not None:
-            end = starts[position + 1] if position + 1 < len(starts) else len(lines)
-            functions[match.group(1)] = frozenset(range(start + 1, end + 1))
-    return functions
-
-
-def _spaced(words: Iterable[str]) -> str:
-    """The words, joined by a space only where two of them would otherwise read as one word."""
-    text = ""
-    for word in words:
-        text += (" " if _joins(text, word) else "") + word
-    return text

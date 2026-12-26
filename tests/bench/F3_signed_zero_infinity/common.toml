@@ -43,9 +43,6 @@ bytes = "7 * codes"
 [provenance.krn]
 source = "written for krn: .to(T.f32), math.copysign, math.signbit and an equality with zero"
 
-[provenance.numpy]
-source = "numpy float16 view widened to float32, np.copysign, np.signbit and equal to zero"
-
 [provenance.torch]
 source = "written for this folder: torch.copysign, torch.signbit, == 0 and torch.isnan of the float16 view widened to float32, NaN rows' sign columns set to NaN on the device (torch 2.15)"
 strictness = "exact: every row compared bit for bit with common.py"

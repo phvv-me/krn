@@ -8,7 +8,7 @@ and a row whose sum fits keeps its value. Each delivered error is checked by its
 
 Milestone: 1
 Topics: ceiling division, integer overflow, checked arithmetic, failing lanes keep their writes, f16 range
-Needs: 200_numerics_count_bits_and_use_scalar_math
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

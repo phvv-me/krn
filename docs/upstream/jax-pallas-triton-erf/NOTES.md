@@ -32,5 +32,5 @@ The tracker had no issue on either (searched `fmuladd`, `fmuladd pallas`, `erf_i
 reports (upstream row T6). Two reports, one a regression (no Triton rule for `fma` and `fmuladd`, so `polynomial` and
 the default `erf_inv` fail; `repro.py`'s first four cases and the last) and one a request (`erf`).
 
-The leaderboard's refusal text in `tests/bench/L1_026_gelu/common.toml` still names JAX 0.12.0.1; it changes between
+The leaderboard's refusal text in `tests/bench/L1_activations/common.toml` still names JAX 0.12.0.1; it changes between
 board 9's replicates, since the folder's manifest is in every version's resume key.

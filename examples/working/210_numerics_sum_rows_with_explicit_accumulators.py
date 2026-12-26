@@ -10,7 +10,7 @@ against float64 with the textbook bound: the error of a sum of n terms is at mos
 
 Milestone: 1
 Topics: reductions, accumulators, ragged rows
-Needs: 205_numerics_measure_math_against_error_contracts
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

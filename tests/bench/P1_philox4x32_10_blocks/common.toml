@@ -46,9 +46,6 @@ bytes = "24 * blocks"
 [provenance.krn]
 source = "written for krn: krn.rng.philox4x32 of each block, one item per block, one word per launch argument"
 
-[provenance.numpy]
-source = "NumPy uint64 products of the 32-bit words, the same ten rounds on whole vectors"
-
 [provenance.torch]
 source = "written for this folder: the ten Philox-4x32 rounds of common.py on whole int64 tensors; torch's own Philox (its CUDA generator) takes a seed and an offset, not a caller's counter and key words, so the rounds are written out, each word held below 2^32 in int64 and a product's high word (p >> 32) & M32 (the product keeps its bit pattern when it wraps int64); the counters and keys built on the host, as the krn version builds them"
 strictness = "bit exact: integer arithmetic only"

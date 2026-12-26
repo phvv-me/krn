@@ -51,9 +51,6 @@ bytes = "16 * codes"
 [provenance.krn]
 source = "written for krn: one item per pattern, a copy and a multiply by 2.0 of float32 items"
 
-[provenance.numpy]
-source = "numpy float32 views of the patterns; copy and multiply by two (numpy keeps subnormals)"
-
 [provenance.torch]
 source = "written for this folder: torch.stack of each subnormal and its product with two, the krn version's multiplier (torch 2.15)"
 strictness = "float32 throughout; torch keeps subnormals on CUDA, so the product is exact IEEE"

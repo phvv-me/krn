@@ -36,9 +36,6 @@ bytes = "4 * 485 * threads"
 [provenance.krn]
 source = "written for krn: a helper kernel per segment width, with literal widths; shfl with a per-lane source, shfl_xor, shfl_up and shfl_down under uniform loop masks and deltas"
 
-[provenance.numpy]
-source = "numpy gathers of each warp as (warps, lanes), with index arrays for each segment operation"
-
 [provenance.torch]
 source = "written for this folder: the lane each column reads worked out as common.py states it (per width, the source read from the thread's own value, then the xor masks, up deltas and down deltas, a source outside the segment giving the thread's own lane), and every thread's 485 values gathered at those lanes of its warp in one indexing; torch has no warp shuffle, so the gather stands in for it"
 strictness = "bit exact: a gather of the input codes"

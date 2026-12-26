@@ -1,10 +1,8 @@
-## Summary
+## What changes for a user, and why
 
-Describe what this change does and why.
+## Checked
 
-## Checklist
-
-- [ ] Ran `uv run ruff check . && uv run ruff format --check .`.
-- [ ] Ran `uv run mypy src && uv run pyrefly check`.
-- [ ] Ran `uv run pytest -q`.
-- [ ] Updated `README.md` and `docs/` if user-facing.
+- [ ] `krn-fast` (format, lint, both type checkers)
+- [ ] `krn-board` on the devices of this machine
+- [ ] `krn-contact`, for a change of the language
+- [ ] README.md, where the behavior changed

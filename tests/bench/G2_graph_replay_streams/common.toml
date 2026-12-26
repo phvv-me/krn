@@ -40,9 +40,6 @@ bytes = "8 * n"
 [provenance.krn]
 source = "written for krn: the graph and stream API of tests/integration/test_graph_replay_streams.py, as a folder"
 
-[provenance.numpy]
-source = "numpy float64 affine map and square of the float32 inputs"
-
 [provenance.torch]
 source = "written for this folder: the chain x * 2 + 1, then its square, recorded once in a torch.cuda.CUDAGraph and replayed, and a consumer torch.cuda.Stream waiting on an event the producer stream recorded, the graph and stream API of torch.cuda (torch 2.15, docs/source/notes/cuda.rst, CUDA Graphs); the timed call is the replay; the replay checked bit for bit against a direct launch after the output is cleared, the consumer's copy bit for bit too"
 strictness = "float32, one rounding per operation (2x is exact, so the eager multiply and add round as one fused step would)"
@@ -65,7 +62,7 @@ strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable 
 
 [types]
 names = ["float16", "bfloat16"]
-languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+languages = ["krn", "torch", "triton", "helion", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 

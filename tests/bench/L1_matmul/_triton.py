@@ -2,7 +2,11 @@
 matrices, leading axes of A flattened into rows.
 
 The matmul kernel of the Triton tutorial (python/tutorials/03-matrix-multiplication.py, revision v3.9.0) with one
-fixed 128 by 128 by 32 tile, grouped program order for L2 reuse, K masked at its edge and the dot at IEEE float32."""
+fixed 128 by 128 by 32 tile, grouped program order for L2 reuse, K masked at its edge and the dot at IEEE float32. A
+transposed operand is a view the kernel reads through its strides. Operands feed the dot in their own type, and the
+product is bfloat16 at bf16 and float32 otherwise."""
+
+from functools import partial
 
 import pytest
 import torch
@@ -18,7 +22,7 @@ BLOCK_M, BLOCK_N, BLOCK_K, GROUP_M = 128, 128, 32, 8
 
 def matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     (m, k), n = a.shape, b.shape[1]
-    c = torch.empty((m, n), device=a.device, dtype=torch.float32)
+    c = torch.empty((m, n), device=a.device, dtype=torch.bfloat16 if a.dtype == torch.bfloat16 else torch.float32)
     grid = (triton.cdiv(m, BLOCK_M) * triton.cdiv(n, BLOCK_N),)
     matmul_kernel[grid](
         c,
@@ -39,7 +43,9 @@ def matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return c
 
 
-def leading(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+def leading(a: torch.Tensor, b: torch.Tensor, transposed: bool = False) -> torch.Tensor:
+    if transposed:
+        return matmul(a.T, b)
     left, right, out = matrix_shapes(a.shape, b.shape)
     return matmul(a.view(left), b.view(right)).view(out)
 
@@ -51,4 +57,4 @@ def check(data, bench):
     if len(data.inputs) != 2 or data.inputs[0].ndim < 2 or data.inputs[1].ndim > 2:
         pytest.skip("unsupported: Triton publishes the product of two matrices, and this problem is another product")
     a, b = (hold(t, "cuda") for t in data.inputs)
-    data.check(to_numpy(bench(leading)(a, b)))
+    data.check(to_numpy(bench(partial(leading, transposed=data.params.get("transposed", False)))(a, b)))

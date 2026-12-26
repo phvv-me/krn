@@ -46,9 +46,6 @@ bytes = "7 * rows"
 [provenance.krn]
 source = "written for krn: krn.data.strings first_invalid_byte, is_valid_utf8 and count_characters over the rows of one Strings"
 
-[provenance.numpy]
-source = "NumPy: the closed form of Unicode's well-formed two-byte table (Table 3-7), vectorized over the rows"
-
 [provenance.torch]
 source = "written for this folder: the closed form of Unicode's well-formed byte table (The Unicode Standard 16.0, Table 3-7) on whole int64 tensors; torch has no string decoder, so the table stands in for krn.data.strings: a row is valid when both bytes are ASCII (two code points) or a lead byte C2 to DF meets a continuation byte 80 to BF (one), else its first invalid byte is the second when the first is ASCII, otherwise the first"
 strictness = "bit exact: integer comparisons only"

@@ -36,8 +36,6 @@ tokens = [
 apple = ["pyobjc-framework-Metal>=13,<14; sys_platform == 'darwin'"]
 # The generic CUDA timer, for a Linux environment without krn; cuda-core brings cuda-bindings.
 nvidia = ["cuda-core>=1.2,<2; sys_platform == 'linux'"]
-# The Julia versions run in a child process on the Julia that juliacall's juliapkg installs (`juliapkg.executable()`).
-julia = ["juliacall>=0.9.37,<0.10"]
 
 [project.entry-points.pytest11]
 kbench = "kbench.plugin"
@@ -89,12 +87,9 @@ search-path = ["src", ".", "../../../src/stubs"]
 # The optional stacks are absent from the gate's environment, so their imports are missing there rather than wrong.
 ignore-missing-imports = [
   "torch", "cuda", "cuda.bindings", "cuda.core", "Metal", "Foundation", "huggingface_hub", "tiktoken", "tokenizers",
-  "juliapkg", "jax", "jax.extend.backend", "mainboard", "mainboard.profile", "mlx", "mlx.core",
+  "jax", "jax.extend.backend", "mainboard", "mainboard.profile", "mlx", "mlx.core",
 ]
 python-version = "3.14"
-# PyMC ships no py.typed marker, so its inline annotations promise nothing: its Model's __exit__ is annotated to take
-# None only, which would refuse every `with pymc.Model():`.
-replace-imports-with-any = ["pymc", "pymc.*"]
 
 [tool.ty.environment]
 python-version = "3.14"
@@ -105,7 +100,7 @@ extra-paths = ["../../../src/stubs"]
 include = ["src"]
 
 [[tool.ty.overrides]]
-include = ["src/kbench/timers/cuda.py", "src/kbench/timers/metal.py", "src/kbench/memory.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/host_julia.py", "src/kbench/languages.py", "src/kbench/profile.py", "src/kbench/mlx.py"]
+include = ["src/kbench/timers/cuda.py", "src/kbench/timers/metal.py", "src/kbench/memory.py", "src/kbench/host.py", "src/kbench/tokens.py", "src/kbench/languages.py", "src/kbench/profile.py", "src/kbench/mlx.py"]
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"

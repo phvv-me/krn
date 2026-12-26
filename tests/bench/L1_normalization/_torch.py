@@ -17,6 +17,7 @@ KINDS = {
     "frobenius": lambda v: v / torch.norm(v, p="fro"),
     "l1": lambda v: v / torch.mean(torch.abs(v), dim=1, keepdim=True),
     "l2": lambda v: v / torch.norm(v, p=2, dim=1, keepdim=True),
+    "layer": lambda v: F.layer_norm(v, v.shape[1:]),
 }
 
 

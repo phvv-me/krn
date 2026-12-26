@@ -16,7 +16,7 @@ from pathlib import Path
 from types import FunctionType, MethodType
 
 from ._values import value
-from .placement import CUDA_ARRAY, JAX, MLX, NO_PROBE, NUMPY, TAICHI, TORCH, WARP, Probe, RanOn
+from .placement import CUDA_ARRAY, JAX, MLX, NO_PROBE, NUMPY, TORCH, WARP, Probe, RanOn
 
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
@@ -36,16 +36,14 @@ class Clock(StrEnum):
     comparable: `DEVICE` synchronizes the host's device timer, shared by every language on the host, and it waits on the
     queue that timer owns. `TORCH` is the same timer, but the call waits on torch's own queue, which the device timer
     does not see, and `MLX` waits on MLX's stream the same way. `CPU` is the host clock of a call that returns once its
-    work is done, as NumPy's and numba's on the CPU do. `KRN` synchronizes krn's own device timer, which only krn's host
-    has; its device counters are profile fields under `--bench-profile`, never the ranking clock. `CHILD` is the clock
-    of a child process that times each call and answers on a pipe, so the host of that child opens the callee."""
+    work is done, as NumPy's does. `KRN` synchronizes krn's own device timer, which only krn's host has; its device
+    counters are profile fields under `--bench-profile`, never the ranking clock."""
 
     CPU = auto()
     DEVICE = auto()
     TORCH = auto()
     MLX = auto()
     KRN = auto()
-    CHILD = auto()
 
 
 class UnknownLanguage(LookupError):
@@ -135,14 +133,9 @@ LANGUAGES: dict[str, Language] = {
     "cute": Language(kind=Kind.KERNEL, probe=TORCH),
     "cutile": Language(kind=Kind.KERNEL, probe=TORCH),
     "tilelang": Language(kind=Kind.KERNEL, probe=TORCH),
-    "tilus": Language(kind=Kind.KERNEL, probe=TORCH),
     "helion": Language(kind=Kind.KERNEL, probe=TORCH),
-    "mojo": Language(kind=Kind.KERNEL, clock=Clock.CHILD),
-    "julia": Language(kind=Kind.KERNEL, clock=Clock.CHILD),
     "pallas": Language(kind=Kind.KERNEL, probe=JAX, release=_release_jax),
-    "taichi": Language(kind=Kind.KERNEL, probe=TAICHI),
     "warp": Language(kind=Kind.KERNEL, probe=WARP, expected_on={"apple": RanOn.CPU}),
-    "numba": Language(kind=Kind.KERNEL, clock=Clock.CPU, expected=RanOn.CPU, probe=NUMPY),
     "cupy": Language(kind=Kind.LIBRARY, probe=CUDA_ARRAY, release=_release_cupy),
     "jax": Language(kind=Kind.LIBRARY, probe=JAX, expected_on={"apple": RanOn.CPU}, release=_release_jax),
     "mlx": Language(kind=Kind.LIBRARY, clock=Clock.MLX, probe=MLX),
@@ -155,15 +148,12 @@ LANGUAGES: dict[str, Language] = {
     "flex_attention": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "quack": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "quack_symmetric": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH, variant_of="quack"),
-    "flash_attn1": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "flash_attn2": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "flash_attn3": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "flash_attn4": Language(kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH),
     "torch_compile": Language(
         kind=Kind.LIBRARY, clock=Clock.TORCH, probe=TORCH, variant_of="torch", derive="kbench.derive:torch_compile"
     ),
-    "triton_autotune": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="triton", needs="triton"),
-    "helion_autotune": Language(kind=Kind.KERNEL, clock=Clock.TORCH, probe=TORCH, variant_of="helion"),
 }
 PLANS = (
     "krn.ops.product.call:MatmulPlan",
@@ -172,7 +162,6 @@ PLANS = (
     "torch.cuda:CUDAGraph",
 )
 PLAN_DEPTH = 3
-RENAMED = {"krn_kernel": "krn", "krn_library": "krn", "krn_autotune": "krn"}
 
 
 def get(name: str) -> Language:

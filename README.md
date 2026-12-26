@@ -44,7 +44,6 @@ Start with the fewest lines and go down a level only where the speed matters. Th
 | Library call, `a @ b` | 8 | 120 / 30 | 5.8 / 5.0 | 116 / 5.5 |
 | Tiles, the kernel below | 108 | 114 / 27 | 5.3 / 4.0 | 8.4 / 2.3 |
 | Formula, `c[i, j] = sum(a[i, k] * b[k, j] for k in range(n))` | 80 | 4.6 / 3.0 | 0.7 / 0.5 | 0.6 / 0.6 |
-| [Threads and vendor instructions](examples/working/653_dense_multiply_in_tensor_memory.py) | 380 | | | |
 
 ```python
 from krn import Matrix, block, empty, kernel, pipelined, zeros
@@ -221,7 +220,8 @@ decision names what it chose and why. See [the API and its limits](docs/guide.md
 
 The [roadmap](roadmap/README.md) targets at least 80% outright wins across seven GPUs, seven input sizes, seven
 number formats and seven compressed layouts (7777). The [benchmark contract](roadmap/benchmark.md) says what counts
-as a win. [`tests/bench`](tests/bench) holds one folder a problem, krn's version beside every competitor's own code.
+as a win. [`tests/bench`](tests/bench) holds one folder a problem or a group of alike ones, krn's
+version beside every competitor's own code.
 
 `krn-board` runs krn's version of every folder at its smallest size on every device here and checks each result. It
 is the gate of a change.

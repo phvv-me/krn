@@ -46,9 +46,6 @@ bytes = "4 * codes"
 [provenance.krn]
 source = "written for krn: one item per pair, the operators // and % on int8 items"
 
-[provenance.numpy]
-source = "numpy int8 operands widened to int64, floor division and remainder"
-
 [provenance.torch]
 source = "written for this folder: torch.div(rounding_mode=\"floor\") and torch.remainder on int8 tensors, a refused pair divided by one and its row set to NaN (torch 2.15)"
 strictness = "exact: every row compared bit for bit with common.py"

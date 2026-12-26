@@ -2,30 +2,21 @@ operation = "Prefix scans"
 decade_axes = ["batch", "length"]
 # KernelBench level 1, the scans along the rows of a float32 (batch, length) matrix that `params.scan` names: the
 # running product, the running sum from the right (reverse), the running sum of the elements before each one
-# (exclusive), and the running sum of the elements a second input keeps (masked). The plain running sum is L1_089,
-# which keeps every language's version.
-kernelbench_level = 1
+# (exclusive), and the running sum of the elements a second input keeps (masked). The plain running sum is L1_089.
+# R1 is the inclusive and the exclusive sum of an int32 vector, checked on every element (wrapped).
 seed = 20261111
 
 [sizes.kb]
-batch = 32768
 length = 32768
 
 [sizes.mid]
-batch = 4096
 length = 32768
 
 [sizes.small]
-batch = 3
 length = 70
 
 [check]
 batch = "batch"
-
-[inputs.x]
-dtype = "float32"
-shape = ["batch", "length"]
-distribution = "uniform"
 
 [work]
 unit = "FLOP"
@@ -49,102 +40,95 @@ license = "BSD-3-Clause"
 adapted = "L1_089's Helion row scan with torch.cumprod (lowered to hl.cumprod) on 1024-column tiles, times a running product per row kept by torch.prod of each tile, the carry pattern of examples/softmax.py; a fixed Config of 4 rows by 1024 columns and 4 warps; only the last tile of a row is ragged and its carried product is never read; no autotuning"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32; the scan order is the compiler's"
 
+[provenance.torch]
+source = "PyTorch: torch.cumsum(x, dim=0, dtype=torch.int32), whose partial sums wrap; the exclusive sum is the inclusive sum less the value, stacked beside it"
+
 [problems.L1_090_cumprod]
-types = { by_language = { mlx = [] } }
 title = "Cumulative product along a row"
 kernelbench_id = 90
+kernelbench_level = 1
 topics = ["scans", "products"]
-
-[problems.L1_090_cumprod.inputs.x]
-low = 0.99
-high = 1.01
-
-[problems.L1_090_cumprod.tolerance]
-rtol = 0.001
-atol = 1e-06
-
-[problems.L1_090_cumprod.work]
-ops = "batch * length"
-bytes = "8 * batch * length"
-
-[problems.L1_090_cumprod.params]
-scan = "cumprod"
-
+params.scan = "cumprod"
+sizes.small.batch = 3
+sizes.mid.batch = 4096
+sizes.kb.batch = 32768
+inputs.x = { dtype = "float32", shape = ["batch", "length"], distribution = "uniform", low = 0.99, high = 1.01 }
+tolerance = { rtol = 0.001, atol = 1e-06 }
+work = { ops = "batch * length", bytes = "8 * batch * length" }
+types.names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+types.encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+types.languages = ["krn"]
+types.by_language.mlx = []
 
 [problems.L1_091_cumsum_reverse]
-types = { by_language = { mlx = ["bfloat16"] } }
 title = "Reverse cumulative sum along a row"
 kernelbench_id = 91
+kernelbench_level = 1
 topics = ["scans", "prefix sums", "reverse"]
-
-[problems.L1_091_cumsum_reverse.inputs.x]
-low = 0.0
-high = 1.0
-
-[problems.L1_091_cumsum_reverse.tolerance]
-rtol = 0.0001
-atol = 1e-05
-
-[problems.L1_091_cumsum_reverse.work]
-ops = "batch * length"
-bytes = "8 * batch * length"
-
-[problems.L1_091_cumsum_reverse.params]
-scan = "reverse"
-
+params.scan = "reverse"
+sizes.small.batch = 3
+sizes.mid.batch = 4096
+sizes.kb.batch = 32768
+inputs.x = { dtype = "float32", shape = ["batch", "length"], distribution = "uniform", low = 0.0, high = 1.0 }
+tolerance = { rtol = 0.0001, atol = 1e-05 }
+work = { ops = "batch * length", bytes = "8 * batch * length" }
+types.names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+types.encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+types.languages = ["krn"]
+types.by_language.mlx = ["bfloat16"]
 
 [problems.L1_092_cumsum_exclusive]
 title = "Exclusive cumulative sum along a row"
 kernelbench_id = 92
+kernelbench_level = 1
 topics = ["scans", "prefix sums", "exclusive"]
-
-[problems.L1_092_cumsum_exclusive.inputs.x]
-low = 0.0
-high = 1.0
-
-[problems.L1_092_cumsum_exclusive.tolerance]
-rtol = 0.0001
-atol = 1e-05
-
-[problems.L1_092_cumsum_exclusive.work]
-ops = "batch * length"
-bytes = "8 * batch * length"
-
-[problems.L1_092_cumsum_exclusive.params]
-scan = "exclusive"
-
+params.scan = "exclusive"
+sizes.small.batch = 3
+sizes.mid.batch = 4096
+sizes.kb.batch = 32768
+inputs.x = { dtype = "float32", shape = ["batch", "length"], distribution = "uniform", low = 0.0, high = 1.0 }
+tolerance = { rtol = 0.0001, atol = 1e-05 }
+work = { ops = "batch * length", bytes = "8 * batch * length" }
+types.names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+types.encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+types.languages = ["krn"]
+types.by_language.mlx = ["float16", "bfloat16"]
 
 [problems.L1_093_masked_cumsum]
-types = { by_language = { mlx = ["bfloat16"] } }
 title = "Masked cumulative sum"
 kernelbench_id = 93
+kernelbench_level = 1
 topics = ["scans", "masks"]
+params.scan = "masked"
+sizes.small.batch = 3
+sizes.mid.batch = 4096
+sizes.kb.batch = 32768
+inputs.x = { dtype = "float32", shape = ["batch", "length"], distribution = "uniform", low = 0.0, high = 1.0 }
+inputs.mask = { dtype = "float32", shape = ["batch", "length"], distribution = "uniform", low = 0.0, high = 1.0 }
+tolerance = { rtol = 0.0001, atol = 1e-05 }
+work = { ops = "2 * batch * length", bytes = "12 * batch * length" }
+types.names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
+types.encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+types.languages = ["krn"]
+types.by_language.mlx = ["bfloat16"]
 
-[problems.L1_093_masked_cumsum.inputs.x]
-low = 0.0
-high = 1.0
-
-[problems.L1_093_masked_cumsum.inputs.mask]
-dtype = "float32"
-shape = ["batch", "length"]
-distribution = "uniform"
-low = 0.0
-high = 1.0
-
-[problems.L1_093_masked_cumsum.tolerance]
-rtol = 0.0001
-atol = 1e-05
-
-[problems.L1_093_masked_cumsum.work]
-ops = "2 * batch * length"
-bytes = "12 * batch * length"
-
-[problems.L1_093_masked_cumsum.params]
-scan = "masked"
-
-[types]
-names = ["mxfp4", "nvfp4", "mxfp6", "mxfp8", "float16", "bfloat16"]
-encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
-languages = ["krn"]
-# MLX computes in the half type: a problem whose MLX result misses its bound keeps that type out (M4 Pro, December 5)
-by_language.mlx = ["float16", "bfloat16"]
+[problems.R1_scan_cumsum_inclusive_exclusive]
+title = "Inclusive and exclusive int32 cumulative sums of 65536 values, which wrap"
+topics = ["scans", "prefix sums", "integer wrap", "exact"]
+params.scan = "wrapped"
+decade_axes = ["length"]
+native_only = true
+fixed_size = "small"
+seed = 20261113
+sizes.kb.length = 65536
+sizes.mid.length = 65536
+sizes.small.length = 65536
+check = { batch = "length", samples = 65536 }
+inputs.codes.dtype = "uint32"
+inputs.codes.shape = ["length"]
+inputs.codes.distribution = "codes"
+inputs.codes.low = 0.0
+inputs.codes.high = 65535.0
+inputs.codes.code_range = [0, 65535]
+tolerance = { rtol = 0.0, atol = 0.0 }
+work = { unit = "op", ops = "2 * length", bytes = "12 * length" }

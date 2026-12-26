@@ -2,7 +2,7 @@ operation = "Hashing"
 native_only = true
 # The hash of every key, row or block by the published algorithms (MurmurHash3 x86_32, XXH32, XXH64, zlib's CRC-32, MD5,
 # SHA-256). A 64-bit hash is returned as two 32-bit halves, low first, and a digest as its 32-bit words, so the check
-# stays bit exact in float64.
+# stays bit exact in float64. H1 checks every key below 2^16 at two seeds.
 decade_axes = ["keys"]
 title = "Hashing keys, rows and blocks"
 topics = ["hash functions", "integer arithmetic", "memory bound"]
@@ -19,78 +19,8 @@ atol = 0.0
 unit = "op"
 
 # One 32-bit key a hash: 1 GiB of keys and 1 GiB of hashes at kb.
-[problems.H2_murmur3_keys]
-title = "MurmurHash3 x86_32 of every 32-bit key"
-sizes.kb = { keys = 268435456 }
-sizes.mid = { keys = 33554432 }
-sizes.small = { keys = 70 }
-inputs.keys = { dtype = "uint32", shape = ["keys"], distribution = "bits" }
-params = { hash = "murmur3_32", seed = 2654435761 }
-work = { ops = "12 * keys", bytes = "8 * keys" }
-
-[problems.H2_xxh32_keys]
-title = "XXH32 of every 32-bit key"
-sizes.kb = { keys = 268435456 }
-sizes.mid = { keys = 33554432 }
-sizes.small = { keys = 70 }
-inputs.keys = { dtype = "uint32", shape = ["keys"], distribution = "bits" }
-params = { hash = "xxh32", seed = 2654435761 }
-work = { ops = "11 * keys", bytes = "8 * keys" }
-
-# One 64-bit key a hash, as two 32-bit halves: 1 GiB of keys and 1 GiB of hashes at kb.
-[problems.H2_xxh64_keys]
-title = "XXH64 of every 64-bit key"
-sizes.kb = { keys = 134217728 }
-sizes.mid = { keys = 16777216 }
-sizes.small = { keys = 70 }
-inputs.keys = { dtype = "uint64", shape = ["keys"], distribution = "bits" }
-params = { hash = "xxh64", seed = 2654435761 }
-work = { ops = "14 * keys", bytes = "16 * keys" }
-
-# Rows of 61 bytes take every path of XXH64: one 32-byte stripe, three 8-byte words, one 4-byte word and one byte.
-[problems.H2_xxh64_rows]
-title = "XXH64 of every 61-byte row"
-sizes.kb = { keys = 16777216, width = 61 }
-sizes.mid = { keys = 2097152, width = 61 }
-sizes.small = { keys = 70, width = 61 }
-inputs.rows = { dtype = "uint8", shape = ["keys", "width"], distribution = "bits" }
-params = { hash = "xxh64_rows", seed = 0 }
-work = { ops = "6 * keys * width", bytes = "keys * (width + 8)" }
-
-# The CRC-32 of every 4 KiB block of a buffer, as storage checksums its pages: 1 GiB at kb.
-[problems.H2_crc32_blocks]
-title = "CRC-32 of every 4 KiB block"
-sizes.kb = { keys = 262144, block = 4096 }
-sizes.mid = { keys = 32768, block = 4096 }
-sizes.small = { keys = 5, block = 4096 }
-inputs.blocks = { dtype = "uint8", shape = ["keys", "block"], distribution = "bits" }
-params = { hash = "crc32_blocks", seed = 0 }
-work = { ops = "40 * keys * block", bytes = "keys * (block + 4)" }
-
-# The digests of the Merkle-Damgard hashes over rows of 64 bytes: one whole block, then the padding block.
-[problems.H2_md5_rows]
-title = "MD5 of every 64-byte row"
-sizes.kb = { keys = 16777216, width = 64 }
-sizes.mid = { keys = 2097152, width = 64 }
-sizes.small = { keys = 70, width = 64 }
-inputs.rows = { dtype = "uint8", shape = ["keys", "width"], distribution = "bits" }
-params = { hash = "md5_rows", seed = 0 }
-work = { ops = "1024 * keys", bytes = "keys * (width + 16)" }
-
-[problems.H2_sha256_rows]
-title = "SHA-256 of every 64-byte row"
-sizes.kb = { keys = 16777216, width = 64 }
-sizes.mid = { keys = 2097152, width = 64 }
-sizes.small = { keys = 70, width = 64 }
-inputs.rows = { dtype = "uint8", shape = ["keys", "width"], distribution = "bits" }
-params = { hash = "sha256_rows", seed = 0 }
-work = { ops = "4800 * keys", bytes = "keys * (width + 32)" }
-
 [provenance.krn]
 source = "written for krn: krn.hashlib's murmur3, xxh, xxh_bytes, crc, md5 and sha, one item per key, row or block"
-
-[provenance.numpy]
-source = "NumPy integer arrays: the published steps on whole uint32 and uint64 vectors, which wrap; zlib.crc32 for each block; Python's hashlib for each row of MD5 and SHA-256"
 
 [provenance.torch]
 source = "written for this folder: the published steps on whole int64 tensors, each 32-bit word held below 2^32 and every product masked back, 64-bit words in int64 with logical right shifts masked; the CRC as the XOR of what each byte adds, gathered from a table of every position of a block, and the CRC of as many zero bytes, since the CRC is affine over GF(2); MD5 and SHA-256 by their published rounds on one int64 column of 32-bit words for all rows at once"
@@ -117,3 +47,96 @@ strictness = "bit exact: integer arithmetic only"
     "../../../src/krn/hashlib.py",
     "../../../src/krn/frontend/bits.py",
 ]
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the 1-D tile loop of add.py over the keys, the published steps of common.py in torch ops on int64 words masked to 32 bits, as the torch version, the two seeds unrolled by hl.static_range; a fixed Config of 1024-key tiles and 4 warps; no autotuning"
+strictness = "bit exact: integer arithmetic only"
+
+# The problems a language's version solves, where it does not solve them all.
+[covers]
+helion = ["H1_hash_murmur3_xxh32"]
+
+[problems.H2_murmur3_keys]
+title = "MurmurHash3 x86_32 of every 32-bit key"
+params = { hash = "murmur3_32", seed = 2654435761 }
+sizes.kb.keys = 268435456
+sizes.mid.keys = 33554432
+sizes.small.keys = 70
+inputs.keys = { dtype = "uint32", shape = ["keys"], distribution = "bits" }
+work = { ops = "12 * keys", bytes = "8 * keys" }
+
+[problems.H2_xxh32_keys]
+title = "XXH32 of every 32-bit key"
+params = { hash = "xxh32", seed = 2654435761 }
+sizes.kb.keys = 268435456
+sizes.mid.keys = 33554432
+sizes.small.keys = 70
+inputs.keys = { dtype = "uint32", shape = ["keys"], distribution = "bits" }
+work = { ops = "11 * keys", bytes = "8 * keys" }
+
+[problems.H2_xxh64_keys]
+title = "XXH64 of every 64-bit key"
+params = { hash = "xxh64", seed = 2654435761 }
+sizes.kb.keys = 134217728
+sizes.mid.keys = 16777216
+sizes.small.keys = 70
+inputs.keys = { dtype = "uint64", shape = ["keys"], distribution = "bits" }
+work = { ops = "14 * keys", bytes = "16 * keys" }
+
+[problems.H2_xxh64_rows]
+title = "XXH64 of every 61-byte row"
+params = { hash = "xxh64_rows", seed = 0 }
+sizes.kb = { keys = 16777216, width = 61 }
+sizes.mid = { keys = 2097152, width = 61 }
+sizes.small = { keys = 70, width = 61 }
+inputs.rows = { dtype = "uint8", shape = ["keys", "width"], distribution = "bits" }
+work = { ops = "6 * keys * width", bytes = "keys * (width + 8)" }
+
+[problems.H2_crc32_blocks]
+title = "CRC-32 of every 4 KiB block"
+params = { hash = "crc32_blocks", seed = 0 }
+sizes.kb = { keys = 262144, block = 4096 }
+sizes.mid = { keys = 32768, block = 4096 }
+sizes.small = { keys = 5, block = 4096 }
+inputs.blocks = { dtype = "uint8", shape = ["keys", "block"], distribution = "bits" }
+work = { ops = "40 * keys * block", bytes = "keys * (block + 4)" }
+
+[problems.H2_md5_rows]
+title = "MD5 of every 64-byte row"
+params = { hash = "md5_rows", seed = 0 }
+sizes.kb = { keys = 16777216, width = 64 }
+sizes.mid = { keys = 2097152, width = 64 }
+sizes.small = { keys = 70, width = 64 }
+inputs.rows = { dtype = "uint8", shape = ["keys", "width"], distribution = "bits" }
+work = { ops = "1024 * keys", bytes = "keys * (width + 16)" }
+
+[problems.H2_sha256_rows]
+title = "SHA-256 of every 64-byte row"
+params = { hash = "sha256_rows", seed = 0 }
+sizes.kb = { keys = 16777216, width = 64 }
+sizes.mid = { keys = 2097152, width = 64 }
+sizes.small = { keys = 70, width = 64 }
+inputs.rows = { dtype = "uint8", shape = ["keys", "width"], distribution = "bits" }
+work = { ops = "4800 * keys", bytes = "keys * (width + 32)" }
+
+[problems.H1_hash_murmur3_xxh32]
+title = "murmur3_32 and xxh32 of every 16-bit key at two seeds"
+topics = ["hash functions", "integer arithmetic", "exhaustive", "published vectors"]
+params = { hash = "both_seeds", seed = 2654435761 }
+fixed_size = "small"
+seed = 20261113
+sizes.kb.keys = 65536
+sizes.mid.keys = 65536
+sizes.small.keys = 65536
+check.samples = 65536
+inputs.keys.dtype = "uint32"
+inputs.keys.shape = ["keys"]
+inputs.keys.distribution = "codes"
+inputs.keys.low = 0.0
+inputs.keys.high = 65535.0
+inputs.keys.code_range = [0, 65535]
+work = { ops = "8 * keys", bytes = "24 * keys" }

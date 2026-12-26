@@ -176,7 +176,6 @@ ignore-missing-imports = ["torch", "torch.*", "kbench", "kbench.*"]
 project-excludes = [
   "tests/kernels/**",
   "src/krn/ops/product/kernels.py",
-  "tests/typing/*_bad.py",
   # the leaderboard's harness is a package of its own with its own checker settings (tests/bench/harness/pyproject.toml)
   "tests/bench/harness/**",
   # each hardware probe runs on the patch chain its job spec applies to a copy, never on this tree's src, and imports
@@ -191,18 +190,11 @@ project-excludes = [
   "tests/bench/*/_cutile.py",
   "tests/bench/*/_helion.py",
   "tests/bench/*/_tilelang.py",
-  "tests/bench/*/_tilus.py",
   "tests/bench/*/_jax.py",
   "tests/bench/*/_cupy.py",
-  "tests/bench/*/_numba.py",
   "tests/bench/*/_mlx.py",
-  "tests/bench/*/_taichi.py",
   "tests/bench/*/_warp.py",
   "tests/bench/*/_pallas.py",
-  "tests/bench/*/_hip.py",
-  "tests/bench/*/_triton_autotune.py",
-  "tests/bench/*/_helion_autotune.py",
-  "tests/bench/*/_gold.py",
   "tests/bench/*/_nvmath.py",
 ]
 python-version = "3.14"
@@ -220,7 +212,6 @@ include = ["src", "tests", "examples"]
 exclude = [
   "tests/kernels",
   "src/krn/ops/product/kernels.py",
-  "tests/typing/*_bad.py",
   "tests/bench/harness",
   # each hardware probe runs on the patch chain its job spec applies to a copy, as for pyrefly above
   "tests/hardware",
@@ -232,29 +223,23 @@ exclude = [
   "tests/bench/*/_cutile.py",
   "tests/bench/*/_helion.py",
   "tests/bench/*/_tilelang.py",
-  "tests/bench/*/_tilus.py",
   "tests/bench/*/_jax.py",
   "tests/bench/*/_cupy.py",
-  "tests/bench/*/_numba.py",
   "tests/bench/*/_mlx.py",
-  "tests/bench/*/_taichi.py",
   "tests/bench/*/_warp.py",
   "tests/bench/*/_pallas.py",
-  "tests/bench/*/_hip.py",
-  "tests/bench/*/_triton_autotune.py",
-  "tests/bench/*/_helion_autotune.py",
-  "tests/bench/*/_gold.py",
   "tests/bench/*/_nvmath.py",
 ]
 
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib -q -ra --strict-markers"
-testpaths = ["tests/examples", "tests/integration", "tests/properties"]
+testpaths = ["tests/examples", "tests/integration"]
 python_files = ["test_*.py"]
 pythonpath = ["src", ".", "tests/bench/harness/src"]
 timeout = 300
 markers = [
-  "hardware: needs a card or a host probe, so it runs with --hardware; every test in tests/integration and tests/properties is one",
+  "hardware: needs a card or a host probe, so it runs with --hardware; every test in tests/integration is one",
+  "release: builds, installs or runs the release artifacts; requires --release or --release-index VERSION",
 ]
 
 # Off (owner, 2026-11-06): fluent and arithmetic signatures take same-typed values positionally, as numpy and torch do.

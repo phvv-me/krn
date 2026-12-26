@@ -64,11 +64,7 @@ def version_source(version: Path) -> tuple[str, str]:
         path = pending.pop()
         data = path.read_bytes()
         files[path] = data
-        if path.suffix == ".py":
-            pending.update(_helpers(path, data, bench) - files.keys())
-    if version.suffix in {".jl", ".mojo"}:
-        for path in (bench / "common" / version.suffix[1:]).glob(f"*{version.suffix}"):
-            files[path] = path.read_bytes()
+        pending.update(_helpers(path, data, bench) - files.keys())
     for pattern in fields.get("sources", {}).get(version.name, ()):
         matches = sorted(folder.glob(pattern))
         if not matches:

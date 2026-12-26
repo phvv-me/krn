@@ -45,9 +45,6 @@ bytes = "8 * codes"
 [provenance.krn]
 source = "written for krn: one item per pattern, widened with .to(T.f32), abs and negation in float16"
 
-[provenance.numpy]
-source = "numpy float16 view of the patterns, astype(float64), np.abs and np.negative"
-
 [provenance.torch]
 source = "written for this folder: .float() of the float16 view, torch.abs and unary minus in float16 (torch 2.15)"
 strictness = "exact: every row compared bit for bit with common.py"

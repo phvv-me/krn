@@ -10,7 +10,7 @@ against NumPy in float64, each within 4 spacings of the output's type: 3 rounded
 
 Milestone: 1
 Topics: kernels as arguments, fused map and normalization, one body over float types
-Needs: 203_numerics_math_max_and_min_match_the_builtins
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

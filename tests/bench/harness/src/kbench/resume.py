@@ -30,7 +30,7 @@ def environment(suite: Path, *packages: Path) -> str:
     hasher = hashlib.sha256()
     for root in (*packages, Path(__file__).parent):
         for path in sorted(root.rglob("*")):
-            if path.suffix in {".py", ".toml", ".json", ".lark", ".jl", ".mojo"} and path.is_file():
+            if path.suffix in {".py", ".toml", ".json", ".lark"} and path.is_file():
                 hasher.update(
                     path.relative_to(root).as_posix().encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest()
                 )

@@ -32,7 +32,7 @@ from uuid import uuid4
 import pytest
 from _pytest.outcomes import Failed
 
-from . import languages, resume, scaling
+from . import languages, resume
 from ._values import value
 from .build import Build
 from .callee import Callee, Rotation
@@ -40,9 +40,8 @@ from .capacity import bound_host_memory, host_memory_room
 from .common import MEMORY_SHARE, SET, Common, is_version
 from .constants import CACHE
 from .data import Data, input_sets
-from .foreign import Run
 from .harness import Harness
-from .host import FOREIGN, UNKNOWN_MACHINE, Host, Machine, bound_device_memory, default
+from .host import UNKNOWN_MACHINE, Host, Machine, bound_device_memory, default
 from .light import Light, Peak, light, verdict
 from .marker import BENCH
 from .memory import Watch
@@ -290,9 +289,9 @@ class Draws:
 
 
 class Case:
-    """One test run: the example's input sets at one size class, the host it runs on, the bench proxy whose calls the
-    plugin times and probes, and for a version in another language, the runs its host opened, one a set. `count` is the
-    sets the run takes (`kbench.data.input_sets`), `drawn` the sets whose bodies or runs started, `callees`,
+    """One test run: the example's input sets at one size class, the host it runs on and the bench proxy whose calls
+    the plugin times and probes. `count` is the
+    sets the run takes (`kbench.data.input_sets`), `drawn` the sets whose bodies started, `callees`,
     `measurement` and `harness` the timed series once it ran. `cold` says no earlier test of the session ran this
     version file in this language, so its first call compiles."""
 
@@ -331,7 +330,6 @@ class Case:
         self.drawn: list[Data] = []
         self.data = self.take(0)
         self.host = host
-        self.runs: list[Run] = []
         self.callees: tuple[Callee, ...] = ()
         self.measurement: Measurement | None = None
         self.calibration_batches: int | None = None
@@ -405,13 +403,9 @@ class Case:
             raise Overrun(protocol.run_seconds, "run", projected.reason) from projected
 
     def release(self) -> None:
-        """Forget the calls the bench remembers and the callees that timed them, and close the runs this case opened
-        with the device memory they hold."""
+        """Forget the calls the bench remembers and the callees that timed them."""
         self.bench.release()
         self.callees = ()
-        for run in self.runs:
-            run.close()
-        self.runs = []
 
 
 @value
@@ -535,27 +529,13 @@ class Version(pytest.Module):
             yield from _refused(self, f"{error}: {cause}")
 
     def _unsupported(self) -> str | None:
-        common = Common.load(self.path.parent)
-        language = languages.language_of(self.path)
-        if language in common.unsupported:
-            return common.unsupported[language]
+        folder, language = self.path.parent, languages.language_of(self.path)
+        cases = Common.matching(folder, name=None, operation=None, dimensions=None, presets=None)
+        if all(language in case.unsupported for case in cases):
+            return cases[0].unsupported[language]
         if (missing := _missing_import(self.path)) is not None:
             return f"{missing} is not installed in this environment"
         return None
-
-
-class Foreign(pytest.Module):
-    """A version file in a language other than Python, which no Python module holds. Its host's run is one item per
-    size class of the example's default sizes, as a Python version's test is. A language its common.toml lists as
-    unsupported, or whose host reports missing here, is refused the same way."""
-
-    def collect(self) -> Iterator[pytest.Item]:
-        language = languages.language_of(self.path)
-        common = Common.load(self.path.parent)
-        if (reason := common.unsupported.get(language) or FOREIGN[self.path.suffix].missing()) is not None:
-            yield from _refused(self, reason)
-            return
-        yield from _stubs(self, language, _foreign)
 
 
 def _refused(collector: pytest.Module, reason: str) -> list[pytest.Function]:
@@ -580,27 +560,6 @@ def _items(collector: pytest.Module, name: str, function: Callable[..., None]) -
     """The items pytest generates for `function`, one per cell `pytest_generate_tests` gives it, and none when the
     session leaves it no size class to run."""
     return [item for item in collector._genfunctions(name, function) if cell_of(item) is not None]
-
-
-def _foreign(case: Case) -> None:
-    """The test of a version in another language: its host opens a run for each input set and makes its first call,
-    the plugin times the runs' callees in turn, and then each run's outputs, its last call's, are checked."""
-    run = FOREIGN[case.version.suffix]
-    with case.compiling():
-        run.build(case.version)
-
-    def opened(index: int) -> None:
-        case.runs.append(each := run.open(case.version, case.take(index), case.host))
-        with case.compiling():
-            each.execute()
-
-    opened(0)
-    if case.timable():
-        for index in range(1, case.count):
-            opened(index)
-        case.time([each.callee for each in case.runs])
-    for each, data in zip(case.runs, case.drawn, strict=True):
-        each.verify(data)
 
 
 NATIVE_PRECISION = pytest.StashKey[bool]()
@@ -642,20 +601,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="run only the items of the devices with these labels in the conftest's DEVICES, comma-separated",
     )
     parser.addoption(
-        "--bench-ladder",
-        action="store_true",
-        help="run the scaling ladder in place of small and the timed size: up to seven sizes along the batch axis of "
-        "each example, from one row to the timed size, each a row of its own, and one scaling row per version and "
-        "device with its floor, asymptotic rate and half-rate work; an example with no batch axis has no item",
-    )
-    parser.addoption(
-        "--bench-grid",
-        action="store_true",
-        help="run the scaling grid in place of small and the timed size: every combination of the extents the "
-        "example's [grid] table gives its axes, over the sizes of kb, that fits the device memory; each cell a row of "
-        "its own, sized grid:<axis>=<extent>,...; an example with no [grid] table has no item",
-    )
-    parser.addoption(
         "--bench-session",
         type=Session.parse,
         metavar="CAMPAIGN:ENVIRONMENT:REPLICATE:ORDER",
@@ -688,7 +633,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--bench-size",
         metavar="CLASS,...",
-        help="run decades (side lengths 1 through 1,000,000) or comma-separated size classes",
+        help="run these comma-separated size classes",
     )
     parser.addoption(
         "--bench-set",
@@ -714,7 +659,7 @@ def _refuse_measuring_options(config: pytest.Config) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     _refuse_measuring_options(config)
     if config.getoption("leaderboard"):
-        if any(config.getoption(name) for name in ("bench_grid", "bench_ladder", "bench_set", "bench_size")):
+        if any(config.getoption(name) for name in ("bench_set", "bench_size")):
             raise pytest.UsageError("--leaderboard selects its own size sweep")
         if config.getoption("bench_languages") is None:
             config.option.bench_languages = "krn"
@@ -888,7 +833,7 @@ def _resume_items(session: pytest.Session, sources: dict[Path, tuple[str, str]])
 
 def pytest_collectstart(collector: pytest.Collector) -> None:
     """Pin the code and its size before importing a version or waiting for the machine lock."""
-    if isinstance(collector, Version | Foreign) and not collector.config.option.collectonly:
+    if isinstance(collector, Version) and not collector.config.option.collectonly:
         sources = collector.config.stash.setdefault(COLLECTED_SOURCE, {})
         if collector.path not in sources:
             sources[collector.path] = (*version_source(collector.path), measure(collector.path))
@@ -907,8 +852,6 @@ def pytest_collect_file(
     chosen = parent.config.getoption("bench_languages")
     if chosen is not None and set(chosen.split(",")).isdisjoint((own, *languages.derived(file_path))):
         return []
-    if file_path.suffix in FOREIGN:
-        return [Foreign.from_parent(parent, path=file_path)]
     return [Version.from_parent(parent, path=file_path)]
 
 
@@ -928,7 +871,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     it, once more at each number type of an example it is written for, and on each device the session's conftest lists
     when it takes a `device`. A version that is not imported runs each size class in its own language."""
     collector = metafunc.definition.getparent(pytest.Module)
-    if not isinstance(collector, Version | Foreign):
+    if not isinstance(collector, Version):
         return
     config = metafunc.config
     folder = collector.path.parent
@@ -947,9 +890,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     )
     config.stash[MATCHED_CASE] = config.stash.get(MATCHED_CASE, False) or bool(cases)
     requested = config.getoption("bench_sparsity")
-    selected = requested or ("dense" if config.getoption("bench_ladder") else "all")
-    if selected != "dense" and config.getoption("bench_ladder"):
-        raise pytest.UsageError("Use a separate dense scaling ladder")
+    selected = requested or "all"
     for common in cases:
         if common.sparse_input:
             if selected == "dense":
@@ -1026,7 +967,7 @@ def _implicit_places(config: pytest.Config, language: str) -> list[Place | None]
     """The selected places a version that chooses its own device can actually use.
 
     A CPU language runs on the default host when the session lists no CPU place, as on a GPU machine whose places are
-    its GPUs alone (board 8 lost every Numba row on the GH200 to an empty list, 2026-12-02)."""
+    its GPUs alone."""
     if languages.get(language).clock is languages.Clock.CPU and config.stash.get(DEVICES, ()):
         return [place for place in _places(config) if _host(place).machine.kind == RanOn.CPU][:1] or [None]
     if not config.getoption("bench_places"):
@@ -1163,11 +1104,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         session.exitstatus = pytest.ExitCode.OK
     if session.config.option.collectonly:
         return
-    rows = session.config.stash[RECORDER].rows
-    scaled = scaling.summaries(rows)
-    if rows and (target := _result(session.config)) is not None:
-        archive = session.config.stash.get(CHECKPOINT, None)
-        write_json([*rows, *scaled], target, checkpoint=archive.output(target.name) if archive else None)
+    if session.config.stash[RECORDER].rows and (target := _result(session.config)) is not None:
         log.info("wrote the benchmark rows to %s", target)
     if (lock := session.config.stash.get(LOCK, None)) is not None:
         lock.release()
@@ -1229,8 +1166,6 @@ def case(request: pytest.FixtureRequest, cell: Cell, machine: Machine, host: Hos
     """The run of this test, which the plugin keeps to record it. `machine` is set up so every row names the machine."""
     if request.config.getoption("leaderboard"):
         _admit_board(_common(request.node), cell, machine)
-    elif request.config.getoption("bench_size") == "decades":
-        _check_capacity(_common(request.node), cell, machine)
     ran = request.config.stash.setdefault(RAN, set())
     run = (request.path, cell.language, None if cell.place is None else cell.place.index)
     if not isinstance(item := request.node, pytest.Function):
@@ -1258,12 +1193,9 @@ def _default_sizes(common: Common, config: pytest.Config, place: Place | None) -
     """The size classes a session runs for one example.
 
     They are `small` and the largest timed size the memory allows; exactly the classes `--bench-size` names that the
-    example has; or the one size `--bench-set` names. Under `--bench-ladder` they are the rungs of the ladder that ends
-    at the timed size, and nothing for an example without one; under `--bench-grid` the cells of its grid."""
+    example has; or the one size `--bench-set` names."""
     if config.getoption("leaderboard"):
         return (common.fixed_size,) if common.fixed_size else common.scaled_sizes(config.stash[LEADERBOARD_SIZES])
-    if config.getoption("bench_grid"):
-        return common.cells(_host(place).machine.memory_bytes)
     if (chosen := config.getoption("bench_set")) is not None:
         try:
             common.at(SET + chosen)
@@ -1271,16 +1203,8 @@ def _default_sizes(common: Common, config: pytest.Config, place: Place | None) -
             raise pytest.UsageError(f"invalid --bench-set {chosen!r}: {error}") from error
         return (SET + chosen,)
     if (named := config.getoption("bench_size")) not in (None, "auto"):
-        if named == "decades":
-            try:
-                return common.decades()
-            except ValueError as error:
-                raise pytest.UsageError(str(error)) from error
         return tuple(name for name in named.split(",") if name in common.sizes)
-    timed = common.timed_size(_host(place).machine.memory_bytes)
-    if config.getoption("bench_ladder"):
-        return tuple(common.ladder(timed))
-    return tuple(dict.fromkeys(("small", timed)))
+    return tuple(dict.fromkeys(("small", common.timed_size(_host(place).machine.memory_bytes))))
 
 
 def _missing_import(version: Path) -> str | None:
@@ -1314,10 +1238,7 @@ def _device_index(item: pytest.Item, machine: Machine) -> int | None:
 
 
 def _watch(item: pytest.Item) -> Watch | None:
-    """The device memory watch of an item that runs in this process: None for a language timed in a child process, whose
-    device memory this process cannot read, and where the host reads no device memory."""
-    if languages.get(_language(item)).clock is languages.Clock.CHILD:
-        return None
+    """The device memory watch of an item, None where the host reads no device memory."""
     host = _host(_cell(item).place)
     host.timer.synchronize()
     memory = host.memory
@@ -1482,11 +1403,6 @@ def _light(item: pytest.Item, case: Case, row: Row) -> Light | None:
     )
 
 
-def _clock(item: pytest.Item) -> str:
-    """The clock that reads a row's median: `child` for a language whose child process times each call, else `host`."""
-    return "child" if languages.get(_language(item)).clock is languages.Clock.CHILD else "host"
-
-
 def _measured(item: pytest.Item) -> Row:
     """The row of a passed run, the one place, with `_row`, where a row's fields and status are assembled. Its status is
     `correct` when the size class checked the output of every input set that ran, `loose` when a checked output is
@@ -1519,7 +1435,7 @@ def _measured(item: pytest.Item) -> Row:
         clock_mode=next(iter(modes), None),
         achieved_gb_s=work.bytes / stats.median_ns,
         achieved_tflop_s=work.flop / stats.median_ns / 1e3,
-        clock=_clock(item),
+        clock="host",
         clock_mhz=None if (metered := measurement.metered) is None else metered.clock_mhz,
         conditions=measurement.conditions,
         drift=stats.drift,
@@ -1566,7 +1482,7 @@ def _profile(item: pytest.Item, case: Case, callee: Callee[None]) -> ProfileFiel
 
 def _keep(config: pytest.Config) -> None:
     """Write the rows so far to the session's file, atomically, so a session killed before its end keeps the items it
-    finished; the session's end writes them again with the scaling summaries."""
+    finished."""
     if (target := _result(config)) is None:
         return
     archive = config.stash.get(CHECKPOINT, None)
@@ -1665,12 +1581,9 @@ def _misplaced(item: pytest.Item, case: Case | None) -> str | None:
 
 
 def _placed(case: Case | None, machine: Machine) -> Placement:
-    """Where the first set's call of `case` ran: the placement its foreign driver reported, else the probe's read of a
-    Python call, named by the machine's device of that kind."""
+    """Where the first set's call of `case` ran: the probe's read of it, named by the machine's device of that kind."""
     if case is None:
         return UNPLACED
-    if case.runs:
-        return case.runs[0].placement
     bench = case.bench
     return Placement(device=machine.device(bench.ran_on), ran_on=bench.ran_on, vendor=bench.vendor)
 

@@ -11,7 +11,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 LOG = logging.getLogger(__name__)
-MOST = {"lines": 140_198, "largest cycle": 607, "unbounded caches": 59, "vendor repeats": 36}
+MOST = {"lines": 103_439, "largest cycle": 555, "unbounded caches": 46, "vendor repeats": 34}
 """What a number may be at most: lowered with each fall, and raised only when the owner agrees."""
 PACKAGE = Path(__file__).parents[1]
 UNBOUNDED = frozenset({"cache", "lru_cache(None)", "lru_cache(maxsize=None)"})

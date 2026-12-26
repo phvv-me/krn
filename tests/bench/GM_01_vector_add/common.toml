@@ -54,7 +54,7 @@ bytes = "12 * n"
 
 [types]
 names = ["float16", "bfloat16"]
-languages = ["krn", "torch", "triton", "helion", "numpy", "mlx"]
+languages = ["krn", "torch", "triton", "helion", "mlx"]
 encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 
@@ -81,14 +81,3 @@ revision = "v1.6.0"
 license = "BSD-3-Clause"
 adapted = "examples/add.py on equal float32 vectors, without its broadcast and type promotion; a fixed Config of 1024-element tiles and 4 warps, the fastest of 512 to 16384 on the RTX 3090; no autotuning"
 strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; float32 throughout"
-
-[provenance.tilus]
-source = "https://github.com/NVIDIA/tilus"
-path = "examples/vector_add/vector_add.py"
-revision = "v0.2.0"
-license = "Apache-2.0"
-adapted = "the example's VectorAdd script as it stands, 1024 elements a block and 4 warps, called on the folder's own vectors"
-strictness = "float32 throughout; one rounding of the sum"
-
-[unsupported]
-tilus = "unsupported: tilus 0.2.0 fails at import on Python 3.14, the Python of every bench environment: its script compiler finds a name through co_freevars, which 3.14 leaves empty for a name only a local annotation uses (docs/upstream/nv-tilus-py314-annotation-names)"

@@ -9,8 +9,15 @@ from tests.bench.L1_matmul.common import product_call
 
 
 def product(
-    a: mx.array, b: mx.array | None = None, triangle: str = "", diagonal: bool = False, scalar: float = 0.0
+    a: mx.array,
+    b: mx.array | None = None,
+    triangle: str = "",
+    diagonal: bool = False,
+    scalar: float = 0.0,
+    transposed: bool = False,
 ) -> mx.array:
+    if transposed:
+        a = a.T
     if b is None:
         out = a * scalar
     elif diagonal:

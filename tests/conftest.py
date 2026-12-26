@@ -8,20 +8,18 @@ from pathlib import Path
 import pytest
 from _pytest.terminal import TerminalReporter
 
-from krn import configure, host
+from krn import host
 from krn._internals.comments import comments, sources
+from krn._internals.driver import CUDAError
 from krn._internals.nv import backend as nv_backend
 from krn.errors import FormNotImplemented
 from krn.runtime import settings as settings_state
 
-pytest_plugins = ["tests.helpers.sticky", "tests.helpers.refusal_summary"]
-
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = Path(__file__).resolve().parent
-EXAMPLE_ROOT = ROOT / "examples" / "working"
-KERNELS = TESTS / "kernels"
 BENCH = TESTS / "bench"
-SUITES = frozenset({"bench", "examples", "integration", "properties"})
+SUITES = frozenset({"bench", "examples", "integration"})
+STICKY_EXIT = 70
 C_FAMILY = frozenset({".c", ".cc", ".cpp", ".cu", ".cuh", ".h", ".hpp", ".metal", ".cl"})
 C_SOURCE = re.compile(
     "|".join(
@@ -42,18 +40,13 @@ HEADER_WRAPPERS = ROOT / "src" / "krn" / "_internals" / "nv" / "header_link.py"
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Refuse the session when a test sits outside the four suites, a suite holds a fake, or C-family source is in the
+    """Refuse the session when a test sits outside the three suites, a suite holds a fake, or C-family source is in the
     tree (owner rules of 2026-11-06 and 2026-11-07: no unit tests, no fakes, no C).
 
     The leaderboard holds other projects' code, so the fake scan reads the suites of krn's own tests alone."""
     stray = [p for p in TESTS.rglob("test_*.py") if p.relative_to(TESTS).parts[0] not in SUITES]
     stray += [p for p in TESTS.rglob("conftest.py") if p.parent not in (TESTS, BENCH)]
-    fakes = [
-        p
-        for folder in sorted(SUITES - {"bench", "examples"})
-        for p in sorted((TESTS / folder).rglob("*.py"))
-        if FAKE.search(p.read_text())
-    ]
+    fakes = [p for p in sorted((TESTS / "integration").rglob("*.py")) if FAKE.search(p.read_text())]
     sources = [
         p
         for tree in ("src", "tests", "examples")
@@ -71,7 +64,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     if offending := [*map(str, (*stray, *fakes, *sources)), *strings]:
         raise pytest.UsageError(
             "krn has no unit tests, fakes or C source (owner rules, 2026-11-06 and 2026-11-07): test files belong in "
-            f"tests/examples, tests/integration, tests/properties or tests/bench. Offending: {offending}"
+            f"tests/examples, tests/integration or tests/bench. Offending: {offending}"
         )
     if untyped := [f"{p.relative_to(ROOT)}:{line}" for p, tree in trees for line in _objects(tree)]:
         raise pytest.UsageError(
@@ -134,7 +127,6 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--hardware", action="store_true", help="run tests that use devices on this host")
-    parser.addoption("--krn-target", help="pin run.target for tests and their example scripts and notebooks")
     parser.addoption("--require-hardware", action="store_true", help="fail if no selected device test passes")
 
 
@@ -144,13 +136,18 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Every test of the integration and the property suite runs on the devices of this host, so only with
-    `--hardware`."""
+    """Every test of the integration suite runs on a device, which takes `--hardware`."""
     for item in items:
-        if item.path.is_relative_to(TESTS) and item.path.relative_to(TESTS).parts[0] in ("integration", "properties"):
+        if item.path.parent.name == "integration":
             item.add_marker("hardware")
         if "hardware" in item.keywords and not config.getoption("hardware"):
-            item.add_marker(pytest.mark.skip(reason="pass --hardware to use the devices of this host"))
+            item.add_marker(pytest.mark.skip(reason="pass --hardware to use this host's devices"))
+
+
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> None:
+    """End the session at an error that leaves the CUDA context unusable. Every later test would fail with it."""
+    if call.excinfo is not None and isinstance(error := call.excinfo.value, CUDAError) and error.sticky:
+        pytest.exit(f"sticky CUDA error in {item.nodeid}: {str(error).partition('\n')[0]}", returncode=STICKY_EXIT)
 
 
 def _gil_reenabled() -> bool:
@@ -182,7 +179,5 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
 
 @pytest.fixture(autouse=True)
-def isolated_settings(monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config) -> None:
+def isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings_state, "_published", list(settings_state._published))
-    if target := pytestconfig.getoption("krn_target"):
-        configure(target=target)

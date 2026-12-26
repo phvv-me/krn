@@ -4,14 +4,6 @@ about: Suggest an idea for krn
 labels: enhancement
 ---
 
-## Problem
+The kernel you want to write, as you would write it:
 
-The user problem this feature would solve.
-
-## Proposed solution
-
-What you would like to happen.
-
-## Alternatives
-
-Any alternative solutions or workarounds you considered.
+What you write today instead, and what it costs you:

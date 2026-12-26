@@ -1,5 +1,4 @@
-"""One benchmark row per run, the token row per version file the census counts, and the JSON file both are written
-to."""
+"""One benchmark row per run, and the JSON file the rows are written to."""
 
 import hashlib
 import json
@@ -16,8 +15,6 @@ from .light import Light
 from .placement import RanOn
 from .protocol import Conditions
 
-SCALING = "scaling"
-TOKENS = "tokens"
 EXCEEDED = "exceeded"
 
 
@@ -287,78 +284,7 @@ class Row:
     warm_samples_ns: tuple[int, ...] | None = None
 
 
-@value
-class ScalingRow:
-    """How one version scaled on one device over the rungs of a ladder session (`kbench.scaling`), written beside the
-    rows of its rungs. Its `status` is `scaling`, which marks it as no measurement of its own: every number is read
-    from the rung rows of the same session, example, language and device, whose size classes are
-    `<size_class>-rung<position>`. `size_class` is the timed class the ladder ends at, `rungs` the rungs that were
-    timed and `rungs_rejected` those among them whose drift the protocol rejected.
-
-    `floor_ns` is the median of the smallest rung, whose operations and bytes are `floor_flop` and `floor_bytes`.
-    `rate_tflop_s` and `rate_gb_s` are the asymptotic rate, the highest rate a whole call reached on any rung.
-    `half_flop` and `half_bytes` are the work at which a whole call first reaches half of that rate, and None when
-    the smallest rung already runs that fast.
-
-    The `line_*` fields are the line `ns = line_alpha_ns + flop / rate` fitted to the rungs on relative error:
-    `line_tflop_s` is its rate (None for a slope that is not positive), `line_error` its largest relative miss over the
-    rungs, and `line_fits` is false when that miss is above 15 percent, so no reader takes the line for the version."""
-
-    arch: str
-    device: str
-    device_index: int | None
-    example: str
-    floor_bytes: float
-    floor_flop: float
-    floor_ns: float
-    kind: Kind
-    language: str
-    line_alpha_ns: float
-    line_error: float
-    line_fits: bool
-    machine: str
-    measured_at: str
-    ran_on: RanOn
-    rate_gb_s: float
-    rate_tflop_s: float
-    rungs: int
-    rungs_rejected: int
-    size_class: str
-    source_sha256: str
-    vendor: str
-    half_bytes: float | None = None
-    half_flop: float | None = None
-    line_tflop_s: float | None = None
-    status: str = SCALING
-
-
-@value
-class TokenRow:
-    """The size of one version file, counted with no run. Its `status` is
-    `tokens`, which marks it as no measurement: the report reads it only to fill the token counts of the records with
-    the same `source_sha256` and language. `kind` is the language's kind from `kbench.languages`, and `measured_at` the
-    UTC time the file was counted, to the second."""
-
-    example: str
-    kind: Kind
-    language: str
-    measured_at: str
-    source_sha256: str
-    tokens_implementation: float | None
-    tokens_kernel: float | None
-    tokens_lexical: int
-    tokens_unavailable: str | None
-    tokens_zstd: int | None
-    tokens_deepseek_implementation: float | None = None
-    tokens_deepseek_kernel: float | None = None
-    tokens_kimi_implementation: float | None = None
-    tokens_kimi_kernel: float | None = None
-    lines_implementation: int | None = None
-    lines_kernel: int | None = None
-    status: str = TOKENS
-
-
-def write_json(rows: Sequence[Row | ScalingRow | TokenRow], path: Path, *, checkpoint: Path | None = None) -> None:
+def write_json(rows: Sequence[Row], path: Path, *, checkpoint: Path | None = None) -> None:
     """Publish complete rows in one replacement so readers can use the last checkpoint during a write."""
     content = (json.dumps([asdict(row) for row in rows], indent=2) + "\n").encode()
     if checkpoint is not None:

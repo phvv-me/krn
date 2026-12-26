@@ -1,29 +1,17 @@
 """What a protocol run times. `Synchronized` times a Python callable on the host clock, with the device's synchronize
-around the call. `Pipe` drives a child process that speaks JSON lines, so a language with its own runtime is timed by
-that runtime while Python keeps the stop rules. Both take the thermal guard of their device, so every language on one
-device waits on the same rule. `Rotation` takes the callees of one version's input sets in turn."""
+around the call and the thermal guard of its device, so every language on one device waits on the same rule. `Rotation`
+takes the callees of one version's input sets in turn."""
 
-import json
-import os
-import signal
-import subprocess
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from ._values import value
-from .placement import RanOn
 from .protocol import Conditions, Flush
 
-QUIT_SECONDS = 30
-
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from .timers import Timer
-
-type JSON = dict[str, JSON] | list[JSON] | str | int | float | bool | None
 
 
 @value
@@ -261,114 +249,3 @@ class Rotation[Out](Callee[Out]):
         callee = self.callees[self._turn]
         self._turn = (self._turn + 1) % len(self.callees)
         return callee
-
-
-class Pipe(Callee[JSON]):
-    """A child process that answers JSON lines. It gets `init` once with its config and replies with `device_timed` and
-    `flush`; then `flush`, `call` with `device`, `batch` with `calls`, and `outputs` per sample; then `quit`. A `batch`
-    reply carries the host time of `calls` back-to-back calls, synchronized before the first and after the last. The
-    child times its own calls, and each `call` reply carries `host_ns` and `device_ns`, which Python reads and never
-    times itself. A `call` reply
-    may carry `ran_on`, the placement the child read from its runtime; without it, the call ran on `default`."""
-
-    def __init__(
-        self,
-        command: Sequence[str],
-        config: dict[str, JSON],
-        guard: Guard | None = None,
-        *,
-        default: RanOn = RanOn.UNKNOWN,
-        cwd: Path | None = None,
-    ) -> None:
-        super().__init__(guard)
-        child = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=cwd, start_new_session=True
-        )
-        if child.stdin is None or child.stdout is None:
-            raise RuntimeError(f"the child {command[0]} was started without its pipes")
-        self._child, self._to_child, self._from_child = child, child.stdin, child.stdout
-        reply = self._ask({"cmd": "init", "config": config})
-        self._device_timed = _flag(reply, "device_timed")
-        self._flush_kind = Flush(_text(reply, "flush"))
-        self._default, self._ran_on = default, default
-
-    @property
-    def device_timed(self) -> bool:
-        return self._device_timed
-
-    @property
-    def flush_bytes(self) -> int | None:
-        return None
-
-    @property
-    def flush_kind(self) -> Flush:
-        return self._flush_kind
-
-    @property
-    def ran_on(self) -> RanOn:
-        """Where the last call ran, as the child reported it, or the default where it reported nothing."""
-        return self._ran_on
-
-    def flush(self) -> None:
-        self._ask({"cmd": "flush"})
-
-    def batch(self, calls: int) -> int:
-        return _integer(self._ask({"cmd": "batch", "calls": calls}), "host_ns")
-
-    def call(self, *, device: bool) -> Timing:
-        reply = self._ask({"cmd": "call", "device": device})
-        device_ns = None if reply["device_ns"] is None else _integer(reply, "device_ns")
-        self._ran_on = RanOn(_text(reply, "ran_on")) if "ran_on" in reply else self._default
-        return Timing(host_ns=_integer(reply, "host_ns"), device_ns=device_ns)
-
-    def outputs(self) -> JSON:
-        return self._ask({"cmd": "outputs"})["outputs"]
-
-    def close(self) -> None:
-        """Ask the child to quit, and kill its process group when it has not within `QUIT_SECONDS`.
-
-        A child inside a call that overran its bound reads `quit` only once that call ends, and the group holds what it
-        started under `mb run`, which would keep the device busy past the item."""
-        self._send({"cmd": "quit"})
-        try:
-            self._child.wait(timeout=QUIT_SECONDS)
-        except subprocess.TimeoutExpired:
-            os.killpg(self._child.pid, signal.SIGKILL)
-            self._child.wait()
-
-    def _send(self, message: dict[str, JSON]) -> None:
-        self._to_child.write(json.dumps(message) + "\n")
-        self._to_child.flush()
-
-    def _ask(self, message: dict[str, JSON]) -> dict[str, JSON]:
-        self._send(message)
-        line = self._from_child.readline()
-        if not line:
-            raise RuntimeError(f"the child {self._child.args!r} closed its output after {message['cmd']!r}")
-        reply = json.loads(line)
-        if not isinstance(reply, dict):
-            raise RuntimeError(f"the child replied {line.strip()!r}, not an object")
-        if "error" in reply:
-            raise RuntimeError(f"the child failed {message['cmd']!r}: {reply['error']}")
-        return reply
-
-
-def _flag(reply: dict[str, JSON], key: str) -> bool:
-    value = reply[key]
-    if not isinstance(value, bool):
-        raise RuntimeError(f"the child replied {key}={value!r}, not a flag")
-    return value
-
-
-def _text(reply: dict[str, JSON], key: str) -> str:
-    value = reply[key]
-    if not isinstance(value, str):
-        raise RuntimeError(f"the child replied {key}={value!r}, not text")
-    return value
-
-
-def _integer(reply: dict[str, JSON], key: str) -> int:
-    value = reply[key]
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise RuntimeError(f"the child replied {key}={value!r}, not an integer")
-    return value

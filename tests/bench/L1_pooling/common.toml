@@ -56,7 +56,6 @@ stride = 1
 padding = 4
 dilation = 3
 
-
 [problems.L1_042_max_pooling_2d]
 title = "Max pooling 2D"
 kernelbench_id = 42
@@ -92,7 +91,6 @@ kernel = 4
 stride = 1
 padding = 1
 dilation = 1
-
 
 [problems.L1_043_max_pooling_3d]
 title = "Max pooling 3D"
@@ -133,7 +131,6 @@ stride = 2
 padding = 1
 dilation = 3
 
-
 [problems.L1_044_average_pooling_1d]
 types = { by_language = { mlx = [] } }
 title = "Average pooling 1D"
@@ -166,7 +163,6 @@ kind = "mean"
 kernel = 8
 stride = 1
 padding = 4
-
 
 [problems.L1_045_average_pooling_2d]
 types = { by_language = { mlx = [] } }
@@ -202,7 +198,6 @@ bytes = "4 * batch * channels * height * width + 4 * batch * channels * height *
 kind = "mean"
 kernel = 11
 stride = 11
-
 
 [problems.L1_046_average_pooling_3d]
 types = { by_language = { mlx = [] } }

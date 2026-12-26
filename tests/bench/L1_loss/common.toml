@@ -65,12 +65,11 @@ ops = "3 * batch * dim"
 bytes = "8 * batch * dim"
 
 [problems.L1_094_mse_loss.types]
-names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+names = ["float16", "bfloat16", "float8_e4m3fn"]
 languages = ["krn", "torch"]
 
 [problems.L1_094_mse_loss.params]
 loss = "mse"
-
 
 [problems.L1_095_cross_entropy_loss]
 title = "Cross entropy loss"
@@ -110,12 +109,11 @@ ops = "3 * batch * classes"
 bytes = "4 * batch * classes"
 
 [problems.L1_095_cross_entropy_loss.types]
-names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+names = ["float16", "bfloat16", "float8_e4m3fn"]
 languages = ["krn", "torch"]
 
 [problems.L1_095_cross_entropy_loss.params]
 loss = "cross_entropy"
-
 
 [problems.L1_096_huber_loss]
 title = "Huber loss"
@@ -155,12 +153,11 @@ ops = "4 * batch * dim"
 bytes = "8 * batch * dim"
 
 [problems.L1_096_huber_loss.types]
-names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+names = ["float16", "bfloat16", "float8_e4m3fn"]
 languages = ["krn", "torch"]
 
 [problems.L1_096_huber_loss.params]
 loss = "huber"
-
 
 [problems.L1_098_kl_div_loss]
 types = { by_language = { mlx = [] } }
@@ -203,7 +200,6 @@ bytes = "8 * batch * dim"
 
 [problems.L1_098_kl_div_loss.params]
 loss = "kl_div"
-
 
 [problems.L1_099_triplet_margin_loss]
 title = "Triplet margin loss"
@@ -250,12 +246,11 @@ ops = "6 * batch * dim"
 bytes = "12 * batch * dim"
 
 [problems.L1_099_triplet_margin_loss.types]
-names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+names = ["float16", "bfloat16", "float8_e4m3fn"]
 languages = ["krn", "torch"]
 
 [problems.L1_099_triplet_margin_loss.params]
 loss = "triplet_margin"
-
 
 [problems.L1_100_hinge_loss]
 title = "Hinge loss"
@@ -295,7 +290,7 @@ ops = "4 * batch * dim"
 bytes = "8 * batch * dim"
 
 [problems.L1_100_hinge_loss.types]
-names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"]
+names = ["float16", "bfloat16", "float8_e4m3fn"]
 languages = ["krn", "torch"]
 
 [problems.L1_100_hinge_loss.params]

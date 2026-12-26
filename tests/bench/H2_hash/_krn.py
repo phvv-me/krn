@@ -24,6 +24,15 @@ def xxh_keys[W: T.uint](keys: Vector[W], out: Vector[W], seed: W) -> None:
 
 
 @kernel
+def both_seeds(keys: Vector[T.u32], out: Matrix[T.u32], seed: T.u32) -> None:
+    for i in items(keys):
+        out[i, 0] = murmur3(keys[i], 0)
+        out[i, 1] = xxh(keys[i], 0)
+        out[i, 2] = murmur3(keys[i], seed)
+        out[i, 3] = xxh(keys[i], seed)
+
+
+@kernel
 def xxh64_rows(rows: Vector[T.u8], out: Vector[T.u64], seed: T.u64) -> None:
     width = rows.shape[0] // out.shape[0]
     for i in items(out):
@@ -54,6 +63,7 @@ def sha256_rows(rows: Vector[T.u8], out: Matrix[T.u32]) -> None:
 
 
 VERSIONS = {
+    "both_seeds": (both_seeds, T.u32, True, (4,)),
     "murmur3_32": (murmur3_keys, T.u32, True, ()),
     "xxh32": (xxh_keys, T.u32, True, ()),
     "xxh64": (xxh_keys, T.u64, True, ()),

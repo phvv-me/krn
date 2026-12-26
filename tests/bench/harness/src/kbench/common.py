@@ -8,7 +8,6 @@ import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import field, replace
 from functools import cache
-from itertools import pairwise, product
 from pathlib import Path
 from typing import Any
 
@@ -17,15 +16,10 @@ import numpy as np
 
 from . import languages
 from ._values import Param, value
-from .minimize import DIALECTS
 from .placement import RanOn
 
-RUNG = "-rung"
-GRID = "grid:"
 SET = "set:"
 MEMORY_SHARE = 0.4
-RUNGS = 7
-MIN_RUNGS = 5
 _OPERATORS: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -151,20 +145,19 @@ class Common:
     """The facts of one example. `folder` holds its common.toml, its reference and its versions. `runs_on` maps a
     machine vendor to the devices this example declares its languages run on there, over the registry's defaults.
     `types` names the number types the example also runs at, beside its inputs' own, and `typed` the languages
-    whose version is written for every one of them. `grid` maps axes of the sizes to the extents a scaling grid takes
-    them through, every combination over the sizes of `kb`. `seed` is the folder's, which a board session replaces with
+    whose version is written for every one of them. `seed` is the folder's, which a board session replaces with
     its own (`--bench-seed`, its campaign replicate's, or one drawn a session), so no version knows its inputs from
     common.toml.
 
     A folder may hold a family: `problems` names its `[problems.<name>]` tables, each of which overrides the folder's
-    facts for one problem and gives the `params` its versions and its reference read. `problem` is the one loaded."""
+    facts for one problem and gives the `params` its versions and its reference read. `problem` is the one loaded.
+    `[covers]` lists the problems a language's version solves where it does not solve them all."""
 
     check: Check | None
     folder: Path
     decade_axes: tuple[str, ...] = ()
     minimum_extent: dict[str, int]
     extent_multiple: dict[str, int]
-    grid: dict[str, tuple[int, ...]]
     inputs: dict[str, Input]
     kernelbench_id: int | None
     kernelbench_level: int | None
@@ -211,7 +204,6 @@ class Common:
             decade_axes=tuple(data.get("decade_axes", ())),
             minimum_extent=data.get("minimum_extent", {}),
             extent_multiple=data.get("extent_multiple", {}),
-            grid={axis: tuple(extents) for axis, extents in data.get("grid", {}).items()},
             inputs={
                 name: Input(
                     distribution=values["distribution"],
@@ -251,7 +243,12 @@ class Common:
             },
             typed=tuple(data.get("types", {}).get("languages", ())),
             types=tuple(data.get("types", {}).get("names", ())),
-            unsupported=data.get("unsupported", {}),
+            unsupported={
+                language: f"unsupported: this version solves {', '.join(names)}"
+                for language, names in data.get("covers", {}).items()
+                if problem not in names
+            }
+            | data.get("unsupported", {}),
             work=Work(
                 nbytes=Formula(data["work"]["bytes"]),
                 ops=Formula(data["work"]["ops"]),
@@ -273,7 +270,7 @@ class Common:
         """Select cases before splitting a sweep or generating its pytest items."""
         first = cls.load(folder)
         axes = {field.partition("=")[0] for field in dimensions.split(",")} if dimensions else set()
-        named = set(presets.split(",")) if presets and presets not in {"auto", "decades"} and not dimensions else set()
+        named = set(presets.split(",")) if presets and presets != "auto" and not dimensions else set()
         selected = []
         for member in first.problems or (first.name,):
             if name is not None and member != name:
@@ -293,10 +290,7 @@ class Common:
         return next(self.sizes[name] for name in ("kb", "mid", "small") if name in self.sizes)
 
     def at(self, size_class: str) -> dict[str, int]:
-        """The sizes of a size class the toml states, of a rung of the ladder under one, or of a cell of the grid."""
-        if size_class.startswith(GRID):
-            axes = (part.partition("=") for part in size_class.removeprefix(GRID).split(","))
-            return {**self.sizes["kb"], **{axis: int(extent) for axis, _, extent in axes}}
+        """The sizes of a size class the toml states, or of explicit extents (`set:<axis>=<extent>,...`)."""
         if size_class.startswith(SET):
             base = self.largest
             named = {
@@ -307,7 +301,7 @@ class Common:
             if any(extent < 0 for extent in named.values()):
                 raise ValueError(f"size overrides must be nonnegative, got {named}")
             return base | named
-        return {**self.sizes, **self.ladder(size_class.partition(RUNG)[0])}[size_class]
+        return self.sizes[size_class]
 
     def required_bytes(self, sizes: dict[str, int]) -> int:
         """Budget at least the declared input storage and the manifest's full input/output traffic."""
@@ -317,30 +311,12 @@ class Common:
         )
         return max(inputs, math.ceil(self.work.nbytes(sizes)))
 
-    def decades(self) -> tuple[str, ...]:
-        """Seven decimal side lengths from one to a million along every declared scaling axis."""
-        return self.scaled_sizes(tuple(10**power for power in range(7)))
-
     def scaled_sizes(self, extents: tuple[int, ...]) -> tuple[str, ...]:
         """Apply each configured size to the dimensions this case varies."""
         axes = self.decade_axes
         if not axes or len(set(axes)) != len(axes) or not set(axes) <= self.largest.keys():
-            raise ValueError(f"{self.folder.name} needs distinct decade_axes from its input shape for a decade sweep")
+            raise ValueError(f"{self.folder.name} needs distinct decade_axes from its input shape")
         return tuple(SET + ",".join(f"{axis}={extent}" for axis in axes) for extent in extents)
-
-    def cells(self, memory_bytes: int) -> tuple[str, ...]:
-        """The cells of the scaling grid, smallest traffic first: the sizes of `kb` with each axis of `[grid]` at each
-        of its extents, every combination that moves at most `MEMORY_SHARE` of the device memory."""
-        names = (
-            GRID + ",".join(f"{axis}={extent}" for axis, extent in zip(self.grid, extents, strict=True))
-            for extents in product(*self.grid.values())
-        )
-        moved = {name: self.work.nbytes(self.at(name)) for name in names}
-        return tuple(
-            sorted(
-                (name for name, nbytes in moved.items() if nbytes <= MEMORY_SHARE * memory_bytes), key=moved.__getitem__
-            )
-        )
 
     def types_for(self, language: str) -> tuple[str, ...]:
         """Formats the version can actually consume, including its own additional implementations. A language that
@@ -354,27 +330,6 @@ class Common:
     def expected(self, language: str, vendor: str) -> RanOn:
         """Where `language` runs on a machine of `vendor`: this example's `[runs_on]` entry, else the registry's."""
         return self.runs_on.get(vendor, {}).get(language, languages.get(language).expected_for(vendor))
-
-    def ladder(self, top: str) -> dict[str, dict[str, int]]:
-        """The scaling ladder under the size class `top`, smallest rung first.
-
-        A rung is the sizes of `top` with the batch axis of the `[check]` table at one of up to RUNGS extents, spaced
-        geometrically from one row to its extent in `top`, so the work of a rung is linear in its extent and the last
-        rung is `top` itself. An example has no rungs when it has
-        no `[check]` table, so no batch axis; when the axis is too short for MIN_RUNGS distinct extents; or when its
-        operations or bytes do not grow with the axis (a histogram's bins), since no rate is read over equal work."""
-        if self.check is None or top not in self.sizes:
-            return {}
-        axis = self.check.batch
-        extent = self.sizes[top][axis]
-        extents = sorted({max(1, round(extent ** (step / (RUNGS - 1)))) for step in range(RUNGS)})
-        rungs = {f"{top}{RUNG}{position}": {**self.sizes[top], axis: rows} for position, rows in enumerate(extents)}
-        grows = all(
-            formula(below) < formula(above)
-            for formula in (self.work.ops, self.work.nbytes)
-            for below, above in pairwise(rungs.values())
-        )
-        return rungs if grows and len(rungs) >= MIN_RUNGS else {}
 
     def timed_size(self, memory_bytes: int) -> str:
         """The largest of `kb` and `mid` that moves at most 40 percent of the device memory, else `small`."""
@@ -393,13 +348,7 @@ def _over(base: dict[str, Any], above: dict[str, Any]) -> dict[str, Any]:
 
 
 def is_version(path: Path) -> bool:
-    """Whether `path` is a version file: an underscore-named Python file, or one in a language `minimize` reads, in an
-    example's folder, the one that holds its `common.toml`, wherever the project keeps its examples. Pytest collects
-    these and the token census counts them, and no other file."""
-    stem = path.stem
-    return (
-        path.suffix in (".py", *DIALECTS)
-        and stem.startswith("_")
-        and not stem.startswith("__")
-        and (path.parent / "common.toml").is_file()
-    )
+    """Whether `path` is a version file, the only files pytest collects here: an underscore-named Python file in an
+    example's folder, the one that holds its `common.toml`."""
+    named = path.suffix == ".py" and path.stem.startswith("_") and not path.stem.startswith("__")
+    return named and (path.parent / "common.toml").is_file()

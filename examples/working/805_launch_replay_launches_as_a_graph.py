@@ -9,7 +9,7 @@ of the float16 operands, with a relative tolerance of 2**-10 and an absolute tol
 
 Milestone: 7
 Topics: graphs, replay, typed recording, device launches
-Needs: 818_launch_read_a_result_from_another_stream
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

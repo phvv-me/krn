@@ -33,9 +33,6 @@ unit = "op"
 ops = "4 * threads"
 bytes = "16 * threads"
 
-[provenance.numpy]
-source = "numpy boolean member rows, bit weights summed for the ballot, and reductions over the members"
-
 [provenance.torch]
 source = "written for this folder: each warp's member lanes and predicates as boolean rows of 32 lanes, the ballot a sum of bit weights over the members whose predicate holds, all and any reductions over the members, repeated for the warp's 32 threads; torch has no warp vote, so the reductions over a row of lanes stand in for it"
 strictness = "bit exact: integer arithmetic only"

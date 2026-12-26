@@ -29,12 +29,11 @@ class Harness:
     sets: the input sets whose calls the series took in turn (`kbench.callee.Rotation`); a set's call comes back to warm
     caches only after the others ran, so rows timed over different counts are not compared.
     cpu_allocation: the affinity, quota and usable CPU count for a measured CPU call, when known.
-    flush, flush_bytes: what the flush before each sample did, and over how many bytes; None for a child process,
-    which flushes on its own.
+    flush, flush_bytes: what the flush before each sample did, and over how many bytes.
     guard: the class of the guard that waits or reads the device between samples, None for none.
     kbench: the digest of kbench's own source, which holds the protocol, the timers, the callees and the clock each
     language is waited on by.
-    timer, synchronize: the timer's class and the call that waits for a language's work, None for a child process.
+    timer, synchronize: the timer's class and the call that waits for a language's work.
     code: the digest of the source of the rotation's, its callees' and the timer's classes and their bases, a host's
     own included.
 
@@ -112,17 +111,10 @@ def source_digest() -> str:
 
 TIMING_SOURCES = (
     "callee.py",
-    "child.py",
     "data.py",
     "sparsity.py",
     "derive.py",
-    "drivers/child.jl",
-    "drivers/driver.jl",
-    "drivers/driver.mojo",
-    "foreign.py",
     "host.py",
-    "host_julia.py",
-    "host_mojo.py",
     "languages.py",
     "plugin.py",
     "protocol.py",

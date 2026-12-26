@@ -1,4 +1,3 @@
-import subprocess
 import sys
 import tomllib
 from collections.abc import Generator, Iterator
@@ -15,7 +14,6 @@ from kbench.plugin import (
     DEVICES,
     LEADERBOARD_FORMATS,
     LEADERBOARD_SIZES,
-    RECORDER,
     Cell,
     NamedRefusal,
     Place,
@@ -73,7 +71,7 @@ def pytest_configure(config: pytest.Config) -> None:
         if manifest.is_file() and (choices := tomllib.loads(manifest.read_text()).get("comparisons")):
             config.stash[COMPARISONS] = choices
             config.option.bench_languages = ",".join(("krn", *choices))
-    if not any(config.getoption(name) for name in ("bench_size", "bench_set", "bench_grid", "bench_ladder")):
+    if not any(config.getoption(name) for name in ("bench_size", "bench_set")):
         config.option.leaderboard = True
     profile = tomllib.loads(Path(__file__).with_name("leaderboard.toml").read_text())
     config.stash[REFUSED] = profile["refused"]
@@ -112,21 +110,6 @@ def pytest_configure(config: pytest.Config) -> None:
         )
         for i, device in enumerate(krn.devices())
     )
-
-
-@pytest.hookimpl(trylast=True)
-def pytest_sessionfinish(session: pytest.Session) -> None:
-    """Refresh the workspace leaderboard after a local sweep has written its final receipt."""
-    config = session.config
-    if not config.getoption("leaderboard") or config.option.collectonly or not config.stash[RECORDER].rows:
-        return
-    if config.getoption("bench_disable"):
-        return
-    root = Path(__file__).resolve().parents[4]
-    local = Path(__file__).resolve().parents[2] / "evidence/bench/leaderboard/local"
-    in_workspace = (root / "packages/kbench/src/kbench/report").is_dir()
-    if in_workspace and Path(config.getoption("bench_json")).resolve() == local:
-        subprocess.run([sys.executable, "-m", "kbench.report.leaderboard"], cwd=root, check=True)
 
 
 def _hardware_native(dtype: str, arch: str) -> bool:

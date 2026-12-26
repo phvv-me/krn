@@ -26,8 +26,9 @@ def reference(
     diagonal: bool = False,
     scalar: float = 0.0,
     symmetric: bool = False,
+    transposed: bool = False,
 ) -> np.ndarray:
-    wide = a.astype(np.float64)
+    wide = (a.T if transposed else a).astype(np.float64)
     if b is None:
         return wide * scalar
     if diagonal:
@@ -51,7 +52,7 @@ def _widened_product(wide: np.ndarray, b: np.ndarray) -> np.ndarray:
     return sum(products, start=next(products))
 
 
-def prepare(dtype, inputs, *, triangle="", diagonal=False, scalar=0.0, symmetric=False):
+def prepare(dtype, inputs, *, triangle="", diagonal=False, scalar=0.0, symmetric=False, transposed=False):
     from tests.bench.common.py.block_operands import prepare_decoded
     from tests.bench.common.py.product_panels import prepare as panels
 
@@ -65,6 +66,9 @@ def prepare(dtype, inputs, *, triangle="", diagonal=False, scalar=0.0, symmetric
         pairs = [panels(dtype, pair) for pair in zip(a, b, strict=True)]
         left, right = zip(*(decoded for decoded, _, _ in pairs), strict=True)
         return (np.stack(left), np.stack(right)), tuple(packed for _, packed, _ in pairs), sum(n for _, _, n in pairs)
+    if transposed:
+        (left, right), packed, traffic = panels(dtype, (a.T, b))
+        return (left.T, right), packed, traffic
     left_shape, right_shape, _ = matrix_shapes(a.shape, b.shape)
     left, right = a.reshape(left_shape), b.reshape(right_shape)
     (left, right), packed, traffic = panels(dtype, (left, right))

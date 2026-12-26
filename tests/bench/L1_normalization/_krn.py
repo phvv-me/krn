@@ -2,7 +2,7 @@
 and `normalize_rows` called with its parts: the mean or no center, the power as its map, a mean or a sum as its
 reduction, and the moved value over the root of that plus eps as what it writes. RMS over the features is the same
 call on a rank-3 view, which normalizes along its middle axis. Batch normalization, whose lines span the batch and
-the positions, is the library call `krn.la.normalize`."""
+the positions, and LayerNorm over the three trailing axes are the library call `krn.la.normalize`."""
 
 from functools import partial
 
@@ -46,10 +46,11 @@ def check(data, bench, device):
     with device:
         (x,), unpack = place_inputs(data, device)
         kind = data.params["kind"]
-        if kind == "batch":
+        if kind in ("batch", "layer"):
             center = math.mean if data.params.get("center") else origin
             scale = partial(math.rms, eps=data.params.get("eps", 0.0))
-            out = measure(bench, unpack, normalize, x, data.params["axes"], center=center, scale=scale)
+            axes = data.params["axes"] if kind == "batch" else 3
+            out = measure(bench, unpack, normalize, x, axes, center=center, scale=scale)
             data.check(out.numpy())
             return
         if kind == "rms":

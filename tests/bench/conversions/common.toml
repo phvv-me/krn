@@ -1,0 +1,75 @@
+operation = "Numeric conversions"
+native_only = true
+fixed_size = "small"
+# Correctness folder F1: float conversions over every 16-bit pattern (65536 codes, from kbench's `codes` distribution). Each
+# row is one pattern and the columns are: float16 widened to float32 (exact), float16 narrowed to bfloat16 with ties to
+# even and widened back to float32, and bfloat16 widened to float32 (exact), or the pattern's low byte as int8 and its
+# int16 value rounded to float16.
+decade_axes = ["codes"]
+seed = 20261113
+
+[sizes.kb]
+codes = 65536
+
+[sizes.mid]
+codes = 65536
+
+[sizes.small]
+codes = 65536
+
+# Every row is checked at every size class. NaN patterns compare equal to any NaN: payloads are not part of the contract.
+[check]
+batch = "codes"
+samples = 65536
+
+[inputs.codes]
+dtype = "uint16"
+shape = ["codes"]
+distribution = "codes"
+low = 0.0
+high = 65535.0
+
+# Widening is exact, and bfloat16 narrowing rounds to nearest even, so every row is bit exact: no tolerance.
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "op"
+ops = "codes"
+bytes = "10 * codes"
+
+[provenance.krn]
+source = "written for krn: .to(T.f32) from float16 and from bfloat16, and .to(T.bf16) followed by .to(T.f32)"
+
+[provenance.torch]
+source = "written for this folder: torch's dtype casts, .float() of the float16 and bfloat16 views and .to(torch.bfloat16) of the float16 view (torch 2.15)"
+strictness = "the narrowed column leaves the device as bfloat16 and is widened on the host (exact), since Inductor drops a bfloat16 cast widened again before a store (emulate_precision_casts off by default)"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/01-vector-add.py"
+revision = "v3.9.0"
+license = "MIT"
+adapted = "the elementwise kernel with a 1024-lane block, its int64 offsets and mask; the body is .to(tl.float32) of the float16 and bfloat16 loads and .to(tl.bfloat16) of the float16 load, three columns a row; no autotuning"
+strictness = "exact: every row compared bit for bit with common.py"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/add.py"
+revision = "v1.6.0"
+license = "BSD-3-Clause"
+adapted = "the elementwise tile loop of add.py, one hl.tile over the flat input, torch's casts as the body, three columns a row; a fixed Config of 512-element tiles and 8 warps (E1_exp's); no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; exact: every row compared bit for bit with common.py"
+
+[problems.F1_dtype_conversions]
+title = "Convert every 16-bit float pattern: float16 and bfloat16 to float32, float16 to bfloat16 with ties to even"
+topics = ["dtype conversions", "rounding to nearest even", "exhaustive", "bfloat16"]
+params.kind = "floats"
+check.equal_nan = true
+
+[problems.F1_integer_conversions]
+title = "Integer conversions of every 16-bit pattern: low-bit narrowing and int16 to float16 rounding"
+topics = ["integer conversions", "narrowing", "rounding to nearest even", "exhaustive"]
+params.kind = "integers"
+work = { ops = "2 * codes", bytes = "6 * codes" }

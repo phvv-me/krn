@@ -1,6 +1,5 @@
 operation = "Normalization"
-# KernelBench level 1, the normalizations but LayerNorm, which has a folder of its own with every language. Every
-# kind is (x - center) / (reduce(|x - center| ** p) + eps) ** (1 / p) over a set of axes, and a problem names what is
+# KernelBench level 1, the normalizations. Every kind is (x - center) / (reduce(|x - center| ** p) + eps) ** (1 / p) over a set of axes, and a problem names what is
 # its own in `params`: `axes` (or `groups`, the groups its channels split in, each a line with the later axes),
 # `center` (the mean, else none), `p` (2 unless stated), `mean` (a mean unless false, then a sum) and `eps`.
 decade_axes = ["batch"]
@@ -20,127 +19,6 @@ unit = "FLOP"
 # the default unit scale and zero shift, eps 1e-5 and the biased variance. KernelBench draws torch.rand (0 to 1); this
 # folder draws -1 to 1. The reference computes statistics over the full batch and spatial axes for each channel.
 # Above the host-memory budget it retains only the selected output rows.
-[problems.L1_033_batch_norm]
-types = { by_language = { mlx = [] } }
-title = "Batch normalization"
-kernelbench_id = 33
-topics = ["normalization", "reduction"]
-sizes.kb = { batch = 64, features = 64, dim1 = 512, dim2 = 512 }
-sizes.mid = { batch = 8, features = 64, dim1 = 512, dim2 = 512 }
-sizes.small = { batch = 3, features = 2, dim1 = 5, dim2 = 7 }
-check = { batch = "batch", full_inputs = true, samples = 4 }
-inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
-tolerance = { rtol = 0.0001, atol = 1e-06 }
-work = { ops = "5 * batch * features * dim1 * dim2", bytes = "12 * batch * features * dim1 * dim2" }
-params = { kind = "batch", axes = [0, 2, 3], center = true, eps = 1e-05 }
-
-# KernelBench level 1, problem 34: instance normalization of a float32 input of 112 x 64 x 512 x 512, with the default unit scale,
-# zero shift, eps 1e-5 and the biased variance. KernelBench's batch of 112 is 7.5 GB per tensor, more than a card holds beside
-# its output, so kb takes a quarter of the batch (28) and mid half of kb's. KernelBench draws torch.rand (0 to 1); this folder
-# draws -1 to 1. Each (sample, channel) plane is normalized on its own, so a sampled check over the batch axis is exact.
-[problems.L1_034_instance_norm]
-title = "Instance normalization"
-kernelbench_id = 34
-topics = ["normalization", "reduction"]
-sizes.kb = { batch = 28, features = 64, dim1 = 512, dim2 = 512 }
-sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
-sizes.small = { batch = 3, features = 2, dim1 = 5, dim2 = 7 }
-check = { batch = "batch" }
-inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
-tolerance = { rtol = 0.0001, atol = 1e-06 }
-work = { ops = "5 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"], by_language = { mlx = [] } }
-params = { kind = "instance", axes = [2, 3], center = true, eps = 1e-05 }
-
-# KernelBench level 1, problem 35: group normalization of a float32 input of 112 x 64 x 512 x 512 into 8 groups of 8 channels,
-# with the default unit scale, zero shift, eps 1e-5 and the biased variance. KernelBench's batch of 112 is 7.5 GB per tensor,
-# more than a card holds beside its output, so kb takes a quarter of the batch (28) and mid half of kb's. KernelBench draws
-# torch.rand (0 to 1); this folder draws -1 to 1. Each (sample, group) is one contiguous row of 8 by 512 by 512 values, and
-# samples are independent, so the sampled check over the batch axis is exact.
-[problems.L1_035_group_norm]
-title = "Group normalization"
-kernelbench_id = 35
-topics = ["normalization", "reduction"]
-sizes.kb = { batch = 28, features = 64, dim1 = 512, dim2 = 512 }
-sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
-sizes.small = { batch = 3, features = 16, dim1 = 5, dim2 = 7 }
-check = { batch = "batch" }
-inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
-tolerance = { rtol = 0.0001, atol = 1e-06 }
-work = { ops = "5 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"], by_language = { mlx = [] } }
-params = { kind = "group", groups = 8, center = true, eps = 1e-05 }
-
-# KernelBench level 1, problem 36: RMS normalization over the feature axis, x / sqrt(mean of x^2 over features + 1e-5),
-# of float32 input of 112 by 64 by 512 by 512. KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
-[problems.L1_036_rms_norm]
-title = "RMS normalization"
-kernelbench_id = 36
-topics = ["normalization", "reduction"]
-sizes.kb = { batch = 112, features = 64, dim1 = 512, dim2 = 512 }
-sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
-sizes.small = { batch = 2, features = 5, dim1 = 3, dim2 = 4 }
-check = { batch = "batch" }
-inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
-tolerance = { rtol = 0.0001, atol = 1e-06 }
-work = { ops = "3 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
-params = { kind = "rms", axes = [1], eps = 1e-05 }
-
-# KernelBench level 1, problem 37: the Frobenius norm normalization, x / sqrt(sum of x squared over every element), of a
-# float32 input of 112 x 64 x 512 x 512 at KernelBench's size. That is 7.5 GB per tensor, more than a card holds beside
-# its output, so kb takes a quarter of the batch (28 of 112) and mid takes half of kb's. KernelBench draws torch.rand (0
-# to 1); this folder draws -1 to 1. The reference accumulates the squared norm of every input row in float64,
-# retaining only the selected output rows when the whole reference exceeds the host-memory budget.
-[problems.L1_037_frobenius_norm]
-title = "Frobenius norm normalization"
-kernelbench_id = 37
-topics = ["normalization", "reduction", "atomics"]
-sizes.kb = { batch = 28, features = 64, dim1 = 512, dim2 = 512 }
-sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
-sizes.small = { batch = 3, features = 2, dim1 = 5, dim2 = 7 }
-check = { batch = "batch", full_inputs = true, samples = 4 }
-inputs.x = { shape = ["batch", "features", "dim1", "dim2"] }
-tolerance = { rtol = 0.001, atol = 1e-05 }
-work = { ops = "3 * batch * features * dim1 * dim2", bytes = "12 * batch * features * dim1 * dim2" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
-params = { kind = "frobenius", axes = [0, 1, 2, 3], mean = false }
-
-# KernelBench level 1, problem 38: L1 normalization, x / mean of |x| over dimension 1, of float32 input of 32768 by 65535.
-# KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
-[problems.L1_038_l1_norm]
-case_label = "Mean-absolute normalization (KernelBench L1Norm)"
-title = "L1 normalization"
-kernelbench_id = 38
-topics = ["normalization", "reduction"]
-sizes.kb = { batch = 32768, dim = 65535 }
-sizes.mid = { batch = 4096, dim = 65535 }
-sizes.small = { batch = 3, dim = 70 }
-check = { batch = "batch" }
-inputs.x = { shape = ["batch", "dim"] }
-tolerance = { rtol = 0.0001, atol = 1e-06 }
-work = { ops = "4 * batch * dim", bytes = "8 * batch * dim" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"], by_language = { mlx = ["bfloat16"] } }
-params = { kind = "l1", axes = [1], p = 1 }
-
-# KernelBench level 1, problem 39: L2 normalization, x / the L2 norm over dimension 1, of float32 input of 32768 by 65535.
-# KernelBench draws torch.rand (0 to 1); this folder draws -1 to 1.
-[problems.L1_039_l2_norm]
-title = "L2 normalization"
-kernelbench_id = 39
-topics = ["normalization", "reduction"]
-sizes.kb = { batch = 32768, dim = 65535 }
-sizes.mid = { batch = 4096, dim = 65535 }
-sizes.small = { batch = 3, dim = 70 }
-check = { batch = "batch" }
-inputs.x = { shape = ["batch", "dim"] }
-tolerance = { rtol = 0.0001, atol = 1e-06 }
-work = { ops = "4 * batch * dim", bytes = "8 * batch * dim" }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
-params = { kind = "l2", axes = [1], mean = false }
-
-
-
 [types]
 names = ["float16", "bfloat16"]
 languages = ["krn"]
@@ -155,3 +33,241 @@ by_language.mlx = ["float16", "bfloat16"]
     "../../../src/krn/math/core/rms.py",
     "../../../src/krn/math/core/rsqrt.py",
 ]
+
+[provenance.torch]
+source = "KernelBench level1/40_LayerNorm.py, Model.forward: nn.LayerNorm(normalized_shape=(features, dim1, dim2)), weight 1 and bias 0 at initialization"
+
+[provenance.krn]
+source = "krn.la.normalize with center=math.mean and scale=partial(math.rms, eps=1e-5), the library call on a device tensor"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/05-layer-norm.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "a row of at most ROW_MAX values is one program holding it in registers, _layer_norm_fwd_fused of the tutorial with Liger-Kernel's calculate_settings block and warps; a longer row is cut into at most 256 chunks chosen on the host: the first kernel sums each chunk's values and squares shifted by the row's first value, the second joins a row's chunk sums and normalizes its chunk walking the programs backwards for L2 reuse; two reads and one write; a flat grid so any number of rows launches; int64 offsets; the affine weight and bias and the saved statistics removed, since the module's weight is 1 and bias 0"
+
+[provenance.mlx]
+source = "https://github.com/ml-explore/mlx"
+path = "python/src/fast.cpp"
+revision = "fc344c986c4169d99f76b5d95ae6b4a58a359a63"
+license = "MIT"
+adapted = "mx.fast.layer_norm over the flattened trailing axes with no weight or bias (the module's 1 and 0), then a reshape"
+strictness = "float32; eps 1e-5 as the module; MLX's fused normalization kernel on the GPU"
+
+[provenance.warp]
+source = "https://github.com/NVIDIA/warp"
+path = "warp/_src/builtins.py"
+revision = "fef20ee6eddb6bd3b51f36845def738bf876b177"
+license = "Apache-2.0"
+adapted = "Warp's tile model (docs/modules/tiles.rst, warp 1.19): each sample split over up to 256 blocks of 256 threads; three tiled kernels, block partial sums of 1024-value tiles by wp.tile_sum, the centered squares against the mean rebuilt from the partials, then the normalize; wp.sqrt for the rstd; no synchronize in the call"
+strictness = "wp.set_module_options({\"fast_math\": False}); f32 partial sums; eps 1e-5"
+
+[provenance.cuda]
+source = "https://github.com/NVIDIA/numba-cuda"
+path = "numba_cuda/numba/cuda/tests/doc_examples/test_reduction.py"
+revision = "a665c187a9c09c50470e6b15a4948cfb288be740"
+license = "BSD-2-Clause"
+adapted = "each sample split over up to 256 blocks of 256 threads on one grid axis, a short sample one block; three kernels (partial sums, centered squares against the mean rebuilt from the partials, normalize), fused into one kernel when one block covers the sample; block totals by warp shuffles then one partial per warp (NVIDIA's Faster Parallel Reductions on Kepler); partials and output kept between calls of one shape; no synchronize in the call"
+strictness = "fastmath off; float32 throughout; the sums are 256-thread trees over 256 block partials, so their order differs from the float64 reference within the stated tolerance; libNVVM's default fma=1 may contract a multiply-add, not disabled"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/layer_norm.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "layer_norm_fwd loading the whole row for rows up to ROW_MAX; a longer row viewed as (chunks, chunk) with the chunk count the largest power of two up to 256 dividing it, a stats kernel on a (rows, chunks) grid and a normalize kernel, the split of the Triton version; weight 1 and bias 0, so no affine step; fixed Configs; no autotuning"
+strictness = "_triton_config_enable_fp_fusion False through hl.register_tunable and the Config; fast_math off by default"
+
+[provenance.tilelang]
+source = "https://github.com/tile-ai/tilelang"
+path = "examples/norm/layernorm.py"
+revision = "348e8072a824e217caf6d09c70272a8a5661c25f"
+license = "MIT"
+adapted = "on CUDA a short row is one block of the upstream three passes with T.reduce_sum; a long row is cut into chunks: the first kernel sums each chunk's values and squares shifted by the row's first value, the second joins a row's chunk sums and normalizes its chunk, walking the blocks backwards for L2 reuse (this folder's Triton scheme); on Metal, which has no tile reductions, one thread per sample in 1024-element chunks; weight and bias removed; float32"
+strictness = "no pass_configs set; sqrt and divide come from the device math library"
+
+[provenance.cute]
+source = "https://github.com/NVIDIA/cutlass"
+path = "examples/python/CuTeDSL/notebooks/3_kernels/01_softmax.ipynb"
+revision = "b2f249acd20392beeb16f5e5a31f4f1a4e38b3bd"
+license = "BSD-3-Clause"
+adapted = "the block reduction of the softmax notebook (warp shuffle tree, one partial per warp in shared memory) applied to sums, with the 128-bit tiled copy of the elementwise_add example; a short row is one block; a long row is cut into chunks: shifted chunk sums of values and squares, then a kernel that joins a row's sums and normalizes its chunk walking the blocks backwards for L2 reuse (this folder's Triton scheme); compiled once per shape with TVM-FFI; 64-bit row offsets; no affine step"
+strictness = "exact float32: cute.math.sqrt at its default rounding; CuTe contracts a*b+c to fma by default and no switch was found in the DSL source, not checked"
+
+[provenance.cutile]
+source = "https://github.com/NVIDIA/cutile-python"
+path = "samples/LayerNorm.py"
+revision = "5fe1aef19a12a74978590f13c96efe9a09133c43"
+license = "Apache-2.0"
+adapted = "a short row is one block of the three passes of layer_norm_fwd (mean, masked centered sum of squares, normalize) with the tile as wide as the row; a long row is cut into chunks: shifted chunk sums of values and squares, then a kernel that joins a row's sums and normalizes its chunk walking the blocks backwards for L2 reuse (this folder's Triton scheme); the affine step, the saved statistics and the backward kernels are removed"
+strictness = "exact float32: ct.sqrt at its default rounding and float32 division by N; contraction not checked"
+
+[provenance.jax]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/nn/functions.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "jax.nn.standardize over axes 1, 2 and 3 with epsilon 1e-5 and algorithm stable, inside a jax.jit function"
+strictness = "float32 throughout; the stable algorithm is the two-pass centered variance; XLA may reorder the reductions"
+
+[provenance.cupy]
+source = "https://github.com/cupy/cupy, tag v14.2.0"
+path = "cupy/_statistics/meanvar.py"
+revision = "dc1552a32f5489bdf6a5a721dfd952a92d47d934"
+license = "MIT"
+adapted = "the sample mean, the centered sum of squares fused into one reduction with cupy.fuse, then the fused normalizing write; a long sample is first reduced in 256 tiles and the tile sums joined, since CUB's segmented reduction gives each sample one block; no synchronize in the call"
+strictness = "float32 reductions through CuPy's ndarray methods; the reduction order and variance algorithm are CuPy's"
+
+[provenance.pallas]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/experimental/pallas/ops/gpu/layer_norm.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "a short row is one program through jax.vmap of the upstream forward kernel's three passes over 4096-element blocks; a long row is cut into chunks on grid=(chunks, rows): shifted chunk sums of values and squares, then a kernel that joins a row's sums and normalizes its chunk walking the programs backwards for L2 reuse (this folder's Triton scheme); the affine weight, bias and saved statistics are dropped"
+strictness = "float32 throughout with the centered variance; rsqrt is libdevice rsqrtf; the upstream module is deprecated at jax 0.12.0.1"
+
+[provenance.torch_compile]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch.compile(mode='max-autotune-no-cudagraphs', dynamic=False) of this folder's _torch.py program"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the eager F.layer_norm compiled once per size class outside the timed call; the body's first call compiles, the protocol's warmup then times the compiled graph; CUDA graphs off"
+strictness = "float32 throughout; Inductor keeps float32 math with no fast-math switch and may reorder the reductions"
+tuning = "max-autotune searches GEMM templates only, so this program has no template to search: Inductor's own heuristics build the kernels in the first call, and no config search is claimed"
+
+# The problems a language's version solves, where it does not solve them all.
+[covers]
+cuda = ["L1_040_layernorm"]
+cupy = ["L1_040_layernorm"]
+cute = ["L1_040_layernorm"]
+cutile = ["L1_040_layernorm"]
+helion = ["L1_040_layernorm"]
+jax = ["L1_040_layernorm"]
+pallas = ["L1_040_layernorm"]
+tilelang = ["L1_040_layernorm"]
+triton = ["L1_040_layernorm"]
+warp = ["L1_040_layernorm"]
+
+[problems.L1_033_batch_norm]
+title = "Batch normalization"
+kernelbench_id = 33
+topics = ["normalization", "reduction"]
+params = { kind = "batch", axes = [0, 2, 3], center = true, eps = 1e-05 }
+sizes.kb = { batch = 64, features = 64, dim1 = 512, dim2 = 512 }
+sizes.mid = { batch = 8, features = 64, dim1 = 512, dim2 = 512 }
+sizes.small = { batch = 3, features = 2, dim1 = 5, dim2 = 7 }
+check = { batch = "batch", full_inputs = true, samples = 4 }
+inputs.x.shape = ["batch", "features", "dim1", "dim2"]
+tolerance = { rtol = 0.0001, atol = 1e-06 }
+work = { ops = "5 * batch * features * dim1 * dim2", bytes = "12 * batch * features * dim1 * dim2" }
+types.by_language.mlx = []
+
+[problems.L1_034_instance_norm]
+title = "Instance normalization"
+kernelbench_id = 34
+topics = ["normalization", "reduction"]
+params = { kind = "instance", axes = [2, 3], center = true, eps = 1e-05 }
+sizes.kb = { batch = 28, features = 64, dim1 = 512, dim2 = 512 }
+sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
+sizes.small = { batch = 3, features = 2, dim1 = 5, dim2 = 7 }
+check.batch = "batch"
+inputs.x.shape = ["batch", "features", "dim1", "dim2"]
+tolerance = { rtol = 0.0001, atol = 1e-06 }
+work = { ops = "5 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
+types.names = ["float16", "bfloat16", "float8_e4m3fn"]
+types.languages = ["krn", "torch"]
+types.by_language.mlx = []
+
+[problems.L1_035_group_norm]
+title = "Group normalization"
+kernelbench_id = 35
+topics = ["normalization", "reduction"]
+params = { kind = "group", groups = 8, center = true, eps = 1e-05 }
+sizes.kb = { batch = 28, features = 64, dim1 = 512, dim2 = 512 }
+sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
+sizes.small = { batch = 3, features = 16, dim1 = 5, dim2 = 7 }
+check.batch = "batch"
+inputs.x.shape = ["batch", "features", "dim1", "dim2"]
+tolerance = { rtol = 0.0001, atol = 1e-06 }
+work = { ops = "5 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
+types.names = ["float16", "bfloat16", "float8_e4m3fn"]
+types.languages = ["krn", "torch"]
+types.by_language.mlx = []
+
+[problems.L1_036_rms_norm]
+title = "RMS normalization"
+kernelbench_id = 36
+topics = ["normalization", "reduction"]
+params = { kind = "rms", axes = [1], eps = 1e-05 }
+sizes.kb = { batch = 112, features = 64, dim1 = 512, dim2 = 512 }
+sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
+sizes.small = { batch = 2, features = 5, dim1 = 3, dim2 = 4 }
+check.batch = "batch"
+inputs.x.shape = ["batch", "features", "dim1", "dim2"]
+tolerance = { rtol = 0.0001, atol = 1e-06 }
+work = { ops = "3 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
+
+[problems.L1_037_frobenius_norm]
+title = "Frobenius norm normalization"
+kernelbench_id = 37
+topics = ["normalization", "reduction", "atomics"]
+params = { kind = "frobenius", axes = [0, 1, 2, 3], mean = false }
+sizes.kb = { batch = 28, features = 64, dim1 = 512, dim2 = 512 }
+sizes.mid = { batch = 14, features = 64, dim1 = 512, dim2 = 512 }
+sizes.small = { batch = 3, features = 2, dim1 = 5, dim2 = 7 }
+check = { batch = "batch", full_inputs = true, samples = 4 }
+inputs.x.shape = ["batch", "features", "dim1", "dim2"]
+tolerance = { rtol = 0.001, atol = 1e-05 }
+work = { ops = "3 * batch * features * dim1 * dim2", bytes = "12 * batch * features * dim1 * dim2" }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
+
+[problems.L1_038_l1_norm]
+title = "L1 normalization"
+kernelbench_id = 38
+topics = ["normalization", "reduction"]
+params = { kind = "l1", axes = [1], p = 1 }
+case_label = "Mean-absolute normalization (KernelBench L1Norm)"
+sizes.kb = { batch = 32768, dim = 65535 }
+sizes.mid = { batch = 4096, dim = 65535 }
+sizes.small = { batch = 3, dim = 70 }
+check.batch = "batch"
+inputs.x.shape = ["batch", "dim"]
+tolerance = { rtol = 0.0001, atol = 1e-06 }
+work = { ops = "4 * batch * dim", bytes = "8 * batch * dim" }
+types.names = ["float16", "bfloat16", "float8_e4m3fn"]
+types.languages = ["krn", "torch"]
+types.by_language.mlx = ["bfloat16"]
+
+[problems.L1_039_l2_norm]
+title = "L2 normalization"
+kernelbench_id = 39
+topics = ["normalization", "reduction"]
+params = { kind = "l2", axes = [1], mean = false }
+sizes.kb = { batch = 32768, dim = 65535 }
+sizes.mid = { batch = 4096, dim = 65535 }
+sizes.small = { batch = 3, dim = 70 }
+check.batch = "batch"
+inputs.x.shape = ["batch", "dim"]
+tolerance = { rtol = 0.0001, atol = 1e-06 }
+work = { ops = "4 * batch * dim", bytes = "8 * batch * dim" }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"], languages = ["krn", "torch"] }
+
+[problems.L1_040_layernorm]
+title = "LayerNorm over three trailing dimensions"
+kernelbench_id = 40
+topics = ["normalization", "multi-axis", "reductions", "tiles", "chunked loops", "two passes"]
+params = { kind = "layer", axes = [1, 2, 3], center = true, eps = 1e-05 }
+decade_axes = ["batch", "features", "dim1", "dim2"]
+case_label = "Layer normalization · three trailing axes"
+sizes.kb = { batch = 16, features = 64, dim1 = 256, dim2 = 256 }
+sizes.mid = { batch = 2, features = 64, dim1 = 256, dim2 = 256 }
+sizes.small = { batch = 3, features = 5, dim1 = 7, dim2 = 9 }
+check.batch = "batch"
+inputs.x = { shape = ["batch", "features", "dim1", "dim2"], low = 0.0 }
+tolerance = { rtol = 0.0001, atol = 0.0001, ulp = 32 }
+work = { ops = "6 * batch * features * dim1 * dim2", bytes = "8 * batch * features * dim1 * dim2" }
+types.by_language.cuda = ["float16"]
+types.names = ["float16", "bfloat16", "float8_e4m3fn"]
+types.languages = ["krn", "torch", "triton", "helion"]

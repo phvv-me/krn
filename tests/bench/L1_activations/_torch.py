@@ -1,6 +1,7 @@
 """KernelBench level 1, the activations in eager PyTorch: each function's torch call, on CUDA or MPS.
-float16 and bfloat16 run in torch's own kernel; float8 and float4 decode to float32 and encode back."""
+float16 and bfloat16 run in torch's own kernel; float8 decodes to float32 and encodes back."""
 
+import math
 from functools import partial
 
 import pytest
@@ -21,6 +22,8 @@ FUNCTIONS = {
     "softsign": lambda v: v / (1 + torch.abs(v)),
     "elu": partial(F.elu, alpha=1.0),
     "hardtanh": partial(F.hardtanh, min_val=-1.0, max_val=1.0),
+    "gelu": F.gelu,
+    "new_gelu": lambda v: 0.5 * v * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (v + 0.044715 * torch.pow(v, 3.0)))),
 }
 
 

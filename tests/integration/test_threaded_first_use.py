@@ -5,12 +5,16 @@ import numpy as np
 import pytest
 
 import krn
-from krn import Items, T, host
+from krn import Items, T, Vector, host, items, kernel
 from krn.backends import Lowered
 
-from ..helpers.example_kernels import saxpy
-
 THREADS = 8
+
+
+@kernel
+def saxpy(a: T.f32, x: Vector[T.f32], y: Vector[T.f32]) -> None:
+    for i in items(x):
+        y[i] = a * x[i] + y[i]
 
 
 def _first_launches(device: host.Device, n: int) -> list[tuple[Lowered, np.ndarray]]:

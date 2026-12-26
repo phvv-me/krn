@@ -8,8 +8,7 @@ mutation, shown in example 120. An annotation with a literal length is checked o
 `square_root_of_three` refuses a length-4 array by name. Not shown: a length shared by two parameters, which no
 annotation expresses yet (#api-shapes). The launch checks the extent of the loop instead: `add` with a shorter `y` is
 refused at launch with a ShapeError that names `y`. A tile index gets no such check: example 525 shows a short weight
-read past its end, since the device does not check indices (math-semantics rule 13), and example 445 shows the sanitizer
-that finds such a read.
+read past its end, since the device does not check indices (math-semantics rule 13).
 
 Milestone: 1
 Topics: elementwise arrays, returned arrays, ragged lengths, empty arrays, literal lengths, refusals

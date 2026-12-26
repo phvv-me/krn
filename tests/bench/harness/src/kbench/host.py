@@ -18,9 +18,6 @@ from ._values import value
 from .callee import Callee, Guard, Synchronized
 from .capacity import CPUAllocation, shared_memory_budget
 from .capacity import host_memory_budget as host_memory_budget
-from .foreign import Run
-from .host_julia import JuliaRun
-from .host_mojo import MojoRun
 from .languages import Clock, get
 from .light import Peak
 from .memory import DeviceMemory, MetalMemory, NvidiaMemory
@@ -46,7 +43,6 @@ except ImportError:
 HOSTS = "kbench.hosts"
 MACHINES = Path(__file__).with_name("machines.toml")
 NV = "nv"
-FOREIGN: dict[str, type[Run]] = {".jl": JuliaRun, ".mojo": MojoRun}
 GPU_NAMES = {NV: "NVIDIA GPU", "apple": "Apple GPU", "amd": "AMD GPU", "intel": "Intel GPU"}
 
 
@@ -192,8 +188,6 @@ class Host(ABC):
                 return Synchronized(timed, self.timer, synchronize=self.mlx_synchronize, guard=self.guard)
             case Clock.KRN:
                 raise RuntimeError(f"{language!r} needs krn's host, whose device timer synchronizes its launches")
-            case Clock.CHILD:
-                raise RuntimeError(f"{language!r} is timed by its child process, which its host's run opens")
 
     def synchronizer(self, language: str) -> Callable[[], None]:
         """The call that returns once the work `language` queued on this host has finished."""
@@ -213,10 +207,7 @@ class Host(ABC):
 
     def profile(self, language: str, callee: Callee[None], artifact: Path | None) -> Window:
         """One window around a call of `language` after its timing: CUPTI on NVIDIA, else the window the callee's device
-        times its call through, else `ProfileUnavailable` with the reason. A child process's calls are not in this
-        process, so no window here sees them."""
-        if get(language).clock is Clock.CHILD:
-            raise ProfileUnavailable("child process: profile through the driver")
+        times its call through, else `ProfileUnavailable` with the reason."""
         if self.machine.vendor == NV and MainboardCapture.available():
             if self.machine.index is None:
                 raise ProfileUnavailable("missing CUDA device index")

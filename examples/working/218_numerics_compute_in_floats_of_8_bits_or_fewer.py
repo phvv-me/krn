@@ -11,7 +11,7 @@ for the type.
 
 Milestone: 2
 Topics: narrow floats, constant tables, emulated types, rounding
-Needs: 207_numerics_number_protocols_on_the_host_and_in_kernels
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging

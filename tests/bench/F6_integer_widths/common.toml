@@ -43,9 +43,6 @@ bytes = "7 * codes"
 [provenance.krn]
 source = "written for krn: .to(T.i32) of int8 and uint8 items; the sub-byte widths are refused by name"
 
-[provenance.numpy]
-source = "ml_dtypes int4, uint4, int2 and uint2 from the low bits of each byte, astype(float64)"
-
 [provenance.torch]
 source = "written for this folder: torch has no arithmetic on torch.int4 or torch.uint4, so a mask (unsigned) and a shift to the top of an int32 and back (signed) stand in for each sub-byte element type (torch 2.15)"
 strictness = "exact: every row compared bit for bit with common.py"

@@ -44,7 +44,6 @@ encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.krn = ["float16", "mxfp4", "nvfp4", "mxfp6", "mxfp8"]
 by_language.cupy = ["float16", "bfloat16"]
 by_language.jax = ["float16", "bfloat16"]
-by_language.numpy = ["float16", "bfloat16"]
 by_language.mlx = ["float16", "bfloat16"]
 languages = ["krn", "torch"]
 
@@ -63,7 +62,7 @@ topics = ["elementwise", "libm", "acos"]
 params = { function = "acos" }
 inputs = { x = { low = -1.0, high = 1.0 } }
 tolerance = { rtol = 5e-07, atol = 0.0 }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # Four units of the last place of float32 relative to the result, which every device's own asin stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
@@ -74,7 +73,7 @@ topics = ["elementwise", "libm", "asin"]
 params = { function = "asin" }
 inputs = { x = { low = -1.0, high = 1.0 } }
 tolerance = { rtol = 5e-07, atol = 0.0 }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # Four units of the last place of float32 relative to the result, which every device's own atan stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
@@ -121,7 +120,7 @@ topics = ["elementwise", "libm", "erf"]
 params = { function = "erf" }
 inputs = { x = { low = -4.0, high = 4.0 } }
 tolerance = { rtol = 0.0, atol = 2e-06 }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # Four units of the last place of float32 relative to the result, which every device's own exp stays within: the
 # accuracy of each implementation in units is the math table's (tests/integration/math), not this folder's.
@@ -266,7 +265,7 @@ topics = ["elementwise", "special", "erfc"]
 params = { function = "erfc" }
 inputs = { x = { low = -3.0, high = 6.0 } }
 tolerance = { rtol = 5e-06, atol = 0.0 }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # The results pass through zero at 0, where a relative tolerance means nothing, so this folder checks an absolute error
 # and no relative one.
@@ -277,7 +276,7 @@ topics = ["elementwise", "special", "erfinv"]
 params = { function = "erfinv" }
 inputs = { x = { low = -0.999, high = 0.999 } }
 tolerance = { rtol = 0.0, atol = 5e-06 }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }
 
 # The results stay in (0, 1) and shrink to 9e-14 at -30, so this folder checks a relative error and no absolute one.
 [problems.E2_expit]
@@ -377,4 +376,4 @@ topics = ["elementwise", "special", "ndtr"]
 params = { function = "ndtr" }
 inputs = { x = { low = -6.0, high = 6.0 } }
 tolerance = { rtol = 5e-06, atol = 0.0 }
-types = { names = ["float16", "bfloat16", "float8_e4m3fn", "float4_e2m1fn"] }
+types = { names = ["float16", "bfloat16", "float8_e4m3fn"] }

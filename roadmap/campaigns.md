@@ -47,7 +47,7 @@ Every host writes its own rows. No center collects them.
   once never conflict. [`store.py`](../tests/bench/store.py) writes them from a session's
   JSON.
 - `campaigns/<campaign>.toml` is the manifest from step 1. Completeness is a query.
-- [`upload.py`](../tests/bench/upload.py) writes that manifest (`settle`), then sends what
+- `store.py` also writes that manifest (`settle`), then sends what
   the dataset lacks (`upload <root> <repo> --send`). It refuses a public dataset and any
   file that could tell a host, a path, an address or an e-mail. January's 14,434 rows pass.
 - Each row records the krn tree digest, the lock digest, the driver and the OS.

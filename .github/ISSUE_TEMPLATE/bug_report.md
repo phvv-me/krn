@@ -4,21 +4,11 @@ about: Report a problem with krn
 labels: bug
 ---
 
-## What happened
+The shortest kernel and call that show it:
 
-A clear description of the bug.
+```python
+```
 
-## Steps to reproduce
+What it gave, and what you expected:
 
-1.
-2.
-3.
-
-## Expected behavior
-
-What you expected to happen instead.
-
-## Environment
-
-- Version:
-- OS:
+The output of `krn.devices()`, your krn version and your operating system:

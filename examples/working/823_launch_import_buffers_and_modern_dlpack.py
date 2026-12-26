@@ -10,7 +10,7 @@ Each read is checked against NumPy on every device.
 
 Milestone: 8
 Topics: host tensors, buffer protocol, DLPack versions, read-only imports, element types, refusals
-Needs: 825_launch_create_tensors_like_torch
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import array

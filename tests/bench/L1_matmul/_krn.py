@@ -1,13 +1,20 @@
+"""KernelBench level 1, the products of a matrix in krn, through the plan `la.plan_matmul` makes.
+
+The dispatcher picks the route, as a user's call does: the vendor's library where the device has one (cuBLASLt on an
+NVIDIA card), krn's own kernels elsewhere. The plan holds that choice and what the route builds, so a timed call runs
+the product and nothing else. The transposed view of A shares its storage and copies nothing."""
+
 from dataclasses import replace
 from functools import partial
 
+import ml_dtypes
 import numpy as np
 from kbench import setup
 
 import krn
 from krn import Matrix, T, Vector, items, kernel, la
 from tests.bench.common.py.block_operands import measure, place_inputs
-from tests.bench.common.py.block_products import product_plan
+from tests.bench.common.py.block_products import check_product, product_plan
 from tests.bench.L1_matmul.common import matrix_shapes
 
 TRIANGLES = {"upper": 1, "lower": -1}
@@ -49,8 +56,29 @@ def plan_for(a, b, device):
     return la.plan_matmul(left, right, out=out)
 
 
+def eight_bit_matmul(a, b, out):
+    return la.matmul(a, b.T.copy().T, out=out)
+
+
+def check_typed(data, bench, device, transposed):
+    """The product in the operands' own type, and in float32 of 8-bit floats and of encoded operands."""
+    if data.encoded:
+        check_product(data, bench, device, transpose_a=transposed)
+        return
+    a, b = (krn.tensor(x, device=device) for x in data.inputs)
+    if data.inputs[0].dtype == ml_dtypes.float8_e4m3fn:
+        out = krn.empty((a.shape[0], b.shape[1]), dtype=T.f32, device=device)
+        product = bench(eight_bit_matmul)(a, b, out)
+    else:
+        product = bench(la.plan_matmul(a.T if transposed else a, b))()
+    data.check(product.numpy())
+
+
 @setup
 def check(data, bench, device):
+    if "transposed" in data.params:
+        check_typed(data, bench, device, data.params["transposed"])
+        return
     a, *rest = data.inputs
     if not rest or data.params.get("diagonal"):
         held, unpack = place_inputs(data, device)

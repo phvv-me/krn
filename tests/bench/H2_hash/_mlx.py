@@ -53,6 +53,11 @@ def _xxh32(keys: mx.array, seed: int) -> mx.array:
     return _mix(state, (15, 13, 16), (P32[1], P32[2]))
 
 
+def _both_seeds(keys: mx.array, seed: int) -> mx.array:
+    hashes = [hashed(keys, by) for by in (0, seed) for hashed in (_murmur3_32, _xxh32)]
+    return mx.stack(hashes, axis=1)
+
+
 def _as_words(block: mx.array, size: int) -> mx.array:
     return mx.contiguous(block).view({1: mx.uint8, 4: mx.uint32, 8: mx.uint64}[size]).astype(mx.uint64)
 
@@ -106,6 +111,7 @@ def _sha256_rows(rows: mx.array, _: int) -> mx.array:
 
 
 HASHES = {
+    "both_seeds": _both_seeds,
     "murmur3_32": _murmur3_32,
     "xxh32": _xxh32,
     "xxh64": _xxh64,

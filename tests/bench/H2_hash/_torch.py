@@ -58,6 +58,11 @@ def _xxh32(keys: torch.Tensor, seed: int) -> torch.Tensor:
     return state ^ (state >> 16)
 
 
+def _both_seeds(keys: torch.Tensor, seed: int) -> torch.Tensor:
+    hashes = [hashed(keys, by) for by in (0, seed) for hashed in (_murmur3_32, _xxh32)]
+    return torch.stack(hashes, dim=1)
+
+
 def _as_words(block: torch.Tensor, size: int) -> torch.Tensor:
     if size == 1:
         return block.long()
@@ -116,6 +121,7 @@ def _sha256_rows(rows: torch.Tensor, _: int) -> torch.Tensor:
 
 
 HASHES = {
+    "both_seeds": _both_seeds,
     "murmur3_32": _murmur3_32,
     "xxh32": _xxh32,
     "xxh64": _xxh64,

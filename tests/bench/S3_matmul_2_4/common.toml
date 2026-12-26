@@ -74,7 +74,6 @@ revision = "1.6.0"
 license = "BSD-3-Clause"
 adapted = "a named refusal, no kernel: hl.dot and torch.addmm lower to Triton's dense tl.dot only, and a SparseSemiStructuredTensor passed to a Helion matmul is tiled as dense storage (probed on the RTX 3090, 2026-11-24), so no 2:4 sparse tensor-core product exists in Helion"
 
-
 [implementations]
 krn = "KRN sparse tensor-core product for NVIDIA FP16 and BF16. Other eligible cells use compressed sparse rows and FP32 accumulation."
 torch = "PyTorch sparse tensor cores (FP16 or BF16)"

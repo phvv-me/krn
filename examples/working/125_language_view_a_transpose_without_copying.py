@@ -2,8 +2,7 @@
 
 `x.T` and `x.transpose(*axes)` return a view over the same storage, so a transpose changes the shape and the strides and
 copies nothing. Here a kernel reads `a.T` through its strides, checked against NumPy's `.T`, and a kernel writes through
-`base.T`, after which the base holds the values, checked too. Example 555 makes the dense copy that `copy()` names, and
-the transposed view stays the view it is here.
+`base.T`, after which the base holds the values, checked too. `copy()` makes a dense copy.
 
 Not shown: a reversed row with a negative stride, and a writable view whose elements share bytes. Neither has a public
 spelling yet (#layout-negative), so the layout validator refuses them. The copy's owner and receipts are internal too,

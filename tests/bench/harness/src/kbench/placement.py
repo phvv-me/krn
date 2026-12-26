@@ -144,19 +144,6 @@ class MlxProbe(FrameworkProbe):
         return RanOn.GPU if framework.default_device().type == framework.gpu else RanOn.CPU
 
 
-class TaichiProbe(FrameworkProbe):
-    """The arch Taichi initialized: cpu is the CPU, and each accelerator backend is a GPU."""
-
-    module = "taichi"
-
-    def read[R](self, framework: ModuleType, output: R) -> RanOn:
-        arch = framework.cfg.arch
-        if arch == framework.cpu:
-            return RanOn.CPU
-        accelerators = (framework.cuda, framework.metal, framework.vulkan, framework.opengl, framework.amdgpu)
-        return RanOn.GPU if arch in accelerators else RanOn.UNKNOWN
-
-
 class WarpProbe(FrameworkProbe):
     """The device of the Warp array a launch wrote: a CUDA device is a GPU, the CPU device is the CPU."""
 
@@ -189,6 +176,5 @@ JAX = JaxProbe()
 MLX = MlxProbe()
 NO_PROBE = NoProbe()
 NUMPY = NumpyProbe()
-TAICHI = TaichiProbe()
 TORCH = TorchProbe()
 WARP = WarpProbe()

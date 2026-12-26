@@ -109,13 +109,13 @@ The one text of what has been decided, and by whom and when. `AGENTS.md` and `CL
 27. No emulator and no simulator: they give fake results (owner, 2026-11-07).
 28. No unit tests, and few tests (owner, 2026-11-07; owner, 2026-12-24: "reduce specific unit tests for now since the api keeps changing and focus on more general integration tests like the benchmark problems"). The gate is the product: `krn-board` checks krn's version of every leaderboard folder at its smallest size on every device of a host, and the examples follow. A test stays in `tests/integration` only where it reaches at least 20 lines of krn that no folder, example or other test reaches, or shows what reach cannot (memory held, threads, replay); `tests/properties` holds two generators of random programs. Each test runs the public API on every device `krn.devices()` lists against an independent reference (NumPy, Python integers or a closed form), names no internal and expects no vendor. A bug becomes a case of a leaderboard folder or an example, never a test of the function that held it. No fakes, no mocks (owner, 2026-11-07). A bug is reproduced as a case of a leaderboard folder, a contact program or an example, never as a test of the function that held it.
 29. A feature is verified the way a user runs it: the example as a script on each card. Skips and capture-only runs are not evidence (2026-11-07).
-30. Examples sit flat in `examples/working/` and `examples/planned/`, named `NNN_group_what.py`, with the groups 0 baseline, 1 language, 2 numerics, 3 diagnostics, 4 threads, 5 tiles, 6 dense, 7 workloads, 8 async, and 9 debugging and profiling (owner, 2026-11-07).
+30. Examples sit flat in `examples/working/`, one short file a feature, named `NNN_group_what.py`, with the groups 0 baseline, 1 language, 2 numerics, 3 diagnostics, 4 threads, 5 tiles, 6 dense, 7 workloads, 8 async, and 9 debugging and profiling (owner, 2026-11-07).
 31. The examples are krn's benchmark, and the leaderboard is `tests/bench/`, in this repository with every competitor's code (owner, 2026-11-27); its L1 problems come from KernelBench, which krn does not own, and keep its numbers as their provenance. Each becomes a folder `NNN_group_what/` holding:
     - `common.toml`, constants only;
-    - `common.py`, the reference every version is checked against, and `_numpy.py`, NumPy's version;
-    - one version per kernel language: `_krn.py`, `_cuda.py` (cuda.core and Numba-CUDA-MLIR), `_cutile.py`, `_cute.py`, `_triton.py`, `_helion.py`, `_tilelang.py`, `_tilus.py`, `_mojo.mojo` and `_julia.jl`;
+    - `common.py`, the reference every version is checked against;
+    - one version per kernel language: `_krn.py`, `_cuda.py` (cuda.core and Numba-CUDA-MLIR), `_cutile.py`, `_cute.py`, `_triton.py`, `_helion.py`, `_tilelang.py` and `_warp.py`;
     - reference versions in array libraries: `_torch.py`, `_jax.py` and `_cupy.py` (CuPy through array operations and `cupy.fuse` only, never C-string kernels);
-    - `_numba.py`, Numba on the CPU, for CPU runs. `_cuda.py` is Numba-CUDA-MLIR alone (`from numba_cuda_mlir import cuda`, NVIDIA's MLIR-based Numba): numba-cuda is in maintenance mode with no Python 3.15 (NVIDIA/numba-cuda#902), and krn carries none of it (owner, 2026-11-30: "remove numbacuda entirely from the KRN project").
+    `_cuda.py` is Numba-CUDA-MLIR alone (`from numba_cuda_mlir import cuda`, NVIDIA's MLIR-based Numba): numba-cuda is in maintenance mode with no Python 3.15 (NVIDIA/numba-cuda#902), and krn carries none of it (owner, 2026-11-30: "remove numbacuda entirely from the KRN project").
 
     Every language feature gets a short example of its own, so each one is tested on the devices and measured by every benchmark metric. The leading underscore keeps a version from shadowing the package it imports. Every version, krn's included, is the shortest correct form, and every version meets the standard under Benchmark examples below (owner, 2026-11-08).
 32. Every closing round runs the whole `krn-ci`, `krn-board` and the hardware suite on each card, never a per-file subset (2026-11-07). A change of the language (a new refusal, a renamed form, another default) is not done until `krn-board` passes with it: a refusal added on December 18 broke six folders and was seen on December 24.
@@ -124,7 +124,7 @@ The one text of what has been decided, and by whom and when. `AGENTS.md` and `CL
 ### Process
 
 34. Commit at each green gate, with one word as the message, and push (owner, 2026-12-26: "you can commit with one word message and push"). A gate is green when `krn-fast` passes, with `krn-board` for a change of code and `krn-contact` too for a change of the language. Never go around the commit hook, never force a push, and stage only the files of the change. Tags, releases, packages, datasets and the site need the owner's explicit word each time.
-35. Owned runners only; paid jobs, rentals and GPU credits need an owner-approved campaign and cap. Loki (formerly Crimson) runs CUDA research on the RTX 3090 identified by UUID in `tests/hardware/ab/devices.toml`. Its ordinal changed from 1 to 0. Never use the former AIZK card.
+35. Owned runners only; paid jobs, rentals and GPU credits need an owner-approved campaign and cap. Loki (formerly Crimson) runs CUDA research on the RTX 3090 identified by UUID in `tests/hardware/cuda.toml`. Its ordinal changed from 1 to 0. Never use the former AIZK card.
 36. Results go to the lake: they are written under `evidence/`, enter the lake through `mb data lake ingest` and leave the tree at once with `mb data lake evict`, and the lake keeps table data only (owner, 2026-11-06 and 2026-11-07). krn has no `tmp` or `scratchpad` folder: scratch lives in the system's temporary directory (owner, 2026-11-29).
 37. Development does not depend on AIZK. Keep durable project decisions in the repository and measurements in the lake. A local memory index is disposable.
 38. The manager maintains the active plan in roadmap/README.md. Replace stale state and keep earlier task IDs searchable. Only the manager edits the roadmap. What the owner says about krn's plans, state or direction is written there, never in an agent's memory (owner, 2026-11-30).
@@ -182,7 +182,7 @@ version keeps its reason. Separate kernels from libraries and unsupported types 
 Run one folder through pytest or use the family supervisor. Store the version, source,
 environment, seed, protocol hash and clock with its results. Every source of custom work
 belongs in the size comparison. Report missing counts as unavailable. The public view
-uses the [reviewed export](roadmap/publication.md). Keep private receipts in the lake.
+reads the [board store](roadmap/publication.md). Keep private receipts in the lake.
 
 ## Working setup
 
@@ -197,9 +197,9 @@ mb run --env krn krn-ci
 mb run --env krn krn-hardware                 # every test on this machine's devices
 ```
 
-Code lives where its kind belongs: maintenance tools in the private `krn._internals` packages and `src/krn/data/_unicode_codegen.py`, compiler input fixtures in `tests/kernels/`, runnable public examples flat under `examples/working/` (sketches under `examples/planned/`, named as rule 30 says, each with a `Milestone:` header and current `Needs:` paths). The installed wheel contains `src/krn`; `src/stubs` supplies development-only types for optional dependencies.
+Code lives where its kind belongs: maintenance tools in the private `krn._internals` packages and `src/krn/data/_unicode_codegen.py`, compiler input fixtures in `tests/kernels/`, runnable public examples flat under `examples/working/`, named as rule 30 says, each with a `Milestone:` header and current `Needs:` paths. The installed wheel contains `src/krn`; `src/stubs` supplies development-only types for optional dependencies.
 
-There are four test folders. `tests/examples` runs every public example on the device, and its device-free row checks each example's header and numbering. `tests/bench` is the leaderboard (rule 31): kbench times it outside the default test paths and loads no conftest above it. `tests/integration` holds end-to-end launches whose expected values come from NumPy, Python, a vendor library or a closed form, never from krn itself. `tests/properties` holds a handful of Hypothesis tests with an independent oracle. No unit test of a private module, no printed-text comparison, no fake, no mock, no monkeypatching of krn, no emulator (rules 27 and 28).
+There are three test folders. `tests/examples` runs every public example on the device, and its device-free row checks each example's header and numbering. `tests/bench` is the leaderboard (rule 31): kbench times it outside the default test paths and loads no conftest above it. `tests/integration` holds end-to-end launches whose expected values come from NumPy, Python, a vendor library or a closed form, never from krn itself. Random programs are `krn-contact --random`. No unit test of a private module, no printed-text comparison, no fake, no mock, no monkeypatching of krn, no emulator (rules 27 and 28).
 
 ## Gates
 

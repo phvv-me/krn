@@ -19,6 +19,8 @@ FUNCTIONS = {
     "softsign": nn.softsign,
     "elu": partial(nn.elu, alpha=1.0),
     "hardtanh": partial(nn.hard_tanh, min_val=-1.0, max_val=1.0),
+    "gelu": nn.gelu,
+    "new_gelu": nn.gelu_approx,
 }
 
 

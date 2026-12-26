@@ -93,5 +93,3 @@ strictness = "float64 throughout; _triton_config_enable_fp_fusion True through h
 
 [unsupported]
 tlx = "unsupported: TLX 3.7.4 has no float64 tl.dot: its accumulator fails the type check of semantic.py, and so does a tile under 16 along K"
-mojo = "unsupported: the Apple GPU has no float64 in Mojo, since the Metal backend rejects every double instruction (LLVM IR for Metal fails on a float64 load), and kbench stages the float64 operands as float32, which rounds each by up to 2^-24 and cannot meet the 1e-12 bound, so no Mojo version can return this product here"
-julia = "unsupported: the Apple GPU has no float64, and Metal.jl refuses every Float64 array on it, so a float64 product cannot be computed in Julia on this Mac"

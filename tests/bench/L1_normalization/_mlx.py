@@ -1,5 +1,5 @@
 """KernelBench level 1, the normalizations in MLX: the folder's formula as one compiled graph, the root as
-`mx.rsqrt` where the power is 2."""
+`mx.rsqrt` where the power is 2, and `mx.fast.layer_norm` for the layer normalization."""
 
 from functools import partial
 
@@ -27,10 +27,14 @@ def normalize(
     return scaled.reshape(x.shape)
 
 
+def layer_norm(x: mx.array) -> mx.array:
+    return mx.fast.layer_norm(x.reshape(x.shape[0], -1), None, None, 1e-5).reshape(x.shape)
+
+
 @setup
 def check(data, bench):
     (x,) = data.inputs
-    compiled = mx.compile(partial(normalize, **data.params))
+    compiled = layer_norm if data.params["kind"] == "layer" else mx.compile(partial(normalize, **data.params))
 
     def run(held: mx.array) -> mx.array:
         out = compiled(held)

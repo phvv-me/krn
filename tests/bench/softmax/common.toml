@@ -3,14 +3,6 @@ title = "Map, normalize each row, then transform"
 seed = 20261212
 decade_axes = ["width"]
 
-[sizes.small]
-rows = 5
-width = 33
-
-[sizes.kb]
-rows = 32
-width = 4096
-
 [inputs.x]
 dtype = "float32"
 shape = ["rows", "width"]
@@ -31,26 +23,216 @@ bytes = "8 * rows * width"
 names = ["float16", "bfloat16"]
 languages = ["krn", "torch"]
 
+[provenance.torch]
+source = "KernelBench level1/23_Softmax.py, Model.forward: torch.softmax with dim=1"
+
+[provenance.krn]
+source = "krn.la.softmax(x, axis=1), the library call on a device tensor"
+
+[provenance.triton]
+source = "https://github.com/triton-lang/triton"
+path = "python/tutorials/02-fused-softmax.py"
+revision = "58c0b9ae2f888da313b3124b5d4ddfe13823922e"
+license = "MIT"
+adapted = "the block sized to the row, the next power of two up to 4096, with Liger-Kernel's calculate_settings warp count; a row that fits is loaded once and held in registers (tutorial 02), a longer row streams through the blocks carrying its max and scaled sum, then a second pass writes the normalized values; one program per row, int64 offsets, fp32 math, no autotuning"
+
+[provenance.mlx]
+source = "https://github.com/ml-explore/mlx"
+path = "python/src/ops.cpp"
+revision = "fc344c986c4169d99f76b5d95ae6b4a58a359a63"
+license = "MIT"
+adapted = "mx.softmax over axis 1, one library call and one mx.eval"
+strictness = "float32 input, so the precise flag stays False; MLX softmax runs on the GPU in float32"
+
+[provenance.warp]
+source = "https://github.com/NVIDIA/warp"
+path = "warp/_src/builtins.py"
+revision = "fef20ee6eddb6bd3b51f36845def738bf876b177"
+license = "Apache-2.0"
+adapted = "the same three kernels as the Taichi version: strided lanes, per-row combine, write"
+strictness = "wp.set_module_options({\"fast_math\": False}); float32 arrays"
+
+[provenance.cuda]
+source = "https://github.com/NVIDIA/numba-cuda"
+path = "numba_cuda/numba/cuda/tests/doc_examples/test_reduction.py"
+revision = "a665c187a9c09c50470e6b15a4948cfb288be740"
+license = "BSD-2-Clause"
+adapted = "each thread of a 256-thread block per row streams its columns with an online maximum and scaled sum, and a shared-memory tree with sequential addressing (test_reduction.py) merges the (maximum, sum) pairs, then the write pass; the output is kept between calls of one shape, as a pooled allocator would; no synchronize in the call"
+strictness = "fastmath off; float32 constants and accumulators; the sum is a per-thread online scan followed by a 256-wide tree, so its order differs from the reference; libNVVM's default fma=1 may contract a multiply-add, not disabled (no switch through cuda.jit)"
+
+[provenance.helion]
+source = "https://github.com/pytorch/helion"
+path = "examples/softmax.py"
+revision = "bfa02d4f2fbca70758b57ab3825c164dff8bce5a"
+license = "BSD-3-Clause"
+adapted = "upstream softmax, the whole row in registers, for rows up to ROW_MAX columns; softmax_two_pass with fast_math dropped (upstream sets it True) and a fixed Config of 4 rows by 4096 columns and 8 warps for longer rows; the column tail is masked by the compiler; no autotuning"
+strictness = "fast_math off (exact exp and division); _triton_config_enable_fp_fusion False through hl.register_tunable and the Config"
+
+[provenance.tilelang]
+source = "https://github.com/tile-ai/tilelang"
+path = "examples/online_softmax/online_softmax.py"
+revision = "348e8072a824e217caf6d09c70272a8a5661c25f"
+license = "MIT"
+adapted = "on CUDA the upstream example in float32: one block of 128 threads per row streams tiles as wide as the row up to the block cap, the online maximum and scaled sum from T.reduce_max and T.reduce_sum, exp in place of the prescaled exp2, the ragged tile masked to -inf, then the normalizing pass; on Metal, which has no tile reductions, one thread per row makes the same two passes column by column"
+strictness = "no pass_configs set; exp and divide come from the device math library with the target defaults (fast math off on CUDA by default); not checked against an exact reference beyond the tolerance"
+
+[provenance.jax]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/_src/nn/functions.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "jax.nn.softmax over axis 1 inside a jax.jit function, one call"
+strictness = "float32 throughout; XLA chooses the order of the max and sum reductions and may fuse them with the exponential"
+
+[provenance.cupy]
+source = "https://github.com/cupy/cupy, tag v14.2.0"
+path = "cupy/_math/sumprod.py"
+revision = "dc1552a32f5489bdf6a5a721dfd952a92d47d934"
+license = "MIT"
+adapted = "the row maximum, then the sum of exp(x - max) fused into one reduction with cupy.fuse, then the fused normalizing write; a long row is first reduced in 256 tiles and the tile results joined, since CUB's segmented reduction gives each row one block; no synchronize in the call"
+strictness = "float32 throughout; each reduction runs in CuPy's float32 reduction kernel with no fusion, so the temporaries are full size"
+
+[provenance.pallas]
+source = "https://github.com/jax-ml/jax, tag jax-v0.12.0.1"
+path = "jax/experimental/pallas/ops/gpu/softmax.py"
+revision = "dc4af684446e65ee98eee8090e1ff6f8211473fb"
+license = "Apache-2.0"
+adapted = "the upstream row softmax, which loads the whole row as one block, becomes a chunked two-pass form: 4096-column blocks addressed with pl.ds, per-lane running maxima and scaled sums carried through a fori_loop, then the normalized values; one program per row through jax.vmap; no block_until_ready in the call"
+strictness = "float32 throughout; exp is libdevice expf; the upstream module is deprecated at jax 0.12.0.1"
+
+[provenance.cute]
+source = "https://github.com/NVIDIA/cutlass"
+path = "examples/python/CuTeDSL/notebooks/3_kernels/01_softmax.ipynb"
+revision = "b2f249acd20392beeb16f5e5a31f4f1a4e38b3bd"
+license = "BSD-3-Clause"
+adapted = "optimized softmax: the (max, sum) merge, a warp shuffle tree and one partial per warp in shared memory, with dynamic loops for long rows; fast-math removed; loads and stores by the 128-bit tiled copy of examples/python/CuTeDSL/cute/ampere/kernel/elementwise/elementwise_add.py (32-bit when the row is not a multiple of four); one block per row, as wide as the row's vectors from one warp to 1024 threads; compiled once per shape with TVM-FFI; 64-bit row offsets"
+strictness = "exact float32: cute.math.exp at fastmath off (its default); CuTe contracts a*b+c to fma by default and no switch to turn that off was found in the DSL source at this revision, not checked"
+
+[provenance.cutile]
+source = "https://github.com/NVIDIA/cutile-python"
+path = "samples/AttentionFMHA.py"
+revision = "5fe1aef19a12a74978590f13c96efe9a09133c43"
+license = "Apache-2.0"
+adapted = "the online maximum and sum of the attention sample's inner loop, applied to a row softmax streamed in tiles as wide as the row up to 4096 columns with -inf padding; a second pass writes the normalized tiles; one row per block; no exp2"
+strictness = "exact float32: ct.exp at its default full rounding (RoundingMode.FULL), not the approximate or flush-to-zero exp2 of the sample; contraction not checked"
+
+[provenance.torch_compile]
+source = "https://github.com/pytorch/pytorch, torch 2.15.0+cu132 as locked in the bench environment"
+path = "torch.compile(mode='max-autotune-no-cudagraphs', dynamic=False) of this folder's _torch.py program"
+revision = "2.15.0+cu132"
+license = "BSD-3-Clause"
+adapted = "the eager F.softmax compiled once per size class outside the timed call; the body's first call compiles, the protocol's warmup then times the compiled graph; CUDA graphs off"
+strictness = "float32 throughout; Inductor keeps float32 math with no fast-math switch and may reorder the reduction"
+tuning = "max-autotune searches GEMM templates only, so this program has no template to search: Inductor's own heuristics build the kernels in the first call, and no config search is claimed"
+
+[provenance.quack]
+source = "https://github.com/Dao-AILab/quack"
+revision = "0.6.5"
+path = "quack/softmax.py"
+
+# The problems a language's version solves, where it does not solve them all.
+[covers]
+cuda = ["L1_023_softmax"]
+cupy = ["L1_023_softmax"]
+cute = ["L1_023_softmax"]
+cutile = ["L1_023_softmax"]
+helion = ["L1_023_softmax", "L1_024_log_softmax"]
+jax = ["L1_023_softmax"]
+mlx = ["L1_023_softmax", "L1_024_log_softmax"]
+pallas = ["L1_023_softmax"]
+quack = ["L1_023_softmax"]
+tilelang = ["L1_023_softmax"]
+triton = ["L1_023_softmax", "L1_024_log_softmax"]
+warp = ["L1_023_softmax"]
+
 [problems.exp_identity]
 title = "Row softmax"
 params = { by = "exp", then = "identity" }
+sizes.small = { width = 33, rows = 5 }
+sizes.kb = { width = 4096, rows = 32 }
 
 [problems.exp_log]
 title = "Log softmax"
 params = { by = "exp", then = "log" }
+sizes.small = { width = 33, rows = 5 }
+sizes.kb = { width = 4096, rows = 32 }
 
 [problems.exp_sqrt]
 title = "Square root of softmax"
 params = { by = "exp", then = "sqrt" }
+sizes.small = { width = 33, rows = 5 }
+sizes.kb = { width = 4096, rows = 32 }
 
 [problems.square_identity]
 title = "Normalized squares"
 params = { by = "square", then = "identity" }
+sizes.small = { width = 33, rows = 5 }
+sizes.kb = { width = 4096, rows = 32 }
 
 [problems.square_log]
 title = "Log of normalized squares"
 params = { by = "square", then = "log" }
+sizes.small = { width = 33, rows = 5 }
+sizes.kb = { width = 4096, rows = 32 }
 
 [problems.square_sqrt]
 title = "Normalized magnitudes"
 params = { by = "square", then = "sqrt" }
+sizes.small = { width = 33, rows = 5 }
+sizes.kb = { width = 4096, rows = 32 }
+
+[problems.L1_023_softmax]
+title = "Softmax over each row of a long matrix"
+kernelbench_id = 23
+kernelbench_level = 1
+topics = ["reductions", "numerical stability", "tiles", "chunked loops", "two passes"]
+params.function = "softmax"
+decade_axes = ["batch", "dim"]
+case_label = "Matrix · softmax across columns (axis 1)"
+seed = 20261111
+implementations.quack = "QuACK row softmax"
+sizes.kb = { batch = 4096, dim = 393216 }
+sizes.mid = { batch = 512, dim = 393216 }
+sizes.small = { batch = 6, dim = 2500 }
+check.batch = "batch"
+inputs.x = { shape = ["batch", "dim"], low = 0.0 }
+tolerance = { atol = 1e-09, ulp = 16 }
+work = { ops = "5 * batch * dim", bytes = "8 * batch * dim" }
+types.by_language = { quack = ["float16", "bfloat16"], krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"], cuda = ["float16"] }
+types.encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+types.names = ["float16", "bfloat16", "float8_e4m3fn"]
+types.languages = ["krn", "torch", "triton"]
+
+[problems.L1_024_log_softmax]
+title = "Log softmax"
+kernelbench_id = 24
+kernelbench_level = 1
+topics = ["activation", "reduction", "normalization"]
+params.function = "log_softmax"
+decade_axes = ["batch", "dim"]
+case_label = "Matrix · log-softmax across columns (axis 1)"
+seed = 20261111
+sizes.kb = { batch = 4096, dim = 393216 }
+sizes.mid = { batch = 512, dim = 393216 }
+sizes.small = { batch = 3, dim = 70 }
+check.batch = "batch"
+inputs.x = { shape = ["batch", "dim"], low = -1.0 }
+tolerance.ulp = 8
+work = { ops = "5 * batch * dim", bytes = "8 * batch * dim" }
+types.encoded = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
+types.by_language = { krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"], mlx = ["float16", "bfloat16"] }
+types.names = ["float16", "bfloat16", "float8_e4m3fn"]
+
+[problems.S2_softmax]
+title = "Softmax over stored positive logits"
+params.stored = true
+unsupported.torch = "unsupported: this version takes dense rows"
+sparse_input = "x"
+sparse_pattern = "partial"
+seed = 20261214
+sizes.small = { rows = 32, width = 100 }
+sizes.kb = { rows = 32, width = 4096 }
+check.batch = "rows"
+tolerance.atol = 1e-07
+work.ops = "3 * rows * width / 4"
+types.languages = ["krn"]

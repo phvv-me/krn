@@ -113,23 +113,22 @@ def main(args: list[str]) -> int:
     if options.bench_sparsity:
         compressed = options.bench_sparsity != "dense"
         problems = [case for case in problems if bool(case.sparse_input) == compressed]
-        pytest_args.append(f"--bench-sparsity={options.bench_sparsity}")
     if not problems:
-        filters = [
-            value
-            for value in (options.bench_problem, options.bench_operation, options.bench_sparsity, dimensions, presets)
-            if value
-        ]
-        parser.error(f"no leaderboard cases match {', '.join(filters)!r}")
+        filters = (options.bench_problem, options.bench_operation, options.bench_sparsity, dimensions, presets)
+        parser.error(f"no leaderboard cases match {', '.join(filter(None, filters))!r}")
     if options.family:
         problems.sort(key=lambda case: families[options.family].index(case.folder.name))
     selected = problems[first - 1 :: step]
     if not selected:
         parser.error(f"shard {first}/{step} has no cases (matched {len(problems)} before sharding)")
-    if options.bench_json is not None:
-        pytest_args.append(f"--bench-json={options.bench_json}")
-    if options.bench_session is not None:
-        pytest_args.append(f"--bench-session={options.bench_session}")
+    passed = {
+        "sparsity": options.bench_sparsity,
+        "json": options.bench_json,
+        "session": options.bench_session,
+        "set": dimensions,
+        "size": presets,
+    }
+    pytest_args += [f"--bench-{name}={value}" for name, value in passed.items() if value is not None]
     if options.bench_resume:
         if not options.bench_json:
             parser.error("--bench-resume needs a receipt destination (--bench-json)")
@@ -143,10 +142,6 @@ def main(args: list[str]) -> int:
             except (ValueError, OSError) as error:
                 parser.error(f"could not read leaderboard receipts in {folder}: {error}")
             selected.sort(key=lambda case: activity.last_run(case.folder.name, case.name))
-    if dimensions is not None:
-        pytest_args.append(f"--bench-set={dimensions}")
-    if presets is not None:
-        pytest_args.append(f"--bench-size={presets}")
     status = 0
     deadline = time.monotonic() + options.problem_seconds
     for case in selected:
