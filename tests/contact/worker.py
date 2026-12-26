@@ -31,7 +31,8 @@ TURN = Path("/tmp/krn-contact.lock")
 
 
 class _Attempt:
-    """Runs a block for at most `LIMIT` seconds and keeps the error that ended it."""
+    """Runs a block for at most `LIMIT` seconds, the wait for its turn to be timed apart, and keeps the error that ended
+    it."""
 
     error: BaseException | None = None
 
@@ -123,7 +124,9 @@ def _ran(device: Device, computation: Computation, body: str, called: str, size:
         if far := far or launched(size)[0] or launched(computation.small()[0])[0]:
             return {"state": "wrong", "note": far}
         with TURN.open("w") as turn:
+            signal.alarm(0)
             fcntl.flock(turn, fcntl.LOCK_EX)
+            signal.alarm(LIMIT)
             return {"state": "right", "us": _microseconds(device, launch), "first": first}
     return attempt.row
 

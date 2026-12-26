@@ -2852,6 +2852,9 @@ class Lowering(Rewriter):
         return self.cast(self.lookup(value), width)
 
     def local(self, dtype: Dtype, count: int) -> Value:
+        """Memory of a thread's own, which the only thread of a block has in the scratch where its stack may not do."""
+        if self.plan.machine.threads == 1 and count * max(dtype.storage_bytes, 1) > self.shared_budget:
+            return self.scratch_of(dtype, count)
         made = self.builder.value(PtrType(Space.LOCAL, dtype))
         self.hoisted.append(ops.AllocLocal(dtype, count, results=(made,)))
         return made

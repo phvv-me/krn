@@ -20,6 +20,7 @@ we have access to."
 | Dec 25, morning | 885 | 147,948 | 618 | 59 | 36 |
 | Dec 25, evening | 941 | 154,733 | 664 | 59 | 36 |
 | Dec 26, after the cut, with Cholesky | 728 | 103,341 | 551 | 42 | 34 |
+| Dec 26, night | 723 | 103,296 | 549 | 41 | 34 |
 
 ## Who uses the lines
 
@@ -49,13 +50,13 @@ rather than went: the bench's host, peaks, timers and sensors are in `tests/benc
 
 ## Weak spots
 
-1. **There are no layers.** One import cycle holds 551 modules, so no part can be read,
+1. **There are no layers.** One import cycle holds 549 modules, so no part can be read,
    tested or replaced alone. Target order: `types` < `compiler` < `backends` contracts <
    `runtime` < `frontend` < `ops` < `la`, `nn`, `math` front ends. Vendor packages sit beside
    `runtime` and import only downward.
 2. **Two representations.** 33 of the 77 node classes of `compiler/ir.py` exist again under the
    same name in the IL, and `il/bridge.py` (936 lines) translates one into the other.
-3. **42 caches have no bound.** Half are filled once a process and half by a finite set of keys.
+3. **41 caches have no bound.** Half are filled once a process and half by a finite set of keys.
 4. **Tests check results, not resources.** Threads, finalizers and locks have no test.
 5. **Two harnesses.** The board runs `tests/bench/harness`. Five tests of the older `packages/kbench` fail, since krn
    imports a module it lacks. Keep one.

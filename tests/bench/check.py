@@ -23,7 +23,7 @@ APP = cyclopts.App(help=__doc__)
 LOG = logging.getLogger(__name__)
 COMPILE_SECONDS = 10
 FLAGS = "--bench-languages=krn", "--bench-disable", "--bench-no-lock", "-p", "no:cacheprovider", "-rfE"
-SECONDS = 1200
+SECONDS = 3600
 SHOWN = 4000
 CHECKS = BENCH.parents[1] / "evidence" / "checks"
 

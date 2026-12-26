@@ -270,16 +270,19 @@ class Data:
                 for s, e in _chunks(sampled, expected)
             )
         self.last_ulp = _ulps(sampled, expected, actual.dtype)
-        close = all(
-            np.allclose(
-                s.astype(np.float64), e, rtol=self.tolerance.rtol, atol=self.tolerance.atol, equal_nan=self.equal_nan
-            )
+        missed = [
+            (float(found), float(right))
             for s, e in _chunks(sampled, expected)
-        )
-        if not close:
+            for wide in (s.astype(np.float64),)
+            for far in (~np.isclose(wide, e, self.tolerance.rtol, self.tolerance.atol, equal_nan=self.equal_nan),)
+            for found, right in zip(wide[far], e[far], strict=True)
+        ]
+        if missed:
+            found, right = max(missed, key=lambda pair: np.nan_to_num(abs(pair[0] - pair[1]), nan=np.inf))
             raise AssertionError(
-                f"max abs error {self.last_error:.3g} is outside rtol {self.tolerance.rtol:g}, "
-                f"atol {self.tolerance.atol:g}"
+                f"max abs error {self.last_error:.3g}: {len(missed)} of {sampled.size} values are outside rtol "
+                f"{self.tolerance.rtol:g}, atol {self.tolerance.atol:g}, the farthest {found:.6g} where {right:.6g} "
+                "is right"
             )
         for s, e in _chunks(sampled, expected):
             self._require_signs(s.astype(np.float64), e, actual.dtype)

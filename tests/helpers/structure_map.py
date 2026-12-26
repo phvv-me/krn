@@ -11,7 +11,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 LOG = logging.getLogger(__name__)
-MOST = {"lines": 103_439, "largest cycle": 551, "unbounded caches": 42, "vendor repeats": 34, "roadmap bytes": 200_000}
+MOST = {"lines": 103_300, "largest cycle": 549, "unbounded caches": 41, "vendor repeats": 34, "roadmap bytes": 200_000}
 """What a number may be at most: lowered with each fall, and raised only when the owner agrees."""
 PACKAGE = Path(__file__).parents[2] / "src" / "krn"
 ROADMAP = Path(__file__).parents[2] / "roadmap"
