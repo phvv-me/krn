@@ -30,7 +30,6 @@ from ..compiler.ir import ParamType, StructType, TensorType
 from ..errors import PlacementError
 from ..types.numbers.scalar import Scalar
 from .arguments import struct_fields
-from .permission import Permission
 from .storage import TensorStorage
 from .validate import mismatched_kind, stores_as
 
@@ -83,10 +82,10 @@ class LaunchTensor[S: TensorStorage = TensorStorage]:
         return self._element
 
     @property
-    def permission(self) -> Permission:
-        """What the kernel may do with this memory. Memory krn allocates is writable and owned; an import carries the
-        record its `from_dlpack` call granted."""
-        return self._storage.permission
+    def writable(self) -> bool:
+        """Whether a kernel may store to this memory: always for memory krn allocates, and as the producer says for a
+        view of another library's."""
+        return self._storage.writable
 
     @property
     def pointer(self) -> int:

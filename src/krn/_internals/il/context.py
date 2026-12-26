@@ -3,7 +3,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ...errors import Span
-from ...trees import Pins
 from ..dataclass import node
 from .ops import block_threads
 from .regions import Dispatches, Kernel
@@ -28,14 +27,13 @@ class Refusal(Exception):
 
 @node
 class Context:
-    """The target, the launch geometry and the threads of a block, which every pass reads, the trees a replay pins
-    reductions to, the facts of each launch tensor, the most threads a launch of the plan has (0 for no such bound), and
-    whether the call `named` its launch rather than leave it to krn."""
+    """The target, the launch geometry and the threads of a block, which every pass reads, the facts of each launch
+    tensor, the most threads a launch of the plan has (0 for no such bound), and whether the call `named` its launch
+    rather than leave it to krn."""
 
     target: Target
     geometry: Geometry
     threads: int
-    trees: Pins = ()
     facts: tuple[Facts, ...] = ()
     most_threads: int = 0
     named: bool = False

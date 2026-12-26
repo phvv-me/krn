@@ -1,8 +1,8 @@
 """Settings and devices: read what the machine is, change a settings group for one block, and pin a card for one block
 
-`host.System()` finds the machine, and `Settings` is an immutable snapshot of every group (run, compile, numerics,
-debug). `with configure(...) as settings:` applies a change for its block and restores the previous snapshot after it.
-`run.device` pins the card that `krn.device()` returns, so a launch inside the block lands on that
+`host.System()` finds the machine, and `Settings` is an immutable snapshot of every group (run, numerics,
+dispatch, debug). `with configure(...) as settings:` applies a change for its block and restores the previous
+snapshot after it. `run.device` pins the card that `krn.device()` returns, so a launch inside the block lands on that
 card, and the default comes back when the block ends. When the session holds a second NVIDIA card, the pin names it
 and the launch shows the choice. With one card the pin can only name the default, so the example then checks the pin
 and its restore and makes no claim that another card was chosen.
@@ -32,12 +32,7 @@ def scale(x: T.vf32, out: T.vf32) -> None:
 def main() -> None:
     settings = Settings()
     machine = krn.device()
-    log.info(
-        "[inspect] machine target %s; run.device %s, graphs %s",
-        machine.target.arch,
-        settings.run.device,
-        settings.run.graphs,
-    )
+    log.info("[inspect] machine target %s; run.device %s", machine.target.arch, settings.run.device)
     try:
         settings.run.__setattr__("target", "x")
     except FrozenInstanceError:

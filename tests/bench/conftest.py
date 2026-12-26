@@ -48,7 +48,7 @@ def _runtime_revision(device: Device, language: str) -> str | None:
     measures krn's cells again and leaves every competitor's standing."""
     packages = (Path(krn.__file__).resolve().parent,) if languages.is_ours(language) else ()
     try:
-        target = device.fingerprint
+        target = device.target.fingerprint + device.toolchain
     except ImportError, OSError, RuntimeError:
         return None
     return resume.digest(

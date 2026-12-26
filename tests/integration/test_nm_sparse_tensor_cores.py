@@ -47,9 +47,7 @@ def test_sparse_store_into_a_pair_aligned_dlpack_view() -> None:
     from typing import cast
 
     from krn._internals.il.llvm import sparse_mma
-    from krn._internals.nv.buffer import DeviceBuffer
     from krn._internals.nv.runtime import CUDADevice, CUDATensor
-    from krn.frontend.memory import SupportsDLPack
 
     devices = [d for d in krn.devices() if isinstance(d, CUDADevice) and isinstance(d.target, NV) and d.target.sm >= 80]
     if not devices:
@@ -75,8 +73,8 @@ def test_sparse_store_into_a_pair_aligned_dlpack_view() -> None:
             base = krn.zeros(right.size + 4, dtype=b.dtype, device=device)
             assert isinstance(base, CUDATensor)
             device.sync()
-            view = DeviceBuffer(address=base.pointer + 4, view=b.view, owner=base, device=device.ordinal)
-            out = device._import_dlpack(cast(SupportsDLPack, view), b.dtype, write=True)
+            offset = base._alias(base.view.compose(b.shape, (b.shape[1], 1), 2))
+            out = device._import_dlpack(offset, b.dtype, write=True)
             assert out.pointer % 16 == 4
             with krn.configure(dispatch=krn.Dispatch(mode="ours")):
                 plan = la.plan_matmul(a, b, out=cast(krn.Matrix, out))

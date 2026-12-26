@@ -1,31 +1,15 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from ...errors import TargetError
-from ..layers import CompilerIdentity, RuntimeIdentity
-from ..route import FRONTEND, RouteIdentity
 
-PRINTER = CompilerIdentity(name="nvvm-printer", vendor="krn", version="1")
 LIBNVVM, CORE, NVJITLINK = "nvidia-nvvm", "cuda-core", "nvidia-nvjitlink"
 
 
-def route(target: str) -> RouteIdentity:
-    """The route of a cubin the NVVM printer prints and the cuda-python route compiles for `target`. nvJitLink links the
-    cubin from the PTX, so its version is part of the route."""
-    libnvvm, core, jitlink = installed(LIBNVVM), installed(CORE), installed(NVJITLINK)
-    return RouteIdentity(
-        frontend=FRONTEND,
-        adapter="krn",
-        lowering=(PRINTER,),
-        native=f"libnvvm@{libnvvm}",
-        bridge=f"cuda.core@{core}, nvjitlink@{jitlink}",
-        runtime=RuntimeIdentity(name="cuda-python", vendor="nv", version=core),
-        target=target,
-    )
-
-
 def installed_toolchain() -> str:
-    """The toolchain a device's programs are built with: the installed libNVVM and cuda.core, and the krn frontend."""
-    return f"cuda-python: libnvvm {installed(LIBNVVM)}, cuda.core {installed(CORE)}, krn {FRONTEND}"
+    """The toolchain a device's programs are built with: libNVVM, nvJitLink, which links the cubin from the PTX, and
+    cuda.core."""
+    libnvvm, core, jitlink = installed(LIBNVVM), installed(CORE), installed(NVJITLINK)
+    return f"cuda-python: libnvvm {libnvvm}, nvjitlink {jitlink}, cuda.core {core}"
 
 
 def installed(distribution: str) -> str:

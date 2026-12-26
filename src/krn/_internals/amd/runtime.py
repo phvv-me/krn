@@ -1,16 +1,13 @@
 import sys
 import threading
 import weakref
-from typing import Self
 
-from ..._devices.allocation import Allocation
 from ...frontend.tile import Rank
 from ...hw.devices.base import Adapter
 from ...runtime.completion import Marker, Waiter
 from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
 from ..jit import host
-from ..layout import Lowering
 from ..runtime import CardDevice, CardStream, CardTensor, CopyKind
 from .backend import Program, Queue, backend
 from .failure import FailureBuffers
@@ -24,7 +21,7 @@ COPIES = {
 
 
 class HIPEvent(Marker):
-    """A HIP event recorded on a stream, which times the device clock. HIP destroys it when it goes, or at exit, before
+    """A HIP event recorded on a stream. HIP destroys it when it goes, or at exit, before
     HIP's own teardown."""
 
     fault = HIPError
@@ -39,9 +36,6 @@ class HIPEvent(Marker):
     def _reach(self) -> None:
         hip().finish(self.handle)
 
-    def _since(self, earlier: Self) -> float:
-        return hip().elapsed(earlier.handle, self.handle)
-
     def done(self) -> bool:
         return self._done or hip().passed(self.handle)
 
@@ -49,8 +43,6 @@ class HIPEvent(Marker):
 class HIPStream(CardStream["HIPDevice", HIPEvent], Queue):
     """A HIP stream. HIP destroys it when it goes, or at exit, before HIP's own teardown would report its signals as
     leaked."""
-
-    device_timing = True
 
     @property
     def failures(self) -> FailureBuffers:
@@ -99,8 +91,6 @@ class HIPDevice(CardDevice[HIPStream, HIPTensor]):
     current device a thread, so every call that addresses the device makes it current first (`activate`)."""
 
     default_backend = backend
-    lowering = Lowering.CUDA
-    memory = "hip"
     tensor = HIPTensor
 
     @property
@@ -113,10 +103,10 @@ class HIPDevice(CardDevice[HIPStream, HIPTensor]):
         layout = host()
         return f"llvmlite {layout.llvmlite_version} with LLVM {layout.llvm_version}, COMGR, HIP {hip().version()}"
 
-    def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
+    def __init__(self, adapter: Adapter, alias: int) -> None:
         if (ordinal := adapter.ordinal) is None:
             raise TypeError(f"{adapter.name} has no HIP ordinal, so no HIP device can open it")
-        super().__init__(adapter, alias, generation)
+        super().__init__(adapter, alias)
         self._ordinal = ordinal
         self._functions: dict[str, int] = {}
         self._functions_lock = threading.Lock()
@@ -124,10 +114,10 @@ class HIPDevice(CardDevice[HIPStream, HIPTensor]):
         self.waiter = Waiter(f"krn-hip-waiter-{ordinal}")
         self._default_stream = self._open()
 
-    def _hold(self, nbytes: int, allocation: Allocation) -> _Storage:
+    def _hold(self, nbytes: int) -> _Storage:
         self.activate()
         self._allocated += nbytes
-        return _Storage(allocation, hip().allocate(nbytes))
+        return _Storage(hip().allocate(nbytes))
 
     def _open(self) -> HIPStream:
         self.activate()

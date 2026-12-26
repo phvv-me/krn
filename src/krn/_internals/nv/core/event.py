@@ -14,12 +14,6 @@ class CoreEvent:
         """Whether the device has passed the point, without blocking the host."""
         return self.core.is_done
 
-    def elapsed_since(self, earlier: CoreEvent) -> float:
-        """Milliseconds from `earlier` to this event, on the device clock."""
-        if not isinstance(earlier, CoreEvent):
-            raise TypeError(f"a CUDA event is timed against a CUDA event, not {type(earlier).__name__}")
-        return self.core - earlier.core
-
     def sync(self) -> None:
         """Block the host until the device passes the point."""
         check(cu.cuEventSynchronize(self.core.handle)[0], "cuEventSynchronize")

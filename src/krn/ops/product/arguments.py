@@ -1,12 +1,11 @@
 import warnings
 from typing import TypeGuard
 
-from ..._devices.access import require_stream_owner
 from ...compiler.resolve import OperationRequirement
 from ...errors import PerformanceWarning, TargetError
 from ...facts.targets import Apple, Target
 from ...frontend.memory import Matrix, Tensor, Vector
-from ...runtime.api import Device, Stream, current_stream, place
+from ...runtime.api import Device, Stream, place
 from ...tracing import PACKAGE
 from ...types.numbers.floating import FloatingPoint, f16, f32, f64, fp, name_of, product_type
 from ..candidates import EIGHT, NARROW, Compute, Epilogue, Op, Problem, ProductOptions
@@ -47,9 +46,7 @@ def call_device(*arguments: Tensor | Vector | None) -> Device:
 def call_place(*arguments: Tensor | Vector | None) -> tuple[Device, Stream]:
     """The device a library call runs on and the stream it queues on, which that device owns."""
     device = call_device(*arguments)
-    stream = current_stream.get() or device.default_stream
-    require_stream_owner(stream.device, device)
-    return device, stream
+    return device, device.launch_stream()
 
 
 def matmul_problem(

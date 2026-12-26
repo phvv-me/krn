@@ -11,8 +11,7 @@ from ...frontend.memory import Tensor
 from ...runtime.api import Device, Event, HostArgument
 from ...runtime.arguments import card_dtype, host_bounds, tensor_extents
 from ...runtime.launch_arguments import LaunchTensor
-from ...runtime.permission import check_write
-from ...runtime.validate import check_aliases, check_writable
+from ...runtime.validate import check_aliases, check_writable, check_write
 
 DEVICE_SPACE = 1 << 62
 STORAGE_RANGE = 1 << 40
@@ -64,7 +63,7 @@ class Uploads:
                 return self._copy_in(path, argument)
             case LaunchTensor():
                 if path in self.written:
-                    check_write(".".join(path), argument.permission, self.device.target.arch)
+                    check_write(".".join(path), argument)
                 return argument
             case _ if is_dataclass(argument) and not isinstance(argument, type):
                 members = {

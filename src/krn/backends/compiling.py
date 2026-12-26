@@ -123,12 +123,6 @@ class Compiling[P](Backend):
             shared_bytes=module.arrays.total,
         )
 
-    def may_admit(self, target: Target) -> bool:
-        return isinstance(target, self.family)
-
-    def targets(self) -> frozenset[Target]:
-        return frozenset(filter(self.may_admit, all_targets()))
-
 
 def breakpoint_sites(kernel: IrKernel) -> tuple[Span, ...]:
     """The source spans of the kernel's `breakpoint()` statements, which a device fault of its launches names."""

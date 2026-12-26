@@ -1,8 +1,8 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from .._internals.dataclass import value
-from ..errors import DeviceLookupError
+from ..errors import BackendUnavailable, DeviceLookupError
 
 if TYPE_CHECKING:
     from ..hw.devices.base import Adapter
@@ -12,46 +12,41 @@ if TYPE_CHECKING:
 
 @value
 class DeviceSession:
-    """The devices of one discovery generation: each visible GPU in alias order, then the host CPU. The GPUs keep the
-    aliases they have always had, counting from 1 in probe order; the host CPU is alias 0 and is listed after them."""
+    """The devices of this machine that krn launches on: each visible GPU in alias order, then the host CPU.
 
-    generation: int
+    The GPUs count their aliases from 1 in probe order, and the host CPU is alias 0.
+    refused: why krn launches on none of the others, by token."""
+
     devices: tuple[Device, ...]
-    usable: tuple[Device, ...]
+    refused: Mapping[str, str]
     default: Device | None
 
     @classmethod
-    def discover(
-        cls,
-        system: System,
-        *,
-        generation: int,
-        build: Callable[[Adapter, int, int], Device],
-        host: Callable[[Adapter, int, int], Device],
-    ) -> DeviceSession:
-        """`build(adapter, alias, generation)` makes each GPU: the one of a runtime that launches on it, else an
-        unlaunched device that says why. `host` makes the host CPU's device the same way, from the CPU adapter."""
-        gpus = tuple(build(adapter, alias, generation) for alias, adapter in enumerate(_ordered_gpus(system), 1))
-        devices = (*gpus, host(system.cpu_adapter, 0, generation))
-        usable = tuple(device for device in devices if device.launches)
-        return cls(generation=generation, devices=devices, usable=usable, default=_default(usable))
+    def discover(cls, system: System, build: Callable[[Adapter, int], Device]) -> DeviceSession:
+        """`build(adapter, alias)` makes the device of an adapter, or raises a `BackendUnavailable`."""
+        devices, refused = [], {}
+        for alias, adapter in (*enumerate(_ordered_gpus(system), 1), (0, system.cpu_adapter)):
+            try:
+                devices.append(build(adapter, alias))
+            except BackendUnavailable as error:
+                refused[adapter.token] = str(error)
+        return cls(devices=tuple(devices), refused=refused, default=_default(devices))
 
     def device(self, selector: int | str) -> Device:
-        """The usable device at an index of `krn.devices()`, or the device of a token among every visible GPU; the
-        selector must name exactly one."""
-        if isinstance(selector, int):
-            if 0 <= selector < len(self.usable):
-                return self.usable[selector]
-            raise self._missing(f"index {selector}")
-        matches = [device for device in self.devices if device.token == selector]
-        if len(matches) != 1:
-            raise self._missing(f"token {selector!r}")
-        return matches[0]
+        """The device at an index of `krn.devices()`, or the one of a token."""
+        if isinstance(selector, int) and 0 <= selector < len(self.devices):
+            return self.devices[selector]
+        if (reason := self.refused.get(str(selector))) is not None:
+            raise BackendUnavailable(reason)
+        named = [device for device in self.devices if device.token == selector]
+        if len(named) != 1:
+            raise self._missing(f"index {selector}" if isinstance(selector, int) else f"token {selector!r}")
+        return named[0]
 
     def _missing(self, what: str) -> DeviceLookupError:
-        listing = "; ".join(f"{index}={device.token}" for index, device in enumerate(self.usable))
+        listing = "; ".join(f"{index}={device.token}" for index, device in enumerate(self.devices))
         return DeviceLookupError(
-            f"{what} names no device in generation {self.generation}",
+            f"{what} names no device",
             f"Use an index of krn.devices() ({listing or 'none: no usable device here'}) or a device token",
         )
 
@@ -63,6 +58,6 @@ def _ordered_gpus(system: System) -> tuple[Adapter, ...]:
     return tuple(sorted(system.adapters, key=lambda d: (d.integrated is True, vendors.index(d.vendor), d.ordinal or 0)))
 
 
-def _default(usable: tuple[Device, ...]) -> Device | None:
-    """The usable GPU of the lowest runtime ordinal, or None when no GPU launches here."""
-    return min(usable, key=lambda device: (device.ordinal is None, device.ordinal or 0), default=None)
+def _default(devices: list[Device]) -> Device | None:
+    """The GPU of the lowest runtime ordinal, else the CPU, or None when krn launches on nothing here."""
+    return min(devices, key=lambda device: (device.ordinal is None, device.ordinal or 0), default=None)

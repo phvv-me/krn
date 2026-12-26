@@ -1,16 +1,15 @@
 """Create tensors like torch: `krn.tensor` reads any object that implements an interop protocol, and the factories take
 `dtype=` and `device=` as keywords
 
-`krn.tensor(obj, dtype=None, device=None, copy=None)` copies a nested list, a NumPy array, a strided or Fortran-ordered
+`krn.tensor(obj, dtype=None, device=None)` copies a nested list, a NumPy array, a strided or Fortran-ordered
 view, an object with `__dlpack__`, or a buffer, as `torch.tensor` does, and `krn.asarray(obj, dtype=None, device=None)`
 views the memory where the device can share it, as `torch.as_tensor` does. The factories `krn.zeros`, `krn.ones`,
 `krn.full`, `krn.eye`, `krn.arange` and the `*_like` forms build a tensor on a device. Each result is checked against
-NumPy, and the log names the route the allocation record took: a view of the host memory, a copy, or a factory fill.
-`copy=False` refuses a copy and names why a view is impossible, and an object with no protocol is refused by name. The
-host form of an in-kernel name is refused with the form to call instead.
+NumPy. An object with no protocol is refused by name, and the host form of an in-kernel name is refused with the form to
+call instead.
 
 Milestone: 8
-Topics: host tensors, interop protocols, factories, allocation routes, refusals
+Topics: host tensors, interop protocols, factories, refusals
 Needs: 000_baseline_hash_integers_on_a_device
 """
 
@@ -63,7 +62,7 @@ def check(level: str, name: str, tensor: krn.Tensor, want: np.ndarray) -> None:
     got = tensor.numpy()
     np.testing.assert_array_equal(got, want)
     assert got.dtype == want.dtype, (name, got.dtype, want.dtype)
-    log.info("%s %s: %s via %s", level, name, got.dtype, tensor.allocation.route)
+    log.info("%s %s: %s", level, name, got.dtype)
 
 
 def main(device: krn.host.Device) -> None:
@@ -108,9 +107,7 @@ def main(device: krn.host.Device) -> None:
     check(level, "zeros_like", krn.zeros_like(krn.tensor(a, device=device)), np.zeros_like(a))
     check(level, "full_like", krn.full_like(a, 2, device=device), np.full_like(a, 2))
 
-    strided = _refused(lambda: krn.tensor(a[:, ::2], device=device, copy=False), TargetError)
-    log.info("%s copy=False on a strided view: %s", level, strided)
-    no_protocol = _refused(krn.tensor, TypeError, object(), device=device)
+    no_protocol = _refused(krn.tensor, TargetError, object(), device=device)
     log.info("%s an object with no protocol: %s", level, no_protocol)
     host_form = _refused(lambda: krn.zeros(T.f32, 3), TypeError)
     log.info("%s the device-first form on the host: %s", level, host_form)

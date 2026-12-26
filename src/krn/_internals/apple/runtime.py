@@ -10,7 +10,7 @@ from collections import deque
 from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from functools import partial
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING
 
 import Foundation
 import Metal
@@ -18,7 +18,6 @@ import numpy as np
 import objc
 
 from ... import Tensor
-from ..._devices.allocation import Allocation
 from ...compiler.performance import Facts, check
 from ...errors import CompileFailure, DeviceLookupError, TargetError, first_message
 from ...facts.targets import Apple
@@ -28,10 +27,10 @@ from ...runtime import held_calls
 from ...runtime.completion import Held, Joined, Marker, QueuedStream, Waiter
 from ...runtime.held import clear_held
 from ...runtime.host import Event, Graph
-from ...runtime.permission import Permission
+from ...runtime.settings import current_settings
 from ...runtime.shared_pool import SharedBufferPool
 from ...types.numbers.scalar import Scalar
-from ..layout import Lowering, ViewDescriptor
+from ..layout import ViewDescriptor
 from ..runtime import COPY_OUT, SharedDevice, SharedTensor, span_of
 from .backend import (
     Dispatch,
@@ -331,9 +330,6 @@ class AppleEvent(Marker):
             raise CommandFault(str(error) if (error := self.command.error()) is not None else "the GPU faulted")
         self.copies.run(self.copied)
 
-    def _since(self, earlier: Self) -> float:
-        return (self.command.GPUEndTime() - earlier.command.GPUEndTime()) * 1000.0
-
     def clean(self) -> bool:
         return self.command.status() == COMPLETED
 
@@ -343,8 +339,6 @@ class AppleEvent(Marker):
 
 class AppleStream(QueuedStream["AppleGPUDevice", AppleEvent], MetalStream):
     """An in-order queue of work on an Apple GPU: launches, markers and host copies, ordered on the device's queue."""
-
-    device_timing = True
 
     @property
     def capturing(self) -> bool:
@@ -549,10 +543,8 @@ class _Pooled(MetalStorage):
         if not self._finalizing():
             self._pool.give(self._nbytes, self.buffer)
 
-    def __init__(
-        self, allocation: Allocation, buffer: MTLBuffer, pool: SharedBufferPool[MTLBuffer], nbytes: int
-    ) -> None:
-        super().__init__(allocation, buffer)
+    def __init__(self, buffer: MTLBuffer, pool: SharedBufferPool[MTLBuffer], nbytes: int) -> None:
+        super().__init__(buffer)
         self._pool, self._nbytes = pool, nbytes
 
 
@@ -561,8 +553,6 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
     the shared buffers its tensors live in. Its adapter is its physical identity."""
 
     default_backend = backend
-    lowering = Lowering.METAL
-    memory = "metal"
     page = mmap.PAGESIZE
     tensor = AppleTensor
 
@@ -577,23 +567,32 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
         new fingerprint."""
         return f"metal on macOS {platform.mac_ver()[0]} with {tool(ASSEMBLER)}"
 
-    def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
+    def __init__(self, adapter: Adapter, alias: int) -> None:
         if not isinstance(target := adapter.target, Apple):
             raise TypeError(f"{adapter.name} is not an Apple GPU, so no Metal device can open it")
-        super().__init__(adapter, alias, generation)
+        super().__init__(adapter, alias)
         self._mtl = _device_of(adapter.registry_id)
         budget = max(IDLE_BYTES, (adapter.memory.total or 0) // IDLE_SHARE)
         self.queue: MTLCommandQueue = self._mtl.newCommandQueue()
         self.commands = CommandBatch(self.queue)
         self.tensor_buffers = TensorBuffers(self.buffer, self.commands, budget)
-        self.settings.validate(target)
+        current_settings().validate(target)
         self.waiter = Waiter(f"krn-metal-waiter-{alias}")
         self._default_stream = self._open()
         self._pipelines: dict[str, MTLComputePipelineState] = {}
         self._pipelines_lock = threading.Lock()
 
-    def _hold(self, nbytes: int, allocation: Allocation) -> MetalStorage:
-        return MetalStorage(allocation, self.buffer(nbytes))
+    def _adopt(self, array: np.ndarray, *, writable: bool) -> MetalStorage | None:
+        buffer = self._mtl.newBufferWithBytesNoCopy_length_options_deallocator_(
+            (ctypes.c_char * array.nbytes).from_address(array.ctypes.data),
+            array.nbytes,
+            Metal.MTLResourceStorageModeShared,
+            None,
+        )
+        return None if buffer is None else MetalStorage(buffer, writable=writable)
+
+    def _hold(self, nbytes: int) -> MetalStorage:
+        return MetalStorage(self.buffer(nbytes))
 
     def _layout(self, dtype: type[Scalar], shape: tuple[int, ...]) -> tuple[ViewDescriptor, int]:
         """Share a buffer size across nearby large outputs without padding the tensor view."""
@@ -604,7 +603,7 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
         return view, (size + step - 1) & -step
 
     def _lease(self, nbytes: int) -> _Pooled:
-        return _Pooled(self._pool_record, (pool := self.tensor_buffers).lease(nbytes), pool, nbytes)
+        return _Pooled((pool := self.tensor_buffers).lease(nbytes), pool, nbytes)
 
     def _open(self) -> AppleStream:
         return AppleStream(self)
@@ -625,21 +624,8 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
         if pipeline is None:
             raise _refused(program, "pipeline", error)
         facts = Facts(thread_limit=pipeline.maxTotalThreadsPerThreadgroup())
-        check(program.kernel, self.target.arch, self.settings.warn, facts)
+        check(program.kernel, self.target.arch, current_settings().warn, facts)
         return pipeline
-
-    def _share(self, array: np.ndarray, allocation: Allocation, permission: Permission) -> MetalStorage:
-        buffer = self._mtl.newBufferWithBytesNoCopy_length_options_deallocator_(
-            (ctypes.c_char * array.nbytes).from_address(array.ctypes.data),
-            array.nbytes,
-            Metal.MTLResourceStorageModeShared,
-            None,
-        )
-        if buffer is None:
-            raise TargetError(
-                "from_dlpack", self.target.arch, "Metal refused to share the memory", "copy it with krn.tensor(x)"
-            )
-        return MetalStorage(allocation, buffer, permission)
 
     def buffer(self, nbytes: int) -> MTLBuffer:
         """A buffer of `nbytes` in shared storage.
@@ -656,7 +642,7 @@ class AppleGPUDevice(SharedDevice[AppleStream, AppleTensor], MetalDevice):
         self._allocated += nbytes
         return buffer
 
-    def capture[**P](self, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
+    def graph[**P](self, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
         """Record the launches `fn` makes on a stream of their own, into an indirect command buffer that replays them
         with the arguments they were recorded with."""
         stream = self.stream()

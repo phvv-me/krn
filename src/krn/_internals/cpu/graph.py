@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING
 
 from ...errors import TargetError
 from ...exceptions.records import ErrorBuffer
-from ...runtime.recorded_graph import RecordedGraph
+from ...runtime.api import Graph
 from .. import jit
 
 if TYPE_CHECKING:
     from llvmlite import ir
 
     from ...exceptions.program import PendingLaunch
-    from ...runtime.api import Device, Graph, HostArgument, Stream
+    from ...runtime.api import Device, HostArgument, Stream
     from .backend import CType, Program
 
 
@@ -102,7 +102,7 @@ def capture[**P](device: Device, fn: Callable[P, None], *args: P.args, **kwargs:
     return CPUReplay(device, recording, *args, **kwargs)
 
 
-class CPUReplay[**P](RecordedGraph[P]):
+class CPUReplay[**P](Graph[P]):
     """One native call executes complete grids in sequence. Captured tensors and JIT code stay alive together."""
 
     kind = "CPU"
@@ -117,15 +117,13 @@ class CPUReplay[**P](RecordedGraph[P]):
         self.entry = ctypes.CFUNCTYPE(ctypes.c_uint64)(self.engine.get_function_address("replay"))
         self.lock = Lock()
 
-    def _queue(self, *args: P.args, **kwargs: P.kwargs) -> Stream:
+    def _queue(self, *args: P.args, **kwargs: P.kwargs) -> None:
         refuse_capture(self.device, "replaying another graph")
-        self.device.require_current()
         stream = self.device.launch_stream()
         with self.lock:
             if self.entry():
                 self._publish_failures(stream)
             stream.produced(self.written)
-        return stream
 
     def _publish_failures(self, stream: Stream) -> None:
         """Each marker observes its own copy, even if another replay precedes its wait."""

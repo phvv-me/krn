@@ -75,7 +75,7 @@ by_language.krn = ["mxfp4", "nvfp4", "mxfp6", "mxfp8"]
     "../../../src/krn/compiler/plan.py",
     "../../../src/krn/_internals/cpu/graph.py",
     "../../../src/krn/_internals/cpu/runtime.py",
-    "../../../src/krn/runtime/recorded_graph.py",
+    "../../../src/krn/runtime/api.py",
     "../../../src/krn/_internals/apple/graph.py",
     "../../../src/krn/_internals/nv/runtime.py",
     "../../../src/krn/_internals/nv/backend.py",

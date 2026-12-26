@@ -11,7 +11,7 @@ name. NumPy refuses a card capsule. Each host read is checked against NumPy, and
 
 Milestone: 8
 Topics: host tensors, export protocols, DLPack producers, shared writes, refusals
-Needs: 813_launch_read_objects_through_the_interop_registry
+Needs: 825_launch_create_tensors_like_torch
 """
 
 import logging
@@ -100,7 +100,7 @@ def host(device: Device) -> None:
             readonly = a.copy()
             readonly.flags.writeable = False
             imported = krn.asarray(readonly)
-            assert imported.allocation.route == "view" and not np.from_dlpack(imported).flags.writeable
+            assert not np.from_dlpack(imported).flags.writeable
             log.info("%s a read-only import is exported read-only", level)
         no_copy = refused(lambda: np.asarray(x, dtype=np.float64, copy=False), ValueError)
         assert "copy" in no_copy, no_copy

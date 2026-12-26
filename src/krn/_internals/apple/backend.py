@@ -13,8 +13,7 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 
 from ... import debug
-from ..._devices.allocation import Allocation
-from ...backends.backend import Backend, refuse_compile_level, refuse_compile_setting
+from ...backends.backend import Backend
 from ...backends.compiling import Compiling
 from ...backends.lowered import Lowered
 from ...backends.pinned import DirectBuffers, Pinned
@@ -29,18 +28,17 @@ from ...facts.targets import Apple
 from ...runtime.api import Stream
 from ...runtime.launch_arguments import FORMATS, LaunchTensor, Number, Value, flatten, tensors_of, value_of
 from ...runtime.launcher import current_origin
-from ...runtime.permission import OWNED, Permission
 from ...runtime.settings import current_settings
 from ...runtime.shared_pool import SharedBufferPool
 from ...runtime.storage import TensorStorage
 from ...runtime.validate import mismatched_kind, stores_as
 from .. import jit
-from ..artifacts import ArtifactIdentity, ArtifactStore
+from ..artifacts import ArtifactStore, digest_of
 from ..dataclass import value
 from ..il.llvm.argument_block import BIND_LIMIT, BOUND, WORD
 from .constants import ASSEMBLER
 from .encoder import HEADER, address, record
-from .toolchain import AssemblyError, metallib, route
+from .toolchain import AssemblyError, metallib
 
 try:
     import Metal
@@ -52,7 +50,7 @@ if TYPE_CHECKING:
 
     from ...compiler.ir import Kernel as IrKernel
     from ...frontend.geometry import Geometry
-    from ...runtime.api import Device, Event, Graph, HostArgument
+    from ...runtime.api import Event, HostArgument
 
 HELD_READBACKS = 1 << 10
 INLINE_BYTES = 4096
@@ -136,10 +134,6 @@ class MetalDevice(ABC):
     def print_sink(self, name: str) -> PrintSink:
         """The sink of one launch of kernel `name`, which collects the lines its command buffer prints."""
 
-    @abstractmethod
-    def capture[**P](self, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
-        """The graph of the launches `fn` makes on this device: they are recorded once and replayed as one command."""
-
     @cached_property
     def error_buffers(self) -> SharedBufferPool[MTLBuffer]:
         """The idle error buffers of this device's launches, by size, so a launch that can fail allocates none."""
@@ -216,8 +210,8 @@ class MetalStorage(TensorStorage):
 
     pooled: ClassVar[bool] = False
 
-    def __init__(self, allocation: Allocation, buffer: MTLBuffer, permission: Permission = OWNED) -> None:
-        super().__init__(allocation, next(_TOKENS), permission)
+    def __init__(self, buffer: MTLBuffer, *, writable: bool = True) -> None:
+        super().__init__(next(_TOKENS), writable=writable)
         self.buffer, self.handle = buffer, address(buffer)
 
 
@@ -596,13 +590,6 @@ class AppleBackend(Compiling[Program]):
             errors=kernel.errors,
         )
 
-    def graph[**P](self, device: Device, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
-        """The graph `fn` records on an Apple GPU: its launches are captured as dispatches and built into an indirect
-        command buffer, which each replay executes with the arguments the graph was recorded with."""
-        if not isinstance(device, MetalDevice):
-            raise TypeError(f"the apple backend records graphs on an Apple GPU, not {type(device).__name__}")
-        return device.capture(fn, *args, **kwargs)
-
     @staticmethod
     def _library(lowered: Lowered) -> Path:
         """The Metal library of a lowered kernel, from the cache directory when it holds one."""
@@ -611,44 +598,17 @@ class AppleBackend(Compiling[Program]):
         if directory is None:
             return metallib(lowered.text, lowered.kernel.name, builds)
         store = ArtifactStore(directory / "metal", suffix=".metallib", max_bytes=current_settings().cache.disk_bytes)
-        identity = ArtifactIdentity(
-            route=route(lowered.target.arch),
-            flags=(),
-            semantic="",
-            source_digest=ArtifactIdentity.digest_of(lowered.text),
-        )
-        if (stored := store.load(identity)) is None:
+        digest = digest_of(ASSEMBLER, lowered.target.arch, lowered.text)
+        if (stored := store.load(digest)) is None:
             library = metallib(lowered.text, lowered.kernel.name, builds)
-            store.save(identity, library.read_bytes(), {})
+            store.save(digest, library.read_bytes())
             return library
-        library = builds / f"{identity.digest}.metallib"
-        library.write_bytes(stored.payload)
+        library = builds / f"{digest}.metallib"
+        library.write_bytes(stored)
         return library
 
     def _built(self, lowered: Lowered) -> Program:
         """The program of a lowered kernel, linked."""
-        refuse_compile_level(
-            "metal",
-            current_settings().compile.metal.opt,
-            lowered.target,
-            "metal-as takes no optimization level (its help lists none)",
-        )
-        refuse_compile_setting(
-            "metal",
-            "std",
-            current_settings().compile.metal.std,
-            lowered.target,
-            "metal-as takes no language standard",
-            "leave compile.metal.std unset",
-        )
-        refuse_compile_setting(
-            "metal",
-            "march",
-            current_settings().compile.metal.march,
-            lowered.target,
-            "metal-as takes no target CPU or GPU name",
-            "leave compile.metal.march unset",
-        )
         try:
             library = self._library(lowered)
         except AssemblyError as error:

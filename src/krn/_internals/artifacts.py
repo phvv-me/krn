@@ -1,102 +1,46 @@
 import fcntl
 import hashlib
-import json
 import logging
 import os
 import threading
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator
 from contextlib import contextmanager
-from functools import cached_property
 from pathlib import Path
-
-from .dataclass import value
-from .route import RouteIdentity
 
 log = logging.getLogger(__name__)
 ARTIFACTS = 512
 ARTIFACT_GRACE = 60.0
-type JsonValue = bool | int | float | str | Sequence[JsonValue] | Mapping[str, JsonValue] | None
 
 
-@value
-class ArtifactIdentity:
-    """The route that wrote an artifact and what it was built from. `source_digest` is `digest_of` the source text, so
-    the identity stays small however large the source is."""
-
-    route: RouteIdentity
-    flags: tuple[str, ...]
-    semantic: str
-    source_digest: str
-
-    @staticmethod
-    def digest_of(source: str) -> str:
-        return hashlib.sha256(source.encode()).hexdigest()
-
-    @cached_property
-    def record(self) -> dict[str, JsonValue]:
-        """The identity as JSON values: the form the sidecar stores and a load compares."""
-        return {
-            "route": self.route.record,
-            "flags": list(self.flags),
-            "semantic": self.semantic,
-            "source": self.source_digest,
-        }
-
-    @cached_property
-    def digest(self) -> str:
-        return hashlib.sha256(json.dumps(self.record, sort_keys=True).encode()).hexdigest()
-
-
-@value
-class Stored:
-    """A payload whose record matched the identity it was loaded under: its path, its bytes as read under the lock, and
-    the facts saved beside it."""
-
-    path: Path
-    payload: bytes
-    facts: Mapping[str, int | None]
+def digest_of(*parts: str) -> str:
+    """The name of an artifact built from `parts`: the toolchain, the target, the options and the source."""
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
 
 class ArtifactStore:
-    """Payloads of one kind in one directory: `<digest><suffix>` beside `<digest>.json`, which holds the identity record
-    and the facts. Each file is replaced atomically, and the record lands before its payload."""
+    """Payloads of one kind in one directory, each in the file `<digest><suffix>`, which is replaced atomically."""
 
     def __init__(self, root: Path, *, suffix: str, max_bytes: int | None = None) -> None:
         self.root, self.suffix, self.max_bytes = root, suffix, max_bytes
 
-    def path(self, identity: ArtifactIdentity) -> Path:
-        return self.root / f"{identity.digest}{self.suffix}"
-
-    def load(self, identity: ArtifactIdentity) -> Stored | None:
-        """The stored payload of `identity`, or None when there is none. A payload whose record is missing or differs is
-        rejected with a warning, so the caller builds it again."""
+    def load(self, digest: str) -> bytes | None:
+        """The payload stored under `digest`, or None when there is none."""
         if not self.root.is_dir():
             return None
         with self._locked():
-            payload = self.path(identity)
-            if not payload.exists():
-                return None
             try:
-                sidecar = json.loads((self.root / f"{identity.digest}.json").read_text())
-            except FileNotFoundError, ValueError:
-                sidecar = {}
-            if sidecar.get("identity") != identity.record:
-                log.warning("rejected cached %s: its identity record is missing or differs; rebuilding", payload)
+                payload = (path := self.root / f"{digest}{self.suffix}").read_bytes()
+            except FileNotFoundError:
                 return None
-            data = payload.read_bytes()
-            payload.touch()
-        return Stored(path=payload, payload=data, facts=sidecar["facts"])
+            path.touch()
+        return payload
 
-    def save(self, identity: ArtifactIdentity, payload: bytes, facts: Mapping[str, int | None]) -> Stored:
+    def save(self, digest: str, payload: bytes) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
-        target, saved = self.path(identity), dict(facts)
-        record = {"identity": identity.record, "facts": saved}
         with self._locked():
-            _write_atomically(self.root / f"{identity.digest}.json", json.dumps(record, indent=1).encode())
-            _write_atomically(target, payload)
+            _write_atomically(self.root / f"{digest}{self.suffix}", payload)
             self._evict()
-        return Stored(path=target, payload=payload, facts=saved)
 
     @contextmanager
     def _locked(self) -> Generator[None]:
@@ -110,7 +54,7 @@ class ArtifactStore:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
     def _evict(self) -> None:
-        """Remove the least recently used payloads past the bounds, with their records."""
+        """Remove the least recently used payloads past the bounds."""
         found = [(path, path.stat()) for path in self.root.glob(f"*{self.suffix}")]
         payloads = sorted(found, key=lambda entry: entry[1].st_mtime)
         count, held = len(payloads), sum(status.st_size for _, status in payloads)
@@ -121,7 +65,6 @@ class ArtifactStore:
                 return
             log.debug("%s is past its bound of payloads or bytes: evicting %s", self.root, payload.name)
             payload.unlink()
-            (self.root / f"{payload.stem}.json").unlink(missing_ok=True)
             count, held = count - 1, held - status.st_size
 
 

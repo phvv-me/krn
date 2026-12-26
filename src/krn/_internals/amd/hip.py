@@ -38,7 +38,6 @@ SIGNATURES = {
     "hipEventRecord": (VOID, VOID),
     "hipEventSynchronize": (VOID,),
     "hipEventQuery": (VOID,),
-    "hipEventElapsedTime": (VOID, VOID, VOID),
     "hipModuleLoadData": (VOID, ctypes.c_char_p),
     "hipModuleGetFunction": (VOID, VOID, ctypes.c_char_p),
     "hipModuleLaunchKernel": (VOID, UINT, UINT, UINT, UINT, UINT, UINT, UINT, VOID, VOID, VOID),
@@ -203,12 +202,6 @@ class HIP:
         if status in (0, NOT_READY):
             return status == 0
         raise HIPError("hipEventQuery", status, self._library.hipGetErrorString(status).decode())
-
-    def elapsed(self, start: int, stop: int) -> float:
-        """Milliseconds between two recorded events, by the device's clock."""
-        found = ctypes.c_float()
-        self._call("hipEventElapsedTime", ctypes.addressof(found), start, stop)
-        return found.value
 
     def load(self, image: bytes) -> int:
         """The module of the code object `image`, loaded into the calling thread's device."""

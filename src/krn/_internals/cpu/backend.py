@@ -1,7 +1,7 @@
 import ctypes
 import struct
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from functools import cached_property
 from math import prod
@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ... import debug
-from ...backends.backend import Backend, refuse_compile_setting
+from ...backends.backend import Backend
 from ...backends.compiling import Compiling
 from ...backends.lowered import Lowered
 from ...backends.pinned import Pinned, pointers
@@ -25,7 +25,6 @@ from ...exceptions.program import PendingLaunch
 from ...facts.targets import CPU, Target
 from ...frontend.geometry import Items
 from ...hw.system import System
-from ...runtime.compile_options import Opt
 from ...runtime.completion import Joined
 from ...runtime.fan_out import ENTRY, fan_out
 from ...runtime.launch_arguments import FORMATS, LaunchTensor, flatten, value_of
@@ -34,7 +33,7 @@ from ...runtime.settings import current_settings
 from .. import jit
 from ..dataclass import value
 from ..il.llvm.module import CHUNK, GRID
-from .graph import Recording, active, capture
+from .graph import Recording, active
 
 if TYPE_CHECKING:
     from llvmlite.binding import ExecutionEngine
@@ -42,7 +41,7 @@ if TYPE_CHECKING:
     from ...compiler.ir import Kernel as IrKernel
     from ...compiler.ir import ParamType, Slot
     from ...frontend.geometry import Geometry
-    from ...runtime.api import Device, Event, Graph, HostArgument, Stream
+    from ...runtime.api import Event, HostArgument, Stream
 
 type CType = type[
     ctypes.c_bool
@@ -324,11 +323,6 @@ class CPUBackend(Compiling[Program]):
         except HardwareError:
             return frozenset()
 
-    def _options(self, kernel: IrKernel, target: Target) -> tuple[str, ...]:
-        level = _level(target)
-        _refuse_std_and_march(target)
-        return (f"{LEVEL_OPTION}{level}",)
-
     def _refuse(self, kernel: IrKernel, target: Target) -> None:
         """Refuse a scalar argument that has no C type."""
         _argument_types(kernel)
@@ -351,72 +345,17 @@ class CPUBackend(Compiling[Program]):
             written=kernel.writes,
         )
 
-    def graph[**P](self, device: Device, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
-        return capture(device, fn, *args, **kwargs)
-
     def _built(self, lowered: Lowered) -> Program:
         """The program of a lowered kernel, JIT-compiled."""
         argtypes = _argument_types(lowered.kernel)
-        engine = jit.compile(
-            lowered.text, lowered.kernel.name + GRID, len(argtypes) + len(GEOMETRY), _optimization(lowered)
-        )
+        engine = jit.compile(lowered.text, lowered.kernel.name + GRID, len(argtypes) + len(GEOMETRY))
         return Program(lowered, engine, argtypes)
 
     def inspect(self, lowered: Lowered, kinds: frozenset[debug.Artifact]) -> dict[debug.Artifact, str | bytes]:
         """The native assembly of the build the launch uses, after the pipeline its level names, when `kinds` asks."""
         if debug.Artifact.ASSEMBLY not in kinds:
             return {}
-        return {debug.Artifact.ASSEMBLY: jit.assembly(lowered.text, _optimization(lowered))}
-
-
-LEVEL_OPTION = "cpu.opt="
-CPU_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}
-
-
-def _level(target: Target) -> int:
-    """The speed level `compile.cpu.opt` names: 0 to 3 are llvmlite's speed levels. Unset, it is the level the code
-    generator always ran at, so the IR pipeline runs at that level too."""
-    if (opt := current_settings().compile.cpu.opt) is None:
-        return jit.OPTIMIZATION
-    if (level := CPU_LEVELS.get(opt)) is None:
-        raise TargetError(
-            f"compile.cpu.opt={opt.value!r}",
-            target.arch,
-            "llvmlite's pipeline takes the speed levels 0 to 3, and has no size or fast-compile level",
-            "set compile.cpu.opt to 0, 1, 2 or 3, or leave it unset",
-        )
-    return level
-
-
-def _refuse_std_and_march(target: Target) -> None:
-    """Refuse `compile.cpu.std`, which llvmlite has no flag for, and check `compile.cpu.march`."""
-    cpu = current_settings().compile.cpu
-    refuse_compile_setting(
-        "cpu",
-        "std",
-        cpu.std,
-        target,
-        "llvmlite compiles LLVM IR, which has no language standard",
-        "leave compile.cpu.std unset",
-    )
-    if cpu.march is None:
-        return
-    host_cpu = jit.host().cpu
-    if cpu.march not in ("native", host_cpu):
-        raise TargetError(
-            f"compile.cpu.march={cpu.march!r}",
-            target.arch,
-            f"the JIT generates code for this host's CPU, {host_cpu}, and runs it in this process, so another CPU's "
-            "instructions could fault here",
-            "set compile.cpu.march to 'native' or leave it unset",
-        )
-
-
-def _optimization(lowered: Lowered) -> int | None:
-    """The speed level the lowering recorded in its options, None when no level was set."""
-    return next(
-        (int(option.removeprefix(LEVEL_OPTION)) for option in lowered.options if option.startswith(LEVEL_OPTION)), None
-    )
+        return {debug.Artifact.ASSEMBLY: jit.assembly(lowered.text)}
 
 
 def _argument_types(kernel: IrKernel) -> tuple[CType, ...]:

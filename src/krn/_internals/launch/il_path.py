@@ -2,20 +2,16 @@ import logging
 from collections import Counter
 from collections.abc import Hashable, Mapping
 from dataclasses import replace
-from functools import cached_property
 from math import prod
 from typing import TYPE_CHECKING
 
 from ...backends.lowered import Phase
-from ...compiler.choice import CompilerChoice
 from ...compiler.ir import TensorType
 from ...compiler.performance import warn_once
-from ...compiler.timing import BuildTime, measure
 from ...errors import FormNotImplemented, PerformanceWarning
 from ...facts.targets import CPU, Target
 from ...frontend.geometry import Blocks
 from ...runtime.settings import current_settings
-from ...trees import pinned
 from .. import il
 from ..constants import GRID_FOLDED
 from ..dataclass import value
@@ -47,7 +43,7 @@ if TYPE_CHECKING:
     from ...backends.lowered import Lowered
     from ...compiler.dtypes import Dtype
     from ...compiler.ir import Kernel as IrKernel
-    from ...debug import SourceMap
+    from ...debug import Row
     from ...frontend.geometry import Geometry
     from ..il.llvm.module import Module
 
@@ -67,32 +63,10 @@ class Trace:
     sized: bool = False
 
     @property
-    def decision_rows(self) -> tuple[tuple[str, str, str], ...]:
-        """What each pass chose, as the (what, value, why) rows `explain()` shows, with the pass where a choice has no
-        value."""
-        return tuple((each.what, each.value or each.pass_name, each.why) for each in self.compiler_choices)
-
-    @property
-    def trees(self) -> tuple[tuple[str, str, str], ...]:
-        """The order of each reduction the passes built, as (the reduction, where it is written, its tree)."""
-        return tuple(
-            (each.what, self.planned.written(each.span), str(each.tree))
-            for each in self.planned.decisions
-            if each.tree is not None
-        )
-
-    @cached_property
-    def compiler_choices(self) -> tuple[CompilerChoice, ...]:
-        return tuple(
-            CompilerChoice(entry.pass_name, entry.what, entry.why, entry.value, entry.span)
-            for entry in (*self.planned.decisions, *self.instructions)
-        )
-
-    @cached_property
-    def source_map(self) -> SourceMap:
-        from ...debug import SourceMap
-
-        return SourceMap.collect((op.span, op.head) for op in il.walk(self.planned.body))
+    def decision_rows(self) -> tuple[Row, ...]:
+        """What each pass chose, with the pass where a choice has no value."""
+        chosen = (*self.planned.decisions, *self.instructions)
+        return tuple((each.what, each.value or each.pass_name, each.why) for each in chosen)
 
     @property
     def planned_text(self) -> str:
@@ -117,7 +91,6 @@ def lowered(
     scalars: Mapping[str, int | float] | None = None,
     grid_limits: tuple[int, int, int] | None = None,
     most_threads: int = 0,
-    times: list[BuildTime] | None = None,
     *,
     named: bool = False,
 ) -> tuple[Lowered, Trace]:
@@ -129,14 +102,13 @@ def lowered(
         target=target,
         geometry=geometry,
         threads=threads,
-        trees=pinned(),
         facts=ir.facts,
         most_threads=most_threads,
         named=named,
     )
     steps = Steps.of(ir.name)
     try:
-        kernel = steps("bridge", measure(times, "bridge", bridge, ir, context))
+        kernel = steps("bridge", bridge(ir, context))
         sized = any(isinstance(op, il.ops.For) for op in il.walk(kernel.body)) or any(
             isinstance(v.type, il.TileType) for op in il.walk(kernel.body) for v in op.results
         )
@@ -157,12 +129,12 @@ def lowered(
             OffsetsPass(),
             GroupsPass(scalars),
         ):
-            kernel = steps(each.name, measure(times, each.name, each.run, kernel, context))
+            kernel = steps(each.name, each.run(kernel, context))
             context = context.launching(kernel)
-        planned = steps("planned", measure(times, "planned", _planned, kernel, target))
-        legal = steps("legal", measure(times, "legal", legalize, planned, context))
+        planned = steps("planned", _planned(kernel, target))
+        legal = steps("legal", legalize(planned, context))
         launches = legal.launches if isinstance(legal, il.Dispatches) else (legal,)
-        lowered_kernel = measure(times, "emit", _printed_launches, ir, backend, target, geometry, launches)
+        lowered_kernel = _printed_launches(ir, backend, target, geometry, launches)
     except il.Refusal as refused:
         steps.refused(str(refused))
         raise FormNotImplemented(

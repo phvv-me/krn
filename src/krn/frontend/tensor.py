@@ -16,8 +16,7 @@ from .fluent import Fluent
 from .tile import Rank
 
 if TYPE_CHECKING:
-    from .._devices.allocation import Allocation
-    from .._internals.layout.view import ViewDescriptor
+    from .._internals.layout import ViewDescriptor
     from ..la.sparse.rows import Coo, Rows
     from ..la.sparse.structured import NM
     from ..layout import Layout
@@ -26,7 +25,6 @@ if TYPE_CHECKING:
     import numpy as np
 
     from ..runtime.api import Device
-    from ..runtime.permission import Permission
     from .tile import Tile
 
 
@@ -87,9 +85,9 @@ class Tensor[E: Scalar, R: Rank = Rank, Storage = None](Fluent[E]):
         intercepted_by_capture("Tensor.map")
 
     @property
-    def permission(self) -> Permission:
-        """What a kernel may do with this tensor's memory, and whether the bytes are still a producer's."""
-        raise TypeError(f"{type(self).__name__} names no device: a device tensor from a backend records its permission")
+    def writable(self) -> bool:
+        """Whether a kernel may store to this tensor's memory."""
+        raise TypeError(f"{type(self).__name__} names no device, so it has no memory to write")
 
     def __dlpack__(
         self,
@@ -134,14 +132,8 @@ class Tensor[E: Scalar, R: Rank = Rank, Storage = None](Fluent[E]):
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage view")
 
     @property
-    def allocation(self) -> Allocation:
-        """Who allocated this tensor's bytes and which pool may take them back: the record the allocator keeps."""
-        raise TypeError(f"{type(self).__name__} names no device, so it has no allocation record")
-
-    @property
     def _storage_id(self) -> int:
-        """The identity of the storage record this tensor and every view of it share, which tells live tensors of one
-        storage from others: a device's pool tensors share one `allocation` record, so it cannot."""
+        """The identity of the storage this tensor and every view of it share."""
         raise TypeError(f"{type(self).__name__} names no device, so it has no storage")
 
     @overload

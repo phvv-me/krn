@@ -195,16 +195,8 @@ class PlacementError(DeviceError):
     """A launch cannot be placed on one device with the memory it touches."""
 
 
-class AccessError(DeviceError):
-    """A launch would read argument memory that another device owns, and no verified peer-access contract admits it."""
-
-
 class OwnershipError(DeviceError):
     """An array's owning device cannot be found from what its exporter says, so no device can be inferred from it."""
-
-
-class StaleDeviceError(DeviceError):
-    """A device of an older discovery generation was used after rediscovery replaced its session."""
 
 
 class StreamOwnerError(DeviceError, TypeError):

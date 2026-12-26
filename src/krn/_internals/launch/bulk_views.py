@@ -7,7 +7,7 @@ from ...errors import UnalignedArrayError
 from ...frontend.memory import Space
 from ...runtime.api import HostArgument
 from ...runtime.launch_arguments import LaunchTensor
-from ..layout.view import LayoutError, ViewDescriptor
+from ..layout import LayoutError, ViewDescriptor
 
 
 def bulk_tensors(kernel: Kernel) -> tuple[str, ...]:

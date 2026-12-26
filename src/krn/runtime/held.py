@@ -7,7 +7,6 @@ from collections.abc import Callable, Hashable
 from .budget import BoundedMap
 
 _HELD: weakref.WeakSet[Held] = weakref.WeakSet()
-_CLEARS: list[Callable[[], None]] = []
 
 
 class Held(ABC):
@@ -52,14 +51,7 @@ class WeighedMap[K: Hashable, V](HeldMap[K, V]):
             del self._items[next(iter(self._items))]
 
 
-def hold_module(clear: Callable[[], None]) -> None:
-    """Register the `clear` of memory a module keeps outside any one object, which `clear_held` calls."""
-    _CLEARS.append(clear)
-
-
 def clear_held() -> None:
-    """Clear every `Held` that lives and every module's memory, which gives back the device memory each keeps."""
+    """Clear every `Held` that lives, which gives back the device memory each keeps."""
     for held in tuple(_HELD):
         held.clear()
-    for clear in _CLEARS:
-        clear()

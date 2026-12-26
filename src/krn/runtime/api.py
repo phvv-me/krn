@@ -1,32 +1,28 @@
-import asyncio
-import hashlib
 import logging
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Generator, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar, Token
 from dataclasses import fields, is_dataclass
 from fractions import Fraction
 from functools import cached_property, partial
 from importlib import import_module
-from operator import index
+from operator import index, is_not
 from types import TracebackType
-from typing import TYPE_CHECKING, ClassVar, NoReturn, Self, overload
+from typing import TYPE_CHECKING, ClassVar, Self, overload
 from typing import Literal as L
 
 import numpy as np
 
-from .._devices.allocation import Route
 from .._devices.placement import Placement, Selection, select, startup_default
 from .._devices.session import DeviceSession
 from ..backends import Backend
 from ..compiler.dtypes import Dtype as ElementDtype
 from ..constants import KERNELS
-from ..debug import Described
-from ..errors import BackendUnavailable, DeviceError, ProbeError, Span, StaleDeviceError, TargetError
-from ..facts.targets import Dtype, Feature, Target
+from ..errors import BackendUnavailable, DeviceError, ProbeError, Span, TargetError
+from ..facts.targets import Target
 from ..frontend.geometry import Blocks, Items, Tiles
-from ..frontend.memory import SupportsDLPack, Tensor, Vector
+from ..frontend.memory import SupportsDLPack, Tensor
 from ..frontend.tile import Rank
 from ..hw.devices.base import Adapter
 from ..hw.enums import DeviceKind, Vendor
@@ -34,7 +30,7 @@ from ..hw.system import System
 from ..types.numbers.scalar import Scalar
 from . import held_calls
 from .budget import BoundedMap
-from .settings import Settings, current_settings, retained
+from .settings import current_settings, retained
 
 COUNT_MAX = 2**31 - 1
 
@@ -67,56 +63,73 @@ log = logging.getLogger(__name__)
 
 
 class Event(ABC):
-    """A point in a stream's order. Awaiting it suspends the awaiting task only; `done()` never blocks."""
+    """A point in a stream's order, which one thread resolves once, with the error of the work before it."""
 
     @abstractmethod
-    def done(self) -> bool: ...
-
-    @abstractmethod
-    def subscribe(self, callback: Callable[[], None]) -> bool:
-        """Run once on the resolving thread; return True if already resolved without retaining the callback."""
+    def _finish(self) -> None:
+        """Block until the work before the event is done, and raise what the device reports of it."""
 
     @property
-    @abstractmethod
     def error(self) -> BaseException | None:
         """The device's report on the work before this event, once done. None when that work succeeded."""
+        return self._error
 
-    @abstractmethod
-    def wait(self, timeout: float | None = None) -> None:
-        """Block the host until completion; concrete device events implement this."""
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._callbacks: list[Callable[[], None]] = []
+        self._done = False
+        self._error: BaseException | None = None
 
-    def __await__(self) -> Generator[asyncio.Future[None]]:
-        loop = asyncio.get_running_loop()
-        future = loop.create_future()
-        if self.subscribe(partial(self._wake, loop, future)):
-            self._deliver(future)
-        return future.__await__()
+    def done(self) -> bool:
+        """Whether the work before the event is done, without blocking."""
+        return self._done
 
-    def _wake(self, loop: asyncio.AbstractEventLoop, future: asyncio.Future[None]) -> None:
+    def resolve(self, error: BaseException | None = None) -> None:
+        """Mark the event done and run its subscribers on this thread. Only the first call has an effect."""
+        with self._lock:
+            if self._done:
+                return
+            self._done, self._error = True, error
+            callbacks, self._callbacks = self._callbacks, []
+        for callback in callbacks:
+            try:
+                callback()
+            except Exception:
+                log.exception("a subscriber of %s failed", type(self).__name__)
+
+    def settle(self) -> None:
+        """Block until the work before this event is finished, then resolve the event with what the device reported."""
+        if self._done:
+            return
         try:
-            loop.call_soon_threadsafe(self._deliver, future)
-        except RuntimeError:
-            log.debug("event completed after its event loop closed")
-
-    def _deliver(self, future: asyncio.Future[None]) -> None:
-        error = self.error
-        if future.done():
-            if error is not None:
-                log.error("an awaited event failed after its waiter was cancelled", exc_info=error)
-        elif error is None:
-            future.set_result(None)
+            self._finish()
+        except BaseException as failure:
+            log.debug("device completion failed", exc_info=True)
+            self.resolve(failure)
         else:
-            future.set_exception(error)
+            self.resolve()
 
-    @abstractmethod
-    def elapsed_since(self, earlier: Event) -> float:
-        """Milliseconds between two events of one device, measured by the device clock."""
+    def subscribe(self, callback: Callable[[], None]) -> bool:
+        """Run `callback` once on the thread that resolves the event, or return True where it is resolved already."""
+        with self._lock:
+            if not self._done:
+                self._callbacks.append(callback)
+                return False
+        return True
+
+    def wait(self, timeout: float | None = None) -> None:
+        """Block the calling thread until the event completes, then raise the error of its work, if any.
+
+        A signal such as Ctrl-C still reaches the thread, since another one waits in the driver."""
+        arrived = threading.Event()
+        if not self.subscribe(arrived.set) and not arrived.wait(timeout):
+            raise TimeoutError(f"event not completed after {timeout} seconds")
+        if (error := self.error) is not None:
+            raise error
 
 
-class Stream(Described, ABC):
+class Stream(ABC):
     """An in-order queue of device work: a CUDA or HIP stream, a Metal command queue, a serial lane of the CPU pool."""
-
-    device_timing: ClassVar[bool] = False
 
     @property
     @abstractmethod
@@ -146,10 +159,12 @@ class Stream(Described, ABC):
     def admit(self, name: str, arguments: tuple[HostArgument, ...]) -> None:
         """Refuse a launch before it is enqueued, when its stream can no longer run work. A stream that cannot fault
         admits every launch."""
+        return None
 
     def note_traps(self, name: str, sites: tuple[Span, ...]) -> None:
         """Record the breakpoint sites of a launched kernel, which a device fault of its launches explains. A stream
         that cannot fault keeps none."""
+        return None
 
     @abstractmethod
     def pending_launches(self) -> tuple[str, ...]:
@@ -202,44 +217,50 @@ class Stream(Described, ABC):
         current_stream.reset(token)
         _tokens.set(tuple(outer))
 
-    async def __aenter__(self) -> Self:
-        return self.__enter__()
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        self.__exit__(exc_type, exc, tb)
-        await self.record()
-
 
 current_stream: ContextVar[Stream | None] = ContextVar("krn_current_stream", default=None)
 _tokens: ContextVar[tuple[Token[Stream | None], ...]] = ContextVar("krn_stream_tokens", default=())
 
 
 class Graph[**P](ABC):
-    """Recorded launches that replay with one call per graph, typed by the function they were recorded from."""
+    """Recorded launches that one call replays on the device's launch stream, with the arguments they were recorded
+    with and no others."""
+
+    kind: ClassVar[str]
 
     @abstractmethod
+    def _queue(self, *args: P.args, **kwargs: P.kwargs) -> None:
+        """Queue one replay on the device's launch stream."""
+
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> None:
-        """Replay with new arguments. The checker verifies them against the recorded function."""
+        held_calls.spoil()
+        recorded, named = self._recorded
+        if (
+            len(args) != len(recorded)
+            or any(map(is_not, args, recorded, strict=True))
+            or kwargs.keys() != named.keys()
+            or any(kwargs[name] is not named[name] for name in kwargs)
+        ):
+            raise TargetError(
+                f"rebinding the arguments of a {self.kind} graph",
+                self._arch,
+                f"a {self.kind} graph replays the arguments it was recorded with",
+                "record a new graph for the new arguments with device.graph(fn, *args)",
+            )
+        self._queue(*args, **kwargs)
 
-    @abstractmethod
-    def submit(self, *args: P.args, **kwargs: P.kwargs) -> Event: ...
+    def __init__(self, arch: str, *args: P.args, **kwargs: P.kwargs) -> None:
+        self._arch, self._recorded = arch, (args, kwargs)
 
 
 class Device(ABC):
-    """One GPU of one discovery generation: its hardware facts (`adapter`), its alias in that session, and the runtime
-    state its launches use. A GPU that no backend launches on is an `UnlaunchedDevice`; an NVIDIA GPU is a `CUDADevice`.
-    """
+    """One GPU of this process: its hardware facts (`adapter`), its alias in that session, and the runtime
+    state its launches use. An NVIDIA GPU is a `CUDADevice`."""
 
     default_backend: ClassVar[Backend]
-    _settings_override: Settings | None = None
 
-    def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
-        self.adapter, self.alias, self.generation = adapter, alias, generation
+    def __init__(self, adapter: Adapter, alias: int) -> None:
+        self.adapter, self.alias = adapter, alias
         self._launchers: BoundedMap[Hashable, Launcher[...]] = BoundedMap(KERNELS)
         self._launchers_lock = threading.Lock()
 
@@ -276,59 +297,21 @@ class Device(ABC):
         return target
 
     @property
-    @abstractmethod
-    def refusal(self) -> str | None:
-        """Why no backend launches on this device, with the remedy. None when one does."""
-
-    @property
     def shares_host(self) -> bool:
         """Whether this device's kernels read host arrays in place (`Adapter.shares_host`), so a NumPy argument is a
         view of the caller's memory instead of a copy."""
         return self.adapter.shares_host
 
     def share[E: Scalar](self, array: np.ndarray, element: type[E], *, write: bool) -> Tensor[E] | None:
-        """A tensor over `array` itself, of its shape and of dtype `element`, for a device that reads it in place.
+        """A tensor over `array` itself, of its shape and of dtype `element`, which a kernel may store to with `write`.
 
-        None where the array must be copied instead: this device reads host memory only across a bus, or the array is
-        misaligned, read-only where the kernel writes it (`write`), or not of the type the card holds."""
-        if not (self.shares_host and array.flags.aligned):
-            return None
-        try:
-            return self._import_dlpack(array, element, write=write)
-        except (TargetError, BufferError) as refusal:
-            log.debug("a host array is copied, not shared: %s", refusal)
-            return None
-
-    @property
-    def launches(self) -> bool:
-        return self.refusal is None
-
-    def reads(self, owner: Device) -> bool:
-        """Whether a launch on this device may read the memory `owner` owns: only its own, until a peer route is
-        measured and verified."""
-        return owner is self
-
-    def require_current(self) -> None:
-        """Refuse to launch, allocate or stream on a device whose discovery generation rediscovery has replaced."""
-        if (current := current_generation()) != self.generation:
-            raise StaleDeviceError(
-                f"generation {self.generation} was replaced by generation {current}",
-                "Look the device up again with krn.device(alias)",
-            )
-
-    def require_open(self) -> None:
-        """Refuse work on a device that was closed. A device with nothing to close is always open."""
+        None where the array must be copied instead: the device reads host memory only across a bus, or the array does
+        not lie in memory as a tensor of that type does."""
         return None
-
-    def on_worker(self) -> bool:
-        """Whether the calling thread is a worker of this device's lane pool, which a call that waits on its own lane
-        would wait on forever. A device without a pool has no worker thread."""
-        return False
 
     def __enter__(self) -> Self:
         """Make this the device of the running thread or task, which `device()` returns while the scope is open. Leaving
         restores the scope that was current before."""
-        self.require_current()
         _device_tokens.set((*_device_tokens.get(), current_device.set(self)))
         return self
 
@@ -346,39 +329,6 @@ class Device(ABC):
     @abstractmethod
     def toolchain(self) -> str:
         """The compiler and language versions that build this device's programs."""
-
-    @property
-    def fingerprint(self) -> str:
-        """Changes with the compile facts or the toolchain, so a specialization built before it is not reused."""
-        return hashlib.sha256(f"{self._facts_digest}\0{self.toolchain}".encode()).hexdigest()
-
-    def require(self, capability: Feature | Dtype, *, instead: str) -> None:
-        """Raise TargetError unless the target lists the feature, or the dtype as storage."""
-        target = self.target
-        listed = target.has(capability) if isinstance(capability, Feature) else capability in target.storage
-        if not listed:
-            raise TargetError(capability.value, target.arch, f"the {target.arch} table does not list it", instead)
-
-    def require_limit(self, name: str, needed: int, *, instead: str) -> None:
-        """Raise TargetError when a probed limit is below `needed`, and ProbeError when the probe reported no value."""
-        limits = self.adapter.limits
-        probed = {
-            "compute_units": limits.compute_units,
-            "max_threads_per_block": limits.max_threads_per_block,
-            "shared_memory_per_block": limits.shared_memory_per_block,
-            "registers_per_block": limits.registers_per_block,
-            "max_buffer_length": self.adapter.memory.max_buffer_length,
-        }
-        if (value := probed[name]) is None:
-            raise ProbeError(
-                f"cannot tell whether {name} >= {needed} on {self.adapter.name}: the {self.adapter.source} probe "
-                "reported none",
-                f"Instead: {instead}",
-            )
-        if value < needed:
-            raise TargetError(
-                name, self.target.arch, f"{self.adapter.name} has {value}, below the {needed} needed", instead
-            )
 
     def require_block_threads(self, kernel: str, threads: int) -> None:
         """Raise TargetError when a block of `threads` is above the device's probed maximum threads per block. A device
@@ -405,44 +355,6 @@ class Device(ABC):
                     f"put the longer extent on x, which takes {limits[0]}, or cover it with a loop in each block",
                 )
 
-    @cached_property
-    def _facts_digest(self) -> str:
-        """SHA-256 over the facts a compile depends on, in a fixed order: the sorted sets of the target row, then the
-        probed limits. The adapter's name and probe stay out of it."""
-        target, limits = self.target, self.adapter.limits
-        facts = (
-            target.arch,
-            sorted(feature.value for feature in target.features),
-            sorted(dtype.value for dtype in target.storage),
-            sorted(dtype.value for dtype in target.mma),
-            sorted(target.scaled),
-            self._subgroups(),
-            limits.max_threads_per_block,
-            limits.shared_memory_per_block,
-            limits.registers_per_block,
-            limits.compute_units,
-            self.adapter.memory.max_buffer_length,
-        )
-        return hashlib.sha256(repr(facts).encode()).hexdigest()
-
-    def _subgroups(self) -> tuple[int, ...]:
-        """The subgroup sizes the probe reported, else the target's lockstep width."""
-        limits = self.adapter.limits
-        if limits.subgroup_sizes is not None:
-            return limits.subgroup_sizes
-        if limits.subgroup_size is not None:
-            return (limits.subgroup_size,)
-        return (self.target.warp_size,)
-
-    @property
-    def settings(self) -> Settings:
-        """An explicit device snapshot, or the current launch snapshot."""
-        return self._settings_override or current_settings()
-
-    @settings.setter
-    def settings(self, value: Settings) -> None:
-        self._settings_override = value
-
     @classmethod
     def current(cls) -> Device:
         """The innermost device scope of this thread or task, else the startup default. The first call detects the
@@ -459,51 +371,27 @@ class Device(ABC):
         """The current stream of this thread or task when this device owns it, else the default stream. Raises for a
         stream of another device, so a launch learns of it before anything is compiled."""
 
-    def dlpack_stream(self) -> int | None:
-        """The stream handle a DLPack exchange orders a producer's writes on, or None where no stream orders them."""
-        return None
-
     @abstractmethod
     def stream(self) -> Stream: ...
 
     @abstractmethod
-    def _upload[E: Scalar, R: Rank](
-        self, array: np.ndarray, *, packed: bool = False, route: Route = Route.COPY, normalized: bool = False
-    ) -> Tensor[E, R]:
+    def _upload[E: Scalar, R: Rank](self, array: np.ndarray, *, packed: bool = False) -> Tensor[E, R]:
         """A device copy of a host array, with the element type of the array and its strides. The copy is enqueued on
         the launch stream, not awaited, and the device keeps the host array alive until the copy completes."""
 
-    def copy[T: Scalar](self, destination: Vector[T], source: Vector[T], *, after: Event) -> Event:
-        """Enqueue a copy on a copy engine once `after` has resolved, and return the event that says it is done."""
-        raise NotImplementedError(f"{type(self).__name__} has no copy engine yet")
-
-    def _import_dlpack[E: Scalar](
-        self, source: SupportsDLPack, dtype: type[E], *, write: bool = False, copy: bool = False
-    ) -> Tensor[E]:
-        """A device tensor over the memory of a DLPack producer, with no copy. A backend without a zero-copy route
-        refuses by name, and the copy routes stay explicit."""
+    def _import_dlpack[E: Scalar](self, source: SupportsDLPack, dtype: type[E], *, write: bool = False) -> Tensor[E]:
+        """A tensor over the device memory of a DLPack producer, which a kernel may store to with `write`."""
         raise TargetError(
-            "from_dlpack",
+            "a DLPack import",
             self.target.arch,
             f"{self.token} has no zero-copy import yet",
             "copy the array with krn.tensor(x, device=...)",
         )
 
     @abstractmethod
-    def copy_bytes(
-        self, destination: Tensor, source: Tensor, nbytes: int, *, after: Event, destination_offset: int = 0
-    ) -> Event:
-        """Enqueue a copy of the first `nbytes` bytes of `source` into `destination` at `destination_offset`, once
-        `after` has resolved, and return the event that says it is done. Both tensors live on this device."""
-
-    @abstractmethod
     def copy_out(self, destination: np.ndarray, source: Tensor) -> Event:
         """Enqueue the copy of a device tensor back into the host array `_upload` copied it from, on the launch stream
         after the work queued before it, and return the event that says it is done."""
-
-    def _backend(self) -> Backend:
-        """The backend a launch or a graph on this device runs on: the configured one, else the device's default."""
-        return (self._settings_override or current_settings()).backend or self.default_backend
 
     def launcher[**P, R](
         self,
@@ -513,9 +401,9 @@ class Device(ABC):
     ) -> Launcher[P]:
         """Compile on first use and cache by specialization, on the backend that runs this device's launches. With no
         launch, infer geometry on every call."""
-        backend = self._backend()
+        backend = self.default_backend
         types = tuple(sorted((type_arguments or {}).items(), key=lambda item: item[0]))
-        key = (backend, kernel, launch, types, self.settings.key)
+        key = (backend, kernel, launch, types, current_settings().key)
         with self._launchers_lock:
             if (launcher := self._launchers.get(key)) is None:
                 launcher = self._launchers.setdefault(key, backend.launcher(self, kernel, launch, type_arguments))
@@ -529,7 +417,6 @@ class Device(ABC):
     def _empty[T: Scalar](self, dtype: type[T], *shape: int) -> Tensor[T]: ...
     def _empty[T: Scalar](self, dtype: type[T], *shape: int) -> Tensor[T]:
         """Uninitialized dense memory of `shape`. One length gives a vector and two a matrix."""
-        self.require_current()
         tensor = self._maker(dtype, *(dims := tuple(map(index, shape))))()
         held_calls.allocated(tensor, dtype, dims)
         return tensor
@@ -540,14 +427,17 @@ class Device(ABC):
         held call allocates with it at each replay."""
 
     def graph[**P](self, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
-        """Record every launch `fn(*args, **kwargs)` makes, once, on the backend that runs this device's launches.
-        Replaying the graph needs no Python per launch; a backend that records none refuses by name."""
-        return self._backend().graph(self, fn, *args, **kwargs)
+        """Record every launch `fn(*args, **kwargs)` makes, once. Replaying the graph needs no Python per launch."""
+        raise TargetError(
+            "graph replay",
+            self.target.arch,
+            f"the {self.default_backend.name} backend records no graph yet",
+            "launch the kernels on a stream in order",
+        )
 
     @abstractmethod
     def record(self) -> Event:
-        """An awaitable event for everything queued so far on every stream of the device, not only the calling task's.
-        `await device.record()` suspends the task until that work has run, and raises its failures."""
+        """An event for everything queued so far on every stream of the device, not only the calling task's."""
 
     def sync(self) -> None:
         """Block until everything queued so far on every stream of the device has run, then raise its failures."""
@@ -582,138 +472,37 @@ VENDOR_MODULES = {
 HOST_MODULE = "krn._internals.cpu.runtime"
 _SESSION_LOCK = threading.Lock()
 _SESSION: DeviceSession | None = None
-_GENERATION = 0
-
-
-class UnlaunchedDevice(Device):
-    """A GPU that no backend launches on here. Its hardware facts stay readable through `adapter`, and every runtime
-    method refuses with the reason."""
-
-    def __init__(self, adapter: Adapter, alias: int, generation: int, *, reason: str) -> None:
-        super().__init__(adapter, alias, generation)
-        self._reason = reason
-
-    @property
-    def refusal(self) -> str:
-        return self._reason
-
-    def _refuse(self) -> NoReturn:
-        raise BackendUnavailable(self._reason)
-
-    @property
-    def toolchain(self) -> str:
-        self._refuse()
-
-    @property
-    def default_stream(self) -> Stream:
-        self._refuse()
-
-    def launch_stream(self) -> Stream:
-        self._refuse()
-
-    def stream(self) -> Stream:
-        self._refuse()
-
-    def _upload[E: Scalar, R: Rank](
-        self, array: np.ndarray, *, packed: bool = False, route: Route = Route.COPY, normalized: bool = False
-    ) -> Tensor[E, R]:
-        self._refuse()
-
-    def record(self) -> Event:
-        self._refuse()
-
-    def release_idle(self) -> None:
-        """A device krn cannot open holds nothing of krn's."""
-
-    def _maker(self, dtype: type[Scalar], *shape: int) -> NoReturn:
-        self._refuse()
-
-    def copy_bytes(
-        self, destination: Tensor, source: Tensor, nbytes: int, *, after: Event, destination_offset: int = 0
-    ) -> Event:
-        self._refuse()
-
-    def copy_out(self, destination: np.ndarray, source: Tensor) -> Event:
-        self._refuse()
 
 
 def device_session() -> DeviceSession:
-    """The devices of the current discovery generation, detected on first use and shared by every thread."""
+    """The devices of this machine, detected on first use and shared by every thread."""
     global _SESSION
     with _SESSION_LOCK:
         if _SESSION is None:
-            _SESSION = _discover()
+            _SESSION = DeviceSession.discover(System(), _build_device)
         return _SESSION
 
 
-def rediscover() -> DeviceSession:
-    """Detect the machine again. The new session replaces the old, so a device of an older generation is stale."""
-    global _SESSION
-    with _SESSION_LOCK:
-        System.forget()
-        _SESSION = _discover()
-        return _SESSION
+def _build_device(adapter: Adapter, alias: int) -> Device:
+    """The device of an adapter, by the class its vendor's module names.
 
-
-def current_generation() -> int:
-    """The newest discovery generation. Launches read it without the lock: a stale read only lags a rediscovery."""
-    return _GENERATION
-
-
-def _discover() -> DeviceSession:
-    global _GENERATION
-    _GENERATION += 1
-    return DeviceSession.discover(System(), generation=_GENERATION, build=_build_device, host=_build_host)
-
-
-def _build_host(adapter: Adapter, alias: int, generation: int) -> Device:
-    """The host CPU as a device. Its runtime is always importable; it launches only where llvmlite is installed, and its
-    `refusal` says so."""
-    return import_module(HOST_MODULE).DEVICE(adapter, alias, generation)
-
-
-def _build_device(adapter: Adapter, alias: int, generation: int) -> Device:
-    """The device of a GPU: the class its vendor's module names when that module loads here, else an unlaunched device
-    that says why. Only the vendor's module is imported, so a program that never touches a card loads no runtime."""
-    named = f"{adapter.name} ({adapter.token}) needs the {adapter.vendor.name.lower()!r} runtime"
-    if (module := VENDOR_MODULES.get(adapter.vendor)) is None:
-        return UnlaunchedDevice(
-            adapter,
-            alias,
-            generation,
-            reason=f"{named}, which no krn backend launches on: krn has none for {adapter.vendor.name} GPUs. Its "
-            "hardware facts stay readable through krn.hw. Instead, launch on a device of `krn.devices()`.",
-        )
+    Only that module is imported, so a program that never touches a card loads no runtime of one."""
+    name = f"{adapter.name} ({adapter.token})"
+    instead = "Instead, launch on a device of `krn.devices()`."
+    module = HOST_MODULE if adapter.kind is DeviceKind.CPU else VENDOR_MODULES.get(adapter.vendor)
+    if module is None:
+        raise BackendUnavailable(f"{name}: krn has no backend for {adapter.vendor.name} GPUs. {instead}")
     try:
-        device_class: type[Device] = import_module(module).DEVICE
+        made = import_module(module).DEVICE
+        if (reason := made.default_backend.unavailable_reason()) is not None:
+            raise BackendUnavailable(reason)
+        return made(adapter, alias)
     except (ImportError, AttributeError) as error:
-        return UnlaunchedDevice(
-            adapter,
-            alias,
-            generation,
-            reason=f"{named} in {module}, which cannot load: {error}. If the extra is missing, install "
-            f"krn[{adapter.vendor.name.lower()}]. Instead, launch on a device of `krn.devices()`.",
-        )
-    try:
-        return device_class(adapter, alias, generation)
+        extra = f"krn[{adapter.vendor.name.lower()}]"
+        raise BackendUnavailable(f"{name}: {module} cannot load: {error}. Install {extra}. {instead}") from error
     except (BackendUnavailable, TypeError) as error:
-        log.warning(
-            "%s (%s) cannot be opened, so `krn.devices()` leaves it out: %s", adapter.name, adapter.token, error
-        )
-        return UnlaunchedDevice(
-            adapter,
-            alias,
-            generation,
-            reason=f"{named} in {module}, which cannot open it: {error}. Instead, launch on a device of "
-            "`krn.devices()`.",
-        )
-
-
-def _launchable(device: Device) -> Device:
-    """The device itself when a backend launches on it, else the BackendUnavailable that says why."""
-    if (reason := device.refusal) is not None:
-        raise BackendUnavailable(reason)
-    return device
+        log.warning("%s cannot be opened, so `krn.devices()` leaves it out: %s", name, error)
+        raise BackendUnavailable(f"{name}: {error}. {instead}") from error
 
 
 def device(selector: int | str | None = None) -> Device:
@@ -721,23 +510,13 @@ def device(selector: int | str | None = None) -> Device:
     with none raises a DeviceLookupError that says why."""
     if selector is None:
         return Device.current()
-    return _launchable(device_session().device(selector))
+    return device_session().device(selector)
 
 
 def devices() -> Iterator[Device]:
     """Each device krn can launch on here, in index order: every GPU whose backend loads. An adapter no backend launches
     is not listed."""
-    yield from device_session().usable
-
-
-def require_byte_range(destination_nbytes: int, source_nbytes: int, nbytes: int, destination_offset: int) -> None:
-    """Refuse a byte copy that would read past its source or write past its destination, before anything is queued."""
-    if not 0 <= nbytes <= source_nbytes or not 0 <= destination_offset <= destination_nbytes - nbytes:
-        raise ValueError(
-            f"copying {nbytes} bytes at destination offset {destination_offset} needs a source of at least {nbytes} "
-            f"bytes and a destination of at least {destination_offset + nbytes} bytes, got {source_nbytes} and "
-            f"{destination_nbytes}"
-        )
+    yield from device_session().devices
 
 
 def argument_owners(arguments: Iterable[HostArgument]) -> Iterator[Device]:
@@ -792,36 +571,18 @@ def explain_placement(arguments: Sequence[HostArgument], explicit: Device | None
         winner=chosen.device.token,
         source=chosen.source,
         stream=f"{kind} stream of {chosen.device.token}",
-        backend=chosen.device._backend().name,
+        backend=chosen.device.default_backend.name,
     )
 
 
 def _choose(arguments: Iterable[HostArgument], explicit: Device | None) -> Selection:
-    session = device_session()
-    scope = current_device.get()
-    if scope is not None:
-        scope.require_current()
-    if explicit is not None:
-        explicit.require_current()
-    arguments = tuple(arguments)
-    residents = tuple(argument_owners(arguments))
-    for owner in residents:
-        if owner.generation != session.generation:
-            raise StaleDeviceError(
-                f"argument memory of {owner.token} is from generation {owner.generation}, "
-                f"but generation {session.generation} is current",
-                "Make the arrays again: a rediscovery replaces every device of an older generation",
-            )
-    run = current_settings().run
-    default = startup_default(session, run.target, run.device)
-    chosen = select(launch=explicit, scope=scope, residents=residents, default=default)
-    _launchable(chosen.device)
-    return chosen
+    return select(
+        launch=explicit, scope=current_device.get(), residents=argument_owners(arguments), default=default_device()
+    )
 
 
 @retained
 def default_device() -> Device:
-    """The device the run device pins, else the one the run target names, else the session's default; one device per
-    discovery generation, shared by every thread."""
+    """The device the run device pins, else the one the run target names, else the session's default."""
     run = current_settings().run
-    return _launchable(startup_default(device_session(), run.target, run.device))
+    return startup_default(device_session(), run.target, run.device)

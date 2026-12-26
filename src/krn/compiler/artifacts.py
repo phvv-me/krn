@@ -29,15 +29,15 @@ def emit(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> s
 @retained
 def lowered(kernel: Kernel, target: Target, *, launch: Geometry | None = None) -> Lowered:
     """Lower with the supplied launch geometry, or the default item launch."""
-    return _lower(_launched_backend(target), kernel, target, launch)[0]
+    return _lower(serving(target), kernel, target, launch)
 
 
-def _lower(backend: Backend, kernel: Kernel, target: Target, launch: Geometry | None) -> tuple[Lowered, il_path.Trace]:
+def _lower(backend: Backend, kernel: Kernel, target: Target, launch: Geometry | None) -> Lowered:
     geometry = launch if launch is not None else Items(1)
     backend.admit(kernel, target, geometry)
     planned = plan(kernel, geometry, target)
     most_threads = FEW_THREADS if prod(planned.grid) * planned.threads <= FEW_THREADS else 0
-    return il_path.lowered(kernel, backend, target, geometry, planned.threads, most_threads=most_threads)
+    return il_path.lowered(kernel, backend, target, geometry, planned.threads, most_threads=most_threads)[0]
 
 
 def format_ir[V](value: V, depth: int = 0) -> str:
@@ -65,14 +65,10 @@ def inspect_kernel(
     """Build the artifacts of `kernel` for `target`: `artifacts` when given, else those `debug.keep` names. The lowering
     runs under `debug`, so the artifacts match a launch under the same settings."""
     settings = debug or current_settings().debug
-    backend = _launched_backend(target)
+    backend = serving(target)
     asked = _asked(settings, backend, artifacts)
     with configure(debug=settings):
-        built, trace = _lower(backend, kernel, target, launch)
-        inspection = _inspection(kernel, backend, built, asked, settings)
-        return dataclasses.replace(
-            inspection, source_map=trace.source_map, build_id=built.key, compiler_choices=trace.compiler_choices
-        )
+        return _inspection(kernel, backend, _lower(backend, kernel, target, launch), asked, settings)
 
 
 def keep_launch(backend: Backend, lowered: Lowered) -> None:
@@ -150,28 +146,3 @@ def _asked(settings: Debug, backend: Backend, artifacts: frozenset[Artifact] | N
             f"artifacts the {backend.name} backend makes ({makes}), or a backend that makes {missing}",
         )
     return asked
-
-
-def refuse_unadmitted(backend: Backend, target: Target) -> None:
-    """Refuse `target` when the configured `backend` does not admit it, by the backend's name and the targets it admits.
-    A launch and an inspection refuse alike, so the artifacts of a configured backend are never another backend's."""
-    if backend.admits(target):
-        return
-    names = ", ".join(sorted(item.arch for item in backend.targets()))
-    cause = backend.unavailable_reason() or "no target of it matches this machine"
-    reason = f"it admits {names}" if names else f"it admits no target here, because {cause}"
-    raise TargetError(
-        f"backend {backend.name!r}",
-        target.arch,
-        reason,
-        "launch on a device of an admitted target, or configure another backend",
-    )
-
-
-def _launched_backend(target: Target) -> Backend:
-    """The backend `emit` and `inspect_kernel` build `target` with: the configured one, which refuses a target it does
-    not admit as a launch does, else the default native one, which `serving` names."""
-    if (configured := current_settings().backend) is None:
-        return serving(target)
-    refuse_unadmitted(configured, target)
-    return configured

@@ -40,7 +40,6 @@ from ...structure import Constraint, Decision, structure
 from ...types import Integer, L, bf16, f16, f32, fp, i64, u1, u32, u64
 from ...types.numbers.floating import name_of
 from .. import modifiers
-from ..guards import guarded
 from ..held import held, selected
 from ..modifiers import Function, Modifier
 from ..row_schedule import RowSchedule, RowWork, Split, partition_rows, shared_allocation, statistic_padding
@@ -1828,8 +1827,7 @@ def _modified[S, M](
                 )
             elif isinstance(tile, _ScatterTile):
                 assert rows is not None
-                guarded(
-                    fn,
+                fn(
                     q,
                     k,
                     v,
@@ -1844,13 +1842,9 @@ def _modified[S, M](
                     side or 1,
                     isinstance(rows, Ell),
                     launch=launch,
-                    out=out,
-                    fallback="key_tiles",
-                    on_fallback=("shared_columns", "full_first_span"),
                 )
             elif isinstance(tile, _MatrixTile):
-                guarded(
-                    fn,
+                fn(
                     *args,
                     *flags,
                     parts,
@@ -1862,13 +1856,9 @@ def _modified[S, M](
                     isinstance(rows, Ell),
                     tile.skip_empty,
                     launch=launch,
-                    out=out,
-                    fallback="key_tiles",
-                    on_fallback=("shared_columns",),
                 )
             elif fn is row_group:
-                guarded(
-                    fn,
+                fn(
                     *args,
                     *flags,
                     parts,
@@ -1878,12 +1868,9 @@ def _modified[S, M](
                     side or 1,
                     isinstance(rows, Ell),
                     launch=launch,
-                    out=out,
-                    fallback="key_tiles",
                 )
             elif fn is grouped_panels:
-                guarded(
-                    fn,
+                fn(
                     *args,
                     *flags,
                     parts,
@@ -1898,10 +1885,6 @@ def _modified[S, M](
                     int(tile.peer_filter),
                     cooperate,
                     launch=launch,
-                    out=out,
-                    fallback="score_panels",
-                    on_pass=("unguarded_values",),
-                    on_fallback=("shared_columns", "span_fits"),
                 )
             elif fn is score_panels:
                 fn(

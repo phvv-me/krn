@@ -46,14 +46,14 @@ def main() -> None:
         suffixes = {".ir", ".ll"}
     else:
         inspection = inspect_kernel(ir, target, artifacts=frozenset({Artifact.PTX, Artifact.SASS}))
-        assert ".loc" in inspection.ptx and Path(__file__).name in inspection.ptx
-        assert ".text.scale_and_shift" in inspection.sass and "//## File" in inspection.sass, inspection.sass
-        assert Path(__file__).name in inspection.sass
+        ptx, sass = inspection.text(Artifact.PTX), inspection.text(Artifact.SASS)
+        assert ".loc" in ptx and Path(__file__).name in ptx
+        assert ".text.scale_and_shift" in sass and "//## File" in sass and Path(__file__).name in sass, sass
         log.info(
             "%s the PTX has %d .loc lines and the SASS %d instruction lines with their Python lines",
             level,
-            inspection.ptx.count(".loc"),
-            inspection.sass.count("//## File"),
+            ptx.count(".loc"),
+            sass.count("//## File"),
         )
         kept = frozenset({Artifact.IR, Artifact.SOURCE, Artifact.PTX, Artifact.CUBIN})
         suffixes = {".ir", ".ll", ".ptx", ".cubin"}
@@ -65,8 +65,8 @@ def main() -> None:
         assert all(saved.values()), saved
         assert saved_inspection.source == lined
         if target.vendor not in ("apple", "cpu"):
-            assert f".target {target.arch}" in saved_inspection.ptx
-            assert saved_inspection.cubin.startswith(b"\x7fELF")
+            assert f".target {target.arch}" in saved_inspection.text(Artifact.PTX)
+            assert saved_inspection.artifacts[Artifact.CUBIN][:4] == b"\x7fELF"
         listing = ", ".join(f"{name} ({size} bytes)" for name, size in sorted(saved.items()))
         log.info("%s saved and read back: %s", level, listing)
 

@@ -3,8 +3,8 @@ from typing import TYPE_CHECKING, cast, overload
 
 from ...facts.targets import NV, Target
 from ...frontend.memory import Matrix, Tensor, Vector
-from ...runtime.permission import check_write
 from ...runtime.settings import retained
+from ...runtime.validate import check_write
 from ...runtime.words import has_vector_rows, word_access
 from ...types import u32
 from ...types.numbers.floating import bf16, f16, f32, fp, product_type
@@ -97,7 +97,7 @@ def sparse_problem(
     if out is not None and out.shape != (rows, *x.shape[1:]):
         raise ValueError(f"{op} output must have shape {(rows, *x.shape[1:])}, got {out.shape}")
     if out is not None:
-        check_write("out", out.permission, target.arch)
+        check_write("out", out)
     if isinstance(matrix, NM) and (op is Op.SPMV or matrix.pattern is not N2M4):
         raise TypeError(f"{op} cannot read {matrix.pattern.__name__} storage")
     dtype = f32 if isinstance(matrix, NM) else product_type(matrix.values.dtype, x.dtype)

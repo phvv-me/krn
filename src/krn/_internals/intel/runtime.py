@@ -1,11 +1,8 @@
 import sys
 import threading
-from typing import NoReturn, Self
 
 import numpy as np
 
-from ..._devices.allocation import Allocation
-from ...errors import TargetError
 from ...facts.targets import Intel
 from ...frontend.tile import Rank
 from ...hw.devices.base import Adapter
@@ -13,7 +10,6 @@ from ...runtime.completion import Marker, Waiter
 from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
 from .. import drm
-from ..layout import Lowering
 from ..runtime import CardDevice, CardStream, CardTensor, CopyKind
 from . import level_zero as ze
 from . import spirv
@@ -33,14 +29,6 @@ class IntelEvent(Marker):
 
     def _reach(self) -> None:
         self.native.wait()
-
-    def _since(self, earlier: Self) -> NoReturn:
-        raise TargetError(
-            "elapsed_since on a Level Zero event",
-            self.arch,
-            "the intel backend's markers carry no clock yet",
-            "time the launches with host time around a sync",
-        )
 
     def done(self) -> bool:
         return self._done or self.native.reached()
@@ -71,9 +59,9 @@ class _Storage(TensorStorage):
         if self.address and not self._finalizing():
             self.context.free(self.address)
 
-    def __init__(self, allocation: Allocation, context: ze.Context, nbytes: int) -> None:
+    def __init__(self, context: ze.Context, nbytes: int) -> None:
         self.context, self.address = context, 0
-        super().__init__(allocation, context.device_memory(nbytes))
+        super().__init__(context.device_memory(nbytes))
 
 
 class IntelTensor[E: Scalar, R: Rank = Rank](CardTensor[E, R, _Storage, "IntelGPUDevice"]):
@@ -84,20 +72,18 @@ class IntelGPUDevice(CardDevice[IntelStream, IntelTensor], LevelZeroDevice):
     """One Intel GPU of a Level Zero driver: its context, its queues and the kernels of its programs."""
 
     default_backend = backend
-    lowering = Lowering.CPU
-    memory = "level_zero"
     tensor = IntelTensor
 
     @property
     def toolchain(self) -> str:
         return f"{spirv.version()} to SPIR-V, Level Zero driver {self.gpu.driver_version}"
 
-    def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
+    def __init__(self, adapter: Adapter, alias: int) -> None:
         if not isinstance(adapter.target, Intel) or (ordinal := adapter.ordinal) is None:
             raise TypeError(
                 f"{adapter.name} is not an Intel GPU with a Level Zero ordinal, so Level Zero cannot open it"
             )
-        super().__init__(adapter, alias, generation)
+        super().__init__(adapter, alias)
         self.gpu = ze.loader().gpus[ordinal]
         self.context = self.gpu.context
         self.name = self.gpu.properties.name.decode()
@@ -111,9 +97,9 @@ class IntelGPUDevice(CardDevice[IntelStream, IntelTensor], LevelZeroDevice):
         super()._fill(tensor, image)
         self.launch_stream().sync()
 
-    def _hold(self, nbytes: int, allocation: Allocation) -> _Storage:
+    def _hold(self, nbytes: int) -> _Storage:
         self._allocated += nbytes
-        return _Storage(allocation, self.context, nbytes)
+        return _Storage(self.context, nbytes)
 
     def _open(self) -> IntelStream:
         return IntelStream(self, self.context.queue())

@@ -26,7 +26,6 @@ Install, devices, targets and settings: the first kernels
 | Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
 | --- | --- | --- | --- | --- |
 | [`000_baseline_hash_integers_on_a_device.py`](working/000_baseline_hash_integers_on_a_device.py) | Hash integers on a device: a NumPy array goes in, a device tensor comes out, then both arguments live on the device | not re-run since it returned its array | not re-run since it returned its array | not re-run since it returned its array |
-| [`005_baseline_run_a_hash_and_a_float_kernel_on_every_device.py`](working/005_baseline_run_a_hash_and_a_float_kernel_on_every_device.py) | Run a hash and a float kernel on every NVIDIA device of the session and compare each device with NumPy | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
 | [`015_baseline_read_and_change_settings.py`](working/015_baseline_read_and_change_settings.py) | Settings and devices: read what the machine is, change a settings group for one block, and pin a card for one block | pass, 1 GPU kernel | pass, 1 GPU kernel | pass, 1 GPU kernel |
 
 ### 1xx language
@@ -77,7 +76,6 @@ Threads working together: atomics, hashing, hash tables, block and warp reductio
 | Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
 | --- | --- | --- | --- | --- |
 | [`400_threads_update_memory_with_atomics.py`](working/400_threads_update_memory_with_atomics.py) | Atomic updates on the card: histograms, a running maximum, a wrapping ticket counter and a lock | pass, 6 GPU kernels | pass, 6 GPU kernels | pass, 6 GPU kernels |
-| [`405_threads_find_a_bin_outside_the_array_with_the_sanitizer.py`](working/405_threads_find_a_bin_outside_the_array_with_the_sanitizer.py) | Find a bin outside the array with the sanitizer: an unchecked histogram update past the end runs, and the sanitizer names it (on an Apple GPU through its store, since the validation layer does not check atomics) | not run on the cards yet | not run on the cards yet | not run on the cards yet |
 | [`420_threads_reduce_a_block_through_shared_memory.py`](working/420_threads_reduce_a_block_through_shared_memory.py) | A block-wide sum and vote through shared memory and barriers, run on the card, thread by thread | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
 | [`425_threads_exchange_values_between_warp_lanes.py`](working/425_threads_exchange_values_between_warp_lanes.py) | Warp collectives on the card: a butterfly sum, an inclusive scan, a ballot and a vote, checked per warp against NumPy | pass, 3 GPU kernels | pass, 3 GPU kernels | pass, 3 GPU kernels |
 
@@ -87,7 +85,6 @@ Tiles: block templates, convolution, long-row softmax, shared memory, top-k
 
 | Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
 | --- | --- | --- | --- | --- |
-| [`445_threads_find_an_unguarded_read_past_the_end_with_the_sanitizer.py`](working/445_threads_find_an_unguarded_read_past_the_end_with_the_sanitizer.py) | Find an unguarded read past the end with the sanitizer: a copy reading x[i] for every lane runs, and the sanitizer names each read past the end | not run on the cards yet | not run on the cards yet | not run on the cards yet |
 | [`515_tiles_write_a_row_softmax.py`](working/515_tiles_write_a_row_softmax.py) | Row softmax: one block takes a row as a tile of eight columns, shifted by its maximum, with the invalid lane of a seven-column row ignored | not run on the cards yet | not run on the cards yet | not run on the cards yet |
 | [`525_tiles_normalize_a_layer.py`](working/525_tiles_normalize_a_layer.py) | Layer normalization: each row is centered, scaled by its population standard deviation and weighted, with a ragged eight-column tile | not run on the cards yet | not run on the cards yet | not run on the cards yet |
 | [`550_tiles_transpose_through_shared_memory.py`](working/550_tiles_transpose_through_shared_memory.py) | Shared transpose at two row strides: each block stages an 8 by 8 tile in shared memory, then writes it transposed | pass, 4 GPU kernels | pass, 4 GPU kernels | pass, 4 GPU kernels |
@@ -135,10 +132,7 @@ Getting work to the device: streams and asyncio, graphs, launch cost, device rea
 
 | Example | What it shows | RTX 3090 | RTX 4090 | RTX 5080 |
 | --- | --- | --- | --- | --- |
-| [`800_launch_overlap_device_and_python_work.py`](working/800_launch_overlap_device_and_python_work.py) | Overlapping device work and Python work with async/await: six batches of a GEMM and its GELU, one stream per task | pass, 12 GPU kernels | pass, 12 GPU kernels | pass, 12 GPU kernels |
-| [`801_launch_await_a_launch_from_asyncio.py`](working/801_launch_await_a_launch_from_asyncio.py) | Await a launch from asyncio: `await device.record()` suspends the task until the work queued on the device has run | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
 | [`805_launch_replay_launches_as_a_graph.py`](working/805_launch_replay_launches_as_a_graph.py) | Record a GEMM and its bias with GELU once as a device graph, then replay it with one call | pass, 3 graph replays | pass, 3 graph replays | pass, 3 graph replays |
-| [`815_launch_keep_python_out_of_the_launch_loop.py`](working/815_launch_keep_python_out_of_the_launch_loop.py) | Keeping the Python in the loop out of the way: three paths for one saxpy | pass, 26 GPU kernels | pass, 26 GPU kernels | pass, 26 GPU kernels |
 
 ### 9xx debugging
 
@@ -149,10 +143,7 @@ Debugging on the device: printf and assert, line info and artifacts, compute-san
 | [`900_debugging_print_and_assert_on_the_device.ipynb`](planned/900_debugging_print_and_assert_on_the_device.ipynb) | print and assert inside a kernel on the device: device printf, an assert that fails one lane, and the lines written at the next sync | pass, 2 GPU kernels | pass, 2 GPU kernels | pass, 2 GPU kernels |
 | [`905_debugging_read_line_info_and_saved_artifacts.py`](working/905_debugging_read_line_info_and_saved_artifacts.py) | Line information and saved artifacts of a device build: the NVVM text, the PTX and the SASS each name the Python line | pass, compiles and saves artifacts, no launch | pass, compiles and saves artifacts, no launch | pass, compiles and saves artifacts, no launch |
 | [`910_debugging_stop_in_a_kernel_with_breakpoint.py`](planned/910_debugging_stop_in_a_kernel_with_breakpoint.py) | breakpoint() inside a kernel: the NVIDIA device trap in its full debug build, and on an Apple GPU the breakpoint refused by name; the values run with `PYTHONBREAKPOINT=0` | not run on the cards yet | not run on the cards yet | not run on the cards yet |
-| [`920_debugging_run_compute_sanitizer_on_a_launch.py`](working/920_debugging_run_compute_sanitizer_on_a_launch.py) | Run compute-sanitizer on a real launch: memcheck finds the read past the end of a tensor the device does not check | pass, launches under compute-sanitizer | pass, launches under compute-sanitizer | pass, launches under compute-sanitizer |
 | [`925_debugging_detect_a_barrier_deadlock.py`](working/925_debugging_detect_a_barrier_deadlock.py) | Two paths of a block at two different barriers: a deadlock that krn refuses before launch, read with `explain`, and the fixed kernel run on the card | not run on the cards yet | not run on the cards yet | not run on the cards yet |
-| [`930_debugging_attach_to_a_running_process.py`](working/930_debugging_attach_to_a_running_process.py) | Attach to a running process: on macOS the attach is refused by name without the task-port entitlement, and the child's stack dump on SIGUSR1 and the in-process snapshot are shown | not run on the cards yet | not run on the cards yet | not run on the cards yet |
-| [`935_debugging_follow_a_python_method.py`](working/935_debugging_follow_a_python_method.py) | Follow a bound method from Python monitoring to sparse dispatch and replay | passed | passed | passed |
 
 ## Planned
 

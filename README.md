@@ -83,23 +83,19 @@ Use `krn.hw` for device facts, `krn.math` for math, `krn.la` for linear algebra 
 ```python
 import krn
 
-with krn.trace(where=lambda event: event.outcome == "declined") as run:
+with krn.trace() as run:
     weights = krn.nn.softmax(krn.tensor(x.reshape(10, 100)))
 
-refusals = [(event.site, event.route, event.reason) for event in run.events]
+refusals = [(each.site, each.route, each.reason) for each in run.events if each.outcome == "declined"]
 ```
 
 An event is one thing the host did: the target, the route it took or refused, the reason and the
 nanoseconds. A replay can run without choosing a route again.
 
-- **Before a run**, `kernel.explain(...)` shows the grids, the threads and every decision of the compiler, and
-  [`plan.source_map.ranked()`](docs/guide.md#inspecting-a-specialization) the Python lines that grew most.
-- **During a run**, a [watch](docs/guide.md#reusing-a-watch) filters events or stops in Python where a choice changes.
-  `krn.Watch.compiler("casts")` follows [one decision of the compiler](docs/guide.md#watch-a-compiler-choice).
-- **On the GPU**, Mainboard profiles time and memory.
-- **From Python**, [`krn.Watch.caller(layer.forward)`](docs/guide.md#following-a-python-call) follows one method, and
-  `inspect.getsource` and `inspect.signature` work on [kernels and dispatchers](docs/guide.md#python-inspection-and-debugging).
-- **In a long-running worker**, a [recorder](docs/guide.md#inspecting-a-live-worker) keeps the last decisions.
+- **Before a run**, `kernel.explain(...)` shows the grids, the threads and every decision of the compiler.
+- **During a run**, [`krn.trace(on_event=function)`](docs/guide.md#execution-tracing) calls a function with each event,
+  where a Python `breakpoint()` stops.
+- **From Python**, `inspect.getsource` and `inspect.signature` work on kernels and dispatchers.
 
 `breakpoint()` works inside a kernel on the CPU. [Compiler warnings](docs/guide.md#compiler-warnings) name a
 kernel that converts too often, spills registers or fills too little of the device.
@@ -138,7 +134,6 @@ BF16. `NM.from_dense` checks and packs on the GPU, and `NM.prune` changes values
 FP32 and returns it. Pass `out=` with the input dtype to round once at the end.
 
 Rows that share columns take matrix instructions together, and the device checks on every launch that they still do.
-A trace with `branches=True` says [which groups fell back](docs/guide.md#sampled-products-and-attention).
 
 ### Symmetric rank-k updates
 

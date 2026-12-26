@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeGuard, runtime_checkable
 
 from ... import debug
-from ...backends.backend import Backend, refuse_compile_setting
+from ...backends.backend import Backend
 from ...backends.compiling import Compiling, breakpoint_sites
 from ...backends.lowered import Lowered
 from ...backends.pinned import Pinned, pointers
@@ -26,11 +26,10 @@ from ...exceptions.device_trap import refuse_without_debugger
 from ...exceptions.program import ProgramErrors
 from ...facts.targets import NV, Target
 from ...frontend.geometry import Items, Tiles
-from ...runtime.compile_options import Opt
 from ...runtime.launch_arguments import LaunchTensor
 from ...runtime.launcher import Launcher, current_origin
 from ...runtime.settings import current_settings
-from ..artifacts import ArtifactIdentity
+from ..artifacts import digest_of
 from ..c_arguments import ALIGNMENT, Argument, c_arguments, placed
 from ..dataclass import value
 from ..il.llvm.flags import DEBUG_INFO, LINEINFO, NO_OPTIMIZATION, libnvvm_flags
@@ -38,7 +37,7 @@ from .cubins import Cubins
 from .disassembler import listing, nvdisasm, tool_version
 from .failure import FailureBuffer, HeldFailures
 from .native_compiler import Build
-from .toolchain import route
+from .toolchain import installed_toolchain
 
 log = logging.getLogger(__name__)
 
@@ -306,15 +305,13 @@ class NVBackend(Compiling[Program]):
         return None
 
     def _options(self, kernel: IrKernel, target: Target) -> tuple[str, ...]:
-        _refuse_std_and_march(target)
         stops = bool(breakpoint_sites(kernel))
         return (
             *numeric_flags(target.arch, kernel.contract),
             *((LINEINFO, DEBUG_INFO, NO_OPTIMIZATION) if stops else (LINEINFO,)),
-            *optimization_flags(target, debug=stops),
         )
 
-    def may_admit(self, target: Target) -> bool:
+    def admits(self, target: Target) -> bool:
         return isinstance(target, NV) and target.sm >= MIN_SM
 
     def _built(self, lowered: Lowered) -> Program:
@@ -509,23 +506,18 @@ class NVBackend(Compiling[Program]):
         A launch on any device and an inspection of one kernel so share one compile, with or without a cache directory.
         `crowded` asks for that build linked for a launch whose blocks wait (`CoreCompiler.crowded`), kept beside it
         under a key of its own."""
-        flags = (*lowered.options, f"threads={lowered.threads}", f"shared={lowered.dynamic_shared}")
-        identity = ArtifactIdentity(
-            route=route(lowered.target.arch),
-            flags=(*flags, CROWDED) if crowded else flags,
-            semantic="",
-            source_digest=ArtifactIdentity.digest_of(lowered.text),
-        )
+        sizes = (f"threads={lowered.threads}", f"shared={lowered.dynamic_shared}", CROWDED if crowded else "")
+        digest = digest_of(installed_toolchain(), lowered.target.arch, *lowered.options, *sizes, lowered.text)
         directory = current_settings().cache.kept
         cubins = None if directory is None else Cubins(directory / "cuda-python", current_settings().cache.disk_bytes)
         key = f"{lowered.key}:{CROWDED}" if crowded else lowered.key
         build = _BUILDS.get(key)
         if build is None:
-            build = self._stored(lowered, identity, cubins, crowded=crowded)
+            build = self._stored(lowered, digest, cubins, crowded=crowded)
         if sass is not None and (build.sass is None or build.sass.tool != tool_version(sass)):
             build = replace(build, sass=listing(build.cubin, sass, lowered.target.arch))
             if cubins is not None:
-                cubins.save(identity, build)
+                cubins.save(digest, build)
         _remember(key, build)
         return build
 
@@ -542,61 +534,14 @@ class NVBackend(Compiling[Program]):
             shared=lowered.dynamic_shared,
         )
 
-    def _stored(self, lowered: Lowered, identity: ArtifactIdentity, cubins: Cubins | None, *, crowded: bool) -> Build:
-        """The build the disk cache holds under `identity`, else a new compile saved there."""
-        build = None if cubins is None else cubins.load(identity)
+    def _stored(self, lowered: Lowered, digest: str, cubins: Cubins | None, *, crowded: bool) -> Build:
+        """The build the disk cache holds under `digest`, else a new compile saved there."""
+        build = None if cubins is None else cubins.load(digest)
         if build is None:
             build = self._compiled(lowered, crowded=crowded)
             if cubins is not None:
-                cubins.save(identity, build)
+                cubins.save(digest, build)
         return build
-
-
-NVVM_LEVELS = {Opt.O0: 0, Opt.O1: 1, Opt.O2: 2, Opt.O3: 3}
-
-
-def optimization_flags(target: Target, *, debug: bool) -> tuple[str, ...]:
-    """The libNVVM level `compile.cuda.opt` names, as `-opt=<n>`, and none when it is unset. libNVVM takes 0 to 3 only,
-    so size and fast-compile are refused by name."""
-    if (opt := current_settings().compile.cuda.opt) is None:
-        return ()
-    if (level := NVVM_LEVELS.get(opt)) is None:
-        raise TargetError(
-            f"compile.cuda.opt={opt.value!r}",
-            target.arch,
-            "libNVVM takes the optimization levels 0 to 3, and has no size or fast-compile level",
-            "set compile.cuda.opt to 0, 1, 2 or 3, or leave it unset",
-        )
-    if debug and level != 0:
-        raise TargetError(
-            f"compile.cuda.opt={opt.value!r} with debug information",
-            target.arch,
-            "a kernel with a breakpoint is built with -g, which libNVVM takes only at -opt=0",
-            "set compile.cuda.opt to 0, or leave it unset for the kernel with the breakpoint",
-        )
-    return () if debug else (f"-opt={level}",)
-
-
-def _refuse_std_and_march(target: Target) -> None:
-    """Refuse `compile.cuda.std`, which libNVVM has no flag for: krn compiles NVVM IR, which has no C++ dialect. The
-    `march` setting names libNVVM's `-arch`, which krn already takes from the device, so it accepts that
-    architecture."""
-    cuda = current_settings().compile.cuda
-    refuse_compile_setting(
-        "cuda",
-        "std",
-        cuda.std,
-        target,
-        "libNVVM compiles NVVM IR, which has no language standard",
-        "leave compile.cuda.std unset",
-    )
-    if cuda.march is not None and cuda.march != target.arch:
-        raise TargetError(
-            f"compile.cuda.march={cuda.march!r}",
-            target.arch,
-            f"libNVVM's -arch is this device's own architecture, {target.arch}, which the build compiles for",
-            f"set compile.cuda.march to {target.arch!r} or leave it unset",
-        )
 
 
 def numeric_flags(arch: str, contract: NumericContract) -> tuple[str, ...]:

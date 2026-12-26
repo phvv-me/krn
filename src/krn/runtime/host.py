@@ -4,20 +4,17 @@ from krn.hw.system import System
 
 from ..errors import BackendUnavailable
 from .api import Device, Event, Graph, Stream, current_stream, default_device, device
-from .compile_options import Opt
-from .launcher import Bound, Launcher
+from .launcher import Launcher
 from .settings import Settings
 
 __all__ = [
     "Backend",
     "BackendUnavailable",
-    "Bound",
     "Device",
     "DeviceKind",
     "Event",
     "Graph",
     "Launcher",
-    "Opt",
     "Settings",
     "Stream",
     "System",

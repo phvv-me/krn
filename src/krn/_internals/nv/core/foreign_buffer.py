@@ -1,7 +1,7 @@
 import numpy as np
 from cuda.core import Buffer
 
-from ..lease import Lease
+from ...dlpack_abi import Lease
 from ..native_buffer import NativeBuffer
 from .stream import CoreStream
 

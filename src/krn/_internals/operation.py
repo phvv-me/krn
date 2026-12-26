@@ -13,7 +13,7 @@ from functools import cache
 from types import FunctionType, GenericAlias, MappingProxyType, UnionType
 from typing import Literal, TypeAliasType, cast, get_args, get_origin
 
-from ..backends import choose, routes
+from ..backends import serves
 from ..compiler.contract import Reproducibility
 from ..compiler.dtypes import BF16, F16, F32, F64, F128, HALF, SKETCH, Dtype, from_sketch, is_sketch_type, to_sketch
 from ..compiler.ir import LIBM_PREFIX, Expr, Fn, Op, Reduction, Serves
@@ -54,11 +54,6 @@ CONVERT_HALF = "convert the operand to f32 with .to(T.f32), then call the functi
 PRECISE = "precise"
 NATIVE = "native"
 APPROX_BITS = 11
-
-
-def no_backend_instead() -> str:
-    """The way out of a target no backend builds: run it on a device one of the registered backends serves."""
-    return "run it on a device of one of these backends: " + ", ".join(route.name for route in routes())
 
 
 _SPELLINGS: dict[str, Spelling] = {}
@@ -1672,8 +1667,10 @@ def resolve(key: Key) -> Lowering:
         raise ShapeError(f"{table.name} has a row for a named result that applies here, so a call must name its result")
     matches = [spec for spec in table.specs if _matches(spec, key)]
     if not matches:
-        if choose(key.target).chosen is None:
-            return Refused(reason=f"{table.name} has no backend on {key.target.arch} yet", instead=no_backend_instead())
+        if not serves(key.target):
+            return Refused(
+                reason=f"{table.name} has no backend on {key.target.arch} yet", instead="run it on another device"
+            )
         restricted = any(spec.rule.reproducibility is not None for spec in table.specs)
         mode = f" under reproducibility={key.reproducibility}" if restricted else ""
         operands = ", ".join(map(str, key.operands))

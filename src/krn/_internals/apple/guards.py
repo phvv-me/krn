@@ -1,10 +1,10 @@
 from typing import TYPE_CHECKING, cast
 
-from ..._devices.access import require_argument_access, require_stream_owner
+from ...errors import PlacementError
 from ...facts.targets import Apple
 from ...frontend.tensor import Tensor
 from ...layout import product_shape
-from ...runtime.api import Stream, current_stream
+from ...runtime.api import Stream
 
 if TYPE_CHECKING:
     from .backend import MetalStream, MetalTensor
@@ -24,9 +24,11 @@ def product_stream(a: Tensor, b: Tensor, out: Tensor | None, stream: Stream | No
     """Check the matrices and their owners before binding raw Metal buffers to a native product."""
     if len(product_shape(a, b, out)) != 2:
         raise ValueError("the native Metal product requires two matrices")
-    require_argument_access(a.device, b.device)
-    if out is not None:
-        require_argument_access(a.device, out.device)
-    stream = stream or current_stream.get() or a.device.default_stream
-    require_stream_owner(stream.device, a.device)
+    stream = stream or a.device.launch_stream()
+    owners = (b.device, stream.device, a.device if out is None else out.device)
+    if any(owner is not a.device for owner in owners):
+        raise PlacementError(
+            f"a product on {a.device.token} takes no matrix or stream of another device",
+            "copy the matrices to one device with krn.tensor(x.numpy(), device=device)",
+        )
     return stream

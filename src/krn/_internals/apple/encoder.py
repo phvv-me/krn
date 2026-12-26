@@ -144,7 +144,7 @@ class Encoder:
         self._send = ctypes.cast(runtime.objc_msgSend, ctypes.c_void_p).value
         self._selectors = (ctypes.c_void_p * len(SELECTORS))(*map(registered, SELECTORS))
         text = f'target datalayout = "{layout.datalayout}"\ntarget triple = "{layout.triple}"\n{TEXT}'
-        self._engine = jit.compile(text, ENTRY, 5, jit.OPTIMIZATION)
+        self._engine = jit.compile(text, ENTRY, 5)
         pointer = ctypes.c_void_p
         kind = ctypes.PYFUNCTYPE(None, pointer, pointer, pointer, pointer, ctypes.c_uint64)
         self._run = kind(self._engine.get_function_address(ENTRY))

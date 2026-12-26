@@ -18,7 +18,7 @@ Python 3.14 on macOS or Linux. A CUDA device also needs its NVIDIA driver, which
 On a machine with no usable GPU there is no default: `krn.device()` raises a `DeviceLookupError` that says why.
 Check the [current qualification status](../roadmap/hardware.md) before timing. A visible adapter can still fail to initialize.
 
-A kernel reads a host array in place, as `krn.tensor(x, copy=False)` asks, only where `device.shares_host` is true: an Apple GPU, an NVIDIA GB10 or Jetson Thor, and a GH200. A PCIe card copies.
+A kernel reads a host array in place only where `device.shares_host` is true: an Apple GPU, an NVIDIA GB10 or Jetson Thor, and a GH200. A PCIe card copies.
 
 ## Arguments and specialization
 
@@ -47,17 +47,15 @@ A rank-zero result is refused by name.
 A subscript that names fewer axes takes the others whole, as in NumPy: `x[i]` of a matrix is its row `x[i, :]`, `a[i] @ b[:, j]` is a dot product, `a[rows] @ v` multiplies a tile of rows by all of a vector, and `for value in x[i]:` walks the row's values. `.T` swaps the axes of a matrix or a tile, so attention for one query is `out[i] = (q[i] @ k.T).softmax() @ v`, for as many keys as their scores and weights fit a block's shared memory (about 4,000 on Apple).
 A call with NumPy arguments only returns the arrays as device tensors.
 A struct's fields are device tensors too, so host data enters one as `krn.tensor(array)`, as in `Column(values=krn.tensor(arr), ...)`, and a NumPy array in a field is refused by name.
-A configured kernel chains its brackets in either order: `gemm[Tiling(bm=64)][device](a, b, c)` is `gemm[device][Tiling(bm=64)](a, b, c)`, and naming two devices, or two configurations, raises a TypeError that names both. `gemm.run_on_all_devices(a, b, c)` launches the kernel on every usable device at once, each on its own copies of the NumPy arrays, and returns, per device, the host copies of the arrays it wrote; the caller's arrays stay as they were. `krn.tensor(array, device=device)` copies any object that implements the interop protocols (DLPack, the array interface, the buffer protocol, nested sequences and scalars) to a device tensor, as `torch.tensor` does, and `krn.asarray(array, device=device)` views its memory where the device can share it, as `torch.as_tensor` does; `krn.empty(shape, dtype=..., device=...)`, `krn.zeros`, `krn.ones`, `krn.full(shape, value, dtype=..., device=...)`, `krn.eye` and `krn.arange` allocate one, and `tensor.numpy()` copies one back.
-A CPU or Apple GPU tensor also exports its host memory through the same protocols, so `np.asarray`, `memoryview`, `np.from_dlpack` and `torch.from_dlpack` read its bytes with no copy once the launches that wrote them settle; CUDA card memory refuses the host protocols by name. `device.sync()` blocks until everything queued on the device has run, releases the arguments of the launches it finished, and `await device.record()` waits for the same work on asyncio.
+A configured kernel chains its brackets in either order: `gemm[Tiling(bm=64)][device](a, b, c)` is `gemm[device][Tiling(bm=64)](a, b, c)`, and naming two devices, or two configurations, raises a TypeError that names both. `krn.tensor(array, device=device)` copies any object that implements the interop protocols (DLPack, the array interface, the buffer protocol, nested sequences and scalars) to a device tensor, as `torch.tensor` does, and `krn.asarray(array, device=device)` views its memory where the device can share it, as `torch.as_tensor` does; `krn.empty(shape, dtype=..., device=...)`, `krn.zeros`, `krn.ones`, `krn.full(shape, value, dtype=..., device=...)`, `krn.eye` and `krn.arange` allocate one, and `tensor.numpy()` copies one back.
+A CPU or Apple GPU tensor also exports its host memory through the same protocols, so `np.asarray`, `memoryview`, `np.from_dlpack` and `torch.from_dlpack` read its bytes with no copy once the launches that wrote them settle; CUDA card memory refuses the host protocols by name. `device.sync()` blocks until everything queued on the device has run and releases the arguments of the launches it finished.
 
 The NVIDIA backend, `nv`, prints each kernel as NVVM IR text and compiles it through libNVVM and cuda.core. krn writes and compiles no C or C++, and every backend builds on a Python-native stack.
-Each backend is one object in `krn.backends`, named by its vendor: `krn.backends.nv`, `apple`, `cpu`, `amd` and `intel`. `is_available()` says whether this machine can run it, and `unavailable_reason()` says why not; `krn.configure(backend=krn.backends.cpu)` chooses one, and the name `"cpu"` is accepted too.
+Each backend is one object in `krn.backends`, named by its vendor: `krn.backends.nv`, `apple`, `cpu`, `amd` and `intel`. `is_available()` says whether this machine can run it, and `unavailable_reason()` says why not.
 A kernel with `breakpoint()` is built for debugging with no setting: line tables are always on, and the breakpoint lowers to a debug trap. Mainboard profiles time and memory on the host and the device.
-A direct device reading such as `device.readings().temperature_c` raises `TargetError` rather than returning `None`.
 
 Compiled kernels are kept on disk between processes, in `~/.cache/krn` unless `krn.configure(cache_dir=...)` names another directory: Metal libraries and NVIDIA cubins, 512 of each at most, the least recently used removed first. `krn.Cache(disk=False)` keeps them in memory only, and `disk_bytes` bounds each store in bytes.
-A table a kernel reads is kept on the device the same way: `TABLE = krn.cache.Resident(build)` names it, `TABLE.on(device)` builds and uploads it once and returns the kept tensors after, `krn.Cache(device_bytes=...)` bounds what a device keeps (the least recently used table is let go first, and one the program holds stays valid), and `krn.cache.usage()` lists every cache in entries and bytes.
-A call that repeats the tensors and numbers of a recent call submits the launch already encoded for them, and `kernel[device].bind(...)` holds one for arguments you keep, so a kernel called in a loop costs one dispatch.
+A call that repeats the tensors and numbers of a recent call submits the launch already encoded for them, so a kernel called in a loop costs one dispatch.
 
 ```python
 from krn import T, Vector, items, kernel, math
@@ -272,7 +270,7 @@ executes the first product and binds its buffers. The two rankings can
 differ because a plan pays setup once. On an RTX 3090 with 256 × 256
 FP32 inputs, the call ranked krn first and the plan ranked cuBLASLt
 first. A dense plan records its accepted body in `bodies`. Each replay
-keeps that decision and gets a fresh [invocation](#separating-repeated-executions).
+keeps that decision.
 
 Apple also exposes `krn.lang.apple.mps.matmul` and `mpsgraph.matmul`
 directly.
@@ -438,9 +436,7 @@ Inspect `rows_per_warp`, `warps_per_block`, `columns_per_key`,
 `keys_per_step` and `row_tail` on the decision. On SM86 and SM120a,
 `reduce_scatter_sum` assigns one column per result lane. Other vector
 schedules use `striped_sum`, which replicates the result within each
-stripe. Inspect `reduction` and `result_lanes` to tell them apart. Use
-`krn.Watch.constraint("row_work")` to stop when a short row
-misses the threshold, including calls that took the fallback.
+stripe. Inspect `reduction` and `result_lanes` to tell them apart.
 
 Ordered COO checks both neighbors of an estimated row boundary before
 using it. Inspect `row_search` for the exact search method. With
@@ -750,8 +746,7 @@ the first appears at `score_mod.0.0`, the second at `score_mod.0.1` and
 the third at `score_mod.1`. Inspect a bound constant or tensor layout
 by following its positional slot or keyword below that path.
 
-Before launch, use [Python inspection](#python-inspection-and-debugging)
-on the same callback. A partial exposes its callable through `.func`.
+Before launch, inspect the same callback from Python. A partial exposes its callable through `.func`.
 `bind_partial` names the arguments already supplied. The public signature
 of the chain is `(score, *position)`, so binding the chain alone cannot
 validate the arity of each nested callback.
@@ -763,13 +758,6 @@ bound = inspect.signature(modify.func).bind_partial(*modify.args, **modify.keywo
 assert bound.arguments["first"] is soften
 assert inspect.unwrap(bound.arguments["second"]).__name__ == "favor_self"
 ```
-
-To follow the call from Python, pass a host function to
-`trace.Trace(trace=0, count=1).runfunc(run.runfunc, project, x)` with a
-fresh `run = krn.Trace(...)`. Python counts the lines in `project`.
-krn records the schedule. A `bdb.Bdb(backend="monitoring")` inside `on_event`
-reads the selected schedule ID. The callback bodies are inlined on the device, so stepping
-through Python stops at the host event.
 
 These are `functools.partial` objects. A module-level `@krn.kernel` can
 itself accept another compiled callback as a bound argument. The compiler
@@ -783,30 +771,6 @@ Rebuilding the same chain can replay the launch. Changing a keyword or
 a boxed scalar, including the sign of zero, changes the match. Nested
 tensor bindings take the ordinary launch path to read the live buffers.
 
-### Profiling a replay with Python
-
-To see where Python spends time, warm the call first. Use
-[`cProfile.Profile.runcall`](https://docs.python.org/3.14/library/profile.html)
-to keep the result and inspect a schedule from the same invocation.
-
-```python
-import cProfile
-import pstats
-
-call = partial(krn.nn.attn, q, k, v, mask=pattern, score_mod=modify)
-profile = cProfile.Profile()
-run = krn.Trace()
-y = profile.runcall(run.runfunc, call)
-print(run.decision("attention").schedule_id)
-print(run.select(krn.Watch(kind="replay", route="held")).events)
-pstats.Stats(profile).strip_dirs().sort_stats("tottime").print_stats(10)
-```
-
-An empty replay selection means the trace saw no held launch. Compare
-the bindings with the last call and check for tensor arguments or a
-different packed pattern. To profile many repeats, call
-`profile.runcall(call)` in a loop without tracing.
-
 ### Replaying views of structured operands
 
 An operation such as `a @ b` can unpack a frozen sparse operand and pass
@@ -817,8 +781,8 @@ The launch reads the current buffer and produces a fresh output.
 Replacing the structure requires its own recording. When a standalone
 argument aliases a field, the recorder declines the ambiguous binding.
 
-Use `run.select(krn.Watch(kind="replay", route="held"))` to check reuse
-of the whole call. A cached kernel launch alone does not establish that
+A `replay` event whose `route` is `held` says that the whole call was
+reused. A cached kernel launch alone does not establish that
 the surrounding Python dispatch was reused.
 
 ### Replaying packed attention
@@ -1000,86 +964,6 @@ rows, then four. The number in `common_rows` is a hint. The kernel
 checks the live columns before sharing them. BSR rows inside a single
 block share indices by construction.
 
-Use a diagnostic call to see how the same plan responds to changed rows.
-
-```python
-with krn.trace(branches=True) as run:
-    result = krn.nn.attn(q, k, v, mask=rows)
-for event in run.select(krn.Watch(kind="branch")).events:
-    branch = event.branch
-    if branch:
-        for check in branch.checks:
-            print(check.name, check.passed, check.tested)
-```
-
-Blocks that fell back record `shared_columns` and `full_first_span`.
-If both passed, a stored zero forced the fallback.
-
-`grouped_panels` streams keys and values once for adjacent queries.
-It needs a compatible block size or a hint that neighboring rows share
-keys. The query count must be divisible by the group size. The
-estimated row must fit one key per thread, usually 256 keys.
-
-On RTX 3090 and RTX 5080, a packed mask can share eight
-queries when both widths are 769–1,024 and the row estimate reaches 128.
-Each lane holds up to four value columns per query and streams four
-features at a time. Score modifiers and bias still apply independently.
-Causal attention, extra masks and explicit tile choices bypass this path.
-
-For FP32 on SM86 and SM120a, 257–512 estimated slots use 16 warps
-when the same eight-query checks pass. Each warp votes on the live
-keys of its queries and streams four keys at a time. A group of four
-is skipped only when all eight queries reject all four keys. The GPU
-checks final scores separately before loading values. Inspect
-`panel_slots`, `shared_keys`, `key_filter` and `score_cache_slots`.
-The decision describes these tests. Individual votes stay on the GPU.
-
-If queries cannot share a panel, wide unmasked FP32 BSR can skip
-empty strips before the dot product. Inspect `constraints()["empty_strips"]`.
-On SM86, at least 40% empty strips selects two warps checking two
-keys at a time. On SM120a, at least 33% selects eight warps checking
-one key each. A changed mask can invalidate the estimate. The GPU
-always tests live values. ELL and less padded BSR share weights
-between two warps.
-
-The reflected `score_reduction` names the collective used to combine
-dot products and softmax masses. `warp.sum` can use the Metal SIMD
-sum with native reproducibility. Other targets can use shuffles.
-
-Inspect `dot_keys` for the number of keys using the same query feature.
-At these widths the eight-warp NVIDIA tile streams one key and accumulates two
-values per iteration. The sixteen-warp tile accumulates one value at a time.
-Above 1,024 features Apple's tile streams eight keys and accumulates one
-value per iteration. Each lane keeps its own mask slot and broadcasts the
-column with `warp.shfl`. The lane applies bias and the score modifier to
-its key for each query after reducing the dot product. Tail lanes discard
-their dot products before the group reduces the maximum.
-
-Inspect `score_owner`, `key_exchange` and `value_guard` for these choices.
-With multiple keys per step, a block skips per-value guards only if every slot exists and
-every final score differs from negative infinity. A single rejected
-score keeps the guards for the entire block. This prevents a masked
-NaN from reaching a query that excluded its key. Reflection reports
-the condition. The vote stays on the GPU.
-
-When both widths exceed 1,024, the planner uses the larger of the BSR
-side and the hint for matching rows. It still checks group alignment
-and the query tail.
-
-| GPU | Queries per block | Keys per step |
-|---|---:|---:|
-| RTX 3090 | 4 | 4 |
-| Thor and RTX 5080 | 8 | 4 |
-| M4 Pro and R9700 | 8 | 8 |
-
-Each step streams four query features. Each lane accumulates up to eight
-value columns per query. With 256 threads, width 10,000 takes five
-panels and width 100,000 takes 49. The block retains scores across panels.
-
-On RTX 3090, `multi_key_width` limits this path to 10,240 features on
-both axes. Beyond that limit it streams one key at a time. At width
-100,000 this uses 40 panels.
-
 With a causal mask or a predicate, a multi-key group checks visibility
 before reading features. Each lane holds one bit per query for its key.
 A warp ballot combines the lanes. When no query accepts any key in a
@@ -1089,8 +973,7 @@ A value whose final scores are all negative infinity is skipped across
 all panels. A value visible to just one query still participates in that
 query’s result.
 
-Use `run.select(krn.Watch.parameter("key_filter", "peer ballot"))`
-to find these decisions. `dot_guard` names the test, `skip_empty_keys`
+The parameter `key_filter` of these decisions is `peer ballot`. `dot_guard` names the test, `skip_empty_keys`
 gives the number of keys per step and `value_skip` describes the later
 check. These fields report the compiled policy. The votes and the
 number of skipped steps stay on the device.
@@ -1110,8 +993,7 @@ with `score_panels`. An oversized row recomputes scores for each panel.
 
 Inspect `rows_per_block`, `key_check`, `fallback` and `shared_bytes` in
 the attention decision. On the single-key GFX1201 path, `wide_group`
-records the FP32 feature threshold. Use `krn.trace(branches=True)` to
-record the path each block took.
+records the FP32 feature threshold.
 
 For `grouped_panels`, `mass_reduction` describes how the softmax
 denominator is summed. Each warp publishes one FP32 sum per query.
@@ -1190,7 +1072,16 @@ peaks and masses in one aligned shared array. Each output thread
 combines the partials relative to their joint maximum. This preserves
 the original score and mask callbacks without storing a score matrix.
 
-Look up `grid_blocks`, `threads_per_block`, `parts`,
+```python
+with krn.trace() as run:
+    output = krn.nn.attn(q, k, v, mask=pattern)
+decision = run.decision("attention")
+```
+
+Inspect `decision.constraints()` for `vector_features`, `row_work`
+and either `vector_split` or `row_group`. The latter compares the
+largest power of two dividing the query count with the preferred
+block height. Look up `grid_blocks`, `threads_per_block`, `parts`,
 `rows_per_block`, `merge`, `shared_bytes` and `shared_padding_bytes`
 in `dict(decision.parameters)`. A split reports `merge=shared_vectors`.
 Explicit `lanes` or `key_tile` requests bypass this policy.
@@ -1217,21 +1108,17 @@ run on replay. A score callback can still return negative infinity, so the
 vote cannot predict every empty result.
 
 ```python
-voted = krn.Watch.parameter("panel_guard", "warp vote on visible keys")
-preloaded = krn.Watch.parameter("key_filter", "preload")
-with krn.trace(where=voted | preloaded) as run:
+with krn.trace() as run:
     out = krn.nn.attn(q, k, v, mask=pattern, causal=True, mask_mod=predicate)
-for choice in run.decisions("attention"):
-    print(choice.implementation, choice.schedule_id)
+choice = run.decision("attention")
+print(choice.implementation, dict(choice.parameters)["panel_guard"])
 ```
 A `lanes` or `key_tile` pin also bypasses the matrix route.
 
 ```python
-matrix = krn.Watch.parameter("matrix", "mma.sync.m16n8k16")
 with krn.trace() as run:
     output = krn.nn.attn(q, k, v, mask=pattern, score_mod=adjust)
 
-plans = run.select(matrix).decisions("attention")
 reasons = dict(run.decision("attention").refused)
 ```
 
@@ -1586,109 +1473,49 @@ On an NVIDIA device the running sum of a float32, float64 or 32 or 64 bit intege
 
 ## Execution tracing
 
-Use a context for one investigation or decorate a synchronous host function.
-The decorator preserves the return value. Each call gets its own trace.
+`krn.trace()` collects what krn does on the host while a block runs: each selection, launch and replay.
 
 ```python
 import krn
 
-events = []
+with krn.trace() as run:
+    y = krn.nn.softmax(a @ b)
 
-
-@krn.trace(on_event=events.append)
-def project(x, w):
-    return krn.nn.softmax(krn.la.matmul(x, w))
-
-
-refused = krn.Watch(outcome="declined")
-
-with krn.trace(break_when=refused) as run:
-    y = project(x, w)
+for event in run.events:
+    print(event.kind, event.name, event.route, event.outcome, event.reason, event.site)
+choice = run.decision("matmul")
+print(choice.implementation, dict(choice.parameters))
 ```
 
-The standard Python `breakpoint()` runs in the host process with `event` in scope.
-Use `up` to inspect the calling frames. `PYTHONBREAKPOINT` controls the debugger.
-Inside a device kernel, breakpoint support depends on the backend. This host tool
-does not enable a device debugger.
+An event ends when its call returns, so the events of a call come before the event of the call. `route` says which way
+it took: the body that ran, or how a launch was kept (`held`, `pinned`, `encoded`). A route that cannot take a call is
+an event whose `outcome` is `declined`, with the reason. `site` is the nearest line outside krn. `host_ns` is host
+time, and a launch may still run when it ends, so call `device.sync()` to see its failure and never add nested times up.
 
-Events finish from the inside out. Each records a name, target, kind, optional route,
-outcome, reason and inclusive host time. A launch can include compilation. A replay
-reuses previous work. A successful return means the host returned. Synchronize if you
-need to observe completion or asynchronous errors. Never sum nested host durations
-to estimate GPU time. Timing runs leave tracing off.
-
-Nested scopes receive the same events. Callbacks run outside tracing. The context
-follows Python context variables. Use a with block around an awaited call. A new
-thread needs an explicit context. Keep scope lifetimes bounded because each event
-remains in memory until the trace is released.
-
-### Inspecting a live worker
-
-Keep a short history before a failure and attach when you need to inspect it.
-[Example 930](../examples/working/930_debugging_attach_to_a_running_process.py)
-starts a worker, checks the window and requests a snapshot from its parent.
+`run.decision(operation)` is the only decision of an operation, and `run.decisions(operation)` lists every one.
+`krn.trace(on_event=function)` calls `function` with each event as it ends, and a `breakpoint()` in it stops with the
+caller's frames in reach:
 
 ```python
-from functools import partial
-import krn
-
-history = krn.debug.Recorder("worker", limit=32)
-interesting = krn.Watch(kind="selection") | krn.Watch(outcome="declined")
-record = partial(history.trace, where=interesting)
+def stop(event):
+    if event.outcome == "declined":
+        breakpoint()
 
 
-@record("projection")
-def project(weight, x):
-    return weight @ x
-
-
-with record("attention", where=krn.Watch(operation="attention")):
-    result = krn.nn.attn(q, k, v)
+with krn.trace(on_event=stop):
+    y = a @ b
 ```
 
-Each invocation gets a fresh scope. The two scopes share one window.
-The second `where=` replaces the default for that block alone.
-This follows [Tenacity's approach to callbacks and per-call overrides](https://tenacity.readthedocs.io/en/latest/#changing-arguments-at-run-time).
-Recording never retries a launch. Use a context around awaited work.
-Decorators cover synchronous calls.
+A trace follows Python's context variables: a new thread needs a block of its own. Time a call without one.
 
-`history.events` returns the latest matching host events in callback order.
-The limit counts events across scopes, so the oldest call can be partial.
-Use a separate recorder per worker when you need independent histories.
-`break_when=` runs after filtering and recording. An enclosing `krn.trace()`
-still collects its own full history. For a short capture you can also use
-`krn.trace(on_event=history)` to keep both. Leave tracing off for benchmarks.
+Before a run, `kernel.explain(*args)` shows the grid, the threads and every decision of the compiler, with the planned
+IL. Its `bodies`, `grids` and `shared_bytes` list the launches in order, and `workspace_bytes` counts the temporary
+storage they share. `krn.debug.capture(kernel, *args)` gives the checked IR, `krn.debug.emit(ir, target)` the device
+text, and `krn.debug.inspect_kernel` the artifacts of a build.
 
-From another process with permission to debug your worker, use the same
-CPython major and minor version and a compatible build.
-
-```python
-snapshot = krn.debug.attach(pid, timeout=5)
-windows = [obj for obj in snapshot.objects if obj.get("type") == "Recorder"]
-```
-
-Recorders register weakly. Keep a reference while you want to inspect one.
-The snapshot includes dispatch summaries with call paths, host durations,
-schedule IDs and failed bounds when available. It omits tensor values and
-exception messages from the summaries. Treat the snapshot as private because
-its other sections include thread stacks and process arguments.
-A worker without a recorder still exposes its current state. Attachment
-cannot reconstruct earlier calls.
-
-| Question | Tool |
-|---|---|
-| Which Python frame is running? | [`python -m pdb -p PID`](https://docs.python.org/3.14/library/pdb.html#cmdoption-pdb-p) |
-| What is an async task waiting for? | [`python -m asyncio pstree PID`](https://docs.python.org/3.14/whatsnew/3.14.html#asyncio) |
-| Which dispatches preceded the stall? | `krn.debug.snapshot()` locally or `krn.debug.attach(pid)` remotely |
-| How long did a kernel run on the GPU? | Mainboard's profiler |
-
-Live attachment uses [CPython remote debugging](https://docs.python.org/3.14/howto/remote_debugging.html).
-A native wait can delay a snapshot past its timeout. In example 930,
-a Linux worker on the RTX 5080 returned the four recorded schedules.
-macOS denied access to the M4 worker's task port. The stack dump
-worked on both systems. For a stack dump, install `krn.debug.install()` in advance
-and send SIGUSR1 only to that prepared worker. The handler writes thread
-stacks and cannot report the recorder's history.
+Kernels keep their Python declaration, so `inspect.signature`, `inspect.getsource` and `inspect.unwrap` work on one, on
+a method and on a kernel with bracketed sizes. A `breakpoint()` inside a kernel stops on the device where the backend
+has a debugger.
 
 ### Sharing CUDA results
 
@@ -1715,22 +1542,6 @@ per-thread default and `-1` to request no synchronization. Keep the
 consumer alive through its asynchronous reads. Mutations through a
 shared view affect the same memory.
 
-To inspect reuse without collecting tensor values, read the default
-stream's pool in a local or attached snapshot.
-
-```python
-for obj in krn.debug.snapshot().objects:
-    if obj.get("type") == "CUDAStream" and "pool" in obj:
-        print(obj["pool"])
-```
-
-Compare snapshots before and after a batch. `requested_bytes` counts
-all tensor requests through the output allocator. `acquired_bytes`
-counts just the bytes it requested from the driver pool after a cache
-miss. Both are cumulative. `idle_buffers` maps byte sizes to the number
-of reusable buffers and `idle_bytes` sums their sizes. Use the device
-profiler for peak memory.
-
 Only the default CUDA stream caches buffers by size. After a pinned
 launch with one output, that stream can reuse its own discarded output
 in submission order. Views and DLPack consumers keep the allocation
@@ -1744,360 +1555,6 @@ A fresh result requests storage every time. Only a cache miss needs the
 driver pool. Use [`pstats.Stats.print_callers`](https://docs.python.org/3.14/library/profile.html#pstats.Stats.print_callers)
 to see which Python functions made those requests. Run throughput
 measurements separately.
-
-### Inspecting a repeated method
-
-Name a host call to keep its decisions, attempts and launches together.
-A class can own a reusable layout while the caller supplies fresh tensors.
-
-```python
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class Layer:
-    mask: krn.la.sparse.Csr
-
-    @krn.trace("layer")
-    def __call__(self, q, k, v):
-        return krn.nn.attn(q, k, v, mask=self.mask)
-
-
-def refused(event):
-    return event.in_call("layer") and event.outcome == "declined"
-
-
-layer = Layer(mask)
-with krn.trace(break_when=refused) as run:
-    y = layer(q, k, v)
-    z = layer(q, k, other_v)
-
-first, second = run.calls("layer")
-declines = run.select(refused)
-replayed = second.select(lambda e: e.kind == "replay")
-```
-
-Use a CSR mask matching the query and key lengths. A `with krn.trace("layer")`
-block gives the same grouping. Each `event.path` holds the enclosing
-(label, invocation number) pairs. Numbers are process-local. Each call
-snapshot includes nested work and only the events retained by the trace
-you queried. An invocation with no retained events has no snapshot.
-Calls are in entry order and events in completion order. A method decorated
-with `trace` collects events every time it runs. Remove tracing when timing it.
-
-### Watching one instance of a shared method
-
-Use `Trace.method` when several objects inherit the same code. Give each
-object a stable label within its parent. This lets you compare the same
-layer across runs even if it was reconstructed or its siblings moved.
-
-```python
-from dataclasses import dataclass
-
-import krn
-import numpy as np
-
-
-@dataclass(frozen=True)
-class Projection:
-    name: str
-    weight: krn.Matrix | krn.la.sparse.Csr
-
-    @krn.Trace.method(lambda self: self.name)
-    def __call__(self, x):
-        return self.weight @ x
-
-
-device = krn.device()
-wq = krn.tensor(np.eye(256, dtype=np.float32), device=device)
-weights = np.tri(256, dtype=np.float32)
-wv = krn.la.sparse.csr(device, weights)
-x = krn.tensor(np.ones((256, 10), dtype=np.float32), device=device)
-next_x = krn.tensor(np.ones((256, 17), dtype=np.float32), device=device)
-query = Projection("query", wq)
-value = Projection("value", wv)
-watch = krn.Watch(call="value", kind="selection")
-
-with krn.trace(break_when=watch) as run:
-    query(x)
-    value(x)
-```
-
-Inspect `event.decision` and `event.site` at the breakpoint.
-Use `Watch.within("decoder", "value")` to qualify a reused name.
-`Watch.caller(value)` matches the source shared by both objects.
-
-Only an open trace evaluates the label function. It must return a nonempty
-string. Keep it cheap and free of device work. Each call records its label
-and a fresh call ID without retaining the receiver. The decorator supports
-synchronous methods. Wrap an awaited call or generator consumption in
-`with krn.trace(name)` to cover the work as it runs.
-
-### Python inspection and debugging
-
-Start with the Python 3.14 standard library. Inspect the declaration before
-running the call, then use the device tools to check what actually happened.
-
-| Question | Python tool | krn evidence |
-|---|---|---|
-| What can I call? | [`inspect.signature`, `Signature.bind`](https://docs.python.org/3.14/library/inspect.html#introspecting-callables-with-the-signature-object) | Bracketed sizes and bound receivers |
-| Which arguments did I bind? | [`functools.partial`](https://docs.python.org/3.14/library/functools.html#functools.partial), `inspect.signature` | [Attention callback slots and values](#flexible-attention) |
-| Which descriptor did this class declare? | [`inspect.getattr_static`](https://docs.python.org/3.14/library/inspect.html#inspect.getattr_static) | Unbound kernel, without binding a receiver |
-| What code did the author write? | `inspect.getdoc`, `inspect.getsource`, `inspect.unwrap` | Portable declaration, before dispatch |
-| What instructions were generated? | [`dis.get_instructions`](https://docs.python.org/3.14/library/dis.html#dis.get_instructions) for Python bytecode | `debug.capture` and `debug.inspect_kernel` for device IR and code |
-| Where did execution stop? | [`breakpoint()`, `pdb`](https://docs.python.org/3.14/library/pdb.html), [`bdb`](https://docs.python.org/3.14/library/bdb.html) for custom debuggers | `break_when=` stops with a completed host event in scope |
-| Which Python calls led here? | [`traceback.StackSummary`](https://docs.python.org/3.14/library/traceback.html#traceback.StackSummary) | [`event.stack`](#following-calls-through-helpers) and `Watch.caller` |
-| What ran? | [`trace.Trace.runfunc`](https://docs.python.org/3.14/library/trace.html#trace.Trace.runfunc) for Python statements | `krn.trace()` for selections, attempts, launches and replays |
-| Where did time go? | [`cProfile` and `pstats`](https://docs.python.org/3.14/library/profile.html) for Python calls | Mainboard's profiler for device work |
-
-Use the narrowest extension point that answers the question.
-
-- To list declarations without binding methods, start with
-  [`inspect.getmembers_static`](https://docs.python.org/3.14/library/inspect.html#inspect.getmembers_static).
-  Use `inspect.signature` on the bound callable for the arguments a caller supplies.
-- For a custom Python debugger, subclass
-  [`bdb.Bdb`](https://docs.python.org/3.14/library/bdb.html#bdb.Bdb),
-  use `backend="monitoring"` and implement `user_line`. An interactive session
-  can use [`pdb`](https://docs.python.org/3.14/library/pdb.html) directly.
-- For scheduling decisions, give `where`, `on_event` or `break_when` a callable
-  accepting one `TraceEvent`. The same predicate works on a saved trace.
-  A decision trace leaves Python's tracing hook and monitoring IDs free.
-
-For a kernel with a trailing integer default, `kernel[4]` supplies that
-size. Given a struct instance `scale` with a `prefix(x, out, count=1)`
-kernel, these checks need no launch.
-
-```python
-import inspect
-from annotationlib import Format, get_annotations
-
-raw = inspect.getattr_static(scale, "prefix")
-placed = scale.prefix[4]
-assert inspect.unwrap(placed) is inspect.unwrap(raw)
-assert inspect.getsource(placed) == inspect.getsource(raw)
-
-args = inspect.signature(placed).bind(x, out)
-args.apply_defaults()
-assert args.arguments["count"] == 4
-assert inspect.signature(raw).parameters["count"].default == 1
-annotations = get_annotations(placed, format=Format.STRING)
-```
-
-The effective signature shows sizes as defaults so tools can display them.
-krn rejects a size supplied both in brackets and in a call. Python argument
-binding alone cannot validate this constraint or device compatibility.
-Use [`annotationlib`](https://docs.python.org/3.14/library/annotationlib.html)
-on trusted declarations for the original annotation text. A custom
-`__signature__` can already contain resolved types.
-
-### Tracing a Python call
-
-Follow [Python's `trace.Trace.runfunc`](https://docs.python.org/3.14/library/trace.html#trace.Trace.runfunc)
-calling convention to record a synchronous call and get its result back.
-[Example 935](../examples/working/935_debugging_follow_a_python_method.py) follows a
-bound method from its Python arguments to a sparse matrix product.
-
-```python
-run = krn.Trace(where=krn.Watch.caller(layer.apply))
-out = run.runfunc(layer.apply, x)
-again = run.runfunc(layer.apply, other)
-for event in run.select(krn.Watch(kind="replay")).events:
-    print(event.name, event.binding, event.site)
-```
-
-A standalone `krn.Trace()` accumulates events across calls. With
-`krn.Trace(label="step")`, each outer `runfunc` starts a new named scope.
-Use `run.calls("step")` to separate the calls that retained events.
-Calling `run.runfunc` inside itself records each event once. Exceptions propagate
-and events already delivered remain available. A closed context or a
-snapshot from `select` rejects new calls. For asynchronous tasks, put a
-`with krn.trace()` block around the await.
-
-Held replay events report how the runtime bound the launch arguments.
-
-| `event.binding` | What the runtime did |
-|---|---|
-| `direct` | Passed the original operands in order, one fresh output and any trailing constants. |
-| `prefix` | Passed the leading tensors and fixed records, a fresh output and the recorded tail. Trailing host options still have to match. |
-| `template` | Rebuilt the launch arguments from recorded slots and views. |
-| `workspace` | Reused private temporary buffers on the recorded stream and allocated a fresh result. |
-
-For example, a packed attention call can pass Q, K, V and the mask
-directly to a launch that reads their buffer addresses. If the kernel
-uses four axes and the caller uses two, the runtime can allocate the
-returned shape when it covers the entire contiguous output. A bias
-that changes the operand order requires the template. Launch profiling
-also uses the template when it needs the original views.
-
-A recording keeps weak references to its input tensors. Reusing the
-same objects preserves their views and storage sharing. An in-place
-write changes the values read by the next replay. A replacement
-tensor must match the recorded view and device, and the arguments
-must still share storage in the same pattern. For example, a call
-with three distinct tensors cannot reuse a recording that used one
-tensor as Q, K and V.
-
-For a held replay, `event.rebound` gives zero-based tensor positions in
-the recorded host call, before any kernel argument reordering. An empty
-tuple means the original tensors are still live. A tensor written in place
-retains its identity. Other events report `None`. The positions refer
-to the recording that matched, even when several input sets rotate.
-
-```python
-# After warming pattern @ x, supply another right operand with the same layout.
-with krn.trace() as run:
-    y = pattern @ replacement
-
-for event in run.select(krn.Watch(binding="direct", rebound=(1,))).events:
-    print(event.name, event.schedule_id)
-```
-
-For a breakpoint on any replacement, use
-`krn.trace(break_when=lambda event: bool(event.rebound))`. A recorder
-also includes these positions in its snapshot. The schedule ID stays
-independent of tensor identity.
-
-Fixed sparse descriptors, host options, stream and launch requirements
-still have to match. A CUDA launch checks all moving addresses before
-writing any pointer slots. Other events leave `binding` unset.
-
-To stop when a warmed projection replays, use Python's usual debugger.
-With the bound method from example 935, run the following after warmup.
-
-```python
-run = krn.Trace(break_when=krn.Watch(kind="replay"))
-out = run.runfunc(layer.apply, x)
-```
-
-At the host breakpoint, inspect the call site, the selected schedule
-and the alternatives the runtime rejected. A direct replay on M4 gave
-the following result.
-
-```text
-(Pdb) p event.binding, event.name
-('direct', 'spmm')
-(Pdb) p event.site
-Span(file='examples/working/935_debugging_follow_a_python_method.py', line=30, col=16)
-(Pdb) continue
-```
-
-When `event.invocation` is present, use `p event.invocation.decision.parameters`
-and `p event.invocation.decision.refused`. To stop only on a particular
-binding, use `break_when=krn.Watch(binding="template")`.
-
-The same watch works on [the S5 attention entry](../tests/bench/S5_attn/_krn.py).
-With an identity CSR mask and 37 × 13 FP32 inputs on M4, Python's
-`trace.Trace` counted one execution of the return line. The krn trace
-recorded a plan and a replay. At the replay breakpoint, the debugger
-linked the generated launch back to that line.
-
-```text
-(Pdb) p event.invocation.decision.operation, event.name, event.binding
-('attention', 'online', 'template')
-(Pdb) p event.site.line
-10
-(Pdb) continue
-```
-
-A different shape or device can change the binding.
-
-### Monitoring one host function
-
-[Python monitoring](https://docs.python.org/3.14/library/sys.monitoring.html)
-can observe one code object while a krn watch follows its device calls.
-The example uses tool ID 3 in a standalone process. If it is occupied,
-`use_tool_id` raises before the cleanup block. Python 3.14 clears the
-callbacks and local events when releasing the ID.
-
-```python
-import inspect
-import sys
-import krn
-import numpy as np
-
-
-def project(a, b):
-    return a @ b
-
-
-device = krn.device()
-x = krn.tensor(np.eye(16, dtype=np.float32), device=device)
-code = inspect.unwrap(project).__code__
-monitor = sys.monitoring
-starts = []
-tool = 3
-monitor.use_tool_id(tool, "krn-guide")
-try:
-    monitor.register_callback(tool, monitor.events.PY_START, lambda code, offset: starts.append(code.co_name))
-    monitor.set_local_events(tool, code, monitor.events.PY_START)
-    with krn.trace(where=krn.Watch.caller(project)) as run:
-        result = project(x, x)
-finally:
-    monitor.free_tool_id(tool)
-
-assert starts == ["project"]
-choice = run.decision(kind="selection")
-assert choice.operation == "matmul"
-np.testing.assert_array_equal(result.numpy(), np.eye(16))
-```
-
-The single Python call may produce several trace events. A Python
-`PY_START` event counts entry to `project`. It cannot count GPU launches
-or measure their duration. Disable both observers when benchmarking.
-
-For Python line counts and function times, pass the same call to
-[`trace.Trace.runfunc`](https://docs.python.org/3.14/library/trace.html#trace.Trace.runfunc)
-and [`cProfile.Profile.runcall`](https://docs.python.org/3.14/library/profile.html#profile.Profile.runcall)
-in separate runs. Each call below executes the product once.
-
-```python
-import cProfile
-import pstats
-import trace
-
-calls = krn.Trace(label="step", where=krn.Watch.caller(project))
-lines = trace.Trace(trace=0, count=1)
-first = lines.runfunc(calls.runfunc, project, x, x)
-counts = lines.results().counts
-profile = cProfile.Profile()
-second = profile.runcall(calls.runfunc, project, x, x)
-pstats.Stats(profile).strip_dirs().sort_stats("cumulative").print_stats(r"\(project\)$")
-traced, profiled = calls.calls("step")
-assert traced.decision(kind="selection").operation == profiled.decision(kind="selection").operation
-```
-
-`counts` maps Python filenames and line numbers to execution counts.
-Use a device profiler for GPU time.
-
-### Following a Python call
-
-For a `@krn.kernel` or `@General` operation, `inspect.signature(op)`
-shows the declared arguments. Use `inspect.getsource(op)` for the
-Python definition. On a `General` this is the portable body.
-For a kernel, `krn.debug.capture(op, *samples, target=device)` accepts
-samples in declaration order, including kernel callbacks, and fills omitted trailing defaults.
-For a bracketed kernel, capture uses its declared sizes. Launch geometry
-is separate and can be passed to `debug.emit` when emitting device code.
-Use `op.explain(*args)` for a launch plan without execution.
-A [struct method](../examples/working/668_dense_call_a_kernel_method_on_a_struct.py) keeps its receiver
-when you inspect it, specify a launch or prepare a replay.
-
-```python
-apply = scale.apply
-plan = apply.explain(x, out)
-captured = krn.debug.capture(apply, x, out, target=device)
-replay = apply.bind(x, out)
-replay()
-replay.rebind(other_x, out)
-replay()
-```
-
-The first two inspections leave `out` untouched. The second replay uses
-`other_x` and the original `scale`. Use `Scale.apply.explain(scale, x, out)`
-for the equivalent unbound form. A bound kernel is a callable wrapper.
-`inspect.signature(apply)` omits `self`, and `inspect.unwrap(apply)` returns
-the original function. `inspect.ismethod(apply)` is false. A bound kernel
-method is still unsupported as a device callback.
 
 ### Code a checker refuses
 
@@ -2133,112 +1590,6 @@ the same module each time, and another text under a name already imported
 is a `ValueError`. Omit the name and the module is named after the text's
 digest.
 
-The plan's `to_json()` includes the buffer paths in `reads` and `writes` and the
-reduction order in `trees`. Use a device profiler to measure actual traffic.
-With no samples it still uses the source and explicit type information.
-Use `op.labels_for(*args)` on a `General` to see the proposed order and a trace to
-find which attempt returned. A specialized body can decline a call.
-
-`event.site` identifies the nearest Python caller outside krn and
-contextlib. It holds a filename, line and one-based column without
-keeping the frame alive. The site can be absent. Missing column
-information defaults to one. A call inside a user-defined helper
-points to that helper. Remove local file paths before sharing events.
-
-Use the same source filter live and after the call. For example, stop when
-a candidate declines work requested directly by a host method.
-
-```python
-forward = krn.Watch.caller(layer.forward)
-declined = forward & krn.Watch(outcome="declined")
-with krn.trace(break_when=declined) as run:
-    result = layer.forward(x)
-attempts = run.select(forward)
-```
-
-For a callable layer with a Python `__call__(self, pattern, x)`, bind
-the pattern once. Inspect the remaining arguments and watch the same
-callable as it dispatches a sparse product and attention.
-
-```python
-import inspect
-from functools import partial
-
-apply = partial(layer, pattern)
-bound = inspect.signature(apply).bind(x)
-run = krn.Trace(where=krn.Watch.caller(apply))
-outputs = run.runfunc(apply, *bound.args, **bound.kwargs)
-for decision in run.decisions():
-    print(decision.operation, decision.implementation)
-```
-
-`caller` follows `__wrapped__` and `partial.func`. For callable instances
-it looks up the class's `__call__` with `inspect.getattr_static`.
-The filter stores source positions only. Layers and partials sharing
-that body match the same positions, even after the receiver is gone.
-To follow an individual call through helpers, use a named
-`with krn.trace("layer"):` scope and `run.calls("layer")`. To follow everything
-a schedule launches, use [`Watch.under`](#following-nested-schedules).
-
-### Following calls through helpers
-
-A helper can run inside `forward` or on its own. A breakpoint in the
-helper stops for both. Capture two frames to follow one entry point. Here
-`pattern` is a square CSR tensor and `x` has one row per query.
-
-```python
-class Layer:
-    def forward(self, pattern, x):
-        return self.compute(pattern, x)
-
-    def compute(self, pattern, x):
-        return pattern @ x, krn.nn.attn(x, x, x, mask=pattern)
-
-
-layer = Layer()
-through = krn.Watch.caller(layer.forward, nested=True)
-select = krn.Watch(kind="selection")
-with krn.Trace(stack_limit=2, where=through & select) as run:
-    product, output = layer.forward(pattern, x)
-    layer.compute(pattern, x)  # Direct calls bypass forward.
-
-for event in run.events:
-    print(event.decision.operation, event.decision.implementation)
-    print("".join(event.stack.format()))
-```
-
-Use `break_when=through & select & krn.Watch(operation="attention")`
-to inspect the selection in Python. At the breakpoint on M4, Python 3.14
-identified the attention expression separately from the product on the same line.
-A `bdb` line breakpoint reported the same line for the helper. The two krn
-selections covered columns 15–26 and 28–62, with the end column excluded.
-
-```text
-(Pdb) p event.decision.operation, event.decision.implementation
-('attention', 'online')
-(Pdb) p [frame.name for frame in event.stack]
-['forward', 'compute']
-(Pdb) p event.stack[-1].colno, event.stack[-1].end_colno
-(28, 62)
-```
-
-Use `stack_limit` on `krn.Trace` or `Recorder.trace`. A `with krn.Trace(...)`
-block closes the collector on exit. For repeated calls use `run.runfunc`
-without a block. The default, including `@krn.trace(...)`, keeps the nearest
-external frame. Zero omits both the stack and `event.site`. Use
-`event.limit_stack(0)` on a saved event to drop those host positions
-while preserving the original. Nested traces respect their own limits. A watch can
-only match a captured frame. Increase the limit for deeper call chains.
-
-Each access to `event.stack` returns a fresh
-[`traceback.StackSummary`](https://docs.python.org/3.14/library/traceback.html#traceback.StackSummary)
-in caller-to-callee order. Its columns are zero-based when available.
-For krn positions, `event.callers` starts with `event.site` and goes outward.
-The trace stores positions without live frames or locals. Formatting
-can read current source lines from disk. Review paths and code before
-sharing output. The stack follows synchronous Python calls.
-Use `event.invocation` for schedule ancestry and the device profiler for timing.
-
 ### Compiler warnings
 
 Let typed arguments and stores supply the conversion when the language
@@ -2252,17 +1603,13 @@ Set limits around the first specialization. Here `op` is a kernel and
 
 ```python
 limits = krn.Warn(max_casts=32, max_registers_per_thread=96)
-with krn.configure(warn=limits), krn.trace(specializations=True) as run:
+with krn.configure(warn=limits):
     op(x, out, launch=krn.Items(x.shape[0]))
-
-events = run.select(krn.Watch.compiler("casts")).events
 ```
 
-For GPU builds that use legal IL, `plan.compiler_choices` includes a
-`casts` entry when conversions remain. Its value is the static count
-as a string. Its reason groups conversions by source and destination
-type. The location points to the first occurrence of the most frequent
-pair. Each operation counts once across launch phases, including unrolled
+On a GPU, `op.explain(...).decisions` includes a `numeric casts` row when
+conversions remain. Its value is the static count, and its reason groups
+the conversions by source and destination type. Each operation counts once across launch phases, including unrolled
 copies. Loop trip counts and vector widths do not multiply the count.
 Bitcasts, unchanged types, equal-width integer conversions and direct
 constant operands are excluded. Lowering may introduce conversions for
@@ -2289,313 +1636,6 @@ with warnings.catch_warnings(), krn.configure(warn=krn.Warn(max_casts=0)):
 
 A warning already issued for that source, category of issue and target
 is suppressed on later builds. A cached replay does no diagnostic scan.
-
-### Inspecting a specialization
-
-A schedule describes a choice such as dividing keys across eight warps.
-A build identifies the lowered program. Two schedules can share a build,
-and the same schedule can lead to several builds. Use a trace to see
-which plans a host method resolves. This example takes device tensors
-and a packed mask.
-
-```python
-from dataclasses import dataclass
-import krn
-
-
-@dataclass(frozen=True)
-class AboveLimit:
-    operation: str
-    limit: int
-
-    def __call__(self, event: krn.TraceEvent) -> bool:
-        plan = event.source_map
-        return plan is not None and plan.count(self.operation) > self.limit
-
-
-class Layer:
-    @krn.trace("layer")
-    def __call__(self, q, k, v, mask):
-        return krn.nn.attn(q, k, v, mask=mask)
-
-
-guarded = krn.Watch(kind="specialization") & AboveLimit("raise", 0)
-with krn.trace(specializations=True) as run:
-    output = Layer()(q, k, v, mask)
-
-(step,) = run.calls("layer")
-checks = step.select(guarded)
-for event in checks.events:
-    sites = event.source_map.ranked("raise")
-    locations = [(site.span, site.expression, site.count("raise")) for site in sites]
-```
-
-Use the same callable as `break_when=guarded` to stop in Python when
-a matching plan resolves. Inspect `event.site` for the host call and
-`event.source_map` for the kernel expressions. The callback runs outside
-the plan cache lock. A specialization event records a successful plan
-lookup, including an explicit `explain()`. Its route is `built` or
-`cached` in the launcher. A built plan may reuse a backend binary.
-Replay can skip lookup entirely. An empty selection alone says nothing
-about the checks in a replayed kernel.
-
-`kernel.explain(...)` and `krn.debug.inspect_kernel(...)` expose the
-same interface. Compare `build_id` for lowered identity. Inspect the
-top-level map for a split program. A missing map means no usable IL
-plan was available. A site without a span groups unattributed operations.
-`expression` reads the current file on demand. Remove local paths from
-exported plans before sharing them.
-
-`plan.to_json()` follows the field layout of `dataclasses.asdict(plan)`.
-When present, `plan.to_json()["source_map"]["sites"]` contains ordered
-sites. Each site's `operations` is a list of mnemonic and count pairs.
-Use `dict(site["operations"])` for lookup. Older development exports
-put the list directly under `source_map` and stored counts as an object.
-
-`source_map.ranked()` sorts Python locations by static operation count.
-`before.source_map.diff(after.source_map)` shows changed totals by mnemonic.
-A loop body counts once and unrolled copies count separately. A retained
-`raise` can require launch-time error handling even if every input succeeds.
-Use the profiler for execution counts and device time.
-
-#### Watch a compiler choice
-
-A host schedule selects a kernel. Compiler passes can make further
-choices inside that kernel. Use the same watch for live callbacks,
-Python breakpoints and queries over a saved trace.
-
-```python
-narrow = krn.Watch.compiler("offsets", value="u32")
-watch = krn.Watch.within("layer") & narrow
-with krn.trace(specializations=True, break_when=watch) as run:
-    output = Layer()(q, k, v, mask)
-
-for event in run.select(watch).events:
-    offsets = [item for item in event.compiler_choices if item.pass_name == "offsets"]
-    reasons = [(item.what, item.why, item.span) for item in offsets]
-```
-
-To catch a retained check on any backend using the IL, use
-`krn.Watch.compiler("raises", value="kept")`. At the Python breakpoint,
-inspect `event.compiler_choices` for the kernel location and reason.
-This stops during plan resolution, before a lane could fail the check.
-Use `value="removed"` to inspect checks eliminated during compilation.
-
-A watch matches a whole specialization once even if several operands
-qualify. Omit `value` to see every choice by a pass, for example
-`Watch.compiler("matrix")`. A choice can lack a source span or
-have an empty value. `compiler_choices` on the event, explanation
-and top-level inspection describes the IL plan used for that build.
-It is empty for a fallback. The full explanation can also include
-diagnostics from abandoned plans. The choices describe planned work,
-so use a profile to check which launches ran.
-
-For NVIDIA kernels, the offsets pass can narrow the final element
-index of a direct, unpacked device vector to u32 when its layout
-bounds the entire view. The calculation includes the view offset
-and pointer alignment. The device pointer stays 64-bit.
-
-### Separating repeated executions
-
-When two products run in the same method with the same schedule,
-select them by execution. No labels or extra synchronization are needed.
-Here `a` is CSR and `b` is a compatible matrix.
-
-```python
-with krn.trace(specializations=True) as run:
-    outputs = a @ b, a @ b
-
-first, second = run.invocations("spmm")
-replayed = run.select(krn.Watch(invocation_id=second.id, kind="replay"))
-```
-
-A `krn.Invocation` identifies one execution of a decision. A held
-plan gets fresh IDs on replay. Several launches can share one ID.
-For example, register attention can split the keys and then merge
-partial results. Both kernels belong to the register schedule inside
-the enclosing attention call. `run.invocations("attention")` returns
-both decisions in entry order. Select top-level calls with
-`[item for item in run.invocations() if not item.ancestors]`.
-
-`for_invocation` accepts the object or its integer ID. It includes nested schedules.
-Use `nested=False` to keep only work owned directly by this decision.
-A watch matches the direct owner. A trace can recover an invocation
-from retained child events even if the decision event was filtered out.
-A launch outside a scheduled region has no invocation ID.
-
-For a layer decorated with `@krn.trace("step")`, narrow the search
-to a method call first. For example, `run.calls("step")[0].invocations()`
-lists the schedules used by the first step. IDs only identify work in
-the original run. Use the schedule ID to compare the same choices
-across runs.
-
-### Following nested schedules
-
-Use `run.calls("layer")` to find a Python method. `run.executions()`
-returns its root schedules. `run.executions(nested=True)` lists every
-schedule in entry order, including children. Each child appears once
-in the list and is the same object in its parent's `children` tuple.
-
-```python
-with krn.trace() as run:
-    output = layer(q, k, v)
-
-(call,) = run.calls("layer")[0].executions()
-inner = [child.decision.implementation for child in call.children]
-```
-
-Here `layer` is the [decorated method](#inspecting-a-repeated-method) with one
-top-level attention call. Each `krn.Execution` has the decision, its invocation,
-directly owned events and children in entry order. In split attention the inner
-schedule can own both the partial results and the merge.
-
-A filtered trace keeps the ancestry of each retained event, even if an
-ancestor has no retained events of its own. Events without a scheduling
-decision anywhere above them remain in `run.events` and do not create a tree.
-
-A callable object can describe the decisions of interest across operations.
-For example, catch a refusal under any schedule with a CSR operand.
-
-```python
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class UsesLayout:
-    layout: str
-
-    def __call__(self, choice: krn.Decision) -> bool:
-        return any(operand.layout == self.layout for operand in choice.operands)
-
-
-packed = krn.Watch.under(UsesLayout("Csr"))
-refused = packed & krn.Watch(outcome="declined")
-with krn.trace(break_when=refused) as run:
-    product = a @ b
-    output = layer(q, k, v)
-
-affected = run.select(refused).executions()
-```
-
-`Watch.under("attention")` tests the operation of the direct owner and
-each enclosing decision. At a Python breakpoint, use
-`[call.decision.implementation for call in event.invocation.lineage()]`
-to follow that chain from the inside out. For failures before any schedule
-exists, use `Watch(outcome="failed")` or narrow it by a named Python call.
-
-#### Inspecting numerical checks
-
-A checked operation can report an error limit and the observed maximum
-absolute error. For example, after [a checked SYRK](syrk.md#checking-a-tolerance),
-select the measurements belonging to its schedule.
-
-```python
-decision = run.decision("syrk")
-checks = run.select(krn.Watch(kind="verification", schedule_id=decision.schedule_id))
-for event in checks.events:
-    check = event.verification
-    print(event.invocation_id, event.route, check.reference, check.initial, check.final)
-```
-
-`route="refined"` records a repair attempt. Use `check.passed` for the
-outcome. A failed check remains in the trace after catching the exception.
-The measurements belong to each invocation and leave the schedule ID unchanged.
-
-#### Reading planned resources
-
-A kernel's `explain(...).bodies` lists the planned device launches, including
-each phase when the compiler splits a reduction. Match each body to
-its grid in launch order, including grids inferred from kernel loops.
-
-```python
-plan = kernel.explain(*args)
-for name, blocks, size in zip(plan.bodies, plan.grids, plan.shared_bytes, strict=True):
-    print(name, dict(blocks.parameters()), size)
-```
-
-`shared_bytes` gives the compiler’s planned shared memory per block in bytes,
-including alignment and dynamic allocations. `None` means the compiler did
-not report a size. The driver may change the allocation.
-
-`workspace_bytes` counts the temporary storage those phases request,
-counting a shared buffer once.
-
-### Finding expensive build stages
-
-Use a separate diagnostic run for compilation. Enable specialization
-events before the first call. For example, stop when an individual
-compiler capture takes more than one millisecond.
-
-```python
-slow = krn.Watch.slower_than(1_000_000, stage="capture")
-with krn.trace(specializations=True, break_when=slow) as run:
-    result = a @ b
-expensive = run.select(slow)
-```
-
-Without `stage`, the watch compares the whole host event, including
-nested operations. With a stage name, a cached plan with no recorded
-stages never matches. Neither measurement gives GPU execution time.
-
-To inspect the first scheduled product in that trace, use
-
-```python
-first = run.invocations()[0]
-builds = run.for_invocation(first).select(krn.Watch(kind="specialization"))
-times = [(event.name, item.stage, item.host_ns / 1e6) for event in builds.events for item in event.build_times]
-slowest_ms = sorted(times, key=lambda row: row[2], reverse=True)
-```
-
-`build_times` lists attempted stages in order. It covers capture,
-backend admission, the IL bridge and passes, plan verification, legal
-lowering, emission and backend compilation. A refused pass can be
-followed by fallback. Repeated stages remain separate. Cached lookups
-have no new stage timings. A replay can skip lookup entirely.
-
-Stage times measure elapsed host time, including pauses. They exclude
-some setup and cache work. The enclosing specialization's `host_ns`
-includes those costs. Avoid adding it to the stage times or treating
-either as GPU time. Disable tracing and profiling for leaderboard runs.
-
-### Reusing a watch
-
-`krn.Watch` is an immutable callable. All supplied filters must match.
-`call` looks up a label anywhere in the enclosing path. `name`, `kind`
-and `outcome` describe the event. `schedule_id` includes child launches.
-`target` and `route` match exact strings. `operation` matches only events that
-carry a decision. [`Watch.under`](#following-nested-schedules) also matches
-their launches and nested schedules.
-
-Match an exact schedule parameter with `Watch.parameter`. A missing
-parameter never matches, even when the expected value is zero.
-For example, pause at the completed decision that recorded a strided
-key tensor, then find the same events in an existing trace.
-
-```python
-strided = krn.Watch.parameter("kv_access", "K: strided rows")
-with krn.trace(break_when=strided) as run:
-    result = layer(q, k, v)
-
-sites = [event.site for event in run.select(strided).events]
-```
-
-Combine watches with `&`, `|` and `~`. A callable can be the right
-operand or a watch's `predicate`. For example, stop on unsuccessful work
-inside a layer.
-
-```python
-watch = krn.Watch(call="step") & ~krn.Watch(outcome="returned")
-with krn.trace(break_when=watch) as run:
-    result = step(q, k, v)
-
-sites = [(e.site, e.reason) for e in run.select(watch).events]
-```
-
-Each scope applies `where` before storage, `on_event` and `break_when`.
-An enclosing unfiltered scope still sees every event. Pass the same
-watch as `break_when` alone to preserve history and stop with `event`
-in scope. Source locations identify host
-calls. They cannot identify a specific asynchronous GPU completion.
 
 ### Describing a custom layout
 

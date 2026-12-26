@@ -1,16 +1,12 @@
-"""A host read on another stream returns the producer's final values, a checked error reaches the caller, and an old
-stream is refused
+"""A host read on another stream returns the producer's final values, and a checked error reaches the caller
 
 A launch returns before the card finishes, and `.numpy()` on its result waits for that work, whichever stream the read
 runs on: here the launch is queued on the launch stream and read from a second stream, which returns the final values.
-A kernel that raises an uncaught checked error fails the call, and the input keeps its values. After `rediscover()`
-replaces the device session, a stream of the old generation used around a launch on the new device is refused with a
-StreamOwnerError that names both generations. Not shown: a stream of another device in the same generation, which this
-example does not construct.
+A kernel that raises an uncaught checked error fails the call, and the input keeps its values.
 
 Milestone: 8
-Topics: streams, cross-stream reads, checked errors, discovery generations, stream ownership
-Needs: 800_launch_overlap_device_and_python_work
+Topics: streams, cross-stream reads, checked errors
+Needs: 000_baseline_hash_integers_on_a_device
 """
 
 import logging
@@ -20,8 +16,6 @@ import numpy as np
 import krn
 from krn import Vector, empty_like, items, kernel
 from krn import types as T
-from krn._devices import StreamOwnerError
-from krn.runtime import api
 
 log = logging.getLogger("818_launch_read_a_result_from_another_stream")
 
@@ -61,19 +55,6 @@ def main() -> None:
     else:
         raise AssertionError("a negative input did not raise")
     np.testing.assert_array_equal(bad.numpy(), [1.0, -1.0, 2.0])
-
-    stale = device.stream()
-    api.rediscover()
-    fresh = krn.device()
-    x2, out2 = krn.tensor(source, device=fresh), krn.empty((300,), dtype=T.f32, device=fresh)
-    try:
-        with stale:
-            add_two(x2, out2)
-    except StreamOwnerError as error:
-        assert "another device" in str(error) and "generation 1" in str(error), str(error)
-        log.info("[inspect] a generation 1 stream on a generation 2 device is refused: %s", error)
-    else:
-        raise AssertionError("a stream of an older generation launched")
 
 
 if __name__ == "__main__":

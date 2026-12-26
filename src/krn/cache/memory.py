@@ -11,7 +11,7 @@ def clear() -> None:
     idle buffers of each device's pools. A device then holds the memory of live tensors alone, as its `resident_bytes`
     reads; anything more is leaked, which `tests/integration/test_retention.py` checks. The compiled kernels on disk
     stay: `usage()` lists every cache and its tier."""
-    usable = device_session().usable
+    usable = device_session().devices
     for device in usable:
         device.sync()
     gc.collect()

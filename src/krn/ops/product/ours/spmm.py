@@ -2,7 +2,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Literal
 
-from .... import tracing
 from ...._internals.dataclass import node
 from ....compiler.layout import SHARED_ALIGNMENT
 from ....facts.targets import AMD, NV, Apple, Target
@@ -42,7 +41,6 @@ from ....structure import Constraint
 from ....types import u32
 from ....types.numbers.floating import bf16, f16, f32
 from ...candidates import Op, Origin, Problem, RowCandidate, RowOperands, SpmmCandidate, SpmmOperands
-from ...guards import guarded
 from ...row_schedule import RowWork, shared_allocation
 from . import version
 from .spmv import sparse_refusal
@@ -1036,26 +1034,6 @@ def _block_panel(problem: Problem, target: Target) -> Panel:
 type _Call = tuple[Kernel[..., None], tuple[Rows | Coo | Tensor | int, ...], Blocks | None]
 
 
-def _observe(calls: tuple[_Call, ...], out: Tensor) -> None:
-    """Instrument the original plan with the same operand views and scratch buffers."""
-    for kernel, args, grid in calls:
-        checks = ()
-        if kernel in (spmm_paired_f16, spmm_paired_bf16):
-            fallback = "eight_rows"
-            checks = ("first_eight_shared", "last_eight_shared")
-        elif kernel in (spmm_eight_f16, spmm_eight_bf16):
-            fallback = "word_row" if len(args) >= 9 and args[8] else "panel_row"
-        elif kernel is spmm_group:
-            fallback = "panel_row"
-        elif kernel is spmm_checked_tiles:
-            fallback = "independent_rows"
-        else:
-            kernel(*args, launch=grid)
-            continue
-        assert grid is not None
-        guarded(kernel, *args, launch=grid, out=out, fallback=fallback, on_fallback=checks)
-
-
 class OursSpmm(SpmmCandidate):
     name, op, origin = "ours", Op.SPMM, Origin.OURS
 
@@ -1160,14 +1138,11 @@ class OursSpmm(SpmmCandidate):
     def prepare(self, problem: Problem, operands: SpmmOperands, stream: Stream) -> Callable[[], None]:
         with stream:
             calls = self._calls(problem, operands, stream.device.target)
-            launches = tuple(kernel.bind(*args, launch=grid) for kernel, args, grid in calls)
 
         def run() -> None:
             with stream:
-                if tracing.active() and tracing.observing_branches():
-                    return _observe(calls, operands.out)
-                for launch in launches:
-                    launch()
+                for kernel, args, grid in calls:
+                    kernel(*args, launch=grid)
 
         return run
 
@@ -1181,12 +1156,7 @@ class OursSpmm(SpmmCandidate):
         return None
 
     def run(self, problem: Problem, operands: SpmmOperands, stream: Stream) -> None:
-        with stream:
-            calls = self._calls(problem, operands, stream.device.target)
-            if tracing.active() and tracing.observing_branches():
-                return _observe(calls, operands.out)
-            for kernel, args, grid in calls:
-                kernel(*args, launch=grid)
+        self.prepare(problem, operands, stream)()
 
 
 class OursRows(RowCandidate):

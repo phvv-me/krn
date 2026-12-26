@@ -8,7 +8,6 @@ from ....compiler.ir import Fn
 from ....compiler.ir import Op as Arith
 from ....errors import Span
 from ....facts.targets import REDUCTION_WARP, Target
-from ....trees import Blocks, Chain, Halving, Tree
 from ...arithmetic import ceildiv
 from ...dataclass import node, value
 from ..builder import Builder, Rewriter
@@ -176,14 +175,6 @@ class Machine:
     def segments(self, tree: int) -> int:
         return -(-self.threads // tree)
 
-    def lane_tree(self, lanes: int) -> Tree:
-        """The order the totals of `lanes` lanes are combined in: the lane tree of a group, or for a whole block the
-        lane tree of each segment and the segments' totals in segment order."""
-        width = min(self.reduction_width, lanes)
-        if lanes < self.threads or lanes <= width:
-            return Halving(count=lanes)
-        return Blocks(size=width, inner=Halving(count=width), outer=Chain(count=-(-lanes // width)))
-
     def size_class(self, elements: int) -> SizeClass:
         """The class of a region over `elements` of one row (`size.size_class`)."""
         return size_class(elements, self.threads, self.target)
@@ -262,8 +253,7 @@ class _Lowering(Rewriter):
         segments = self.machine.segments(tree)
         how = "then lane 0 to every lane" if segments == 1 else "one shared slot a segment, two barriers"
         why = f"size class {SizeClass.BLOCK}: {segments} segments of {tree} lanes: a group reduce, {how}"
-        own = None if PINNED[0] in op.attrs else self.machine.lane_tree(self.machine.threads)
-        self.decisions.append(Decision("collectives", what, why, op.span, tree=own))
+        self.decisions.append(Decision("collectives", what, why, op.span))
         with self.builder.at(op.span):
             self.bind(op.results[0], self._reduce(op.op, self.lookup(op.x), tree))
 

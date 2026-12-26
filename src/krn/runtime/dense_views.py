@@ -1,7 +1,7 @@
 from .._internals.layout import ViewDescriptor
 from ..compiler.dtypes import from_sketch
 from ..types.numbers.scalar import Scalar
-from .arguments import CARD_NUMPY, dtype_name, numpy_dtype, refuse_sub_byte
+from .arguments import dtype_name, numpy_dtype, refuse_sub_byte
 from .constants import LAYOUTS_KEPT
 
 
@@ -16,14 +16,8 @@ class DenseViews:
             return self._found[key]
         except KeyError:
             refuse_sub_byte(from_sketch(resolved), self._arch, "allocate")
-            element = numpy_dtype(resolved, CARD_NUMPY)
-            view = ViewDescriptor.contiguous(
-                shape,
-                itemsize=element.itemsize,
-                dtype=dtype_name(element),
-                owner=f"{self._memory} memory",
-                device=self._memory,
-            )
+            element = numpy_dtype(resolved)
+            view = ViewDescriptor.contiguous(shape, itemsize=element.itemsize, dtype=dtype_name(element))
             if len(self._found) >= LAYOUTS_KEPT:
                 self._found.clear()
                 self._types.clear()
@@ -31,8 +25,8 @@ class DenseViews:
             found = self._found[key] = (view, max(view.span_bytes, 1))
             return found
 
-    def __init__(self, arch: str, memory: str) -> None:
-        """arch: the target that refuses a type held below a byte. memory: the device's name in a view, such as cuda."""
-        self._arch, self._memory = arch, memory
+    def __init__(self, arch: str) -> None:
+        """arch: the target that refuses a type held below a byte."""
+        self._arch = arch
         self._found: dict[tuple[int, tuple[int, ...]], tuple[ViewDescriptor, int]] = {}
         self._types: set[type[Scalar]] = set()

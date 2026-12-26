@@ -8,7 +8,7 @@ import krn
 from krn import T, la
 from krn.types import MXFP4, NVFP4
 
-with krn.trace(specializations=True) as run:
+with krn.trace() as run:
     result = la.syrk(
         x,
         c,
@@ -92,9 +92,8 @@ tolerance must fail.
 ```python
 with krn.trace() as run:
     gram = la.syrk(x, target_error=1e-5)
-(event,) = run.select(krn.Watch(kind="verification")).events
-check = event.verification
-print(check.reference, check.limit, check.initial, check.final, check.passed)
+(event,) = [each for each in run.events if each.kind == "verification"]
+print(event.outcome, event.reason)
 ```
 
 Every checked call synchronizes. Omit the target to skip the verification, and time checked calls apart.

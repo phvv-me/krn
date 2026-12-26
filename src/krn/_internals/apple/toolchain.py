@@ -1,15 +1,11 @@
 import logging
 import os
-import platform
 import subprocess
 import tempfile
 from functools import cache
 from pathlib import Path
 
 from ...errors import TargetError
-from ..layers import RuntimeIdentity
-from ..nv.toolchain import PRINTER
-from ..route import FRONTEND, RouteIdentity
 from .constants import ASSEMBLER
 from .library import packed
 
@@ -26,19 +22,6 @@ class AssemblyError(RuntimeError):
     def __init__(self, source: str, log: str) -> None:
         super().__init__(f"{ASSEMBLER} refused the AIR text in {source}: {log}")
         self.source, self.log = source, log
-
-
-def route(target: str) -> RouteIdentity:
-    """The route of a Metal library for `target`: AIR text that Apple assembles and krn packs."""
-    return RouteIdentity(
-        frontend=FRONTEND,
-        adapter="krn",
-        lowering=(PRINTER,),
-        native=ASSEMBLER,
-        bridge="krn",
-        runtime=RuntimeIdentity(name="metal", vendor="apple", version=platform.mac_ver()[0]),
-        target=target,
-    )
 
 
 @cache

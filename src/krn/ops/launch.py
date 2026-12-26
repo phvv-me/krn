@@ -25,9 +25,9 @@ class Launch[R]:
         blocks = self.grid
         size = None
         if shared or blocks is None or blocks.threads is None:
-            blocks, memory = self.kernel._launch_resources(*self.args, launch=blocks, **dict(self.keywords))
-            if shared:
-                size = memory
+            planned = self.kernel.explain(*self.args, launch=blocks, **dict(self.keywords))
+            (blocks,), (memory,) = planned.grids, planned.shared_bytes
+            size = memory if shared else None
         return (
             (self.prefix + "kernel", self.kernel.name),
             *((self.prefix + k, v) for k, v in blocks.parameters()),

@@ -50,6 +50,10 @@ class Phased(Staged):
     def rebound(self, arguments: Sequence[HostArgument]) -> Staged:
         return self._on(self.stream, arguments)
 
+    def released(self) -> Staged:
+        phases = tuple((phase.released(), take) for phase, take in self.phases)
+        return Phased(phases, self.buffers, self.stream, self.turn)
+
     def start(self, stream: Stream, arguments: Sequence[HostArgument]) -> None:
         if stream is not self.stream:
             self._on(stream, arguments).start(stream, arguments)

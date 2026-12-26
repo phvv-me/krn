@@ -13,6 +13,7 @@ from ..frontend.memory import Tensor
 if TYPE_CHECKING:
     from ..compiler.ir import TensorType
     from .api import HostArgument
+    from .launch_arguments import LaunchTensor
 
 
 def stores_as(declared: Dtype, element: Dtype, host: bool = False) -> bool:
@@ -54,6 +55,12 @@ def check_writable(name: str, array: np.ndarray, *, write: bool) -> None:
     """Refuse a read-only array that the kernel stores to, since the store would have no storage to land in."""
     if write and not array.flags.writeable:
         raise TypeError(f"`{name}` is read-only but the kernel stores to it: pass a writable array")
+
+
+def check_write(name: str, tensor: Tensor | LaunchTensor) -> None:
+    """Refuse a kernel store into a tensor over memory that does not permit writes, before the launch runs."""
+    if not tensor.writable:
+        raise TypeError(f"`{name}` views read-only memory of another library: write a copy of it, `{name}.copy()`")
 
 
 def check_extents(

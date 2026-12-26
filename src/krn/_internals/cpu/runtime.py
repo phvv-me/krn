@@ -1,4 +1,3 @@
-import time
 from collections.abc import Callable, Iterable
 from functools import partial
 from typing import TYPE_CHECKING
@@ -6,20 +5,16 @@ from typing import TYPE_CHECKING
 import numpy as np
 import psutil
 
-from ..._devices.allocation import Allocation, Provider
 from ...exceptions.program import ExpectedLaunches
 from ...frontend.tile import Rank
 from ...runtime import held_calls
-from ...runtime.api import Event, HostArgument, Stream
-from ...runtime.completion import Completion
-from ...runtime.permission import OWNED, Permission
+from ...runtime.api import Event, Graph, HostArgument, Stream
 from ...runtime.storage import TensorStorage
 from ...types.numbers.scalar import Scalar
 from ..jit import host
-from ..layout import Lowering
 from ..runtime import COPY_OUT, SharedDevice, SharedTensor, span_of
 from .backend import backend
-from .graph import active, refuse_capture
+from .graph import active, capture, refuse_capture
 
 if TYPE_CHECKING:
     from ... import Tensor
@@ -27,48 +22,30 @@ if TYPE_CHECKING:
     from ...hw.devices.base import Adapter
 
 
-class CPUEvent(Completion):
+class CPUEvent(Event):
     """A point in the order of the CPU stream. Its work ran on the calling thread before the event was made. The
     failures of the launches before it are settled when the event is first read, so a wait, a read or a sync reaches
     them."""
 
     @property
     def error(self) -> BaseException | None:
-        self._settle()
+        self.settle()
         return self._error
 
     def __init__(self, pending: Callable[[], BaseException | None] | None = None) -> None:
         super().__init__()
-        self._at = time.perf_counter()
         self._pending = pending
-        if pending is None:
-            self.resolve()
 
     def _finish(self) -> None:
-        self._settle()
-        if self._error is not None:
-            raise self._error
-
-    def _settle(self) -> None:
-        if not self._done and self._pending is not None:
-            self.resolve(self._pending())
+        if self._pending is not None and (failure := self._pending()) is not None:
+            raise failure
 
     def done(self) -> bool:
-        self._settle()
-        return self._done
-
-    def elapsed_since(self, earlier: Event) -> float:
-        if not isinstance(earlier, CPUEvent):
-            raise TypeError(f"a CPU event measures time from a CPU event, not {type(earlier).__name__}")
-        return (self._at - earlier._at) * 1e3
+        self.settle()
+        return True
 
     def subscribe(self, callback: Callable[[], None]) -> bool:
-        self._settle()
-        return super().subscribe(callback)
-
-    def wait(self, timeout: float | None = None) -> None:
-        self._settle()
-        super().wait(timeout)
+        return self.done()
 
 
 class CPUStream(Stream):
@@ -126,8 +103,8 @@ class CPUStream(Stream):
 class _Storage(TensorStorage):
     """The bytes of one allocation, which never move."""
 
-    def __init__(self, allocation: Allocation, data: np.ndarray, permission: Permission = OWNED) -> None:
-        super().__init__(allocation, data.ctypes.data, permission)
+    def __init__(self, data: np.ndarray, *, writable: bool = True) -> None:
+        super().__init__(data.ctypes.data, writable=writable)
         self.data = data
 
 
@@ -144,9 +121,6 @@ class CPUDevice(SharedDevice[CPUStream, CPUTensor]):
     """The host CPU: its memory, and the streams a launch queues on, which all run in the calling thread."""
 
     default_backend = backend
-    lowering = Lowering.CPU
-    memory = "cpu"
-    provider = Provider.HOST
     tensor = CPUTensor
 
     @property
@@ -154,19 +128,22 @@ class CPUDevice(SharedDevice[CPUStream, CPUTensor]):
         layout = host()
         return f"llvmlite {layout.llvmlite_version} with LLVM {layout.llvm_version} for {layout.cpu} ({layout.triple})"
 
-    def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
-        super().__init__(adapter, alias, generation)
+    def __init__(self, adapter: Adapter, alias: int) -> None:
+        super().__init__(adapter, alias)
         self._default_stream = self._open()
 
-    def _hold(self, nbytes: int, allocation: Allocation) -> _Storage:
+    def _adopt(self, array: np.ndarray, *, writable: bool) -> _Storage:
+        return _Storage(span_of(array, array.nbytes), writable=writable)
+
+    def _hold(self, nbytes: int) -> _Storage:
         self._allocated += nbytes
-        return _Storage(allocation, np.empty(nbytes, np.uint8))
+        return _Storage(np.empty(nbytes, np.uint8))
 
     def _open(self) -> CPUStream:
         return CPUStream(self)
 
-    def _share(self, array: np.ndarray, allocation: Allocation, permission: Permission) -> _Storage:
-        return _Storage(allocation, span_of(array, array.nbytes), permission)
+    def graph[**P](self, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
+        return capture(self, fn, *args, **kwargs)
 
     def copy_out(self, destination: np.ndarray, source: Tensor) -> Event:
         """The span of `source` written back over the array `_upload` copied it from, after its producer settles."""

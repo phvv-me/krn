@@ -5,19 +5,22 @@ from abc import abstractmethod
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from queue import SimpleQueue
-from typing import TYPE_CHECKING, ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar
 
-from .. import debug
 from ..errors import QuarantinedError
 from ..exceptions.program import ExpectedLaunches
 from . import held_calls
 from .api import Device, Event, HostArgument, Stream
 from .constants import KEEP_BYTES, KEEP_LIMIT
 from .launch_arguments import LaunchTensor, tensors_of
-from .retained import Retained
 
 if TYPE_CHECKING:
     from ..exceptions.program import PendingLaunch
+
+
+class Retained:
+    """A device object held until the work that reads it is done."""
+
 
 type Held = HostArgument | Retained
 type Kept = tuple[str, tuple[Held, ...]]
@@ -36,69 +39,7 @@ def outcome(outcomes: Sequence[BaseException | None]) -> BaseException | None:
     return ExceptionGroup("device sync", failures) if failures else None
 
 
-class Completion(Event):
-    """An event that one thread resolves once, with the error of the work before it when that work failed."""
-
-    @abstractmethod
-    def _finish(self) -> None:
-        """Block until completion and raise the device failure; used only by watched events. A completion the thread
-        that reaches it resolves itself, such as a joined event, waits on its own resolution instead."""
-
-    @property
-    def error(self) -> BaseException | None:
-        return self._error
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._callbacks: list[Callable[[], None]] = []
-        self._done = False
-        self._error: BaseException | None = None
-
-    def done(self) -> bool:
-        return self._done
-
-    def resolve(self, error: BaseException | None = None) -> None:
-        """Mark the event done and run its subscribers on this thread. Only the first call has an effect."""
-        with self._lock:
-            if self._done:
-                return
-            self._done, self._error = True, error
-            callbacks, self._callbacks = self._callbacks, []
-        for callback in callbacks:
-            try:
-                callback()
-            except Exception:
-                log.exception("a completion subscriber of %s failed", type(self).__name__)
-
-    def settle(self) -> None:
-        """Block until the work before this event is finished, then resolve the event with what the device reported."""
-        if self._done:
-            return
-        try:
-            self._finish()
-        except BaseException as failure:
-            log.debug("device completion failed", exc_info=True)
-            self.resolve(failure)
-        else:
-            self.resolve()
-
-    def subscribe(self, callback: Callable[[], None]) -> bool:
-        with self._lock:
-            if not self._done:
-                self._callbacks.append(callback)
-                return False
-        return True
-
-    def wait(self, timeout: float | None = None) -> None:
-        """Block the calling thread until the event completes, then raise the error of its work, if any."""
-        arrived = threading.Event()
-        if not self.subscribe(arrived.set) and not arrived.wait(timeout):
-            raise TimeoutError(f"event not completed after {timeout} seconds")
-        if (error := self.error) is not None:
-            raise error
-
-
-class Marker(Completion):
+class Marker(Event):
     """A point in a `QueuedStream`, which settles the launches the stream expected before it.
 
     Those launches are counted before the driver's own marker is queued, so none queued after it settles early. A
@@ -110,13 +51,9 @@ class Marker(Completion):
     def _reach(self) -> None:
         """Block until the device has passed this marker, or raise the driver's error."""
 
-    @abstractmethod
-    def _since(self, earlier: Self) -> float:
-        """The milliseconds the device clock counted from `earlier`, which has completed as this marker has."""
-
     @property
     def error(self) -> BaseException | None:
-        """The failure this event delivers. A launch's failure is taken by the first wait, await or read of the event,
+        """The failure this event delivers. A launch's failure is taken by the first wait or read of the event,
         so a second observer passes; a device fault stays, since the stream is quarantined behind it."""
         with self._lock:
             error = self._error
@@ -146,13 +83,6 @@ class Marker(Completion):
         """Whether the device passed this marker without a fault, so the launches it covers may settle."""
         return True
 
-    def elapsed_since(self, earlier: Event) -> float:
-        if not isinstance(earlier, type(self)):
-            raise TypeError(f"a {type(self).__name__} measures time from another, not from a {type(earlier).__name__}")
-        if not (self.done() and earlier.done()):
-            raise RuntimeError("elapsed_since needs two events that have completed")
-        return self._since(earlier)
-
     def subscribe(self, callback: Callable[[], None]) -> bool:
         done = super().subscribe(callback)
         if not done:
@@ -180,9 +110,8 @@ class DueMarkers[M: Marker]:
             self._due.append(record())
 
 
-class HostResolved(Completion):
-    """A completion the host thread that reaches it resolves itself, with no driver event of its own: a settle waits
-    for that resolution."""
+class HostResolved(Event):
+    """An event that the host resolves itself once it knows the work before it is done: the driver has none for it."""
 
     def _finish(self) -> None:
         self.wait()
@@ -192,17 +121,12 @@ class Joined(HostResolved):
     """The work queued so far on several streams: it resolves once each stream's marker has, and fails with their
     failures together."""
 
-    @property
-    def members(self) -> tuple[Event, ...]:
-        """The marker of each stream this join covers, in the order they were joined."""
-        return self._markers
-
     def __init__(self, markers: Sequence[Event]) -> None:
         super().__init__()
-        self._markers, self._left = tuple(markers), len(markers)
-        if not self._markers:
+        self.markers, self._left = tuple(markers), len(markers)
+        if not self.markers:
             self.resolve()
-        for marker in self._markers:
+        for marker in self.markers:
             if marker.subscribe(self._arrived):
                 self._arrived()
 
@@ -211,10 +135,7 @@ class Joined(HostResolved):
             self._left -= 1
             last = self._left == 0
         if last:
-            self.resolve(outcome([marker.error for marker in self._markers]))
-
-    def elapsed_since(self, earlier: Event) -> float:
-        raise TypeError("a joined event covers several streams, which have no clock: time the events of one stream")
+            self.resolve(outcome([marker.error for marker in self.markers]))
 
 
 class StreamSet[S: Stream]:
@@ -247,19 +168,11 @@ def sync_streams(streams: Sequence[Stream]) -> None:
             stream.release()
 
 
-class Passed(HostResolved):
-    """A marker the host resolves itself once it has waited for the whole device: no driver event, since the device
-    has passed every launch queued before the wait."""
-
-    def elapsed_since(self, earlier: Event) -> float:
-        raise TypeError("a host marker has no clock: time the events of one stream")
-
-
 class Waiter:
     """The one thread of a device that settles its completions, in the order they were watched."""
 
     def __init__(self, name: str) -> None:
-        self._queue: SimpleQueue[Completion] = SimpleQueue()
+        self._queue: SimpleQueue[Event] = SimpleQueue()
         threading.Thread(target=self._run, name=name, daemon=True).start()
 
     def _run(self) -> None:
@@ -270,7 +183,7 @@ class Waiter:
             except Exception:
                 log.exception("a completion subscriber failed on the device waiter")
 
-    def watch(self, completion: Completion) -> None:
+    def watch(self, completion: Event) -> None:
         self._queue.put(completion)
 
 
@@ -386,7 +299,6 @@ class QueuedStream[D: Device, M: Marker](Stream):
         self.expected = ExpectedLaunches()
         self.keeper = Keeper(held_bytes, allocation_window=window)
         self._due: DueMarkers[M] = DueMarkers(self.expected.passed)
-        debug.watch(self)
 
     def _mark_due(self) -> None:
         if not self.capturing:
@@ -446,8 +358,8 @@ class QueuedStream[D: Device, M: Marker](Stream):
     def wait(self, event: Event) -> None:
         held_calls.spoil()
         if isinstance(event, Joined):
-            for member in event.members:
-                self.wait(member)
+            for marker in event.markers:
+                self.wait(marker)
         elif isinstance(event, self._marker):
             self._follow(event)
         else:

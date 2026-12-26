@@ -1,26 +1,13 @@
 from collections.abc import Sequence
 from dataclasses import replace
-from enum import StrEnum, auto
 from functools import cached_property, lru_cache
 from math import prod
-from typing import TYPE_CHECKING
 
-from ...errors import LayoutError
-from ..dataclass import value
-
-if TYPE_CHECKING:
-    from .packed import PackedDescriptor
+from ..errors import LayoutError
+from .dataclass import value
 
 INT64_MAX = 2**63 - 1
 VIEWS = 512
-
-
-class Lowering(StrEnum):
-    """The code generators that address storage through a view."""
-
-    CPU = auto()
-    CUDA = auto()
-    METAL = auto()
 
 
 def _contiguous_strides(shape: tuple[int, ...], itemsize: int) -> tuple[int, ...]:
@@ -62,33 +49,25 @@ def _reshaped_strides(
 
 @value
 class ViewDescriptor:
-    """A byte-addressable view: element (i, j, ...) starts at byte_offset + sum(index * byte_stride) over the axes."""
+    """A byte-addressable view: element (i, j, ...) starts at byte_offset + sum(index * byte_stride) over the axes.
+
+    packed_bytes: the bytes of a buffer whose elements share bytes, low lane first. base_mod_16: the address of the
+    storage modulo 16."""
 
     shape: tuple[int, ...]
     byte_strides: tuple[int, ...]
     itemsize: int
     dtype: str
-    owner: str
-    device: str
     byte_offset: int = 0
     writable: bool = True
-    packed: PackedDescriptor | None = None
+    packed_bytes: int | None = None
     base_mod_16: int = 0
 
     @classmethod
     @lru_cache(maxsize=VIEWS)
-    def contiguous(
-        cls, shape: tuple[int, ...], *, itemsize: int, dtype: str, owner: str, device: str
-    ) -> ViewDescriptor:
+    def contiguous(cls, shape: tuple[int, ...], *, itemsize: int, dtype: str) -> ViewDescriptor:
         """The dense row-major view of `shape`, the default layout that every other view departs from."""
-        return cls(
-            shape=shape,
-            byte_strides=_contiguous_strides(shape, itemsize),
-            itemsize=itemsize,
-            dtype=dtype,
-            owner=owner,
-            device=device,
-        )
+        return cls(shape=shape, byte_strides=_contiguous_strides(shape, itemsize), itemsize=itemsize, dtype=dtype)
 
     def __post_init__(self) -> None:
         if len(self.shape) != len(self.byte_strides):
@@ -96,22 +75,15 @@ class ViewDescriptor:
                 f"shape {self.shape} has rank {len(self.shape)} but byte_strides {self.byte_strides} has "
                 f"{len(self.byte_strides)} entries: give one byte stride for each axis"
             )
-        if self.itemsize <= 0 or not (self.dtype and self.owner and self.device):
-            raise LayoutError(
-                f"element size {self.itemsize} with dtype {self.dtype!r}, owner {self.owner!r} and device "
-                f"{self.device!r}: the element size must be positive and each name must be given"
-            )
         if any(extent < 0 for extent in self.shape):
             raise LayoutError(f"shape {self.shape} has a negative extent: extents count elements")
-        if self.byte_offset < 0:
-            raise LayoutError(f"byte offset {self.byte_offset} is negative: the offset is a position in storage")
         if self.byte_offset % self.itemsize or any(stride % self.itemsize for stride in self.byte_strides):
             raise LayoutError(
                 f"byte offset {self.byte_offset} and byte strides {self.byte_strides} must be multiples of the "
                 f"{self.itemsize}-byte {self.dtype} element so every element starts aligned: re-base the view on an "
                 "aligned offset"
             )
-        if self.packed is not None and (
+        if self.packed_bytes is not None and (
             self.itemsize != 1 or self.byte_offset or self.byte_strides != _contiguous_strides(self.shape, 1)
         ):
             raise LayoutError(
@@ -121,8 +93,8 @@ class ViewDescriptor:
             )
         if self.start < 0:
             raise LayoutError(
-                f"the view reaches byte {self.start}, before its storage starts: the negative strides "
-                f"{self.byte_strides} walk back past offset {self.byte_offset}; raise the offset or shrink the shape"
+                f"byte strides {self.byte_strides} walk back to byte {self.start}, before the first element: copy the "
+                "array into contiguous storage"
             )
         if self.end > INT64_MAX:
             raise LayoutError(
@@ -146,32 +118,17 @@ class ViewDescriptor:
     def end(self) -> int:
         """One past the highest byte any element touches. An empty view reaches nothing past its offset, and a packed
         view reaches its whole buffer, since its elements share bytes."""
-        if self.packed is not None:
-            return self.packed.nbytes
+        if self.packed_bytes is not None:
+            return self.packed_bytes
         if 0 in self.shape:
             return self.byte_offset
         last = sum((n - 1) * s for n, s in zip(self.shape, self.byte_strides, strict=True) if s > 0)
         return self.byte_offset + last + self.itemsize
 
     @property
-    def logical_size(self) -> int:
-        """The element count the program indexes. A broadcast view indexes more elements than bytes it reaches, so
-        storage is checked against span_bytes, never against this count."""
-        return prod(self.shape)
-
-    @property
     def span_bytes(self) -> int:
         """The bytes storage must hold: from the lowest byte any element touches to one past the highest."""
         return self.end - self.start
-
-    def admit(self, lowering: Lowering) -> None:
-        """Raise unless `lowering` addresses this view, which none does yet where a stride is negative."""
-        if any(s < 0 for s in self.byte_strides):
-            raise LayoutError(
-                f"byte strides {self.byte_strides} include a negative stride, which the {lowering} lowering does not "
-                "address yet (#layout-negative): copy the view into contiguous storage, or use a lowering that admits "
-                "negative strides"
-            )
 
     def provably_disjoint(self) -> bool:
         """Whether every element owns its bytes, by a sufficient test: sorted by stride magnitude, each axis clears the
@@ -179,7 +136,7 @@ class ViewDescriptor:
         """
         if 0 in self.shape:
             return True
-        if self.packed is not None:
+        if self.packed_bytes is not None:
             return False
         reach = self.itemsize
         for stride, extent in sorted((abs(s), n) for n, s in zip(self.shape, self.byte_strides, strict=True) if n > 1):
@@ -187,14 +144,6 @@ class ViewDescriptor:
                 return False
             reach += (extent - 1) * stride
         return True
-
-    def require_within(self, nbytes: int) -> None:
-        """Raise unless the reachable span, from its start to its end, fits in storage of `nbytes` bytes."""
-        if self.end > nbytes:
-            raise LayoutError(
-                f"the view reaches byte {self.end} but its storage holds {nbytes} bytes: the reachable span is the "
-                f"bound, not the {prod(self.shape)} elements"
-            )
 
     @property
     def element_strides(self) -> tuple[int, ...]:
@@ -211,41 +160,16 @@ class ViewDescriptor:
         """Permute the axes, reversed by default. Only metadata changes, so a transpose never copies."""
         return _transposed(self, tuple(range(len(self.shape)))[::-1] if axes is None else tuple(axes))
 
-    def reshape(self, shape: tuple[int, ...], *, copy_owner: str | None = None) -> ViewDescriptor:
-        """The same elements in `shape`. Metadata-only when the strides can express it."""
+    def reshape(self, shape: tuple[int, ...]) -> ViewDescriptor:
+        """The same elements in `shape`, where the strides can express it."""
         if prod(shape) != prod(self.shape):
             raise LayoutError(f"reshape {self.shape} to {shape} changes the element count {prod(self.shape)}")
-        if (reshaped := _reshaped(self, shape)) is not None:
-            return reshaped
-        if copy_owner is None:
+        if (reshaped := _reshaped(self, shape)) is None:
             raise LayoutError(
                 f"reshape {self.shape} to {shape} needs a copy: these strides cannot express the new shape without "
-                "moving bytes; pass copy_owner to name the owner of a contiguous copy"
+                "moving bytes, so call `.copy()` first"
             )
-        return replace(
-            self,
-            shape=shape,
-            byte_strides=_contiguous_strides(shape, self.itemsize),
-            byte_offset=0,
-            owner=copy_owner,
-        )
-
-    def tile(self, block: tuple[int, ...]) -> ViewDescriptor:
-        """Split each axis into a grid of `block`-sized tiles. The grid axes come first, so element (g, b) of the result
-        is element g * block + b of this view. Metadata only, so no bytes move."""
-        if len(block) != len(self.shape):
-            raise LayoutError(
-                f"block {block} has rank {len(block)} but shape {self.shape} has rank {len(self.shape)}: give one "
-                "block extent for each axis"
-            )
-        if any(b <= 0 or extent % b for extent, b in zip(self.shape, block, strict=True)):
-            raise LayoutError(
-                f"block {block} must be positive and divide shape {self.shape}: a ragged tail has no tile shape, so "
-                "pad the view or slice the tail as a bounded tile"
-            )
-        grid = tuple(extent // b for extent, b in zip(self.shape, block, strict=True))
-        grid_strides = tuple(stride * b for stride, b in zip(self.byte_strides, block, strict=True))
-        return replace(self, shape=grid + block, byte_strides=grid_strides + self.byte_strides)
+        return reshaped
 
     def compose(
         self, shape: tuple[int, ...], element_strides: tuple[int, ...], element_offset: int = 0
@@ -257,7 +181,7 @@ class ViewDescriptor:
                 f"shape {shape} has rank {len(shape)} but element_strides {element_strides} has {len(element_strides)} "
                 "entries: give one element stride for each axis"
             )
-        run = _reshaped_strides(self.shape, self.byte_strides, (self.logical_size,), self.itemsize)
+        run = _reshaped_strides(self.shape, self.byte_strides, (prod(self.shape),), self.itemsize)
         if run is None:
             raise LayoutError(
                 f"composing a view of shape {self.shape} with byte strides {self.byte_strides} needs its elements in "
@@ -268,9 +192,9 @@ class ViewDescriptor:
             spans = [(extent - 1) * stride for extent, stride in zip(shape, element_strides, strict=True)]
             low = element_offset + sum(min(0, span) for span in spans)
             high = element_offset + sum(max(0, span) for span in spans)
-            if low < 0 or high >= self.logical_size:
+            if low < 0 or high >= prod(self.shape):
                 raise LayoutError(
-                    f"the composition reaches flat indices {low} to {high}, outside the {self.logical_size} elements "
+                    f"the composition reaches flat indices {low} to {high}, outside the {prod(self.shape)} elements "
                     "of this view: shrink the shape or move element_offset"
                 )
         return replace(

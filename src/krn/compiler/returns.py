@@ -81,12 +81,6 @@ def is_shape(node: ast.expr) -> bool:
     return False
 
 
-def refuse_unawaited(kernel: Kernel) -> None:
-    """Refuse an event launch of a kernel that returns an array: an event cannot carry the array to its awaiter."""
-    if kernel.outputs:
-        raise CaptureError(kernel.span, f"`{kernel.outputs[0].name}` {UNAWAITED}")
-
-
 def refuse_unbound(kernel: Kernel) -> None:
     """Refuse a bound launch of a kernel that returns an array: its encoded output is reused by every call."""
     if kernel.outputs:

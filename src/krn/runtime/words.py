@@ -15,7 +15,7 @@ def word_access(tensor: Tensor) -> str:
     """Check that each row starts and ends on a complete word."""
     view = tensor.view
     width = 2 if tensor.dtype is f32 and len(tensor.shape) == 2 else 4
-    if view.packed is not None or view.itemsize * width != 8 or not tensor.shape or tensor.shape[-1] % width:
+    if view.packed_bytes is not None or view.itemsize * width != 8 or not tensor.shape or tensor.shape[-1] % width:
         return "incomplete words"
     if view.byte_offset % 8 or view.base_mod_16 % 8:
         return "unaligned start"
@@ -40,7 +40,6 @@ def matches_words(source: Tensor, other: Tensor) -> bool:
     """Only replay the exact word view of the recorded tensor."""
     return (
         other.dtype is u64
-        and source.view.device == "cuda"
         and word_access(source) == "aligned"
         and other.shape == word_shape(source)
         and other.view.byte_strides == ((8,) if len(other.shape) == 1 else (8 * other.shape[1], 8))

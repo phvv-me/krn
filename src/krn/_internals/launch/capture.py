@@ -10,7 +10,7 @@ from typing import get_args, get_origin
 
 import numpy as np
 
-from ...compiler.capture import NeedsConstant, definition_of, roles
+from ...compiler.capture import NeedsConstant, definition_of
 from ...compiler.composition import Composition, composed
 from ...compiler.dtypes import Arithmetic, Dtype, Sketch, as_dtype
 from ...compiler.ir import Facts, TensorType
@@ -18,7 +18,7 @@ from ...compiler.ir import Kernel as IrKernel
 from ...compiler.program.constants import WRITTEN
 from ...compiler.program.parts import Program
 from ...compiler.program.splitter import split
-from ...compiler.source import Module, Role, location_of
+from ...compiler.source import Module, location_of
 from ...constants import KERNELS
 from ...errors import CaptureError, UnknownName
 from ...facts.targets import Target
@@ -224,38 +224,6 @@ def _is_dense(argument: HostArgument) -> bool:
         return False
     layout = layout_of(argument)
     return layout.contiguous and layout.row_major
-
-
-def capture_roles(
-    function: Kernel,
-    arguments: tuple[HostArgument, ...],
-    target: Target,
-    type_arguments: Mapping[str, Dtype | Sketch] | None = None,
-    keyed: Mapping[str, int] | None = None,
-) -> dict[str, frozenset[Role]]:
-    """The roles each function played in the capture of `function` with these arguments, without launching it. The
-    type arguments and the keyed entry ints are those `capture_kernel` takes, so an explanation binds what a launch
-    binds."""
-    composition = _composition(function, arguments, target, type_arguments or {}, keyed or {})
-    try:
-        return roles(
-            composition.path,
-            composition.name,
-            consts=composition.consts,
-            dtypes=composition.dtypes,
-            ranks=composition.ranks,
-            numbers=composition.numbers,
-            structs=composition.structs,
-            values=composition.values,
-            target=target,
-            classes=composition.classes,
-            callees=composition.callees,
-            operations=composition.operations,
-            type_arguments=composition.type_arguments,
-            methods=composition.methods,
-        )
-    except UnknownName as unknown:
-        raise _explained(unknown, function) from None
 
 
 def _explained[R](unknown: UnknownName, function: Kernel[..., R]) -> CaptureError:

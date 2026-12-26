@@ -19,6 +19,7 @@ import numpy as np
 import krn
 from krn import items, kernel
 from krn import types as T
+from krn.runtime.settings import current_settings
 
 log = logging.getLogger("003_baseline_identify_devices_by_alias_and_token")
 
@@ -37,7 +38,7 @@ def main() -> None:
     by_alias = {device.alias: device for device in devices}
     cpu, gpu = by_alias[0], krn.device()
     assert cpu.kind == "cpu" and cpu.alias == 0, cpu
-    if krn.config.run.device is None and krn.config.run.target is None:
+    if current_settings().run.device is None and current_settings().run.target is None:
         assert gpu is by_alias.get(1, cpu), (cpu, gpu)
     log.info("[inspect] aliases %s; default %s", sorted(by_alias), gpu.token)
 

@@ -55,7 +55,8 @@ class BlockErrors:
                 values = self.peaks
             errors = values.numpy().flat
             initial, final = float(errors[0]), float(errors[-1])
-        check = tracing.Verification(reference=reference, limit=limit, initial=initial, final=final)
+        passed = isfinite(final) and final <= limit
+        found = f"{operation} max absolute error {final} against {reference}, of at most {limit}"
         if tracing.active():
             tracing.finish(
                 start,
@@ -63,8 +64,8 @@ class BlockErrors:
                 operation,
                 self.device.target.arch,
                 "refined" if self.refine and isfinite(initial) and initial > limit else "checked",
-                "returned" if check.passed else "failed",
-                verification=check,
+                "returned" if passed else "failed",
+                found,
             )
-        if not check.passed:
-            raise ArithmeticError(f"{operation} max absolute error {final} exceeds {limit} against {reference}")
+        if not passed:
+            raise ArithmeticError(found)

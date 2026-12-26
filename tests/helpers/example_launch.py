@@ -23,7 +23,7 @@ def observing() -> Generator[Counter[str]]:
     starts, so a failure raised through them carries no frame of this module and renders as it does in an application.
     """
     counts: Counter[str] = Counter()
-    launch = Launcher.run.__code__
+    launch = Launcher._run.__code__
 
     def started(_code: CodeType, _offset: int) -> None:
         """A device launch: every backend runs its kernels on a device."""

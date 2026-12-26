@@ -38,14 +38,14 @@ def main() -> None:
     want = np.float32(0.5) * x_host + y_host
     x = krn.tensor(x_host)
 
-    native = krn.tensor(y_host, copy=True)
+    native = krn.tensor(y_host)
     saxpy(T.f32(0.5), x, native)
     np.testing.assert_array_equal(native.numpy(), want)
 
     with krn.configure(reproducibility=krn.Reproducibility.REPEATABLE):
-        repeat = krn.tensor(y_host, device=device, copy=True)
+        repeat = krn.tensor(y_host, device=device)
         saxpy(T.f32(0.5), x, repeat)
-        again = krn.tensor(y_host, device=device, copy=True)
+        again = krn.tensor(y_host, device=device)
         saxpy(T.f32(0.5), x, again)
     np.testing.assert_array_equal(repeat.numpy(), want)
     np.testing.assert_array_equal(again.numpy(), repeat.numpy())

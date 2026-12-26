@@ -1,35 +1,31 @@
 import ctypes
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import replace
 from enum import Enum, auto
-from functools import cached_property, partial
+from functools import partial
 from types import CapsuleType
 from typing import ClassVar, NoReturn, cast
 
 import numpy as np
 
 from .. import Tensor
-from .._devices.access import require_stream_owner
-from .._devices.allocation import Allocation, Provider, Route
-from ..compiler.dtypes import from_sketch, to_sketch
-from ..errors import TargetError
-from ..frontend.memory import SupportsDLPack
+from .._devices.owner import DLDevice
+from ..compiler.dtypes import to_sketch
+from ..errors import StreamOwnerError, TargetError
 from ..frontend.tile import Rank
 from ..hw.devices.base import Adapter
 from ..ops.host_tensor import HostTensor
 from ..runtime import held_calls
-from ..runtime.api import Device, Event, Stream, current_stream, require_byte_range
-from ..runtime.arguments import host_element, host_view, packed_image, refuse_sub_byte
+from ..runtime.api import Device, Event, Stream, current_stream
+from ..runtime.arguments import host_element, host_view, numpy_dtype, packed_image, refuse_sub_byte
 from ..runtime.completion import Joined, Marker, QueuedStream, StreamSet, sync_streams
 from ..runtime.dense_views import DenseViews
-from ..runtime.interop import ArrayExport, HostMemory, host_export
-from ..runtime.permission import Permission, instead_of_sharing, require_element, share_reason
 from ..runtime.storage import TensorStorage
 from ..types.numbers.scalar import Scalar
-from .layout import Lowering, ViewDescriptor
+from .dlpack_abi import HostBytes
+from .layout import ViewDescriptor
 
-COPY_BYTES = "a byte copy takes two tensors"
 COPY_OUT = "a copy back to host memory takes a tensor"
 
 
@@ -107,7 +103,7 @@ class CardTensor[E: Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, D:
 
 
 class SharedTensor[E: Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, D: SharedDevice = SharedDevice](
-    HostMemory, HostTensor[E, R, S, D]
+    HostTensor[E, R, S, D]
 ):
     """Memory that the host and the device both read in place."""
 
@@ -116,9 +112,37 @@ class SharedTensor[E: Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, 
     def contents(self) -> np.ndarray:
         """The bytes this view reaches, as a uint8 vector over the memory the device uses."""
 
-    def _host_export(self) -> ArrayExport:
+    @property
+    def __array_interface__(self) -> dict[str, Hashable]:
+        return self._in_place().__array_interface__
+
+    def __array__(self, dtype: np.dtype | None = None, copy: bool | None = None) -> np.ndarray:
+        return np.asarray(self._in_place(), dtype=dtype, copy=copy)
+
+    def __buffer__(self, flags: int) -> memoryview:
+        return memoryview(self._in_place())
+
+    def __dlpack__(
+        self,
+        *,
+        stream: int | None = None,
+        max_version: tuple[int, int] | None = None,
+        dl_device: tuple[int, int] | None = None,
+        copy: bool | None = None,
+    ) -> CapsuleType:
+        if stream is not None:
+            raise BufferError("host memory has no stream to order a consumer against: pass stream=None")
+        if dl_device is not None and tuple(dl_device) != (DLDevice.CPU, 0):
+            raise BufferError(f"this tensor is host memory on the CPU, so it cannot be exported to {tuple(dl_device)}")
+        return self._in_place().__dlpack__(max_version=max_version, copy=copy)
+
+    def __dlpack_device__(self) -> tuple[int, int]:
+        return DLDevice.CPU, 0
+
+    def _in_place(self) -> np.ndarray:
+        """The elements in the memory they live in, which the array keeps alive, once the work that wrote them ran."""
         span = self._settled("export")
-        return host_export(self, self._view, span.ctypes.data, self.dtype, read_only=not self.permission.write)
+        return self._over(HostBytes(self, span.ctypes.data, span.nbytes, writable=self.writable))
 
     def _settled(self, what: str) -> np.ndarray:
         """`contents`, for `what`, once the work that wrote them and the launch stream's have run. A failure of either
@@ -139,11 +163,9 @@ class SharedTensor[E: Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, 
 class StreamDevice[S: Stream, H: HostTensor](Device):
     """A device with a backend: the streams opened on it, and the tensors made in its memory.
 
-    A vendor names its tensor class and its memory, opens its native streams and allocates its native storage."""
+    A vendor names its tensor class, opens its native streams and allocates its native storage."""
 
-    lowering: ClassVar[Lowering]
-    memory: ClassVar[str]
-    provider: ClassVar[Provider] = Provider.POOL
+    page: ClassVar[int] = 1
     tensor: type[H]
 
     _default_stream: S
@@ -153,27 +175,22 @@ class StreamDevice[S: Stream, H: HostTensor](Device):
         """Write the bytes of `image` over the span of a new tensor."""
 
     @abstractmethod
-    def _hold(self, nbytes: int, allocation: Allocation) -> TensorStorage:
+    def _hold(self, nbytes: int) -> TensorStorage:
         """New memory of `nbytes` for work on the launch stream, freed when its last view dies."""
 
     @abstractmethod
     def _open(self) -> S:
         """A new stream of this device."""
 
-    @cached_property
-    def refusal(self) -> str | None:
-        return self.default_backend.unavailable_reason()
-
     @property
     def default_stream(self) -> S:
         return self._default_stream
 
-    def __init__(self, adapter: Adapter, alias: int, generation: int) -> None:
-        super().__init__(adapter, alias, generation)
+    def __init__(self, adapter: Adapter, alias: int) -> None:
+        super().__init__(adapter, alias)
         self.name = adapter.name
         self._allocated = 0
-        self._layouts = DenseViews(self.target.arch, self.memory)
-        self._pool_record = Allocation(provider=self.provider, pool=self.token)
+        self._layouts = DenseViews(self.target.arch)
         self._streams: StreamSet[S] = StreamSet()
 
     def _every_stream(self) -> list[S]:
@@ -183,8 +200,8 @@ class StreamDevice[S: Stream, H: HostTensor](Device):
         """The element type, the view and the bytes of a device copy of `array`."""
         element = host_element(array, self.target.arch, packed)
         if element.sub_byte:
-            return to_sketch(element), *packed_image(array, element, f"{self.memory} memory", self.memory)
-        return to_sketch(element), self._view_of(array), array
+            return to_sketch(element), *packed_image(array, element)
+        return to_sketch(element), host_view(array), array
 
     def _layout(self, dtype: type[Scalar], shape: tuple[int, ...]) -> tuple[ViewDescriptor, int]:
         """The dense view of a new tensor and the bytes to allocate for it."""
@@ -192,7 +209,7 @@ class StreamDevice[S: Stream, H: HostTensor](Device):
 
     def _lease(self, nbytes: int) -> TensorStorage:
         """The memory of a new tensor that nothing is copied into."""
-        return self._hold(nbytes, self._pool_record)
+        return self._hold(nbytes)
 
     def _made(self, dtype: type[Scalar], view: ViewDescriptor, nbytes: int) -> H:
         return self.tensor(self, self._lease(nbytes), dtype, view)
@@ -210,24 +227,32 @@ class StreamDevice[S: Stream, H: HostTensor](Device):
             return tensor
         raise TypeError(f"{what} of {self.name}, not a {type(tensor).__name__} of {tensor.device}")
 
-    def _upload[E: Scalar, R: Rank](
-        self, array: np.ndarray, *, packed: bool = False, route: Route = Route.COPY, normalized: bool = False
-    ) -> Tensor[E, R]:
+    def _upload[E: Scalar, R: Rank](self, array: np.ndarray, *, packed: bool = False) -> Tensor[E, R]:
         """A device copy of the span of `array`, which keeps the array's strides. The array may change once this
         returns. The caller names `E` and `R`, which only the array's own dtype and rank decide, hence the cast."""
         held_calls.spoil()
-        self.require_current()
         dtype, view, image = self._image(array, packed=packed)
-        allocation = Allocation(provider=self.provider, pool=self.token, route=route, normalized=normalized)
-        tensor = self._over(self._hold(max(view.span_bytes, 1), allocation), dtype, view)
+        tensor = self._over(self._hold(max(view.span_bytes, 1)), dtype, view)
         self._fill(tensor, image)
         return cast("Tensor[E, R]", tensor)
 
-    def _view_of(self, array: np.ndarray) -> ViewDescriptor:
-        """The view a device copy of `array` takes, with its shape, byte strides and writability. It starts at byte 0,
-        since a copy takes the span from the array's first element."""
-        view = host_view(array, self.lowering)
-        return replace(view, byte_offset=0, owner=f"{self.memory} memory", device=self.memory)
+    def _adopt(self, array: np.ndarray, *, writable: bool) -> TensorStorage | None:
+        """The memory of `array` itself as a tensor's storage, or None where this device cannot map it."""
+        return None
+
+    def share[E: Scalar](self, array: np.ndarray, element: type[E], *, write: bool) -> Tensor[E] | None:
+        """The tensor of `Device.share`, for an array that is dense, aligned, not empty and in whole pages of `page`
+        bytes, that the caller lets a kernel write where it would, and that holds `element`."""
+        held, address = array.flags, array.ctypes.data
+        lies = held.aligned and held.c_contiguous and (held.writeable or not write)
+        paged = array.nbytes and not (address % self.page or array.nbytes % self.page)
+        if not (self.shares_host and lies and paged and array.dtype == numpy_dtype(element)):
+            return None
+        if (storage := self._adopt(array, writable=write)) is None:
+            return None
+        storage.held = array
+        view = replace(host_view(array), base_mod_16=address % 16)
+        return cast("Tensor[E]", self._over(storage, element, view))
 
     def allocated_bytes(self) -> int:
         """The bytes of every tensor this device has allocated so far, freed or not: what its streams bound their holds
@@ -235,19 +260,19 @@ class StreamDevice[S: Stream, H: HostTensor](Device):
         return self._allocated
 
     def launch_stream(self) -> S:
-        self.require_current()
         if (stream := current_stream.get()) is None:
             return self._default_stream
-        if not isinstance(stream, type(self._default_stream)):
-            raise TypeError("the current stream belongs to another backend")
-        require_stream_owner(stream.device, self)
+        if stream.device is not self or not isinstance(stream, type(self._default_stream)):
+            raise StreamOwnerError(
+                f"the stream belongs to another device, {stream.device.token}, but the launch runs on {self.token}",
+                "Create the stream with `device.stream()` of the executing device",
+            )
         return stream
 
     def record(self) -> Event:
         return Joined([stream.record() for stream in self._every_stream()])
 
     def stream(self) -> S:
-        self.require_current()
         stream = self._open()
         self._streams.add(stream)
         return stream
@@ -271,21 +296,6 @@ class CardDevice[S: CardStream, H: CardTensor](StreamDevice[S, H]):
         stream.keep_launch("upload", (image, tensor))
         stream.produced((tensor,))
 
-    def copy_bytes(
-        self, destination: Tensor, source: Tensor, nbytes: int, *, after: Event, destination_offset: int = 0
-    ) -> Event:
-        """A device-to-device copy on the launch stream, after `after` and after the last write to `source`."""
-        held_calls.spoil()
-        into, origin = self._own(destination, COPY_BYTES), self._own(source, COPY_BYTES)
-        require_byte_range(into.nbytes, origin.nbytes, nbytes, destination_offset)
-        stream = self.launch_stream()
-        stream.wait(after)
-        stream.follow(origin)
-        stream.copy(CopyKind.D2D, into._reached + destination_offset, origin._reached, nbytes)
-        stream.keep_launch("copy_bytes", (origin, into))
-        stream.produced((into,))
-        return stream.record()
-
     def copy_out(self, destination: np.ndarray, source: Tensor) -> Event:
         """The copy of `source` back into the array `_upload` copied it from, on the launch stream after the work queued
         before it and the last write to `source` on another stream."""
@@ -298,53 +308,7 @@ class CardDevice[S: CardStream, H: CardTensor](StreamDevice[S, H]):
 
 
 class SharedDevice[S: Stream, H: SharedTensor](StreamDevice[S, H]):
-    """A device whose memory the host reads in place, so the host makes every copy. An import shares the exporter's own
-    bytes where they fit what the device needs, in whole pages of `page` bytes when it is set."""
-
-    page: ClassVar[int | None] = None
-
-    @abstractmethod
-    def _share(self, array: np.ndarray, allocation: Allocation, permission: Permission) -> TensorStorage:
-        """The memory of `array` itself, as a tensor's storage."""
+    """A device whose memory the host reads in place, so the host makes every copy."""
 
     def _fill(self, tensor: H, image: np.ndarray) -> None:
         tensor.contents[:] = span_of(image, tensor.nbytes)
-
-    def _import_dlpack[E: Scalar](
-        self, source: SupportsDLPack, dtype: type[E], *, write: bool = False, copy: bool = False
-    ) -> Tensor[E]:
-        """A tensor over the host array `source` exports, or with `copy` a read-only snapshot of one it cannot share."""
-        held_calls.spoil()
-        self.require_current()
-        arch = self.target.arch
-        refuse_sub_byte(from_sketch(dtype), arch, "import")
-        array = np.from_dlpack(source)
-        require_element(array.dtype, dtype, arch)
-        view = self._view_of(array)
-        if (reason := share_reason(array, write, self.page)) is None:
-            exporter = type(source).__name__
-            allocation = Allocation(provider=Provider.IMPORTED, pool="host", producer=exporter, route=Route.VIEW)
-            storage = self._share(array, allocation, Permission(write=write, borrowed=True))
-            storage.held = source, array
-            return cast("Tensor[E]", self._over(storage, dtype, view))
-        if not copy or write:
-            raise TargetError("from_dlpack", arch, reason, instead_of_sharing(write))
-        allocation = Allocation(provider=self.provider, pool=self.token, route=Route.DLPACK)
-        snapshot = self._over(self._hold(max(view.span_bytes, 1), allocation), dtype, view)
-        self._fill(snapshot, array)
-        snapshot._storage.permission = Permission(write=False, copy=True)
-        return cast("Tensor[E]", snapshot)
-
-    def copy_bytes(
-        self, destination: Tensor, source: Tensor, nbytes: int, *, after: Event, destination_offset: int = 0
-    ) -> Event:
-        """A copy the host makes at once, after `after` and after the work queued so far on every stream.
-
-        That work may still write `source`, or read or write the memory of `destination`."""
-        held_calls.spoil()
-        into, origin = self._own(destination, COPY_BYTES), self._own(source, COPY_BYTES)
-        require_byte_range(into.nbytes, origin.nbytes, nbytes, destination_offset)
-        after.wait()
-        self.record().wait()
-        into.contents[destination_offset : destination_offset + nbytes] = origin.contents[:nbytes]
-        return Joined(())

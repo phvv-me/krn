@@ -1,8 +1,6 @@
-import contextvars
 import sys
 import weakref
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import fields, is_dataclass, replace
 from functools import Placeholder, partial, update_wrapper
 from inspect import Parameter, Signature
@@ -12,7 +10,6 @@ from typing import TYPE_CHECKING, Literal, TypeGuard, cast, get_args, get_origin
 import numpy as np
 
 from .. import tracing
-from .._devices import DeviceLookupError, PlacementError
 from .._internals import operation
 from .._internals.annotations import annotated, parts, signature
 from .._internals.forms import Form, passed_operation
@@ -22,13 +19,10 @@ from ..enums import Hold, Match
 from ..facts.targets import Condition, Feature, Level, Target, Vendor
 from ..runtime.api import (
     Device,
-    Event,
     HostArgument,
     Launch,
     Returned,
     current_device,
-    current_stream,
-    devices,
     explain_placement,
     place,
 )
@@ -45,12 +39,12 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
     from ..compiler.source import Location
-    from ..runtime.launcher import Bound, Call, Hot, Launcher, Replay
+    from ..runtime.launcher import Call, Hot, Launcher, Replay
     from ..runtime.settings import Settings
 
 
 type Keyword = HostArgument | type[Scalar]
-type View = tuple[type, tuple[int, ...], tuple[int, ...], str, str, int, int]
+type View = tuple[type, tuple[int, ...], tuple[int, ...], str, int, int]
 type Comparable = Keyword | str | tuple[Kernel, tuple[str, ...], tuple[tuple[str, str], ...]]
 type Held = (
     tuple[weakref.ref[Tensor], tuple[View, Device]]
@@ -100,26 +94,6 @@ class Kernel[**P, R = None]:
         return placed(*args, launch=launch, **kwargs)
 
     @overload
-    def bind(self, *args: P.args, **kwargs: P.kwargs) -> Bound[P]: ...
-    @overload
-    def bind(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Bound[P]: ...
-    @retained
-    def bind(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Bound[P]:
-        return self._placed.bind(*args, launch=launch, **kwargs)
-
-    @overload
-    def _launch_resources(
-        self, *args: HostArgument, launch: Geometry | None, **kwargs: Keyword
-    ) -> tuple[Blocks, int | None]: ...
-    @overload
-    def _launch_resources[**A](self, *args: A.args, **kwargs: A.kwargs) -> tuple[Blocks, int | None]: ...
-    @retained
-    def _launch_resources(
-        self, *args: HostArgument, launch: Geometry | None, **kwargs: Keyword
-    ) -> tuple[Blocks, int | None]:
-        return self._placed.launch_resources(args, launch, kwargs)
-
-    @overload
     def explain(self, *args: P.args, **kwargs: P.kwargs) -> Explanation: ...
     @overload
     def explain(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Explanation: ...
@@ -128,43 +102,6 @@ class Kernel[**P, R = None]:
     @retained
     def explain(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Explanation:
         return self._placed.explain(*args, launch=launch, **kwargs)
-
-    @retained
-    def run_on_all_devices(
-        self, *args: HostArgument, launch: Geometry | None = None, **kwargs: HostArgument
-    ) -> dict[Device, dict[str, np.ndarray]]:
-        """Launch on every device at once, one thread per device, each on copies of the NumPy arguments."""
-        found = tuple(devices())
-        if not found:
-            raise DeviceLookupError(
-                f"{self.name}: no device krn can launch on is present",
-                "Launch on one device, scoped with `with device:`, once a usable device is present",
-            )
-        self._refuse_before_launch(found[0], launch, args, kwargs)
-        with ThreadPoolExecutor(max_workers=len(found)) as pool:
-            futures: dict[Device, Future[dict[str, np.ndarray]]] = {
-                device: pool.submit(contextvars.copy_context().run, self._run_copies, device, launch, args, kwargs)
-                for device in found
-            }
-        results, failures = self._collect(futures)
-        if failures:
-            raise BaseExceptionGroup(f"{self.name} failed on {len(failures)} of {len(found)} devices", failures)
-        return results
-
-    @staticmethod
-    def _collect(
-        futures: Mapping[Device, Future[dict[str, np.ndarray]]],
-    ) -> tuple[dict[Device, dict[str, np.ndarray]], list[BaseException]]:
-        """Each device's host copies, and the failures of the devices that raised."""
-        results: dict[Device, dict[str, np.ndarray]] = {}
-        failures: list[BaseException] = []
-        for device, future in futures.items():
-            if (error := future.exception()) is None:
-                results[device] = future.result()
-            else:
-                error.add_note(f"on device {device.token}")
-                failures.append(error)
-        return results, failures
 
     @overload
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R: ...
@@ -215,32 +152,6 @@ class Kernel[**P, R = None]:
             return None
         found = tuple(args[at] if at < len(args) else kwargs[name] for at, name in self.returns)
         return cast("Returned", found[0] if len(found) == 1 else found)
-
-    def _refuse_before_launch(
-        self, device: Device, launch: Launch | None, args: tuple[HostArgument, ...], kwargs: Mapping[str, HostArgument]
-    ) -> None:
-        """Refuse, once and in the caller's thread, what every device would refuse."""
-        for argument in (*args, *kwargs.values()):
-            _refuse_device_tensors(argument)
-        Placed(self, None, device=device).bind(*args, launch=launch, **kwargs).refuse_aliases()
-
-    def _run_copies(
-        self, device: Device, launch: Launch | None, args: Iterable[HostArgument], kwargs: Mapping[str, HostArgument]
-    ) -> dict[str, np.ndarray]:
-        """One device's launch on its own copies of the NumPy arguments, returning the host copies it wrote."""
-        current_stream.set(None)
-        bound = Placed(self, None, device=device).bind(
-            *(_copied(argument) for argument in args),
-            launch=launch,
-            **{name: _copied(argument) for name, argument in kwargs.items()},
-        )
-        bound.submit()
-        return {
-            ".".join(path): array
-            for name, argument in bound.arguments.items()
-            for path, array in _host_arrays((name,), argument)
-            if path in bound.ir.written
-        }
 
     def extents(self) -> dict[str, tuple[int | None, ...]]:
         """The dimensions each `Vector`, `Matrix` or `Tensor3` annotation declares, by parameter.
@@ -395,11 +306,6 @@ class KernelMethod[R]:
         self.__self__ = receiver
         self._call = placed if placed is not None else kernel
 
-    def bind(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Bound:
-        bound = self._call.bind(self.__self__, *args, launch=launch, **kwargs)
-        bound.prefix = (self.__self__,)
-        return bound
-
     def explain(self, *args: HostArgument, launch: Geometry | None = None, **kwargs: Keyword) -> Explanation:
         return self._call.explain(self.__self__, *args, launch=launch, **kwargs)
 
@@ -453,14 +359,14 @@ def tensors_partial(value: Keyword) -> TypeGuard[partial]:
 class Binding:
     """A partial of a kernel that binds device tensors (`tensors_partial`), as a kept launch holds it: the kernel by
     identity, the keyword names, each tensor weakly by identity and each number by type and text. Another partial of
-    the same kernel over the same tensors and numbers is the same call, and `forget` hears of a tensor that died."""
+    the same kernel over the same tensors and numbers is the same call."""
 
     __slots__ = ("kernel", "names", "values")
 
-    def __init__(self, bound: partial, forget: Callable[[weakref.ref[Tensor]], None] | None = None) -> None:
+    def __init__(self, bound: partial) -> None:
         self.kernel, self.names = bound.func, tuple(bound.keywords)
         self.values = tuple(
-            weakref.ref(item, forget) if isinstance(item, Tensor) else (type(item), repr(item))
+            weakref.ref(item) if isinstance(item, Tensor) else (type(item), repr(item))
             for item in (*bound.args, *bound.keywords.values())
         )
 
@@ -510,7 +416,7 @@ def hold_of(value: Keyword) -> Hold:
 def view_key(tensor: Tensor) -> View:
     """A tensor's type and view but for its storage."""
     view = tensor.view
-    return type(tensor), view.shape, view.byte_strides, view.dtype, view.device, view.byte_offset, view.base_mod_16
+    return type(tensor), view.shape, view.byte_strides, view.dtype, view.byte_offset, view.base_mod_16
 
 
 RECENTS = 4
@@ -803,23 +709,6 @@ class Placed[**P, R]:
             )
 
     @overload
-    def bind(self, *args: P.args, **kwargs: P.kwargs) -> Bound[P]: ...
-    @overload
-    def bind(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Bound[P]: ...
-    def bind(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Bound[P]:
-        kwargs = self._sized(kwargs)
-        bound = self._launcher(args, launch, kwargs).bind(*args, **self._values(kwargs))
-        bound.kept.update(self.kept_sizes())
-        return bound
-
-    def launch_resources(
-        self, args: tuple[HostArgument, ...], launch: Launch | None, kwargs: dict[str, Keyword]
-    ) -> tuple[Blocks, int | None]:
-        """The grid and the shared bytes the call would launch with, read from the compiled plan."""
-        kwargs = self._sized(kwargs)
-        return self._launcher(args, launch, kwargs).launch_resources(*args, **self._values(kwargs))
-
-    @overload
     def explain(self, *args: P.args, **kwargs: P.kwargs) -> Explanation: ...
     @overload
     def explain(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Explanation: ...
@@ -829,61 +718,14 @@ class Placed[**P, R]:
         values = self._values(kwargs)
         placement = explain_placement((*args, *values.values()), self.device)
         if placement.refusal:
-            return Explanation.refused(self.kernel.name, placement.rows())
+            return Explanation(kernel=self.kernel.name, placement=placement.rows())
         explanation = self._launcher(args, launch, kwargs).explain(*args, **values)
         return replace(explanation, placement=(*placement.rows(), *explanation.placement))
-
-    @overload
-    def submit(self, *args: P.args, **kwargs: P.kwargs) -> Event: ...
-    @overload
-    def submit(self, *args: HostArgument, launch: Launch | None, **kwargs: Keyword) -> Event: ...
-    def submit(self, *args: HostArgument, launch: Launch | None = None, **kwargs: Keyword) -> Event:
-        kwargs = self._sized(kwargs)
-        return self._launcher(args, launch, kwargs).submit(*args, **self._values(kwargs))
 
 
 def _is_size(item: Bracketed) -> TypeGuard[int | np.integer]:
     """Whether a bracket item is a tile size: a Python or NumPy integer, never a bool."""
     return isinstance(item, int | np.integer) and not isinstance(item, bool | np.bool_)
-
-
-def _copied(argument: HostArgument) -> HostArgument:
-    """A host argument with every NumPy array copied, struct fields included."""
-    match argument:
-        case np.ndarray():
-            return argument.copy()
-        case _ if is_dataclass(argument) and not isinstance(argument, type):
-            return replace(argument, **{f.name: _copied(getattr(argument, f.name)) for f in fields(argument) if f.init})
-        case _:
-            return argument
-
-
-def _refuse_device_tensors(argument: HostArgument) -> None:
-    """Refuse a device tensor anywhere in a host argument, struct fields included."""
-    match argument:
-        case Tensor():
-            raise PlacementError(
-                "a device tensor lives on one device, so run_on_all_devices takes host arrays",
-                "Pass the NumPy array, or scope the call to one device with `with device:`",
-            )
-        case partial():
-            raise PlacementError(
-                "a partial binds arrays that every device would share, so run_on_all_devices takes no partial",
-                "Pass the arrays as the kernel's own arguments, or scope the call to one device with `with device:`",
-            )
-        case _ if is_dataclass(argument) and not isinstance(argument, type):
-            for field in fields(argument):
-                _refuse_device_tensors(getattr(argument, field.name))
-
-
-def _host_arrays(path: tuple[str, ...], argument: HostArgument) -> Iterator[tuple[tuple[str, ...], np.ndarray]]:
-    """Each NumPy array of a host argument with its path of names, struct fields included."""
-    match argument:
-        case np.ndarray():
-            yield path, argument
-        case _ if is_dataclass(argument) and not isinstance(argument, type):
-            for field in fields(argument):
-                yield from _host_arrays((*path, field.name), getattr(argument, field.name))
 
 
 def kernel[**P, R](fn: Callable[P, R]) -> _Declared[P, R]:

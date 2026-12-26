@@ -2,9 +2,9 @@ from typing import overload
 
 import numpy as np
 
-from .._devices.allocation import Route
+from .._devices.owner import DLDevice, dlpack_owner
 from ..compiler.dtypes import from_sketch, to_sketch
-from ..errors import TargetError, require_aligned
+from ..errors import PlacementError, TargetError, require_aligned
 from ..frontend.memory import HOST_FACTORIES, DeviceArg, Shape, SupportsDLPack, Tensor, shape_dims
 from ..frontend.tile import Rank
 from ..types.numbers.floating import f32
@@ -12,8 +12,8 @@ from ..types.numbers.integer import i64, u1
 from ..types.numbers.scalar import Scalar
 from . import api
 from .api import Device
-from .arguments import CARD_NUMPY, card_dtype, numpy_dtype
-from .interop import ArrayExport, Nested, Request, Source, host_array, read_export
+from .arguments import card_dtype, numpy_dtype
+from .interop import Nested, Source, host_array
 
 type ArrayLike = Tensor | np.ndarray | Nested
 
@@ -44,8 +44,8 @@ def _inferred(value: bool | int | float) -> type[Scalar]:
 def filled(shape: Shape, fill: bool | int | float, element: type[Scalar], target: Device) -> Tensor:
     """A tensor of `shape` holding `fill`, built on the host and copied to `target` once."""
     value = from_sketch(element).literal(fill, "krn.full: the value")
-    held = numpy_dtype(element, CARD_NUMPY)
-    return target._upload(_paired(np.full(shape_dims(shape), value, dtype=_part(held)), held), route=Route.FACTORY)
+    held = numpy_dtype(element)
+    return target._upload(_paired(np.full(shape_dims(shape), value, dtype=_part(held)), held))
 
 
 def _part(held: np.dtype) -> np.dtype:
@@ -77,13 +77,14 @@ def _like(x: ArrayLike, dtype: type[Scalar] | None, target: Device) -> tuple[tup
     return array.shape, source if dtype is None else dtype
 
 
-def _place(export: ArrayExport, dtype: type[Scalar] | None, target: Device, copy: bool | None) -> Tensor:
-    """The tensor of an export on `target`. Host memory is a NumPy view of the export, shared where the target can and
-    copied otherwise; device memory is imported on its owner, which the DLPack standard checked is `target`."""
-    if export.host:
-        array = host_array(export)
-        view = array if export.producer is not None and not export.copied else None
-        return _from_host(array, dtype, target, copy, export.route, view=view)
+def _imported(obj: SupportsDLPack, dtype: type[Scalar] | None, target: Device) -> Tensor:
+    """The tensor over a device array, which only the device that owns the array imports."""
+    owner = dlpack_owner(api.device_session(), *obj.__dlpack_device__())
+    if owner is not target:
+        raise PlacementError(
+            f"the array is on {owner.token}, not {target.token}",
+            f"copy it to {target.token} on its own device, or create the tensor on {owner.token}",
+        )
     if dtype is None:
         raise TargetError(
             "tensor",
@@ -91,85 +92,33 @@ def _place(export: ArrayExport, dtype: type[Scalar] | None, target: Device, copy
             "the dtype of a device array is not read from its DLPack capsule yet",
             "pass dtype= with the element type the array holds",
         )
-    view = target._import_dlpack(_device_producer(export), dtype, write=False, copy=False)
-    return view.copy() if copy is True else view
+    return target._import_dlpack(obj, dtype)
 
 
-def _device_producer(export: ArrayExport) -> SupportsDLPack:
-    """The DLPack producer a device export names, which its device imports; `ArrayExport` requires one for it."""
-    if export.producer is None:
-        raise TypeError("a device export names no DLPack producer to import")
-    return export.producer
+def _make(obj: Source, dtype: type[Scalar] | None, device: DeviceArg, *, copy: bool) -> Tensor:
+    """The tensor of `obj` on `device`: a copy, or without `copy` a view of the memory where the device can share it.
 
-
-_DLPACK_KINDS = "biufc"
-
-
-def _unshared_reason(array: np.ndarray, target: Device, view: SupportsDLPack | None) -> str:
-    """Why the host array cannot be a view on `target`, for the refusal that copy=False raises."""
-    if not array.flags.c_contiguous:
-        return "the array is strided, and a device tensor is dense"
-    if not target.shares_host:
-        return f"{target.token} cannot share host memory: its kernels read only their own memory at full speed"
-    if view is None:
-        return "the object exposes no DLPack producer, so its memory cannot be shared"
-    if array.dtype.kind not in _DLPACK_KINDS:
-        return f"NumPy has no DLPack export for {array.dtype}, so the array's memory cannot be shared"
-    return "the array's dtype differs from the dtype the tensor takes, so its memory cannot be shared as it is"
-
-
-def _from_host(
-    array: np.ndarray,
-    dtype: type[Scalar] | None,
-    target: Device,
-    copy: bool | None,
-    route: Route,
-    *,
-    view: SupportsDLPack | None = None,
-) -> Tensor:
-    """A tensor over a host array: a view of its memory when the device can share it, else a dense copy of it. The
-    upload is that copy, so the host converts the array first only where its type or layout differs."""
-    require_aligned(array)
-    if copy is not True and view is not None and array.dtype.kind in _DLPACK_KINDS:
-        element = dtype or to_sketch(card_dtype(array.dtype, target.target.arch))
-        try:
-            return target._import_dlpack(view, element, write=array.flags.writeable, copy=False)
-        except TargetError:
-            if copy is False:
-                raise
-    if copy is False:
-        raise TargetError(
-            "tensor",
-            target.target.arch,
-            _unshared_reason(array, target, view),
-            "pass copy=None or copy=True to copy the array",
-        )
-    wanted = array.dtype if dtype is None else numpy_dtype(dtype, CARD_NUMPY)
-    normalized = not array.flags.c_contiguous
-    return target._upload(np.asarray(array, dtype=wanted, order="C"), route=route, normalized=normalized)
-
-
-def _make(obj: Source, dtype: type[Scalar] | None, device: DeviceArg, copy: bool | None) -> Tensor:
-    """The tensor of `obj` on `device` under one copy rule: `None` views where the device and the protocol can and
-    copies otherwise, `True` always copies, and `False` views or refuses."""
+    The upload is the copy, so the host converts the array first only where its type or layout differs."""
     target = _target(device)
-    return _place(read_export(obj, Request(target=target, dtype=dtype, copy=copy)), dtype, target, copy)
+    if isinstance(obj, SupportsDLPack) and obj.__dlpack_device__()[0] != DLDevice.CPU:
+        view = _imported(obj, dtype, target)
+        return view.copy() if copy else view
+    array = host_array(obj, typed=dtype is not None)
+    require_aligned(array)
+    element = to_sketch(card_dtype(array.dtype, target.target.arch)) if dtype is None else dtype
+    if not copy and (shared := target.share(array, element, write=array.flags.writeable)) is not None:
+        return shared
+    return target._upload(np.asarray(array, dtype=numpy_dtype(element), order="C"))
 
 
 @overload
-def tensor[E: Scalar, R: Rank](
-    obj: Source, dtype: type[E], device: DeviceArg = None, copy: bool | None = None
-) -> Tensor[E, R]: ...
+def tensor[E: Scalar, R: Rank](obj: Source, dtype: type[E], device: DeviceArg = None) -> Tensor[E, R]: ...
 @overload
-def tensor[E: Scalar, R: Rank](
-    obj: Source, dtype: None = None, device: DeviceArg = None, copy: bool | None = None
-) -> Tensor[E, R]: ...
-def tensor(
-    obj: Source, dtype: type[Scalar] | None = None, device: DeviceArg = None, copy: bool | None = None
-) -> Tensor:
+def tensor[E: Scalar, R: Rank](obj: Source, dtype: None = None, device: DeviceArg = None) -> Tensor[E, R]: ...
+def tensor(obj: Source, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
     """A tensor on `device` holding a copy of the values of `obj`, the object's own dtype unless `dtype` names one, as
     `torch.tensor` copies."""
-    return _make(obj, dtype, device, True if copy is None else copy)
+    return _make(obj, dtype, device, copy=True)
 
 
 @overload
@@ -180,7 +129,7 @@ def asarray(obj: Source, dtype: type[Scalar] | None = None, device: DeviceArg = 
     """A tensor on `device` holding the values of `obj`, as `torch.as_tensor` and `np.asarray` do: a view of the memory
     where the device and the protocol can share it (the CPU shares a DLPack producer's host memory, and the Apple GPU
     shares the host pages that DLPack describes), and a copy otherwise."""
-    return _make(obj, dtype, device, None)
+    return _make(obj, dtype, device, copy=False)
 
 
 def zeros(shape: Shape, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:
@@ -212,8 +161,8 @@ def eye(n: int, m: int | None = None, dtype: type[Scalar] | None = None, device:
     """A matrix of `n` rows and `m` columns (`n` when omitted) with ones on the diagonal, float32 unless `dtype` names
     another type."""
     target = _target(device)
-    held = numpy_dtype(f32 if dtype is None else dtype, CARD_NUMPY)
-    return target._upload(_paired(np.eye(n, m, dtype=_part(held)), held), route=Route.FACTORY)
+    held = numpy_dtype(f32 if dtype is None else dtype)
+    return target._upload(_paired(np.eye(n, m, dtype=_part(held)), held))
 
 
 def arange(
@@ -229,8 +178,8 @@ def arange(
     if stop is None:
         start, stop = 0, start
     default = f32 if any(isinstance(value, float) for value in (start, stop, step)) else i64
-    held = numpy_dtype(default if dtype is None else dtype, CARD_NUMPY)
-    return target._upload(_paired(np.arange(start, stop, step, dtype=_part(held)), held), route=Route.FACTORY)
+    held = numpy_dtype(default if dtype is None else dtype)
+    return target._upload(_paired(np.arange(start, stop, step, dtype=_part(held)), held))
 
 
 def zeros_like(x: ArrayLike, dtype: type[Scalar] | None = None, device: DeviceArg = None) -> Tensor:

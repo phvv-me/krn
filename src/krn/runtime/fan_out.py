@@ -7,7 +7,6 @@ import ctypes
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor, wait
 from functools import cache
 
 from .._internals import jit
@@ -61,40 +60,6 @@ class Dispatched(FanOut):
         self._apply = apply
 
 
-class Pooled(FanOut):
-    """A pool of Python threads, for a host with neither libdispatch nor libgomp.
-
-    Each chunk is one submitted call, which the calling thread waits on."""
-
-    @staticmethod
-    def _drain(futures: list[Future[None]]) -> None:
-        """Cancel the chunks not started and wait out the running ones, even through Ctrl-C.
-
-        A running chunk writes the frame a later launch reuses, so an interrupt is raised again once none runs."""
-        for future in futures:
-            future.cancel()
-        try:
-            wait(futures)
-        except KeyboardInterrupt:
-            Pooled._drain(futures)
-            raise
-
-    def __call__(self, entry: int, frame: int, chunks: int) -> None:
-        futures: list[Future[None]] = []
-        try:
-            self._submit(futures, ENTRY(entry), frame, chunks)
-        finally:
-            self._drain(futures)
-
-    def __init__(self) -> None:
-        self._pool = ThreadPoolExecutor(max_workers=CPU_WORKERS, thread_name_prefix="krn-cpu")
-
-    def _submit(self, futures: list[Future[None]], call: Callable[[int, int], None], frame: int, chunks: int) -> None:
-        """Submit every chunk into `futures`, then wait for them all."""
-        futures.extend(self._pool.submit(call, frame, index) for index in range(chunks))
-        wait(futures)
-
-
 class Spell(threading.local):
     """The width of one calling thread's team, since libgomp keeps a pool of threads for each thread that calls it.
 
@@ -131,20 +96,17 @@ class Teamed(FanOut):
     def __init__(self, parallel: Callable[[int, int, int, int], None]) -> None:
         layout = jit.host()
         text = f'target datalayout = "{layout.datalayout}"\ntarget triple = "{layout.triple}"\n{TEAM}'
-        self._parallel, self._engine = parallel, jit.compile(text, "krn.team", 1, jit.OPTIMIZATION)
+        self._parallel, self._engine = parallel, jit.compile(text, "krn.team", 1)
         self._team, self._spell = self._engine.get_function_address("krn.team"), Spell()
 
 
 @cache
 def fan_out() -> FanOut:
-    """The host's fastest fan-out: libdispatch's (macOS), else libgomp's (Linux), else Python threads."""
+    """The host's fan-out: libdispatch's on macOS, and libgomp's on Linux."""
     try:
         apply = ctypes.CDLL(None).dispatch_apply_f
     except AttributeError:
-        try:
-            parallel = ctypes.CDLL(OPENMP).GOMP_parallel
-        except OSError:
-            return Pooled()
+        parallel = ctypes.CDLL(OPENMP).GOMP_parallel
         parallel.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint)
         parallel.restype = None
         return Teamed(parallel)

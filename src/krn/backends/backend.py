@@ -1,46 +1,20 @@
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, ClassVar
 
 from .. import debug
 from ..compiler.dtypes import Dtype
-from ..errors import TargetError
 from ..facts.targets import Target
-from ..runtime.compile_options import Opt
 
 if TYPE_CHECKING:
     from .._internals.il import Kernel as IlKernel
     from ..compiler.ir import Kernel as IrKernel
     from ..frontend.geometry import Geometry
     from ..frontend.kernel import Kernel
-    from ..runtime.api import Device, Event, Graph, HostArgument, Launch, Stream
+    from ..runtime.api import Device, Event, HostArgument, Launch, Stream
     from ..runtime.launcher import Launcher
     from .lowered import Lowered
     from .staged import Staged
-
-
-def refuse_compile_level(vendor: str, level: Opt | None, target: Target, toolchain: str) -> None:
-    """Refuse a compile optimization level that this backend does not pass to its toolchain. A level is named by its
-    setting, `compile.<vendor>.opt`, so an accepted setting that the toolchain cannot take raises here instead of being
-    ignored."""
-    if level is None:
-        return
-    raise TargetError(
-        f"compile.{vendor}.opt={level.value!r}",
-        target.arch,
-        f"{toolchain}, so the level cannot reach the compiler",
-        f"leave compile.{vendor}.opt unset",
-    )
-
-
-def refuse_compile_setting(
-    vendor: str, name: str, value: str | None, target: Target, reason: str, instead: str
-) -> None:
-    """Refuse a compile setting, `compile.<vendor>.<name>`, that this backend's toolchain does not take, by its name. An
-    unset setting has nothing to refuse, and `instead` says which values the toolchain takes or that it takes none."""
-    if value is None:
-        return
-    raise TargetError(f"compile.{vendor}.{name}={value!r}", target.arch, reason, instead)
 
 
 class Backend(ABC):
@@ -60,26 +34,16 @@ class Backend(ABC):
         return f"{type(self).__name__}()"
 
     def is_available(self) -> bool:
-        """Whether this machine can run the backend: its stack is installed and a device it serves is present."""
+        """Whether this machine can run the backend."""
         return self.unavailable_reason() is None
 
     @abstractmethod
     def unavailable_reason(self) -> str | None:
         """What this machine lacks to run the backend and the remedy, or None."""
 
-    def may_admit(self, target: Target) -> bool:
-        """Whether `targets()` can hold `target`, answered without the hardware. `choose` asks this first, so a backend
-        whose targets come from hardware discovery is never probed for a target it cannot build."""
-        return True
-
-    @abstractmethod
-    def targets(self) -> frozenset[Target]:
-        """The targets this backend admits. A launch on any other target is refused before it is captured."""
-
     def admits(self, target: Target) -> bool:
-        """Whether this backend builds `target`. A device's target is its row corrected by the driver, so the answer
-        is by architecture, which the correction keeps."""
-        return self.may_admit(target) and target.arch in {row.arch for row in self.targets()}
+        """Whether this backend builds `target`."""
+        return isinstance(target, self.family)
 
     @abstractmethod
     def admit(self, kernel: IrKernel, target: Target, geometry: Geometry) -> None:
@@ -128,12 +92,3 @@ class Backend(ABC):
         from ..runtime.launcher import Launcher
 
         return Launcher(self, device, kernel, launch, type_arguments)
-
-    def graph[**P](self, device: Device, fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> Graph[P]:
-        """The graph `fn` records on this backend. A backend that records none refuses it by name, with the way out."""
-        raise TargetError(
-            f"graph replay on the {self.name} backend",
-            device.target.arch,
-            f"the {self.name} backend records no graph yet",
-            "launch the kernels on a stream in order",
-        )

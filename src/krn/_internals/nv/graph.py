@@ -2,8 +2,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
-from ...runtime.completion import Held
-from ...runtime.retained import Retained
+from ...runtime.completion import Held, Retained
 from ..driver import CUDAError
 
 if TYPE_CHECKING:

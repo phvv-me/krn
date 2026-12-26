@@ -9,7 +9,7 @@ from cuda.core._utils.cuda_utils import CUDAError as CoreError
 
 from ....errors import BackendUnavailable
 from ....hw.occupancy import Multiprocessor
-from ..lease import Lease
+from ...dlpack_abi import Lease
 from ..native_buffer import NativeBuffer
 from ..status import check
 from .buffer import CoreBuffer

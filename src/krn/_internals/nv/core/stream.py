@@ -101,7 +101,7 @@ class CoreStream:
 
     def record(self) -> CoreEvent:
         """An event that the device passes once the work queued so far completes."""
-        return CoreEvent(self.core.record(options=EventOptions(timing_enabled=True, blocking_sync=True)))
+        return CoreEvent(self.core.record(options=EventOptions(blocking_sync=True)))
 
     def sync(self) -> None:
         """Block the host until the work queued on this stream completes."""

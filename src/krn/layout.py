@@ -7,7 +7,7 @@ import numpy as np
 from ._internals.dataclass import value
 from .constants import SPECIALIZATIONS
 from .frontend.memory import Tensor
-from .runtime.permission import check_write
+from .runtime.validate import check_write
 
 ALIGNMENT = 16
 NARROW_ELEMENTS = 2**31
@@ -94,5 +94,5 @@ def product_shape(left: Tensor, right: Tensor, out: Tensor | None = None) -> tup
     if out is not None:
         if out.shape != shape:
             raise ValueError(f"matmul requires an output of shape {shape}, got {out.shape}")
-        check_write("out", out.permission, out.device.target.arch)
+        check_write("out", out)
     return shape

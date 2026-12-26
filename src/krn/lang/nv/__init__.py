@@ -18,7 +18,7 @@ from ...la.sparse import NM, Pattern
 from ...runtime.api import Device
 from ...runtime.arguments import numpy_dtype
 from ...runtime.launch_arguments import LaunchTensor
-from ...runtime.permission import check_write
+from ...runtime.validate import check_write
 from ...types import bf16, f16, f32, i32, u32, u64
 from ...types.numbers.scalar import Scalar
 from .instructions import (
@@ -124,7 +124,7 @@ def _nm_launch[E: Scalar, P: Pattern](
     out = _output(device, instruction, rows, n, out)
     arguments = (a.values, a.meta, operand, out, columns, n)
     stream = device.launch_stream()
-    check_write("out", out.permission, device.target.arch)
+    check_write("out", out)
     if not _direct(out):
         raise ValueError("the sparse product needs a contiguous output at offset zero")
     if _address(out) % (2 * out.view.itemsize):

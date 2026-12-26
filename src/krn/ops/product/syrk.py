@@ -38,7 +38,6 @@ from ...runtime.constants import SPARE_BYTES
 from ...runtime.held_calls import active
 from ...structure import Constraint, Decision, structure
 from ...types.numbers.floating import name_of
-from ..guards import guarded
 from ..held import held, private_workspace, selected
 from ..launch import Launch
 from ..verification import BlockErrors, block_errors
@@ -446,19 +445,6 @@ _EXCHANGED: Mapping[str, tuple[type[T.FloatingPoint], ...]] = {
     "sm_90a": (T.f32, T.f16, T.bf16),
 }
 _FINISH_LAYOUT = (("finish_tile", 16), ("finish_stride", 17), ("mirror_store", "shared transpose"))
-_ENTRY_CHECKS = tuple(("writes_entry", *(f"matches_{band}" for band in range(runs))) for runs in range(5))
-
-
-def _tile_checks(runs: int, region: int, staged: bool, paired: bool) -> tuple[str, ...]:
-    """A staged product can pair different interval positions."""
-    checks = ("diagonal_correction", "specialized_mirror")
-    if region:
-        checks += ("writes_tile",)
-    sides = ("left", "right") if staged else ("matches",)
-    checks += tuple(f"{side}_{band}" for side in sides for band in range(runs))
-    if paired and runs > 16:
-        checks += ("aligned_slots",)
-    return checks
 
 
 def syrk(
@@ -1439,14 +1425,8 @@ def _execute(
         )
         scope = selected(start, decision)
     with scope:
-        tile_checks = (
-            _tile_checks(width // 16, region, panels, paired)
-            if registers and tracing.active() and tracing.observing_branches()
-            else ()
-        )
         if region and grid is not None:
-            guarded(
-                gram_rows,
+            gram_rows(
                 source,
                 out,
                 regions,
@@ -1456,14 +1436,9 @@ def _execute(
                 native,
                 region,
                 launch=grid,
-                out=out,
-                fallback="_intersection",
-                groups=region * region,
-                on_pass=tile_checks,
             )
         elif blocked and grid is not None:
-            guarded(
-                gram_bsr,
+            gram_bsr(
                 source,
                 out,
                 tiles,
@@ -1473,13 +1448,9 @@ def _execute(
                 native,
                 block_side,
                 launch=grid,
-                out=out,
-                fallback="_intersection",
-                on_pass=tile_checks,
             )
         elif inline and grid is not None:
-            guarded(
-                gram_ell,
+            gram_ell(
                 source,
                 out,
                 tiles,
@@ -1490,9 +1461,6 @@ def _execute(
                 native,
                 compact,
                 launch=grid,
-                out=out,
-                fallback="_intersection",
-                on_pass=tile_checks,
             )
         elif validation is not None and grid is not None:
             assert validation.threads is not None
@@ -1505,8 +1473,7 @@ def _execute(
                 check_pairs(source, packed, keys, width, interleaved, launch=validation)
             else:
                 check_tiles(source, packed, keys, 16, width, validation.threads, True, not native, launch=validation)
-            guarded(
-                gram_panels,
+            gram_panels(
                 source,
                 packed,
                 keys,
@@ -1521,13 +1488,9 @@ def _execute(
                 unroll,
                 exchange,
                 launch=grid,
-                out=out,
-                fallback="_intersection",
-                on_pass=tile_checks,
             )
         elif grid is not None:
-            guarded(
-                _gram_tiles,
+            _gram_tiles(
                 source,
                 out,
                 tiles,
@@ -1541,11 +1504,6 @@ def _execute(
                 beta != 0,
                 not direct,
                 launch=grid,
-                out=out,
-                lanes=True,
-                fallback=_intersection.name,
-                on_pass=_ENTRY_CHECKS[width // 16],
-                on_fallback=("ordered_merge",),
             )
         elif direct:
             _triangular(source, out, dot)

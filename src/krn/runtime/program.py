@@ -352,15 +352,13 @@ class Steps:
 
     def explain(self, arguments: Mapping[str, HostArgument]) -> Explanation:
         """The explanation of a call: that of each step in turn, none of them launched."""
-        launches = self._planned(arguments)[0].launches
-        if not launches:
-            none = Explanation.refused(self.launcher.kernel.name, ())
-            return replace(none, basis="no step of this call has anything to launch")
+        if not (launches := self._planned(arguments)[0].launches):
+            return Explanation(kernel=self.launcher.kernel.name, target=self.launcher.device.target.arch)
         distinct, counts = {each.launcher: each for each in launches}, Counter(each.launcher for each in launches)
         given = ({name: held.content for name, held in each.taken.items()} for each in distinct.values())
         found = [own.explain(**each) for own, each in zip(distinct, given, strict=True)]
         steps = tuple(
-            (f"step {number}", each.kernel, f"{counts[own]} of {len(launches)} launches, {each.geometry['launch']}")
+            (f"step {number}", each.kernel, f"{counts[own]} of {len(launches)} launches, {each.geometry}")
             for number, (own, each) in enumerate(zip(distinct, found, strict=True), 1)
         )
         return replace(

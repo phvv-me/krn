@@ -50,8 +50,9 @@ class Placement:
 
 
 def select(*, launch: Device | None, scope: Device | None, residents: Iterable[Device], default: Device) -> Selection:
-    """The executing device. A launch may read memory of another device only where that device's `reads` admits it. A
-    launch that names no device and holds no device tensor runs on the `default`, the device `krn.device()` returns."""
+    """The executing device, which must own the memory of every tensor passed.
+
+    A launch that names no device and holds no device tensor runs on the `default`, which `krn.device()` returns."""
     owners = tuple(dict.fromkeys(residents))
     if launch is not None:
         choice = Selection(device=launch, source=Source.LAUNCH)
@@ -61,16 +62,17 @@ def select(*, launch: Device | None, scope: Device | None, residents: Iterable[D
         return Selection(device=owners[0], source=Source.RESIDENT)
     elif owners:
         raise PlacementError(
-            f"cannot infer the device: the arguments live on {_describe_all(owners)}, and a launch runs on one device",
+            f"cannot infer the device: the arguments live on {'; '.join(each.token for each in owners)}, "
+            "and a launch runs on one device",
             "Launch on one device explicitly, or copy the arguments to one device with "
             "krn.tensor(x.numpy(), device=device)",
         )
     else:
         return Selection(device=default, source=Source.DEFAULT)
     for owner in owners:
-        if not choice.device.reads(owner):
+        if owner is not choice.device:
             raise PlacementError(
-                f"memory of {_describe(owner)} cannot be used by a launch on {_describe(choice.device)}",
+                f"memory of {owner.token} cannot be used by a launch on {choice.device.token}",
                 "copy explicitly with krn.tensor(x.numpy(), device=device); krn never copies for you",
             )
     return choice
@@ -107,8 +109,8 @@ def _target_device(session: DeviceSession, run_target: str | None) -> Device:
 
 
 def _no_device(session: DeviceSession) -> DeviceLookupError:
-    """The named refusal of a launch with no device to run on: each GPU of this host and why none of them launches."""
-    why = "; ".join(str(device.refusal) for device in session.devices)
+    """The refusal of a launch with no device to run on, with why each device of this host launches nothing."""
+    why = "; ".join(session.refused.values())
     return DeviceLookupError(
         f"no device to launch on: {why or 'no device is visible'}",
         "capture, print and emit need no device; launch on a device that krn.devices() lists",
@@ -118,11 +120,3 @@ def _no_device(session: DeviceSession) -> DeviceLookupError:
 def _serves(device: Device, run_target: str) -> bool:
     """A GPU run target is served by any GPU of its architecture."""
     return device.adapter.target is not None and device.adapter.target.arch == run_target
-
-
-def _describe(device: Device) -> str:
-    return f"{device.token} (generation {device.generation})"
-
-
-def _describe_all(devices: tuple[Device, ...]) -> str:
-    return "; ".join(_describe(device) for device in devices)

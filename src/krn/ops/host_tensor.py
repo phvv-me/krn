@@ -1,9 +1,9 @@
+from collections.abc import Buffer
 from typing import Self, cast
 
 import numpy as np
 
 from .. import types as T
-from .._devices.allocation import Allocation
 from .._internals.layout import ViewDescriptor
 from ..compiler.dtypes import Dtype, folded, from_sketch, to_sketch
 from ..frontend.tensor import Reduction, Tensor
@@ -38,11 +38,6 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, 
     @property
     def _storage_id(self) -> int:
         return id(self._storage)
-
-    @property
-    def allocation(self) -> Allocation:
-        """Who allocated these bytes, which pool owns them, and the exporter for an import."""
-        return self._storage.allocation
 
     @property
     def device(self) -> Owner:
@@ -82,8 +77,8 @@ class HostTensor[E: T.Scalar, R: Rank = Rank, S: TensorStorage = TensorStorage, 
     def _alias(self, view: ViewDescriptor) -> Self:
         return type(self)(self._device, self._storage, self.dtype, view, (self._element, self._host_dtype))
 
-    def _over(self, span: np.ndarray) -> np.ndarray:
-        """The array in `span`, a host copy of the bytes the view reaches, in the view's strides."""
+    def _over(self, span: Buffer) -> np.ndarray:
+        """The array in `span`, the bytes the view reaches in host memory, in the view's strides."""
         offset = self._view.byte_offset - self._view.start
         return np.ndarray(self.shape, self._host_dtype, buffer=span, offset=offset, strides=self.strides)
 

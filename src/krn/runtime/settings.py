@@ -6,11 +6,10 @@ from dataclasses import field, fields, is_dataclass, replace
 from functools import cached_property, wraps
 from pathlib import Path
 from threading import RLock
-from types import MappingProxyType, TracebackType
-from typing import TYPE_CHECKING, Literal
+from types import TracebackType
+from typing import TYPE_CHECKING
 
 from .._internals.dataclass import differs, value
-from ..backends import Backend, resolve
 from ..compiler.contract import Invariance, Reproducibility
 from ..debug import Debug
 from ..enums import Mode
@@ -18,75 +17,56 @@ from ..errors import SettingError as SettingError
 from ..errors import TargetError
 from ..facts.portability import Portable
 from ..facts.targets import Target
-from .compile_options import Opt
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-VENDORS = ("nv", "amd", "apple", "cpu", "intel")
-SUPPORTED = {"vendors": VENDORS}
-_DEVICE_NAMES = {"apple": "Metal", "intel": "Intel"}
+MAX_CAPACITY = 1 << 16
+MAX_SLOTS = 64
 
 
-def _positive(name: str, value: int | None) -> None:
-    if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value <= 0):
-        raise SettingError(name, str(value), "a positive integer")
+def _whole(name: str, value: int | None, least: int = 1, most: int | None = None) -> None:
+    """Refuse a setting that is neither unset nor a whole number of `least` to `most`."""
+    if value is not None and (type(value) is not int or value < least or (most is not None and value > most)):
+        asked = f"a whole number of at least {least}" + ("" if most is None else f" and at most {most}")
+        raise SettingError(name, str(value), asked)
+
+
+def _flag(name: str, value: bool) -> None:
+    if not isinstance(value, bool):
+        raise SettingError(name, str(value), "a boolean")
 
 
 @value
 class Run:
-    target: str | None = field(default=None, metadata=SUPPORTED)
-    graphs: bool = field(default=True, metadata=SUPPORTED)
-    drain_seconds: float = field(default=60.0, metadata=SUPPORTED)
-    variants: Mapping[str, str] = field(default_factory=dict, metadata=SUPPORTED)
-    device: int | str | None = field(default=None, metadata=SUPPORTED)
+    target: str | None = None
+    device: int | str | None = None
 
     def __post_init__(self) -> None:
-        if isinstance(self.device, str) and self.device:
-            object.__setattr__(self, "device", str(self.device))
-        elif self.device is not None and not (type(self.device) is int and self.device >= 0):
-            raise SettingError("run.device", str(self.device), "a device alias (0 or more) or a device token")
-        if (
-            isinstance(self.drain_seconds, bool)
-            or not isinstance(self.drain_seconds, int | float)
-            or self.drain_seconds <= 0
-        ):
-            raise SettingError("run.drain_seconds", str(self.drain_seconds), "a positive number of seconds")
+        if self.device is not None and not (isinstance(self.device, str) and self.device):
+            _whole("run.device", self.device if isinstance(self.device, int) else -1, 0)
         if self.target is not None:
             try:
                 Target.of(self.target)
             except ValueError, KeyError:
                 raise SettingError("run.target", self.target, "a known target architecture") from None
-        if not isinstance(self.graphs, bool):
-            raise SettingError("run.graphs", str(self.graphs), "a boolean")
-        object.__setattr__(self, "variants", MappingProxyType(dict(self.variants)))
 
 
 @value
 class Cache:
-    dir: Path | None = field(
-        default=None,
-        metadata={
-            "vendors": ("nv", "amd", "apple", "cpu"),
-            "reasons": {
-                "intel": "the Intel driver keeps its own compiler cache, which krn does not serialize",
-            },
-            "instead": "leave cache.dir unset",
-        },
-    )
-    disk: bool = field(default=True, metadata=SUPPORTED)
-    disk_bytes: int | None = field(default=None, metadata=SUPPORTED)
-    device_bytes: int | None = field(default=None, metadata=SUPPORTED)
+    """The compiled programs krn keeps on disk between processes."""
+
+    dir: Path | None = None
+    disk: bool = True
+    disk_bytes: int | None = None
 
     def __post_init__(self) -> None:
         if self.dir is not None:
             if not str(self.dir) or "\0" in str(self.dir):
                 raise SettingError("cache.dir", str(self.dir), "a nonempty filesystem path")
             object.__setattr__(self, "dir", Path(self.dir))
-        if not isinstance(self.disk, bool):
-            raise SettingError("cache.disk", str(self.disk), "a boolean")
-        _positive("cache.disk_bytes", self.disk_bytes)
-        _positive("cache.device_bytes", self.device_bytes)
+        _flag("cache.disk", self.disk)
+        _whole("cache.disk_bytes", self.disk_bytes)
 
     @property
     def kept(self) -> Path | None:
@@ -101,141 +81,68 @@ class Cache:
 
 @value
 class Dispatch:
-    mode: str = field(default="auto", metadata=SUPPORTED)
-    matmul: str | None = field(default=None, metadata=SUPPORTED)
-    spmv: str | None = field(default=None, metadata=SUPPORTED)
-    spmm: str | None = field(default=None, metadata=SUPPORTED)
+    """Whose body runs a product: `mode` for every operation, and the others for one each."""
+
+    mode: str = "auto"
+    matmul: str | None = None
+    spmv: str | None = None
+    spmm: str | None = None
 
     def __post_init__(self) -> None:
-        for item in fields(self):
-            value = getattr(self, item.name)
-            if value is not None and value not in Mode:
-                raise SettingError(f"dispatch.{item.name}", value, "|".join(Mode))
-
-
-@value
-class BackendCompile:
-    std: str | None = field(default=None, metadata={"vendors": ("nv", "amd")})
-    opt: Opt | None = field(default=None, metadata=SUPPORTED)
-    march: str | None = field(default=None, metadata={"vendors": ("nv", "amd", "cpu")})
-
-    def __post_init__(self) -> None:
-        if self.opt is not None:
-            try:
-                object.__setattr__(self, "opt", Opt(self.opt))
-            except ValueError:
-                accepted = ", ".join(level.value for level in Opt)
-                raise SettingError("compile.<vendor>.opt", str(self.opt), f"one of {accepted}") from None
-
-
-@value
-class Compile:
-    cuda: BackendCompile = field(default_factory=BackendCompile, metadata=SUPPORTED)
-    amd: BackendCompile = field(default_factory=BackendCompile, metadata=SUPPORTED)
-    metal: BackendCompile = field(default_factory=BackendCompile, metadata=SUPPORTED)
-    cpu: BackendCompile = field(default_factory=BackendCompile, metadata=SUPPORTED)
-    intel: BackendCompile = field(default_factory=BackendCompile, metadata=SUPPORTED)
-
-    def __post_init__(self) -> None:
-        """No AMD or Intel backend exists, so no setting of either has a toolchain to reach: each one set is refused by
-        name."""
-        for vendor, group, backend in (("amd", self.amd, "AMD"), ("intel", self.intel, "Intel")):
-            for item in fields(group):
-                if (value := getattr(group, item.name)) is not None:
-                    raise SettingError(
-                        f"compile.{vendor}.{item.name}",
-                        str(value),
-                        f"an unset value, since krn has no {backend} backend",
-                    )
+        for each in fields(self):
+            if (chosen := getattr(self, each.name)) is not None and chosen not in Mode:
+                raise SettingError(f"dispatch.{each.name}", chosen, "|".join(Mode))
 
 
 @value
 class Warn:
     """Conservative warning budgets: half typical GPU resources, any spill, and whole warps."""
 
-    max_casts: int = field(default=64, metadata=SUPPORTED)
-    max_registers_per_thread: int = field(default=128, metadata=SUPPORTED)
-    min_occupancy: float = field(default=0.25, metadata=SUPPORTED)
-    max_spilled_bytes: int = field(default=0, metadata=SUPPORTED)
-    min_threads_per_block: int = field(default=64, metadata=SUPPORTED)
-    max_unrolled_instructions: int = field(default=256, metadata=SUPPORTED)
-    warn_on_unproven_aliasing: bool = field(default=True, metadata=SUPPORTED)
-    warn_on_unfilled_warps: bool = field(default=True, metadata=SUPPORTED)
-    warn_software_fallback: bool = field(default=True, metadata=SUPPORTED)
-    software_fallback_min_instructions: int = field(default=3, metadata=SUPPORTED)
+    max_casts: int = 64
+    max_registers_per_thread: int = 128
+    min_occupancy: float = 0.25
+    max_spilled_bytes: int = 0
+    min_threads_per_block: int = 64
+    max_unrolled_instructions: int = 256
+    warn_on_unproven_aliasing: bool = True
+    warn_on_unfilled_warps: bool = True
+    warn_software_fallback: bool = True
+    software_fallback_min_instructions: int = 3
 
     def __post_init__(self) -> None:
-        for name in (
-            "max_casts",
-            "max_registers_per_thread",
-            "max_spilled_bytes",
-            "min_threads_per_block",
-            "max_unrolled_instructions",
-            "software_fallback_min_instructions",
-        ):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise SettingError(f"warn.{name}", str(value), "a nonnegative integer")
+        for each in fields(self):
+            chosen = getattr(self, each.name)
+            if isinstance(each.default, bool):
+                _flag(f"warn.{each.name}", chosen)
+            elif isinstance(each.default, int):
+                _whole(f"warn.{each.name}", chosen, 0)
         if not math.isfinite(self.min_occupancy) or not 0 <= self.min_occupancy <= 1:
             raise SettingError("warn.min_occupancy", str(self.min_occupancy), "a fraction from 0 to 1")
-        for name in (
-            "warn_on_unproven_aliasing",
-            "warn_on_unfilled_warps",
-            "warn_software_fallback",
-        ):
-            if not isinstance(getattr(self, name), bool):
-                raise SettingError(f"warn.{name}", str(getattr(self, name)), "a boolean")
-
-
-MAX_CAPACITY = 1 << 16
-MAX_SLOTS = 64
-
-
-def _bounded(name: str, value: int, limit: int) -> None:
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= limit:
-        raise SettingError(name, str(value), f"a positive integer no larger than {limit}")
 
 
 @value
 class Errors:
     """What a kernel's uncaught failures record, and how many of them the host gets back."""
 
-    capacity: int = field(default=256, metadata=SUPPORTED)
-    slots: int = field(default=8, metadata=SUPPORTED)
+    capacity: int = 256
+    slots: int = 8
 
     def __post_init__(self) -> None:
-        _bounded("errors.capacity", self.capacity, MAX_CAPACITY)
-        _bounded("errors.slots", self.slots, MAX_SLOTS)
-
-
-@value
-class Log:
-    """Device logging from kernels: records per launch, argument slots per record, and the transport."""
-
-    capacity: int = field(default=4096, metadata=SUPPORTED)
-    args: int = field(default=8, metadata=SUPPORTED)
-    transport: Literal["ring", "printf"] = field(default="ring", metadata=SUPPORTED)
-
-    def __post_init__(self) -> None:
-        _positive("log.capacity", self.capacity)
-        _positive("log.args", self.args)
-        if self.transport not in ("ring", "printf"):
-            raise SettingError("log.transport", str(self.transport), "ring or printf")
+        _whole("errors.capacity", self.capacity, most=MAX_CAPACITY)
+        _whole("errors.slots", self.slots, most=MAX_SLOTS)
 
 
 @value
 class Schedule:
     """The numbers that shape an inferred launch, each None for the value krn measured for the target."""
 
-    element_threads: int | None = field(default=None, metadata=SUPPORTED)
-    tile_threads: int | None = field(default=None, metadata=SUPPORTED)
-    unroll: int | None = field(default=None, metadata=SUPPORTED)
+    element_threads: int | None = None
+    tile_threads: int | None = None
+    unroll: int | None = None
 
     def __post_init__(self) -> None:
-        for name in ("element_threads", "tile_threads", "unroll"):
-            chosen = getattr(self, name)
-            if chosen is not None and (isinstance(chosen, bool) or not isinstance(chosen, int) or chosen < 1):
-                raise SettingError(f"schedule.{name}", str(chosen), "a positive integer, or None for the target's own")
+        for each in fields(self):
+            _whole(f"schedule.{each.name}", getattr(self, each.name))
 
 
 @value
@@ -243,9 +150,9 @@ class Numerics:
     """The numerical contract a launch requests: native by default, while repeatable and portable are satisfied or
     refused with an explained error. Strings and integers are coerced to the enum and the flag combination."""
 
-    reproducibility: Reproducibility = field(default=Reproducibility.NATIVE, metadata=SUPPORTED)
-    invariance: Invariance = field(default=Invariance(0), metadata=SUPPORTED)
-    portable: Portable | None = field(default=None, metadata=SUPPORTED)
+    reproducibility: Reproducibility = field(default=Reproducibility.NATIVE)
+    invariance: Invariance = field(default=Invariance(0))
+    portable: Portable | None = field(default=None)
 
     def __post_init__(self) -> None:
         try:
@@ -263,21 +170,19 @@ class Numerics:
 
 @value
 class Settings:
-    warn: Warn = field(default_factory=Warn, metadata=SUPPORTED)
-    debug: Debug = field(default_factory=Debug, metadata=SUPPORTED)
-    dispatch: Dispatch = field(default_factory=Dispatch, metadata=SUPPORTED)
-    cache: Cache = field(default_factory=Cache, metadata=SUPPORTED)
-    compile: Compile = field(default_factory=Compile, metadata=SUPPORTED)
-    run: Run = field(default_factory=Run, metadata=SUPPORTED)
-    errors: Errors = field(default_factory=Errors, metadata=SUPPORTED)
-    log: Log = field(default_factory=Log, metadata=SUPPORTED)
-    numerics: Numerics = field(default_factory=Numerics, metadata=SUPPORTED)
-    schedule: Schedule = field(default_factory=Schedule, metadata=SUPPORTED)
-    backend: Backend | None = field(default=None, metadata=SUPPORTED)
+    warn: Warn = field(default_factory=Warn)
+    debug: Debug = field(default_factory=Debug)
+    dispatch: Dispatch = field(default_factory=Dispatch)
+    cache: Cache = field(default_factory=Cache)
+    run: Run = field(default_factory=Run)
+    errors: Errors = field(default_factory=Errors)
+    numerics: Numerics = field(default_factory=Numerics)
+    schedule: Schedule = field(default_factory=Schedule)
 
     def __post_init__(self) -> None:
-        if self.backend is not None and not isinstance(self.backend, Backend):
-            raise SettingError("backend", str(self.backend), "a krn.backends instance or a backend name")
+        for each in fields(self):
+            if type(chosen := getattr(self, each.name)) is not each.default_factory:
+                raise SettingError(each.name, str(chosen), f"the settings of `{each.name}`")
 
     @cached_property
     def key(self) -> str:
@@ -285,34 +190,18 @@ class Settings:
         return _canonical(self)
 
     def validate(self, target: Target) -> None:
-        """Check target capabilities before compilation or device allocation."""
-        for name in ("run", "cache"):
-            group = getattr(self, name)
-            for item in fields(group):
-                if target.vendor not in item.metadata["vendors"] and getattr(group, item.name) is not None:
-                    raise TargetError(
-                        f"{name}.{item.name}",
-                        target.arch,
-                        item.metadata["reasons"][target.vendor],
-                        item.metadata["instead"],
-                    )
-        if self.log.transport == "printf" and not target.printf:
+        """Refuse a portable request that names no target, or another one, before anything is compiled for `target`."""
+        if self.numerics.reproducibility is not Reproducibility.PORTABLE:
+            return
+        if (portable := self.numerics.portable) is None:
+            raise SettingError("numerics.portable", "None", "a krn.Portable naming targets and float dtypes")
+        if target.arch not in portable.targets:
             raise TargetError(
-                "log.transport='printf'",
+                "numerics.reproducibility=portable",
                 target.arch,
-                f"{_DEVICE_NAMES[target.vendor]} has no device printf",
-                "set log.transport='ring'",
+                f"the portable set names {', '.join(portable.targets)}, not {target.arch}",
+                f"run on a named target, or add {target.arch} to krn.Portable(targets=...)",
             )
-        if self.numerics.reproducibility is Reproducibility.PORTABLE:
-            if (portable := self.numerics.portable) is None:
-                raise SettingError("numerics.portable", "None", "a krn.Portable naming targets and float dtypes")
-            if target.arch not in portable.targets:
-                raise TargetError(
-                    "numerics.reproducibility=portable",
-                    target.arch,
-                    f"the portable set names {', '.join(portable.targets)}, not {target.arch}",
-                    f"run on a named target, or add {target.arch} to krn.Portable(targets=...)",
-                )
 
 
 _lock = RLock()
@@ -366,16 +255,13 @@ type Value = (
     | Debug
     | Dispatch
     | Cache
-    | Compile
-    | BackendCompile
     | Run
     | Warn
     | Errors
-    | Log
     | Numerics
     | Invariance
     | Portable
-    | Backend
+    | Schedule
     | None
 )
 
@@ -408,12 +294,6 @@ def _change[T: DataclassInstance](snapshot: T, path: list[str], value: Value, do
         value = replace(previous, mode=value)
     elif isinstance(previous, Cache) and isinstance(value, str | Path):
         value = Cache(dir=Path(value))
-    elif name == "backend" and isinstance(value, str):
-        value = resolve(value)
-    elif isinstance(
-        previous, (Debug, Dispatch, Cache, Compile, BackendCompile, Run, Warn, Errors, Log, Numerics)
-    ) and not isinstance(value, type(previous)):
-        raise SettingError(name, str(value), type(previous).__name__)
     return replace(snapshot, **{name: value})
 
 
@@ -486,45 +366,4 @@ def _changed(base: Settings, changes: Mapping[str, Value]) -> Settings:
     return chosen
 
 
-class GroupView:
-    _path: str
-    """Attribute writes publish a new snapshot, never mutate a retained group."""
-
-    def __init__(self, path: str) -> None:
-        self.__dict__["_path"] = path
-
-    def __getattr__(self, name: str) -> Value:
-        group = current_settings()
-        for part in self._path.split("."):
-            group = getattr(group, part)
-        return getattr(group, name)
-
-    def __setattr__(self, name: str, value: Value) -> None:
-        configure(**{f"{self._path}.{name}": value})
-
-
-class CompileView:
-    cuda = GroupView("compile.cuda")
-    amd = GroupView("compile.amd")
-    metal = GroupView("compile.metal")
-    intel = GroupView("compile.intel")
-
-
-class Config:
-    warn = GroupView("warn")
-    debug = GroupView("debug")
-    dispatch = GroupView("dispatch")
-    cache = GroupView("cache")
-    compile = CompileView()
-    run = GroupView("run")
-    errors = GroupView("errors")
-    log = GroupView("log")
-    numerics = GroupView("numerics")
-    schedule = GroupView("schedule")
-
-    def __setattr__(self, name: str, value: Value) -> None:
-        configure(**{name: value})
-
-
 _defaults = Settings()
-config = Config()

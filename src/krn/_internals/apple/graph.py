@@ -6,15 +6,15 @@ import Metal
 import numpy as np
 
 from ...errors import TargetError
-from ...runtime.recorded_graph import RecordedGraph
-from ...runtime.retained import Retained
+from ...runtime.api import Graph
+from ...runtime.completion import Retained
 from .backend import Dispatch, contents
 
 if TYPE_CHECKING:
     from Metal import MTLBuffer, MTLCommandBuffer, MTLIndirectCommandBuffer, MTLIndirectComputeCommand
 
     from ...runtime.completion import Held
-    from .runtime import AppleGPUDevice, AppleStream
+    from .runtime import AppleGPUDevice
 
 ALIGN = 16
 USAGE = Metal.MTLResourceUsageRead | Metal.MTLResourceUsageWrite
@@ -97,7 +97,7 @@ def _encode(command: MTLIndirectComputeCommand, index: int, dispatch: Dispatch, 
         command.setBarrier()
 
 
-class MetalReplay[**P](RecordedGraph[P]):
+class MetalReplay[**P](Graph[P]):
     """A captured Metal graph with the arguments it was recorded with, replayed on its device's launch stream."""
 
     kind = "Metal"
@@ -106,9 +106,8 @@ class MetalReplay[**P](RecordedGraph[P]):
         super().__init__(device.target.arch, *args, **kwargs)
         self.device, self.graph = device, graph
 
-    def _queue(self, *args: P.args, **kwargs: P.kwargs) -> AppleStream:
+    def _queue(self, *args: P.args, **kwargs: P.kwargs) -> None:
         stream = self.device.launch_stream()
         stream.encode(self.graph.encode)
         stream.keep_launch("graph", (self.graph,))
         stream.produced((*args, *kwargs.values()))
-        return stream

@@ -5,11 +5,12 @@ from pathlib import Path
 
 import krn
 from krn.runtime.api import Device
+from krn.runtime.settings import current_settings
 
 
 def scope() -> Device:
     """Select a usable device matching the configured architecture for this example."""
-    arch = krn.config.run.target
+    arch = current_settings().run.target
     try:
         return next(device for device in krn.devices() if arch in (None, device.target.arch))
     except StopIteration:

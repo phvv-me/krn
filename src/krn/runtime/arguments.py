@@ -1,16 +1,14 @@
 import sys
-from collections.abc import Buffer, Callable, Iterator, Mapping, Sequence
-from contextlib import suppress
-from dataclasses import fields, is_dataclass
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import fields, is_dataclass, replace
 from functools import cache, lru_cache
-from math import prod
 from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.lib.array_utils import byte_bounds
 
 from .._internals.annotations import evaluated
-from .._internals.layout import Lowering, PackedDescriptor, ViewDescriptor
+from .._internals.layout import ViewDescriptor
 from ..compiler.dtypes import (
     BF16,
     BF16X2,
@@ -33,11 +31,8 @@ from ..compiler.dtypes import (
     PY_INT,
     RATIONAL,
     U1,
-    U8,
     U8X4,
     U16X2,
-    U32,
-    U64,
     Dtype,
     Kind,
     fp,
@@ -71,73 +66,45 @@ if TYPE_CHECKING:
 type Argument = HostArgument
 type Value = int | float | np.ndarray | Mapping[str, Value]
 
-HALF_COMPLEX = np.dtype([("real", np.float16), ("imag", np.float16)])
-RATIONAL_NUMPY = {
-    dtype: np.dtype([("num", f"int{dtype.bits // 2}"), ("den", f"uint{dtype.bits // 2}")]) for dtype in RATIONAL
-}
-QUAD = np.dtype([("low", np.uint64), ("high", np.uint64)])
-NUMPY = {
+NUMPY: dict[Dtype, np.dtype] = {
     U1: np.dtype(np.bool_),
-    U8: np.dtype("uint8"),
-    uint(16): np.dtype("uint16"),
-    U32: np.dtype("uint32"),
-    U64: np.dtype("uint64"),
-    sint(8): np.dtype("int8"),
-    sint(16): np.dtype("int16"),
-    sint(32): np.dtype("int32"),
-    sint(64): np.dtype("int64"),
     F16: np.dtype("float16"),
     F32: np.dtype("float32"),
     F64: np.dtype("float64"),
-    F128: QUAD,
-    C32: HALF_COMPLEX,
+    F128: np.dtype([("low", np.uint64), ("high", np.uint64)]),
+    C32: np.dtype([("real", np.float16), ("imag", np.float16)]),
     C64: np.dtype("complex64"),
     C128: np.dtype("complex128"),
-    I8X4: np.dtype("uint32"),
-    U8X4: np.dtype("uint32"),
-    I16X2: np.dtype("uint32"),
-    U16X2: np.dtype("uint32"),
-    F16X2: np.dtype("uint32"),
-    BF16X2: np.dtype("uint32"),
-    **RATIONAL_NUMPY,
+    **{uint(bits): np.dtype(f"uint{bits}") for bits in (8, 16, 32, 64)},
+    **{sint(bits): np.dtype(f"int{bits}") for bits in (8, 16, 32, 64)},
+    **{packed: np.dtype("uint32") for packed in (I8X4, U8X4, I16X2, U16X2, F16X2, BF16X2)},
+    **{each: np.dtype([("num", f"int{each.bits // 2}"), ("den", f"uint{each.bits // 2}")]) for each in RATIONAL},
 }
-DTYPES = {dtype: proto for proto, dtype in NUMPY.items() if proto.kind is not Kind.PACKED}
-NARROW_NUMPY = (
-    {
+if ml_dtypes is not None:
+    NUMPY |= {
+        BF16: np.dtype(ml_dtypes.bfloat16),
         fp(4, 3): np.dtype(ml_dtypes.float8_e4m3fn),
         fp(5, 2): np.dtype(ml_dtypes.float8_e5m2),
         fp(2, 3): np.dtype(ml_dtypes.float6_e2m3fn),
         fp(3, 2): np.dtype(ml_dtypes.float6_e3m2fn),
-        fp(2, 1): np.dtype(ml_dtypes.float4_e2m1fn),
+        F4E2M1: np.dtype(ml_dtypes.float4_e2m1fn),
         fp(4, 3, fnuz=True): np.dtype(ml_dtypes.float8_e4m3fnuz),
         fp(5, 2, fnuz=True): np.dtype(ml_dtypes.float8_e5m2fnuz),
         fp(8, 0, signed=False): np.dtype(ml_dtypes.float8_e8m0fnu),
         fp(3, 4): np.dtype(ml_dtypes.float8_e3m4),
         C16: np.dtype([("real", ml_dtypes.float8_e4m3fn), ("imag", ml_dtypes.float8_e4m3fn)]),
         C8: np.dtype([("nibbles", np.uint8)]),
-    }
-    if ml_dtypes is not None
-    else {}
-)
-SUB_BYTE_NUMPY = (
-    {
         sint(2): np.dtype(ml_dtypes.int2),
         uint(2): np.dtype(ml_dtypes.uint2),
         sint(4): np.dtype(ml_dtypes.int4),
         uint(4): np.dtype(ml_dtypes.uint4),
     }
-    if ml_dtypes is not None
-    else {}
-)
-BYTE_NUMPY = {
-    **{uint(bits): np.dtype([(f"u{bits}", np.uint8)]) for bits in (3, 5, 6, 7)},
-    **{sint(bits): np.dtype([(f"i{bits}", np.int8)]) for bits in (1, 3, 5, 6, 7)},
-    **{dtype: np.dtype([(str(dtype), np.uint8)]) for dtype in FORMATS if dtype not in NARROW_NUMPY},
-}
-CARD_NUMPY = NUMPY | (
-    {BF16: np.dtype(ml_dtypes.bfloat16)} | NARROW_NUMPY | SUB_BYTE_NUMPY | BYTE_NUMPY if ml_dtypes is not None else {}
-)
-CARD_DTYPES = {dtype: proto for proto, dtype in CARD_NUMPY.items() if proto.kind is not Kind.PACKED}
+    NUMPY |= {
+        **{uint(bits): np.dtype([(f"u{bits}", np.uint8)]) for bits in (3, 5, 6, 7)},
+        **{sint(bits): np.dtype([(f"i{bits}", np.int8)]) for bits in (1, 3, 5, 6, 7)},
+        **{dtype: np.dtype([(str(dtype), np.uint8)]) for dtype in FORMATS if dtype not in NUMPY},
+    }
+DTYPES = {dtype: proto for proto, dtype in NUMPY.items() if proto.kind is not Kind.PACKED}
 INT64 = range(-(1 << 63), 1 << 63)
 WEAK_NUMBERS: dict[type, Dtype] = {bool: PY_BOOL, np.bool_: PY_BOOL, int: PY_INT, float: PY_FLOAT}
 
@@ -148,80 +115,43 @@ def dtype_name(element: np.dtype) -> str:
     return str(element)
 
 
-_FOUND: dict[tuple[type[Scalar], int], np.dtype] = {}
-
-
-def numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype] = NUMPY) -> np.dtype:
-    """The numpy dtype of a krn scalar type (`T.f32` is `fp[L[8], L[23], ieee]`), in the host's `table` or a card's. A
-    packed float has the dtype of the code it holds, so `f4e2m1x2` is float4_e2m1fn, one code a byte."""
-    if (found := _FOUND.get((dtype, id(table)))) is None:
-        found = _FOUND[dtype, id(table)] = _numpy_dtype(dtype, table)
-    return found
-
-
 _CARD_TYPES: dict[int, tuple[type[Scalar], tuple[Dtype, np.dtype]]] = {}
 
 
 def card_types(dtype: type[Scalar]) -> tuple[Dtype, np.dtype]:
-    """A krn type's dtype and the numpy dtype a card's arrays hold it as, found by the type's identity.
+    """A krn type's dtype and the numpy dtype an array holds it as, found by the type's identity.
 
     Every tensor a device makes asks, and hashing a type of `krn.T` walks its arguments. An entry keeps its type, so its
-    id holds.
-    """
+    id holds. A packed float has the dtype of the code it holds: `f4e2m1x2` is float4_e2m1fn, one code a byte."""
     try:
         return _CARD_TYPES[id(dtype)][1]
     except KeyError:
-        found = from_sketch(dtype), numpy_dtype(dtype, CARD_NUMPY)
+        try:
+            element = from_sketch(dtype)
+            found = element, NUMPY[element.widened if element.packed else element]
+        except KeyError, TypeError:
+            raise TypeError(
+                f"{name_of(dtype)} has no NumPy type: hold it in a storage type such as u8 or u16"
+            ) from None
         _CARD_TYPES[id(dtype)] = (dtype, found)
         return found
 
 
-def _numpy_dtype[S: Scalar](dtype: type[S], table: Mapping[Dtype, np.dtype]) -> np.dtype:
-    try:
-        element = from_sketch(dtype)
-        return table[element.widened if element.packed else element]
-    except KeyError, TypeError:
-        name = name_of(dtype)
-        fix = (
-            "install ml_dtypes for its numpy bfloat16"
-            if name == "bf16"
-            else "keep the parts in two float arrays until complex tensors are built (#complex-arithmetic)"
-            if name in ("c64", "c128")
-            else "allocate a storage type (u8 or u16) and convert with .to() in the kernel"
-        )
-        raise TypeError(f"{name} has no host representation on a CPU: {fix}") from None
+def numpy_dtype(dtype: type[Scalar]) -> np.dtype:
+    """The numpy dtype an array holds the krn scalar type `dtype` as."""
+    return card_types(dtype)[1]
 
 
-def host_view(array: np.ndarray, lowering: Lowering = Lowering.CPU) -> ViewDescriptor:
-    """The view of a host array over the storage that owns its bytes. Its span must lie inside that storage, and a
-    negative stride is refused until the `lowering` admits it (#layout-negative)."""
+def host_view(array: np.ndarray) -> ViewDescriptor:
+    """The view of a host array from its first element."""
     require_aligned(array)
-    owner = array
-    while (base := owner.base) is not None and hasattr(base, "__array_interface__"):
-        owner = base
-    view = ViewDescriptor(
+    return ViewDescriptor(
         shape=array.shape,
         byte_strides=array.strides,
         itemsize=array.itemsize,
         dtype=str(array.dtype),
-        owner="numpy storage",
-        device="cpu",
-        byte_offset=array.ctypes.data - owner.ctypes.data,
         writable=array.flags.writeable,
     )
-    view.admit(lowering)
-    storage = owner.nbytes if owner.base is None else _buffer_bytes(owner.base)
-    if storage is not None:
-        view.require_within(storage)
-    return view
-
-
-def _buffer_bytes(base: Buffer) -> int | None:
-    """The size of the memory a base exposes through the buffer protocol, or None when it exposes none, as a DLPack
-    capsule does: the producer owns that memory, and the array's reach into it is the producer's to keep in bounds."""
-    with suppress(TypeError):
-        return memoryview(base).nbytes
-    return None
 
 
 @lru_cache(maxsize=KERNELS)
@@ -261,7 +191,7 @@ def card_dtype(dtype: np.dtype, arch: str) -> Dtype:
     """The krn element type of a NumPy dtype a device stores, or a named refusal of the target `arch` that the copy or
     the launch runs on, with the reason and the remedy."""
     try:
-        return CARD_DTYPES[dtype]
+        return DTYPES[dtype]
     except KeyError:
         raise TargetError(
             f"the NumPy element type {dtype}",
@@ -277,29 +207,18 @@ def host_element(array: np.ndarray, arch: str, packed: bool) -> Dtype:
     a float4_e2m1fn array packs into."""
     if not packed:
         return card_dtype(array.dtype, arch)
-    if array.dtype != CARD_NUMPY[F4E2M1]:
+    if array.dtype != NUMPY[F4E2M1]:
         raise TypeError(f"a packed f4e2m1x2 copy takes a float4_e2m1fn host array, and this array holds {array.dtype}")
     return F4E2M1X2
 
 
-def packed_image(array: np.ndarray, dtype: Dtype, owner: str, device: str) -> tuple[ViewDescriptor, np.ndarray]:
+def packed_image(array: np.ndarray, dtype: Dtype) -> tuple[ViewDescriptor, np.ndarray]:
     """The device image of a host array of a packed type: a read-only contiguous view of its shape, and the bytes that
     hold its elements packed low lane first."""
-    layout = PackedDescriptor(shape=array.shape, bits=dtype.bits, unit_bits=8)
-    codes = (np.asarray(array).view(np.uint8) & ((1 << dtype.bits) - 1)).ravel()
-    image = np.frombuffer(layout.pack(codes.tolist()), np.uint8)
-    strides = tuple(prod(array.shape[axis + 1 :]) for axis in range(array.ndim))
-    view = ViewDescriptor(
-        shape=array.shape,
-        byte_strides=strides,
-        itemsize=1,
-        dtype=str(array.dtype),
-        owner=owner,
-        device=device,
-        writable=False,
-        packed=layout,
-    )
-    return view, image
+    lanes = np.unpackbits(np.asarray(array).view(np.uint8).reshape(-1, 1), axis=1, count=dtype.bits, bitorder="little")
+    image = np.packbits(lanes, bitorder="little")
+    view = ViewDescriptor.contiguous(array.shape, itemsize=1, dtype=str(array.dtype))
+    return replace(view, writable=False, packed_bytes=image.size), image
 
 
 def refuse_sub_byte(dtype: Dtype, arch: str, what: str) -> None:

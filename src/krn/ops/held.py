@@ -71,10 +71,7 @@ class Empty:
         """Allocate a returned reshape directly only when it covers the same dense storage."""
         if prod(view.shape) != prod(self.shape):
             return None
-        dense = view.contiguous(
-            view.shape, itemsize=view.itemsize, dtype=view.dtype, owner=view.owner, device=view.device
-        )
-        if view != dense:
+        if view != view.contiguous(view.shape, itemsize=view.itemsize, dtype=view.dtype):
             return None
         return self.device._maker(self.dtype, *view.shape)
 
@@ -636,18 +633,13 @@ class HeldCall:
         """Report replacements against the original recording, before any launch."""
         rebound = tuple(at for at, _, _, ref in self._places if ref() is not values[at])
         replay = tracing.Replay(binding=binding, rebound=rebound)
-        calls: list[tracing.Invocation] = []
-        outer = tracing.current_invocation()
-        for choice, index in self._decisions:
-            parent = calls[index] if index is not None else outer
-            call = tracing.Invocation(decision=choice, parent=parent)
-            calls.append(call)
-            with tracing.scheduled(call):
+        for choice, _ in self._decisions:
+            with tracing.scheduled(choice):
                 tracing.finish(
                     perf_counter_ns(), "plan", choice.operation, choice.target, choice.implementation, decision=choice
                 )
         for queued, (hot, operands) in zip(self._queued, held, strict=True):
-            owner = calls[queued.owner] if queued.owner is not None else None
+            owner = self._decisions[queued.owner][0] if queued.owner is not None else None
             with (
                 tracing.scheduled(owner),
                 tracing.observe("replay", hot.name, hot.target, replay),
@@ -715,7 +707,7 @@ class Held(retention.Held):
     `krn.cache.clear` drops the recordings too."""
 
     def __call__(self, *args: Keyword, **kwargs: Keyword) -> Returned:
-        if active.get() is not None or (tracing.active() and tracing.observing_branches()):
+        if active.get() is not None:
             return self._function(*args, **kwargs)
         if kwargs:
             values, keys = (*args, *kwargs.values()), tuple(kwargs)
@@ -846,4 +838,4 @@ def _slots(part: Part) -> Iterator[int]:
 
 
 def _view_of(view: ViewDescriptor) -> Hashable:
-    return view.shape, view.byte_strides, view.dtype, view.device, view.byte_offset, view.base_mod_16
+    return view.shape, view.byte_strides, view.dtype, view.byte_offset, view.base_mod_16

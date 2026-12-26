@@ -1,8 +1,6 @@
 import ctypes
 import platform
 import re
-import sys
-import sysconfig
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -30,9 +28,6 @@ ADDRESS_SPACE = re.compile(r" addrspace\(\d+\)")
 class Host:
     """This machine's LLVM target and the releases that compile for it."""
 
-    system: str
-    architecture: str
-    python_abi: str
     llvmlite_version: str
     llvm_version: str
     triple: str
@@ -80,9 +75,6 @@ def host() -> Host:
     features = llvm.get_host_cpu_features().flatten()
     machine = llvm.Target.from_triple(triple).create_target_machine(cpu=cpu, features=features, jit=True)
     return Host(
-        system=f"{platform.system()} {platform.release()}",
-        architecture=platform.machine(),
-        python_abi=sysconfig.get_config_var("SOABI") or sys.implementation.cache_tag or "",
         llvmlite_version=llvmlite.__version__,
         llvm_version=".".join(str(part) for part in llvm.llvm_version_info),
         triple=triple,
@@ -118,11 +110,12 @@ def _runtime() -> None:
         ctypes.CDLL(name, mode=ctypes.RTLD_GLOBAL)
 
 
-def compile(text: str, entry: str, arguments: int, level: int | None = None) -> llvm.ExecutionEngine:
+def compile(text: str, entry: str, arguments: int) -> llvm.ExecutionEngine:
     """The engine that holds the native code of the module `text`, finalized. Its functions are found by name with
     `get_function_address`, and the engine must outlive every call to them."""
     _runtime()
-    layout, text = host(), _flat(text)
+    host()
+    text = _flat(text)
     try:
         llvm.parse_assembly(_without_debug(text)).verify()
     except RuntimeError as error:
@@ -154,41 +147,31 @@ def compile(text: str, entry: str, arguments: int, level: int | None = None) -> 
                 f"this host's C library exports no {function.name}, so the call would jump to address zero and crash",
                 "use a form this host exports, or launch the kernel on NV or Apple",
             )
-    machine = _machine(layout, level)
-    _optimize(module, machine, level)
+    machine = _optimize(module)
     engine = llvm.create_mcjit_compiler(module, machine)
     engine.finalize_object()
     return engine
 
 
-def assembly(text: str, level: int | None) -> str:
-    """The native assembly that `compile` generates for the module `text` at `level`: the same pipeline and target
-    machine, so the text is what the JIT runs."""
-    layout = host()
+def assembly(text: str) -> str:
+    """The native assembly of what `compile` runs for the module `text`."""
+    host()
     module = llvm.parse_assembly(_flat(text))
-    machine = _machine(layout, level)
-    _optimize(module, machine, level)
-    return machine.emit_assembly(module)
+    return _optimize(module).emit_assembly(module)
 
 
-def _machine(layout: Host, level: int | None) -> llvm.TargetMachine:
-    """The target machine of this host. With no level it generates code at OPTIMIZATION, as it always has; a level sets
-    the code generation's level too, so the native code and the IR pipeline agree."""
-    return llvm.Target.from_triple(layout.triple).create_target_machine(
-        cpu=layout.cpu, features=layout.features, opt=OPTIMIZATION if level is None else level, jit=True
+def _optimize(module: llvm.ModuleRef) -> llvm.TargetMachine:
+    """Optimize `module` for this host at `OPTIMIZATION` and give the machine that generates its code.
+
+    The SLP vectorizer runs as clang runs it, where llvmlite's options leave it off. A tile's unrolled columns are
+    straight-line code the loop vectorizer never sees: a stacked product's 16 by 16 tile on the M4 Pro CPU ran scalar
+    `fmadd` at 100 GFLOP/s and vector `fmla` at 200 with it, in every float type."""
+    layout = host()
+    machine = llvm.Target.from_triple(layout.triple).create_target_machine(
+        cpu=layout.cpu, features=layout.features, opt=OPTIMIZATION, jit=True
     )
-
-
-def _optimize(module: llvm.ModuleRef, machine: llvm.TargetMachine, level: int | None) -> None:
-    """Run the IR optimization pipeline of speed `level` over `module`, built by LLVM's new pass manager. With no level
-    no pipeline runs, which is the default and is unchanged.
-
-    The SLP vectorizer runs from level 2, as clang runs it, where llvmlite's options leave it off. A tile's unrolled
-    columns are straight-line code the loop vectorizer never sees: a stacked product's 16 by 16 tile on the M4 Pro
-    CPU ran scalar `fmadd` at 100 GFLOP/s and vector `fmla` at 200 with it, in every float type."""
-    if level is None:
-        return
-    tuning = llvm.create_pipeline_tuning_options(speed_level=level)
-    tuning.slp_vectorization = level >= 2
+    tuning = llvm.create_pipeline_tuning_options(speed_level=OPTIMIZATION)
+    tuning.slp_vectorization = True
     builder = llvm.create_pass_builder(machine, tuning)
     builder.getModulePassManager().run(module, builder)
+    return machine
