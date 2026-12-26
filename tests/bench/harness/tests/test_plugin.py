@@ -41,6 +41,37 @@ def reference(x):
     return 2.0 * x.astype("float64")
 """
 
+STRUCTURED = """
+title = "Twice a structured matrix"
+seed = 7
+structured_input = "x"
+structures = ["csr", "nm", "symmetric"]
+
+[calls.numpy]
+structures = ["nm", "symmetric"]
+otherwise = "NumPy stores no compressed rows"
+
+[sizes.small]
+m = 64
+k = 128
+
+[inputs.x]
+dtype = "float32"
+shape = ["m", "k"]
+distribution = "uniform"
+low = 0.5
+high = 1.0
+
+[tolerance]
+rtol = 0.0
+atol = 0.0
+
+[work]
+unit = "FLOP"
+ops = "m * k"
+bytes = "8 * m * k"
+"""
+
 HONEST = """
 def twice(x):
     return x * np.float32(2)
@@ -49,6 +80,22 @@ def twice(x):
 @setup
 def check(data, bench):
     (x,) = data.inputs
+    data.check(bench(twice)(x))
+"""
+
+SHAPED = """
+def twice(x):
+    return x * np.float32(2)
+
+
+@setup
+def check(data, bench):
+    (x,) = data.inputs
+    if data.structure == "nm":
+        assert (np.count_nonzero(x.reshape(64, 32, 4), axis=2) == 2).all()
+    else:
+        assert x.shape == (64, 64) and np.array_equal(x, x.T)
+    data.pack_ns, data.storage_bytes, data.metadata_bytes = 0, x.nbytes, 0
     data.check(bench(twice)(x))
 """
 
@@ -133,12 +180,17 @@ def check(data, bench, device):
 
 
 def session(
-    pytester: pytest.Pytester, version: str, *options: str, language: str = "numpy", root: Path | None = None
+    pytester: pytest.Pytester,
+    version: str,
+    *options: str,
+    common: str = COMMON,
+    language: str = "numpy",
+    root: Path | None = None,
 ) -> tuple[pytest.RunResult, list[dict]]:
     root = root or pytester.mkdir(f"session{len(list(pytester.path.glob('session*')))}")
     folder = root / "X_001_twice"
     folder.mkdir()
-    (folder / "common.toml").write_text(COMMON)
+    (folder / "common.toml").write_text(common)
     (folder / "common.py").write_text(REFERENCE)
     (folder / f"_{language}.py").write_text(f"import numpy as np\nfrom kbench import setup\n{version}")
     rows = root / "rows.json"
@@ -188,6 +240,22 @@ def test_each_session_draws_its_own_seed_unless_a_campaign_or_one_is_named(pytes
     seeds = [session(pytester, HONEST, *options)[1][0]["seed"] for options in named]
     assert seeds[0] != seeds[1] and 7 not in seeds and seeds[2] == 11
     assert seeds[3] == seeds[4] != seeds[5]
+
+
+def test_a_folder_runs_the_structures_it_names_and_a_language_those_it_has_a_call_for(pytester: pytest.Pytester):
+    options = (), ("--bench-structure=all",), ("--bench-structure=nm",), ("--bench-structure=ell",)
+    ran = [session(pytester, SHAPED, *option, common=STRUCTURED)[1] for option in options]
+    every = {
+        "csr": "NamedRefusal: unsupported: NumPy stores no compressed rows",
+        "nm": "correct",
+        "symmetric": "correct",
+    }
+    assert [{row["structure"]: row["error"] or row["status"] for row in rows} for rows in ran] == [
+        every,
+        every,
+        {"nm": "correct"},
+        {},
+    ]
 
 
 def test_a_run_on_the_card_of_another_vendor_fails(pytester: pytest.Pytester):

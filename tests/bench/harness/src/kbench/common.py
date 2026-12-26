@@ -141,6 +141,14 @@ class Work:
 
 
 @value
+class Calls:
+    """The structures a language has a real call for, and why it has none for the folder's others."""
+
+    structures: tuple[str, ...]
+    otherwise: str
+
+
+@value
 class Common:
     """The facts of one example. `folder` holds its common.toml, its reference and its versions. `runs_on` maps a
     machine vendor to the devices this example declares its languages run on there, over the registry's defaults.
@@ -151,7 +159,12 @@ class Common:
 
     A folder may hold a family: `problems` names its `[problems.<name>]` tables, each of which overrides the folder's
     facts for one problem and gives the `params` its versions and its reference read. `problem` is the one loaded.
-    `[covers]` lists the problems a language's version solves where it does not solve them all."""
+    `[covers]` lists the problems a language's version solves where it does not solve them all.
+
+    `structures` names the structures the workload makes sense for, and only those are its cells. Each is the
+    structure of `structured_input`, but for `result_structure`: there every input is dense and the result has it.
+    `calls` lists the structures a language has a call for where it does not have one for each. `structure` is the one
+    this case runs."""
 
     check: Check | None
     folder: Path
@@ -173,9 +186,12 @@ class Common:
     tolerance: Tolerance
     topics: tuple[str, ...]
     operation: str = ""
-    sparse_input: str | None = None
+    structured_input: str | None = None
+    structures: tuple[str, ...] = ()
+    result_structure: str | None = None
+    calls: dict[str, Calls] = field(default_factory=dict)
     sparse_pattern: str = "blocked"
-    sparsity: str = "dense"
+    structure: str = "dense"
     input_revision: int = 1
     native_only: bool = False
     fixed_size: str | None = None
@@ -199,7 +215,13 @@ class Common:
         return cls(
             check=Check(**data["check"]) if "check" in data else None,
             folder=folder,
-            sparse_input=data.get("sparse_input"),
+            structured_input=data.get("structured_input"),
+            structures=tuple(data["structures"]) if "structured_input" in data else (),
+            result_structure=data.get("result_structure"),
+            calls={
+                language: Calls(structures=tuple(call["structures"]), otherwise=call["otherwise"])
+                for language, call in data.get("calls", {}).items()
+            },
             sparse_pattern=data.get("sparse_pattern", "blocked"),
             decade_axes=tuple(data.get("decade_axes", ())),
             minimum_extent=data.get("minimum_extent", {}),
@@ -290,7 +312,15 @@ class Common:
         return next(self.sizes[name] for name in ("kb", "mid", "small") if name in self.sizes)
 
     def at(self, size_class: str) -> dict[str, int]:
-        """The sizes of a size class the toml states, or of explicit extents (`set:<axis>=<extent>,...`)."""
+        """The sizes of a size class the toml states, or of explicit extents (`set:<axis>=<extent>,...`). A symmetric
+        operand is square: its columns take the extent of its rows."""
+        sizes = self._stated(size_class)
+        if self.structured_input is None or self.structure != "symmetric" or self.structure == self.result_structure:
+            return sizes
+        rows, columns = self.inputs[self.structured_input].shape
+        return sizes | {columns: sizes[rows]}
+
+    def _stated(self, size_class: str) -> dict[str, int]:
         if size_class.startswith(SET):
             base = self.largest
             named = {
@@ -303,6 +333,12 @@ class Common:
             return base | named
         return self.sizes[size_class]
 
+    def cells(self, requested: str | None) -> tuple[str, ...]:
+        """The structures `--bench-structure` runs this case in: every one it takes without the option, the named one,
+        `all` those of a structured case, and `dense` for a case that has none."""
+        taken = self.structures or ("dense",)
+        return self.structures if requested == "all" else tuple(each for each in taken if requested in (None, each))
+
     def required_bytes(self, sizes: dict[str, int]) -> int:
         """Budget at least the declared input storage and the manifest's full input/output traffic."""
         inputs = sum(
@@ -310,6 +346,12 @@ class Common:
             for spec in self.inputs.values()
         )
         return max(inputs, math.ceil(self.work.nbytes(sizes)))
+
+    def lacks(self, language: str) -> str | None:
+        """Why `language` has no call for this case's structure, None where it has one. A language that takes
+        another's file answers as that one does."""
+        call = self.calls.get(language) or self.calls.get(languages.get(language).base or language)
+        return None if call is None or self.structure in call.structures else f"unsupported: {call.otherwise}"
 
     def scaled_sizes(self, extents: tuple[int, ...]) -> tuple[str, ...]:
         """Apply each configured size to the dimensions this case varies."""

@@ -63,7 +63,7 @@ def main(args: list[str]) -> int:
     from tests.bench.harness.src.kbench import resume
     from tests.bench.harness.src.kbench.common import Common
     from tests.bench.harness.src.kbench.records import Session
-    from tests.bench.harness.src.kbench.sparsity import MODES
+    from tests.bench.harness.src.kbench.structure import STRUCTURES
 
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -78,7 +78,7 @@ def main(args: list[str]) -> int:
     parser.add_argument("--family", choices=sorted(families), help="Share a single budget across this family")
     parser.add_argument("--problem-seconds", type=int, default=180, help="Wall budget per case across retries")
     parser.add_argument("--shard", help="one of N disjoint parts for a time-limited allocation, written I/N")
-    parser.add_argument("--bench-sparsity", choices=(*MODES, "all", "dense"))
+    parser.add_argument("--bench-structure", choices=(*STRUCTURES, "all", "dense"))
     parser.add_argument("--bench-operation", help="only the cases belonging to this operation")
     parser.add_argument("--bench-problem", help="only the case with this name")
     parser.add_argument("--bench-set", help="run cases that accept these explicit dimensions")
@@ -110,11 +110,9 @@ def main(args: list[str]) -> int:
             presets=presets,
         )
     ]
-    if options.bench_sparsity:
-        compressed = options.bench_sparsity != "dense"
-        problems = [case for case in problems if bool(case.sparse_input) == compressed]
+    problems = [case for case in problems if case.cells(options.bench_structure)]
     if not problems:
-        filters = (options.bench_problem, options.bench_operation, options.bench_sparsity, dimensions, presets)
+        filters = (options.bench_problem, options.bench_operation, options.bench_structure, dimensions, presets)
         parser.error(f"no leaderboard cases match {', '.join(filter(None, filters))!r}")
     if options.family:
         problems.sort(key=lambda case: families[options.family].index(case.folder.name))
@@ -122,7 +120,7 @@ def main(args: list[str]) -> int:
     if not selected:
         parser.error(f"shard {first}/{step} has no cases (matched {len(problems)} before sharding)")
     passed = {
-        "sparsity": options.bench_sparsity,
+        "structure": options.bench_structure,
         "json": options.bench_json,
         "session": options.bench_session,
         "set": dimensions,

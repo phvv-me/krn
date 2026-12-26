@@ -148,7 +148,8 @@ def session(pytester: pytest.Pytester, version: str) -> tuple[pytest.RunResult, 
     (folder / "common.py").write_text(REFERENCE)
     (folder / "_krn.py").write_text(KERNEL + version)
     rows = pytester.path / "rows.json"
-    path = ":".join(str(Path(module.__file__).parents[1]) for module in (kbench, krn))
+    tree = Path(krn.__file__).parents[2]
+    path = f"{Path(kbench.__file__).parents[1]}:{tree / 'src'}:{tree}"
     result = pytester.run(
         *("env", f"PYTHONPATH={path}", sys.executable, "-m", "pytest", folder),
         *("--bench-size=small", "--bench-no-lock", "--bench-run-seconds=30", f"--bench-json={rows}"),

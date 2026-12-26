@@ -12,7 +12,6 @@ import torch
 import torch.nn.functional as F
 from kbench.common import Common
 from kbench.data import Data
-from kbench.sparsity import MODES
 from kbench.tensors import hold, to_numpy
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
@@ -25,6 +24,7 @@ from .diagnose import verdict
 
 FOLDER = Path(__file__).parent
 WINDOWS = tuple(name for name in Common.load(FOLDER).problems if "window" in name)
+LAYOUTS = Common.load(FOLDER).structures
 
 
 def buckets(support, window, device="cuda"):
@@ -138,14 +138,14 @@ def write(path: Path, seeds=(147103, 147115), problems=WINDOWS, layouts=("csr",)
                     data = original.reused()
                     if data is None:
                         raise ValueError("Logical input changed")
-                    data.sparsity = layout
+                    data.structure = layout
                     result = trial(data)
                     row = dict(
                         example=name,
                         seed=seed,
                         dtype=dtype,
                         index=index,
-                        sparsity=layout,
+                        structure=layout,
                         device=torch.cuda.get_device_name(),
                         torch=torch.__version__,
                         input_sha256=data.checked_input_hash(),
@@ -163,6 +163,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--seed", type=int, nargs="+", required=True)
     parser.add_argument("--problem", choices=WINDOWS, nargs="+", default=WINDOWS)
-    parser.add_argument("--layout", choices=MODES, nargs="+", default=MODES)
+    parser.add_argument("--layout", choices=LAYOUTS, nargs="+", default=LAYOUTS)
     args = parser.parse_args()
     write(args.output, args.seed, args.problem, args.layout)

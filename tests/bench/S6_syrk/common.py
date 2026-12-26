@@ -15,8 +15,8 @@ def pack(data, upload):
     """Pad only the final BSR block row. Charge its bytes and setup time."""
     (x,) = data.inputs
     start = perf_counter_ns()
-    if data.sparsity.startswith("bsr"):
-        pad = -len(x) % int(data.sparsity[3:])
+    if data.structure.startswith("bsr"):
+        pad = -len(x) % int(data.structure[3:])
         if pad:
             x = np.pad(x, ((0, pad), (0, 0)))
     elapsed = perf_counter_ns() - start
@@ -26,20 +26,26 @@ def pack(data, upload):
 
 
 def charge(data):
-    """Each column with p entries contributes p(p+1)/2 triangular multiply-adds."""
+    """Each column with p entries contributes p(p+1)/2 triangular multiply-adds. A symmetric result writes one half,
+    and its dense X has four entries for one of the compressed rows, so its sums and their rounding are four times
+    theirs: cuBLAS, Triton and krn all land 1.9e-5 away in FP16 on an RTX 3090."""
     (x,) = data.inputs
-    counts = np.count_nonzero(x, axis=0)
-    data.work = replace(data.work, flop=int(counts @ (counts + 1)), bytes=data.storage_bytes + 4 * len(x) ** 2)
-    data.tolerance = replace(data.tolerance, rtol=0.0, atol=1e-5)
+    m, counts = len(x), np.count_nonzero(x, axis=0)
+    halved = data.structure == "symmetric"
+    written = 2 * m * (m + 1) if halved else 4 * m * m
+    data.work = replace(data.work, flop=int(counts @ (counts + 1)), bytes=data.storage_bytes + written)
+    data.tolerance = replace(data.tolerance, rtol=0.0, atol=4e-5 if halved else 1e-5)
 
 
 def check(data, result):
     m = len(data.inputs[0])
     size = m
-    if data.sparsity.startswith("bsr"):
-        size += -m % int(data.sparsity[3:])
+    if data.structure.startswith("bsr"):
+        size += -m % int(data.structure[3:])
     if result.shape != (size, size) or result.dtype != np.float32:
         raise ValueError("Expected a full FP32 Gram matrix including physical BSR padding")
+    if data.structure == "symmetric":
+        result = np.tril(result) + np.tril(result, -1).T
     if not np.isfinite(result).all() or not np.array_equal(result, result.T):
         raise AssertionError("Expected a finite symmetric result")
     if result[m:].any():

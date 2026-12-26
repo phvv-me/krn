@@ -16,13 +16,13 @@ import torch
 import torch.nn.functional as F
 from kbench.common import Common
 from kbench.data import Data, input_sets
-from kbench.sparsity import MODES
 from kbench.tensors import hold, to_numpy
 from packed_rows import check_output
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 FOLDER = Path(__file__).resolve().parent
 EXAMPLES = Common.load(FOLDER).problems
+LAYOUTS = Common.load(FOLDER).structures
 BACKENDS = (SDPBackend.FLASH_ATTENTION, SDPBackend.CUDNN_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH)
 
 
@@ -95,7 +95,7 @@ class Probe:
                 index=data.index,
                 dtype=support.dtype.name,
                 size=data.size_class,
-                sparsity=data.sparsity,
+                structure=data.structure,
                 storage_bytes=data.storage_bytes,
                 metadata_bytes=data.metadata_bytes,
                 height=plan[1],
@@ -122,7 +122,7 @@ class Probe:
             for index in range(count):
                 data = Data(common, size, dtype, index)
                 for mode in args.layout:
-                    data.sparsity = mode
+                    data.structure = mode
                     for row in self.check(data, seed, backends):
                         yield dict(example=example, input_sets=count, **row)
 
@@ -131,7 +131,7 @@ class Probe:
         parser.add_argument("--seed", type=int, nargs="+", default=[141221, 141223])
         parser.add_argument("--size", nargs="+", default=["set:n=10"])
         parser.add_argument("--problem", choices=EXAMPLES, nargs="+", default=EXAMPLES)
-        parser.add_argument("--layout", choices=MODES, nargs="+", default=MODES)
+        parser.add_argument("--layout", choices=LAYOUTS, nargs="+", default=LAYOUTS)
         names = tuple(b.name for b in BACKENDS)
         parser.add_argument("--backend", choices=(*names, "FLASH_ATTN4"), nargs="+", default=names)
         parser.add_argument("--align", action="store_true", help="Zero-pad native SDPA head widths to multiples of 8")

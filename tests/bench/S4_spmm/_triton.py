@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 import pytest
 import torch
 import triton
@@ -9,6 +7,8 @@ from kbench.tensors import hold, to_numpy
 
 from tests.bench.common.py.packed_rows import check_output
 from tests.bench.common.py.triton_rows import first, gather_at, packed
+
+from . import common
 
 
 @triton.jit
@@ -76,8 +76,6 @@ def check(data, bench):
     if a[-1] >= 4:
         data.product_route = "triton_tile"
     b = hold(right, "cuda")
-    data.work = replace(
-        data.work, bytes=data.storage_bytes + right.nbytes + left.shape[0] * right.shape[1] * right.itemsize
-    )
+    common.charge(data)
     out = torch.empty((left.shape[0], right.shape[1]), device=b.device, dtype=b.dtype)
     check_output(data, to_numpy(bench(multiply)(a, b, out)))

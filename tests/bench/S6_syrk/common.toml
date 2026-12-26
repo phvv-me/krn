@@ -1,6 +1,9 @@
 operation = "Symmetric rank-k update"
-title = "Compressed Gram matrix with FP32 output"
-sparse_input = "x"
+title = "Structured Gram matrix with FP32 output"
+structured_input = "x"
+structures = ["csr", "coo", "ell", "bsr4", "bsr16", "symmetric"]
+# X Xᵀ of a dense X is what has this structure, so a version keeps the lower half of it and may leave the upper one.
+result_structure = "symmetric"
 sparse_pattern = "partial"
 seed = 20261216
 decade_axes = ["m"]
@@ -35,6 +38,14 @@ high = 0.5
 names = ["float16", "bfloat16"]
 languages = ["krn", "mlx", "torch", "nvmath", "nvmath_syrkx", "nvmath_batched", "triton", "quack", "quack_symmetric"]
 
+[calls.torch]
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
+otherwise = "PyTorch has no rank-k update of one half, and its dense product is the cuBLAS GEMM that nvmath_batched times"
+
+[calls.quack]
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
+otherwise = "QuACK's call for a symmetric result is gemm_symmetric, which quack_symmetric times"
+
 [tolerance]
 rtol = 0.0
 atol = 0.00001
@@ -45,18 +56,18 @@ ops = "m * (m + 1) * k"
 bytes = "4 * m * k + 4 * m * m"
 
 [provenance.krn]
-source = "Return both triangles of X Xᵀ. Each row retains one aligned 16-column interval per 64 columns."
+source = "Return both triangles of X Xᵀ, where each row retains one aligned 16-column interval per 64 columns. For a symmetric result X is dense and one half is enough."
 
 [implementations]
 quack_symmetric = "QuACK symmetric GEMM with FP32 output and interval matching"
 quack = "Autotuned QuACK batched band GEMM with FP32 output and interval matching"
-krn = "Symmetric update directly on packed rows"
-mlx = "MLX batched Gram matrices with interval matching"
+krn = "Symmetric update directly on packed rows, and la.Symmetric.update_ of a dense X"
+mlx = "MLX batched Gram matrices with interval matching. The full dense product for a symmetric result, since MLX has no rank-k update"
 torch = "PyTorch batched Gram matrices with interval matching"
-nvmath = "cuBLAS SSYRK on packed bands followed by interval matching and reflection"
-nvmath_syrkx = "cuBLAS SSYRKX on identical packed bands with matching and reflection"
-nvmath_batched = "cuBLAS strided batched GEMM on packed bands with interval matching"
-triton = "Fused triangular products over compressed bands, 64 rows a tile on the matrix unit in the packed precision"
+nvmath = "cuBLAS SSYRK on packed bands followed by interval matching and reflection, or once on a dense X"
+nvmath_syrkx = "cuBLAS SSYRKX on identical packed bands with matching and reflection, or once on a dense X"
+nvmath_batched = "cuBLAS strided batched GEMM on packed bands with interval matching, or both halves of a dense X"
+triton = "Fused triangular products over compressed bands, 64 rows a tile on the matrix unit in the packed precision, and the same tiles over a dense X"
 
 [problems.S6_syrk]
 sparse_pattern = "partial"

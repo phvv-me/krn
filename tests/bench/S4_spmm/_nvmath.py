@@ -1,20 +1,27 @@
-"""Direct cuSPARSE SpMM with the same compressed buffers into one output made before the timed calls."""
+"""Direct cuSPARSE SpMM with the same compressed buffers into one output made before the timed calls. A 2:4 matrix
+goes to cuSPARSELt and a symmetric one to cuBLAS."""
 
 import ctypes
 import weakref
 from contextlib import ExitStack
-from dataclasses import replace
+from functools import partial
+from time import perf_counter_ns
 
 import pytest
 import torch
 from cuda.bindings.runtime import cudaDataType
 from kbench import setup
+from kbench.marker import preparation
 from kbench.plugin import NamedRefusal
 from kbench.tensors import hold, to_numpy
 from nvmath.bindings import cusparse as sp
 
+from tests.bench.common.py.dense_operand import dense
+from tests.bench.common.py.nvmath_structured import Mirrored, PairedRows
 from tests.bench.common.py.packed_rows import check_output
 from tests.bench.common.py.torch_rows import compressed
+
+from . import common
 
 TYPES = {
     torch.float16: cudaDataType.CUDA_R_16F,
@@ -89,26 +96,48 @@ class Product:
         return self.out
 
 
+@preparation
 def compare(data, bench, *, repeatable=False):
-    if data.sparsity == "ell":
-        raise NamedRefusal("unsupported: cuSPARSE sliced ELL requires different padding and slice offsets")
-    if repeatable and data.sparsity.startswith("bsr"):
-        raise NamedRefusal("unsupported: cuSPARSE BSR_ALG1 is already the standard control")
     a, b = data.inputs
     packed = compressed(data, a)
     if max(a.shape[0], a.shape[1], packed[4]) > 2**31 - 1:
         raise NamedRefusal("unsupported: cuSPARSE needs signed 32-bit indices for these buffers")
     if repeatable:
-        algorithm = sp.SpMMAlg.CSR_ALG3 if data.sparsity == "csr" else sp.SpMMAlg.COO_ALG2
+        algorithm = sp.SpMMAlg.CSR_ALG3 if data.structure == "csr" else sp.SpMMAlg.COO_ALG2
     else:
         algorithm = sp.SpMMAlg.BSR_ALG1 if packed[-1] > 1 else sp.SpMMAlg.DEFAULT
     product = Product(packed, hold(b, "cuda"), algorithm)
     data.product_route = f"cusparse.{algorithm.name.lower()}"
-    data.work = replace(data.work, bytes=data.storage_bytes + b.nbytes + a.shape[0] * b.shape[1] * b.itemsize)
+    common.charge(data)
+    check_output(data, to_numpy(bench(product.multiply)()))
+
+
+@preparation
+def paired(data, bench):
+    a, b = data.inputs
+    common.need_halves(a)
+    left, right = dense(data, a, partial(hold, device="cuda")), hold(common.whole_columns(b), "cuda")
+    start = perf_counter_ns()
+    product = PairedRows(left, right)
+    torch.cuda.synchronize()
+    data.pack_ns += perf_counter_ns() - start
+    data.storage_bytes = product.packed.nbytes
+    data.metadata_bytes = data.storage_bytes - a.nbytes // 2
+    data.product_route = "cusparselt.matmul"
+    common.charge(data)
+    check_output(data, to_numpy(bench(product.multiply)())[:, : b.shape[1]])
+
+
+@preparation
+def mirrored(data, bench):
+    a, b = data.inputs
+    product = Mirrored(dense(data, a, partial(hold, device="cuda")), hold(b, "cuda"))
+    data.product_route = "cublas.ssymm"
+    common.charge(data)
     check_output(data, to_numpy(bench(product.multiply)()))
 
 
 @setup
 @pytest.mark.usefixtures("cuda_device")
 def check(data, bench):
-    compare(data, bench)
+    {"nm": paired, "symmetric": mirrored}.get(data.structure, compare)(data, bench)

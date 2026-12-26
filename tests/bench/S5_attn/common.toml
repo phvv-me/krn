@@ -1,6 +1,7 @@
 operation = "Scaled dot product attention"
 title = "Attention over a compressed mask"
-sparse_input = "support"
+structured_input = "support"
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
 topics = ["sparse attention"]
 seed = 20261213
 decade_axes = ["n"]

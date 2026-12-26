@@ -30,7 +30,9 @@ PERSONAL = re.compile(r"/(?:Users|home|private|tmp|work)/|\b\d{1,3}(?:\.\d{1,3})
 SESSION = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]+")
 STORED = ("rows/**/*.parquet", "campaigns/*.toml")
 FACETS = ("train", "family", "size_class", "dtype", "language", "package_sha256", "harness_sha")
-KEY = ("sparsity", "folder", "example", "size_class", "dtype", "arch", "device", "language", "environment", "replicate")
+PLACED = ("arch", "device", "language", "environment", "replicate")
+KEY = ("structure", "folder", "example", "size_class", "dtype", *PLACED)
+RENAMED = {"sparsity": "structure", "sparse_input": "structured_input"}
 PRIVATE = {"machine", "cpu", "host_gpus", "error", "profile_artifact", "profile_unavailable", "tokens_unavailable"}
 NUMBERS = {bool: pa.bool_(), int: pa.int64(), float: pa.float64()}
 
@@ -80,10 +82,11 @@ def _place(row: Mapping) -> str:
 
 
 def _rows(receipt: Path, train: str) -> Iterator[dict]:
-    """The public columns of a session's rows. A row whose source changed under it, or a right one that no oracle
-    judged, stops the store."""
+    """The public columns of a session's rows. A receipt of a round up to December 26 has two of them under an old
+    name. A row whose source changed under it, or a right one that no oracle judged, stops the store."""
     families = _families()
-    for raw in json.loads(receipt.read_text()):
+    for receipt_row in json.loads(receipt.read_text()):
+        raw = {RENAMED.get(name, name): value for name, value in receipt_row.items()}
         if raw.get("source_changed") or not raw.get("session"):
             raise ValueError(f"{receipt.name}: a row needs a campaign and a source that stood still")
         if raw["status"] == "correct" and not (raw["oracle_status"] == "correct" and raw["harness_sha"]):

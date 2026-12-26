@@ -1,6 +1,7 @@
 operation = "Matrix multiplication"
-title = "Compressed matrix multiplication"
-sparse_input = "a"
+title = "Structured matrix multiplication"
+structured_input = "a"
+structures = ["csr", "coo", "ell", "bsr4", "bsr16", "nm", "symmetric"]
 topics = ["sparse matrix multiplication"]
 seed = 20261213
 decade_axes = ["n"]
@@ -42,7 +43,27 @@ high = 1.0
 
 [types]
 names = ["float16", "bfloat16"]
-languages = ["krn", "triton", "nvmath", "nvmath_repeatable", "mlx", "quack"]
+languages = ["krn", "triton", "nvmath", "nvmath_repeatable", "mlx", "quack", "torch"]
+
+[calls.triton]
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
+otherwise = "triton.language multiplies dense tiles alone (tl.dot, tl.dot_scaled), with no 2:4 or symmetric operand"
+
+[calls.quack]
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
+otherwise = "QuACK multiplies dense operands alone, with no 2:4 or symmetric one"
+
+[calls.nvmath]
+structures = ["csr", "coo", "bsr4", "bsr16", "nm", "symmetric"]
+otherwise = "cuSPARSE sliced ELL requires different padding and slice offsets"
+
+[calls.nvmath_repeatable]
+structures = ["csr", "coo"]
+otherwise = "cuSPARSE has a repeatable algorithm for CSR and COO alone"
+
+[calls.torch]
+structures = ["nm"]
+otherwise = "PyTorch's compressed products are the cuSPARSE calls that nvmath times, and it has none for a symmetric operand"
 
 [tolerance]
 rtol = 0.0001
@@ -54,24 +75,27 @@ ops = "m * k * n / 2"
 bytes = "4 * m * k + 4 * k * n + 4 * m * n"
 
 [provenance.krn]
-source = "Compressed A times dense B, with 16 by 16 blocks at one quarter density."
+source = "Structured A times dense B. The compressed layouts share 16 by 16 blocks at one quarter density, a 2:4 A keeps two random entries of every four in a row, and a symmetric A is full and square."
 
 [implementations]
 quack = "Autotuned QuACK batched GEMM with timed gathers from compressed rows"
-mlx = "MLX batched matmul with timed gathers from compressed rows"
-krn = "Python @ with declared sparse storage"
+mlx = "MLX batched matmul with timed gathers from compressed rows. Dense matmul for 2:4 and symmetric A, which MLX does not store"
+krn = "Python @ with declared storage. 2:4 on the sparse tensor cores of NVIDIA GPUs in FP16 and BF16, by compressed rows elsewhere"
 triton = "Whole stored tiles by 64 columns from a side of 4, fused row reduction below, over the same compressed buffers"
-nvmath = "cuSPARSE SpMM on CSR, COO and BSR with FP32 accumulation"
+nvmath = "cuSPARSE SpMM on CSR, COO and BSR with FP32 accumulation, cuSPARSELt after its own search for 2:4 and cuBLAS SSYMM for symmetric A"
+torch = "PyTorch semi-structured tensor over cuSPARSELt"
 
 [problems.S4_spmm]
 sparse_pattern = "blocked"
 
 [problems.S4_spmm_ragged]
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
 title = "Compressed matrix multiplication with variable row lengths"
 sparse_pattern = "ragged"
 provenance.krn.source = "Alternating groups of eight rows retain one eighth and three eighths of the keys."
 
 [problems.S4_spmm_irregular]
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
 title = "Compressed matrix multiplication with independent rows"
 sparse_pattern = "irregular"
 provenance.krn.source = "Each row independently keeps one random 16-column tile per 64 columns."

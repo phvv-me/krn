@@ -12,8 +12,8 @@ def padded_pack(data, device, values):
     if values.ndim == 1:
         tail = -values.size % 64
         values = (np.pad(values, (0, tail)) if tail else values).reshape(-1, 64)
-    if data.sparsity.startswith("bsr"):
-        side = int(data.sparsity[3:])
+    if data.structure.startswith("bsr"):
+        side = int(data.structure[3:])
         pads = tuple((0, -n % side) for n in values.shape)
         if any(size for _, size in pads):
             values = np.pad(values, pads)

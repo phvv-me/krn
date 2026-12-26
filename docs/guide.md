@@ -231,6 +231,14 @@ A float below 8 bits with no table of its own computes its operators and functio
 
 ## Products and scheduling
 
+The storage of the left operand states its structure, and `a @ b` multiplies each of them by a dense matrix:
+
+| Structure | Storage of a host array or a device tensor `x` |
+|---|---|
+| CSR, COO, ELL and BSR | `krn.la.sparse.csr(device, x)`, `coo`, `ell` and `bsr(device, x, 16)` of a host array |
+| N:M, two kept of every four entries in a row | `krn.la.NM.from_dense(x, N2M4)` of a tensor |
+| symmetric | [`krn.la.Symmetric.from_dense(x)`](syrk.md#keeping-the-lower-half) of a tensor |
+
 For each consecutive group of four entries in a row, `NM.from_dense(x, N2M4)`
 accepts up to two nonzeros. It reports the first invalid group. Use
 `NM.prune(x, N2M4)` to keep the two largest magnitudes explicitly. `N1M2` keeps

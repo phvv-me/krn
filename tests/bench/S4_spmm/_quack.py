@@ -1,7 +1,5 @@
 """QuACK batched GEMM on groups of compressed rows sharing the same keys."""
 
-from dataclasses import replace
-
 import pytest
 import torch
 import torch.nn.functional as F
@@ -13,6 +11,8 @@ from tests.bench.common.py.packed_rows import check_output
 from tests.bench.common.py.product_groups import batch_width, pack
 from tests.bench.common.py.quack_gemm import gemm_for
 from tests.bench.common.py.torch_rows import compressed
+
+from . import common
 
 
 def multiply(buffers, right, plan, gemm):
@@ -66,5 +66,5 @@ def check(data, bench):
     if gathered > 256 << 20:
         raise NamedRefusal("QuACK grouped GEMM exceeds the 256 MiB gather budget")
     right = hold(b, "cuda")
-    data.work = replace(data.work, bytes=data.storage_bytes + b.nbytes + a.shape[0] * b.shape[1] * b.itemsize)
+    common.charge(data)
     check_output(data, to_numpy(bench(multiply)(buffers, right, plan, gemm)))

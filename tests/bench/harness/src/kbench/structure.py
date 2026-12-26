@@ -1,15 +1,41 @@
-"""Compressed layouts for one shared sparse workload."""
+"""The structures an operand of a workload may have, and the seeded draw of each."""
 
 import numpy as np
 
-MODES = ("csr", "coo", "ell", "bsr2", "bsr4", "bsr8", "bsr16")
+STRUCTURES = ("csr", "coo", "ell", "bsr4", "bsr16", "nm", "symmetric")
 
 
-def block_pattern(values: np.ndarray, seed: int, index: int, pattern: str = "blocked") -> None:
-    """Keep one quarter of the entries, independently of the storage layout."""
-    if pattern == "partial":
+def impose(values: np.ndarray, structure: str, seed: int, index: int, pattern: str) -> None:
+    """Give a drawn operand its structure in place. The compressed layouts store one `pattern`, so they share a draw."""
+    if structure == "symmetric":
+        _mirror(values)
+    elif structure == "nm":
+        _two_of_four(values, seed, index)
+    elif pattern == "partial":
         _partial(values, seed, index)
-        return
+    else:
+        _blocks(values, seed, index, pattern)
+
+
+def _mirror(values: np.ndarray) -> None:
+    """Repeat the entries below the diagonal above it."""
+    if values.ndim != 2 or values.shape[0] != values.shape[1]:
+        raise ValueError(f"A symmetric operand has equal sides, not {values.shape}")
+    values[:] = np.tril(values) + np.tril(values, -1).T
+
+
+def _two_of_four(values: np.ndarray, seed: int, index: int) -> None:
+    """Keep two entries of every four adjacent columns of a row, each pair of places alike."""
+    rows, columns = values.shape
+    if columns % 4:
+        raise ValueError(f"A 2:4 operand has a multiple of 4 columns, not {columns}")
+    places = np.broadcast_to(np.arange(4), (rows, columns // 4, 4))
+    ranks = np.random.default_rng((seed, index, 7777)).permuted(places, axis=-1)
+    values.reshape(places.shape)[ranks >= 2] = 0
+
+
+def _blocks(values: np.ndarray, seed: int, index: int, pattern: str) -> None:
+    """Keep one quarter of the entries, independently of the storage layout."""
     rows, columns = values.shape
     if rows % 16 or columns % 64:
         raise ValueError("Block pattern requires multiples of 16 rows and 64 columns")

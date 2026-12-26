@@ -13,7 +13,7 @@ from tests.bench.common.py.array_rows import arrays
 def compressed(data, matrix):
     torch.cuda.synchronize()
     start = perf_counter_ns()
-    source, rows, count, size, side = arrays(data.sparsity, matrix)
+    source, rows, count, size, side = arrays(data.structure, matrix)
     buffers = tuple(None if x is None else hold(x, "cuda") for x in source)
     torch.cuda.synchronize()
     data.pack_ns = perf_counter_ns() - start

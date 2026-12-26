@@ -227,7 +227,8 @@ types.names = ["float16", "bfloat16", "float8_e4m3fn"]
 title = "Softmax over stored positive logits"
 params.stored = true
 unsupported.torch = "unsupported: this version takes dense rows"
-sparse_input = "x"
+structured_input = "x"
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
 sparse_pattern = "partial"
 seed = 20261214
 sizes.small = { rows = 32, width = 100 }

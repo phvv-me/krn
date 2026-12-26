@@ -39,11 +39,21 @@ No composite score. Split kernel and library shares.
 
 ## The structure axis
 
-The seventh axis was named sparsity. It becomes **structure**, as in structured matrices, since zeros are only one kind of it: a symmetric
+The seventh axis is **structure**, as in structured matrices, since zeros are only one kind of it: a symmetric
 matrix repeats its numbers and a triangular one has known zeros (owner, December 26). The seven are CSR, COO, ELL, BSR 4, BSR 16,
-N:M (2 of 4) and symmetric. BSR 2 and BSR 8 leave: over 91 cells of December's campaigns with a rival, BSR 2 names the same winner as BSR 4 in
-97% and BSR 8 in 98%. A structure counts only where it means something, so symmetric counts for SYRK and products and not for softmax.
-The swap follows the cut of the board's folders, which changes the same files.
+N:M (2 of 4) and symmetric. BSR 2 and BSR 8 left: over 91 cells of December's campaigns with a rival, BSR 2 names the same winner as BSR 4 in
+97% and BSR 8 in 98%.
+
+A folder's `common.toml` names the `structures` it takes, and only those are its cells:
+
+| Folder | Structures |
+|---|---|
+| `S4_spmm` | all seven. A 2:4 operand keeps two random entries of every four in a row, and a symmetric one is square. The ragged and irregular problems take the five compressed ones |
+| `S6_syrk` | the five compressed ones of X, and symmetric for the result of a dense X, of which one half is enough |
+| `S5_attn`, `S1_vector_add`, `S2_softmax` | the five compressed ones |
+
+`[calls]` names the structures a language has a real call for and why it has none for the others, whose rows are `unsupported`.
+Rounds up to December 26 stored the column as `sparsity`, and [the store](../tests/bench/store.sql) reads both names.
 
 `la.Symmetric` against `torch.addmm` on the full matrix, RTX 4090: no gain up to n=2048, 1.2 to 2.0× at 4096 and 1.4 to 2.4× at 8192,
 with half of the memory. In f32 cuBLAS's own `ssyrk` is as fast or faster. A product with a dense matrix is up to 1.7× slower than the full

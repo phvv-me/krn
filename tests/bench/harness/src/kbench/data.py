@@ -15,7 +15,7 @@ import numpy as np
 from ._values import value
 from .capacity import host_memory_budget, host_memory_room
 from .common import MEMORY_SHARE, Check, Common, Input, Tolerance
-from .sparsity import block_pattern
+from .structure import impose
 
 
 @value
@@ -81,8 +81,8 @@ class Data:
 
         def draw(name: str, spec: Input) -> np.ndarray:
             array = _draw(rng, spec, self.sizes)
-            if name == common.sparse_input:
-                block_pattern(array, common.seed, index, common.sparse_pattern)
+            if name == common.structured_input and common.structure != common.result_structure:
+                impose(array, common.structure, common.seed, index, common.sparse_pattern)
             return array
 
         drawn = (draw(name, spec) for name, spec in common.inputs.items())
@@ -92,16 +92,16 @@ class Data:
         else:
             self.inputs = tuple(a.astype(np.dtype(dtype)) if dtype and a.dtype.kind == "f" else a for a in drawn)
             moved = common.work.moved(self.sizes, dtype)
-        self.sparsity = common.sparsity
+        self.structure = common.structure
         self.storage_bytes: int | None = None
         self.metadata_bytes: int | None = None
         self.pack_ns: int | None = None
         self.product_route: str | None = None
         self.check_schedule: dict | None = None
         self.input_nnz = self.input_elements = 0
-        self.input_hash = input_digest(self.inputs) if common.sparse_input else None
-        if common.sparse_input:
-            operand = self.inputs[tuple(common.inputs).index(common.sparse_input)]
+        self.input_hash = input_digest(self.inputs) if common.structured_input else None
+        if common.structured_input:
+            operand = self.inputs[tuple(common.inputs).index(common.structured_input)]
             self.input_nnz = int(np.count_nonzero(operand))
             self.input_elements = int(operand.size)
         self.checked = False
@@ -139,7 +139,7 @@ class Data:
         self._drawn = _fingerprint(self.inputs)
 
     def checked_input_hash(self) -> str:
-        """Reject a version that changed a sparse workload's source arrays."""
+        """Reject a version that changed the source arrays of a structured operand."""
         if self.input_hash is None or input_digest(self.inputs) != self.input_hash:
             raise ValueError("Logical input changed after generation")
         return self.input_hash

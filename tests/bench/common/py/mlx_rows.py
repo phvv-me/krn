@@ -13,7 +13,7 @@ from tests.bench.common.py.array_rows import arrays
 def compressed(data, matrix):
     mx.synchronize()
     start = perf_counter_ns()
-    source, rows, count, size, side = arrays(data.sparsity, matrix)
+    source, rows, count, size, side = arrays(data.structure, matrix)
     buffers = tuple(hold(a) if a is not None else None for a in source)
     mx.eval(*(x for x in buffers if x is not None))
     mx.synchronize()

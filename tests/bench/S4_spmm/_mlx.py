@@ -1,14 +1,16 @@
-"""Multiply packed rows with MLX, gathering right-hand tiles on every call."""
-
-from dataclasses import replace
+"""Multiply packed rows with MLX, gathering right-hand tiles on every call. MLX stores neither the pairs of a 2:4
+matrix nor one half of a symmetric one, so it multiplies those two as dense matrices."""
 
 import mlx.core as mx
 from kbench import setup
 from kbench.mlx import hold, to_numpy
 
+from tests.bench.common.py.dense_operand import dense
 from tests.bench.common.py.mlx_rows import compressed
 from tests.bench.common.py.packed_rows import check_output
 from tests.bench.common.py.product_groups import batch_width, pack
+
+from . import common
 
 
 def product(columns, values, right, plan):
@@ -64,11 +66,24 @@ def multiply(buffers, right, plan):
     return result
 
 
+def whole(left, right):
+    result = left @ right
+    mx.async_eval(result)
+    return result
+
+
 @setup
 def check(data, bench):
     a, b = data.inputs
-    buffers, plan = pack(data, a, compressed, "mlx_gather_matmul")
     right = hold(b)
     mx.eval(right)
-    data.work = replace(data.work, bytes=data.storage_bytes + b.nbytes + a.shape[0] * b.shape[1] * b.itemsize)
+    if data.structure in ("nm", "symmetric"):
+        left = dense(data, a, hold)
+        mx.eval(left)
+        data.product_route = "mlx_dense_matmul"
+        common.charge(data)
+        check_output(data, to_numpy(bench(whole)(left, right)))
+        return
+    buffers, plan = pack(data, a, compressed, "mlx_gather_matmul")
+    common.charge(data)
     check_output(data, to_numpy(bench(multiply)(buffers, right, plan)))

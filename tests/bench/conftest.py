@@ -21,7 +21,7 @@ from kbench.plugin import (
     mark,
     mark_precision,
 )
-from kbench.sparsity import MODES
+from kbench.structure import STRUCTURES
 
 import krn
 from krn import quantization as quant
@@ -77,8 +77,8 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[REFUSED] = profile["refused"]
     if config.getoption("bench_run_seconds") is None:
         config.option.bench_run_seconds = profile["run_seconds"]
-    if tuple(profile["sparsity"]) != MODES:
-        raise pytest.UsageError("Leaderboard and harness disagree on sparsity")
+    if tuple(profile["structures"]) != STRUCTURES:
+        raise pytest.UsageError("Leaderboard and harness disagree on the structures")
     formats, sizes = tuple(profile["formats"]), tuple(profile["sizes"])
     if not formats or len(set(formats)) != len(formats):
         raise pytest.UsageError("leaderboard formats must be distinct and nonempty")
@@ -93,12 +93,12 @@ def pytest_configure(config: pytest.Config) -> None:
         config.stash[LEADERBOARD_SIZES] = sizes
     measured = not config.getoption("bench_disable")
     if measured and config.getoption("leaderboard") and config.getoption("bench_json") is None:
-        folder = "leaderboard" if config.getoption("bench_sparsity") == "dense" else "7777"
+        folder = "leaderboard" if config.getoption("bench_structure") == "dense" else "7777"
         config.option.bench_json = str(Path(__file__).resolve().parents[2] / "evidence/bench" / folder / "local") + "/"
     local = Path(__file__).resolve().parents[2] / "evidence/bench/leaderboard/local"
     destination = config.getoption("bench_json")
-    if destination and Path(destination).resolve() == local and config.getoption("bench_sparsity") != "dense":
-        raise pytest.UsageError("Choose a separate 7777 destination for sparse-input results")
+    if destination and Path(destination).resolve() == local and config.getoption("bench_structure") != "dense":
+        raise pytest.UsageError("Choose a separate 7777 destination for the structured cells")
     config.stash[DEVICES] = tuple(
         Place(
             index=i,

@@ -1,4 +1,4 @@
-"""cuBLAS Gram products over compressed bands with full FP32 output."""
+"""cuBLAS Gram products with FP32 output: of compressed bands, and of a dense matrix into one half."""
 
 import ctypes
 import weakref
@@ -16,27 +16,22 @@ _INPUT = {
 }
 
 
-class Product:
-    def __init__(self, packed):
-        self.packed = packed
+class Calls:
+    """The cuBLAS calls on a stack of matrices, each its own X."""
+
+    def __init__(self, operand):
+        self.operand = operand
         self.handle = cublas.create()
         weakref.finalize(self, cublas.destroy, self.handle)
         cublas.set_stream(self.handle, torch.cuda.current_stream().cuda_stream)
         self.one = ctypes.c_float(1)
         self.zero = ctypes.c_float(0)
 
-    def gram(self):
-        return self._triangle(False)
-
-    def syrkx(self):
-        return self._triangle(True)
-
-    def _triangle(self, extended):
-        x, ids, unit = bands(self.packed)
+    def halves(self, x, update):
+        """The lower half of each X Xᵀ, from X converted to FP32."""
         rows = x.float().contiguous()
         count, n, k = rows.shape
         result = rows.new_empty((count, n, n))
-        update = cublas.ssyrkx if extended else cublas.ssyrk
         for i in range(count):
             operand = (rows[i].data_ptr(), k)
             update(
@@ -47,17 +42,15 @@ class Product:
                 k,
                 ctypes.addressof(self.one),
                 *operand,
-                *(operand if extended else ()),
+                *(operand if update is cublas.ssyrkx else ()),
                 ctypes.addressof(self.zero),
                 result[i].data_ptr(),
                 n,
             )
-        lower = merge(result.tril_(), ids, unit)
-        return lower + lower.tril(-1).T
+        return result
 
-    def batched(self):
-        """Read the original code width and accumulate every band in FP32."""
-        x, ids, unit = bands(self.packed)
+    def products(self, x):
+        """Each whole X Xᵀ, from X in its own width and accumulated in FP32."""
         count, n, k = x.shape
         result = x.new_empty((count, n, n), dtype=torch.float32)
         if x.stride(2) == 1:
@@ -86,4 +79,36 @@ class Product:
             cublas.ComputeType.COMPUTE_32F,
             cublas.GemmAlgo.DFALT,
         )
-        return merge(result, ids, unit)
+        return result
+
+
+class Banded(Calls):
+    """X Xᵀ of compressed rows, a product a band, whose intervals are matched afterwards."""
+
+    def gram(self):
+        return self._reflected(cublas.ssyrk)
+
+    def syrkx(self):
+        return self._reflected(cublas.ssyrkx)
+
+    def batched(self):
+        x, ids, unit = bands(self.operand)
+        return merge(self.products(x), ids, unit)
+
+    def _reflected(self, update):
+        x, ids, unit = bands(self.operand)
+        lower = merge(self.halves(x, update).tril_(), ids, unit)
+        return lower + lower.tril(-1).T
+
+
+class Dense(Calls):
+    """X Xᵀ of a dense X, one half of it but where GEMM writes both."""
+
+    def gram(self):
+        return self.halves(self.operand[None], cublas.ssyrk)[0]
+
+    def syrkx(self):
+        return self.halves(self.operand[None], cublas.ssyrkx)[0]
+
+    def batched(self):
+        return self.products(self.operand[None])[0]

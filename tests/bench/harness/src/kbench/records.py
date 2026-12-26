@@ -180,8 +180,8 @@ class Row:
     machine: str
     ran_on: RanOn
     size_class: str
-    sparsity: str = "dense"
-    sparse_input: str | None = None
+    structure: str = "dense"
+    structured_input: str | None = None
     input_nnz: int | None = None
     input_elements: int | None = None
     storage_bytes: int | None = None

@@ -112,7 +112,7 @@ def source_digest() -> str:
 TIMING_SOURCES = (
     "callee.py",
     "data.py",
-    "sparsity.py",
+    "structure.py",
     "derive.py",
     "host.py",
     "languages.py",

@@ -1,7 +1,7 @@
 """Give an architecture nobody tuned the schedule rules of its fastest relative and write `src/krn/facts/constants.py`.
 
 `python -m tests.hardware.adopt <folder> <arch> <relative> ...` on the adopting device screens krn alone on every
-operation of `OPERATIONS` at three sizes, every float type and every layout: once under the architecture's own rules
+operation of `OPERATIONS` at three sizes, every float type and every structure: once under the architecture's own rules
 and once under each relative's, one kbench process a cell group, the relatives taking turns at the front. Without
 relatives it fits the rows `<folder>` already holds, which is how the center reads a screen a job brought home.
 
@@ -50,7 +50,7 @@ def screen(folder: Path, arch: str, relatives: tuple[str, ...]) -> None:
                     *("-B", "-m", "pytest", "-p", "kbench.plugin", "-p", "tests.hardware.adopt_plugin"),
                     *("-c", "tests/bench/pytest.ini", f"tests/bench/{problem}", f"--bench-problem={problem}"),
                     *("--bench-languages=krn", f"--bench-places={arch}", f"--bench-set={axis}={size}"),
-                    *("--bench-sparsity=all", "-m", "float16 or bfloat16 or float32", f"--bench-seed={7000 + turn}"),
+                    *("--bench-structure=all", "-m", "float16 or bfloat16 or float32", f"--bench-seed={7000 + turn}"),
                     *("--bench-compile-seconds=85", f"--bench-session=adopt{rules}:{Path(sys.prefix).name}:1:0"),
                     f"--bench-json={out}/",
                 ],
@@ -71,7 +71,7 @@ def timed(folder: Path, operation: str) -> dict[str, Cells]:
         rules, size = file.parts[-4], file.parts[-2]
         for row in json.loads(file.read_text()):
             if row["status"] == "correct" and row["steady_median_ns"]:
-                found[rules][size, row["dtype"], row["sparsity"]] = row["steady_median_ns"]
+                found[rules][size, row["dtype"], row["structure"]] = row["steady_median_ns"]
     return found
 
 

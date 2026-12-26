@@ -1,12 +1,16 @@
 -- The board store's views, in DuckDB. `store` is a local copy or a pinned revision on the Hub:
 --   SET VARIABLE store = 'hf://datasets/<owner>/<name>@<tag>';
 -- They rank medians, which direct work. Only BEST (`kbench.report best`) decides a cell.
+-- The rounds up to December 26, 2026 call the structure `sparsity` and its operand `sparse_input`.
 CREATE OR REPLACE VIEW rows AS
-SELECT * FROM read_parquet(getvariable('store') || '/rows/**/*.parquet', hive_partitioning = true, union_by_name = true);
+SELECT COLUMNS(lambda name: name NOT IN ('structure', 'sparsity', 'structured_input', 'sparse_input')),
+       coalesce(*COLUMNS('^(structure|sparsity)$')) AS structure,
+       coalesce(*COLUMNS('^(structured_input|sparse_input)$')) AS structured_input
+FROM read_parquet(getvariable('store') || '/rows/**/*.parquet', hive_partitioning = true, union_by_name = true);
 
 -- A checked version of a cell, at the median of its processes.
 CREATE OR REPLACE VIEW versions AS
-SELECT campaign, place, family, folder, example, sparsity, size_class, dtype, language, count(*) AS processes,
+SELECT campaign, place, family, folder, example, structure, size_class, dtype, language, count(*) AS processes,
        median(coalesce(steady_median_ns, median_ns)) AS ns
 FROM rows
 WHERE status = 'correct'
@@ -21,9 +25,9 @@ FROM versions
 GROUP BY ALL
 HAVING krn_ns > 0 AND rival_ns > 0;
 
--- Compressed operands stand apart: a problem has seven layouts of them and would outweigh the dense ones.
+-- Structured operands stand apart: a problem has up to seven structures of them and would outweigh the dense ones.
 CREATE OR REPLACE VIEW standings AS
-SELECT campaign, place, family, sparsity <> 'dense' AS compressed, count(*) AS cells,
+SELECT campaign, place, family, structure <> 'dense' AS structured, count(*) AS cells,
        count(*) FILTER (speedup > 1) AS fastest, geomean(speedup) AS speedup
 FROM cells
 GROUP BY ALL;

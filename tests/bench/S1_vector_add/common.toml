@@ -1,6 +1,7 @@
 operation = "Vector addition"
 title = "Compressed vector plus dense vector"
-sparse_input = "a"
+structured_input = "a"
+structures = ["csr", "coo", "ell", "bsr4", "bsr16"]
 sparse_pattern = "partial"
 seed = 20261214
 decade_axes = ["n"]

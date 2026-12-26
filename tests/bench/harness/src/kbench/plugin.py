@@ -51,7 +51,7 @@ from .profile import ProfileFields, artifact_path
 from .protocol import Measurement, Protocol, Unfinishable
 from .records import Recorder, Row, Session, exceeded, write_json
 from .sources import version_source
-from .sparsity import MODES
+from .structure import STRUCTURES
 from .tokens import Tokens, measure, size_geomean
 
 if TYPE_CHECKING:
@@ -301,7 +301,7 @@ class Case:
 
         The last group's arrays go before a new draw, so a session holds one group's at a time, as it held one
         item's."""
-        key = (common.folder, common.problem, common.seed, cell.size, cell.kind, cell.sparsity)
+        key = (common.folder, common.problem, common.seed, cell.size, cell.kind, cell.structure)
         held = config.stash.get(DRAWN, None)
         if held is None or held[0] != key:
             config.stash[DRAWN] = None
@@ -433,7 +433,7 @@ class Cell[D]:
     kind: str | None = None
     place: Place[D] | None = None
     problem: str | None = None
-    sparsity: str = "dense"
+    structure: str = "dense"
 
     def label(self, own: str) -> str:
         """The item's id: its problem in a family, then its size class, type and device, after the language where it
@@ -449,7 +449,7 @@ class Cell[D]:
                     self.size,
                     self.kind,
                     place,
-                    self.sparsity if self.sparsity != "dense" else None,
+                    self.structure if self.structure != "dense" else None,
                 ),
             )
         )
@@ -571,7 +571,9 @@ LEADERBOARD_SIZES = pytest.StashKey[tuple[int, ...]]()
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
-        "--bench-sparsity", choices=(*MODES, "all", "dense"), help="Compressed storage on declared operands"
+        "--bench-structure",
+        choices=(*STRUCTURES, "all", "dense"),
+        help="run the folders whose operand takes this structure, all of them, or only the folders without one",
     )
     parser.addoption("--bench-operation", help="collect cases belonging to this leaderboard operation")
     parser.addoption("--bench-problem", help="collect the named manifest problem")
@@ -696,7 +698,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         cell = cell_of(item)
         groups.setdefault(
-            item if cell is None else (item.path.parent, cell.problem, cell.size, cell.kind, cell.sparsity), []
+            item if cell is None else (item.path.parent, cell.problem, cell.size, cell.kind, cell.structure), []
         ).append(item)
     items[:] = [item for group in groups.values() for item in group]
 
@@ -778,7 +780,7 @@ def _pin_resume_keys(session: pytest.Session) -> dict[Path, tuple[str, str]]:
             item.path.parent.name,
             item.path.name,
             item.name,
-            cell.sparsity,
+            cell.structure,
             settings,
             revision,
             place.label,
@@ -889,17 +891,8 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         presets=config.getoption("bench_size"),
     )
     config.stash[MATCHED_CASE] = config.stash.get(MATCHED_CASE, False) or bool(cases)
-    requested = config.getoption("bench_sparsity")
-    selected = requested or "all"
     for common in cases:
-        if common.sparse_input:
-            if selected == "dense":
-                continue
-            modes = MODES if selected == "all" else (selected,)
-        elif requested in (None, "dense"):
-            modes = ("dense",)
-        else:
-            continue
+        structures = common.cells(config.getoption("bench_structure"))
         problem = common.problem
         if own in common.unsupported and not config.getoption("leaderboard"):
             continue
@@ -915,12 +908,14 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
                     else [None if name == native else name for name in config.stash[LEADERBOARD_FORMATS]]
                 )
             for place in places:
-                for size, kind, mode in product(_default_sizes(common, config, place), kinds, modes):
-                    cell = Cell(language=language, size=size, kind=kind, place=place, problem=problem, sparsity=mode)
+                for size, kind, structure in product(_default_sizes(common, config, place), kinds, structures):
+                    cell = Cell(
+                        language=language, size=size, kind=kind, place=place, problem=problem, structure=structure
+                    )
                     words = (
                         cell.language,
                         cell.size,
-                        mode,
+                        structure,
                         kind or "native",
                         kind or native,
                         *common.topics,
@@ -1164,8 +1159,11 @@ def _admit_board(common: Common, cell: Cell, machine: Machine) -> None:
 @pytest.fixture
 def case(request: pytest.FixtureRequest, cell: Cell, machine: Machine, host: Host) -> Case:
     """The run of this test, which the plugin keeps to record it. `machine` is set up so every row names the machine."""
+    common = _common(request.node)
+    if reason := common.lacks(cell.language):
+        raise NamedRefusal(reason)
     if request.config.getoption("leaderboard"):
-        _admit_board(_common(request.node), cell, machine)
+        _admit_board(common, cell, machine)
     ran = request.config.stash.setdefault(RAN, set())
     run = (request.path, cell.language, None if cell.place is None else cell.place.index)
     if not isinstance(item := request.node, pytest.Function):
@@ -1315,21 +1313,21 @@ def _row(item: pytest.Item, status: str, error: str | None = None) -> Row:
         ),
         native_precision=item.stash.get(NATIVE_PRECISION, None),
         size_class=size_class,
-        sparsity=cell.sparsity,
-        sparse_input=common.sparse_input,
-        storage_bytes=case.data.storage_bytes if case and common.sparse_input else None,
-        metadata_bytes=case.data.metadata_bytes if case and common.sparse_input else None,
-        pack_ns=case.data.pack_ns if case and common.sparse_input else None,
-        product_route=case.data.product_route if case and common.sparse_input else None,
+        structure=cell.structure,
+        structured_input=common.structured_input,
+        storage_bytes=case.data.storage_bytes if case and common.structured_input else None,
+        metadata_bytes=case.data.metadata_bytes if case and common.structured_input else None,
+        pack_ns=case.data.pack_ns if case and common.structured_input else None,
+        product_route=case.data.product_route if case and common.structured_input else None,
         input_hashes=tuple(d.checked_input_hash() for d in case.drawn)
-        if case and common.sparse_input and status == "correct"
+        if case and common.structured_input and status == "correct"
         else None,
-        packed_inputs=tuple(d.packing() for d in case.drawn) if case and common.sparse_input else None,
+        packed_inputs=tuple(d.packing() for d in case.drawn) if case and common.structured_input else None,
         check_schedules=tuple(d.check_schedule for d in case.drawn)
         if case and any(d.check_schedule is not None for d in case.drawn)
         else None,
-        input_nnz=sum(d.input_nnz for d in case.drawn) if case and common.sparse_input else None,
-        input_elements=sum(d.input_elements for d in case.drawn) if case and common.sparse_input else None,
+        input_nnz=sum(d.input_nnz for d in case.drawn) if case and common.structured_input else None,
+        input_elements=sum(d.input_elements for d in case.drawn) if case and common.structured_input else None,
         dtype=cell.kind or next(iter(common.inputs.values())).dtype,
         input_revision=common.input_revision,
         source_sha256=entry,
@@ -1356,7 +1354,7 @@ def _common(item: pytest.Item) -> Common:
     return replace(
         Common.load(item.path.parent, _cell(item).problem),
         seed=item.config.getoption("bench_seed"),
-        sparsity=_cell(item).sparsity,
+        structure=_cell(item).structure,
     )
 
 

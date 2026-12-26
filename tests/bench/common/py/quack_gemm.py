@@ -18,9 +18,11 @@ def gemm_for(data, *, symmetric=False):
         if exc.name != "quack":
             raise
         raise NamedRefusal("QuACK requires the krn-cute environment") from exc
+    major = torch.cuda.get_device_capability()[0]
+    if major < 9:
+        raise NamedRefusal(f"QuACK implements no GEMM for SM{major}x")
     if symmetric:
         return interface.gemm_symmetric
-    major = torch.cuda.get_device_capability()[0]
     if not any(c.kwargs["config"].device_capacity == major for c in interface.gemm_tuned.configs):
         raise NamedRefusal(f"QuACK has no autotuning candidates for SM{major}x")
     return partial(interface.gemm, tuned=True)
