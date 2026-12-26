@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - name: Keep the uv cache in the job temp directory
         run: echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache" >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@1e862dfacbd1d6d858c55d9b792c756523627244 # v7.1.4
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
       - run: uv sync --extra dev --extra ${{ needs.admission.outputs.extra }}
