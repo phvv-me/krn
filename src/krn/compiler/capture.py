@@ -40,7 +40,7 @@ from .ir import (
     TensorType,
     ascii_name,
 )
-from .lifetime import check_shared_lifetime
+from .lifetime import check_shared_lifetime, whole_groups
 from .numerics import refuse_float64, refuse_float128
 from .outside import is_repeatable
 from .program.constants import WRITTEN
@@ -151,7 +151,7 @@ class Builder(Loops):
         )
         check_exits(kernel, tuple(self.joins))
         check_shared_lifetime(kernel, self.shared_first)
-        return kernel
+        return whole_groups(kernel)
 
     def extent_expr(self, node: ast.expr, tensors: Mapping[str, TensorType], span: Span) -> Expr:
         """A size of a returned array: arithmetic, min or max on constants and on tensor dimensions."""

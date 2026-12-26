@@ -1,15 +1,19 @@
 from collections import Counter
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from functools import partial
+from math import lcm
 
 from .._internals.dataclass import node
 from ..errors import CaptureError, Span
 from ..frontend.memory import Space
+from .dtypes import Dtype
 from .ir import (
     Accumulate,
     Assign,
     Atomic,
     Binary,
+    Cast,
     Const,
     Expr,
     For,
@@ -28,6 +32,7 @@ from .ir import (
     TileStore,
     Var,
     While,
+    WholeWarps,
 )
 from .signature import collective
 from .validity import children, walk
@@ -48,7 +53,14 @@ class OwnedRow:
     width: int
 
 
-type Element = tuple[Expr, ...] | OwnedRow
+@node
+class OwnedColumn:
+    """A thread owns one column of its aligned square in every block-sized panel."""
+
+    width: int
+
+
+type Element = tuple[Expr, ...] | OwnedColumn | OwnedRow
 type Elements = dict[Element | None, Span | None]
 type Accesses = dict[str, Elements]
 
@@ -180,6 +192,18 @@ def check_shared_lifetime(kernel: Kernel, names: dict[tuple[str, ...], str]) -> 
     _Drive(labels, _owned(kernel.body)).block(kernel.body, SharedLedger())
 
 
+def whole_groups(kernel: Kernel) -> Kernel:
+    """`kernel`, whose launch takes whole groups where its threads write columns of their squares (`OwnedColumn`): the
+    rows of a partial group would reach into the next panel."""
+    own = _owned(kernel.body)
+    elements = [_element(each.index, own) for each in walk(kernel.body) if isinstance(each, Store)]
+    widths = {element.width for element in elements if isinstance(element, OwnedColumn)}
+    if not widths:
+        return kernel
+    lanes = lcm(*widths, 1 if kernel.whole_warps is None else kernel.whole_warps.lanes)
+    return replace(kernel, whole_warps=WholeWarps(kernel.arch, lanes))
+
+
 def _owned(body: tuple[Stmt, ...]) -> dict[str, Intrinsic]:
     """The locals assigned exactly once, to a thread's own element, with the thread's index: such a local holds the same
     element in its thread for the whole kernel, so it names one element for that thread alone."""
@@ -200,12 +224,13 @@ def _owned(body: tuple[Stmt, ...]) -> dict[str, Intrinsic]:
 
 def _owner(e: Expr, own: dict[str, Intrinsic]) -> Intrinsic | None:
     """The thread whose element `e` names in every round, or None when another thread may name it: a thread's own index,
-    a local that holds one, or the block rank plus a multiple of the block's thread count."""
-    match e:
+    a local that holds one, or the block rank plus a multiple of the block's thread count. A conversion to 32 bits or
+    more keeps an index."""
+    match _unconverted(e):
         case Var(name=name) if name in own:
             return own[name]
-        case Intrinsic(name=name) if name in OWN_ELEMENT:
-            return e
+        case Intrinsic(name=name) as index if name in OWN_ELEMENT:
+            return index
         case Binary(op=Op.ADD, lhs=lhs, rhs=rhs):
             for rank, width in ((lhs, rhs), (rhs, lhs)):
                 owner = _owner(rank, own)
@@ -219,8 +244,20 @@ def _whole_widths(e: Expr) -> bool:
     return (
         isinstance(e, Binary)
         and e.op is Op.MUL
-        and any(isinstance(side, Intrinsic) and side.name == "block.num_threads" for side in (e.lhs, e.rhs))
+        and any(
+            isinstance(side, Intrinsic) and side.name == "block.num_threads"
+            for side in map(_unconverted, (e.lhs, e.rhs))
+        )
     )
+
+
+def _unconverted(e: Expr) -> Expr:
+    """`e` without its conversions to integers of 32 bits or more, which keep an index; a narrower one may wrap it."""
+    match e:
+        case Cast(type=Dtype() as to, operand=operand) if to.is_int and to.bits >= 32:
+            return _unconverted(operand)
+        case _:
+            return e
 
 
 def _owned_row(index: Expr, own: dict[str, Intrinsic]) -> OwnedRow | None:
@@ -231,24 +268,43 @@ def _owned_row(index: Expr, own: dict[str, Intrinsic]) -> OwnedRow | None:
         index = index.lhs
     match index:
         case Binary(op=Op.MUL, lhs=row, rhs=Const(value=int(width))) if 0 <= column < width <= 128:
-            if isinstance(row, Binary) and row.op is Op.ADD:
-                match row.rhs:
-                    case Binary(op=Op.MUL, lhs=Const(value=int(panel)), rhs=Intrinsic(name="block.num_threads")) if (
-                        0 <= panel < 1024
-                    ):
-                        row = row.lhs
-                    case _:
-                        return None
-            rank = _owner(row, own)
-            if rank is not None and rank.name == "block.thread_rank":
-                return OwnedRow(width)
+            return OwnedRow(width) if _ranked(row, own) else None
     return None
+
+
+def _owned_column(index: Expr, own: dict[str, Intrinsic]) -> OwnedColumn | None:
+    """Recognize (rank // width * width + row + panel * block size) * width + rank % width: the threads of an aligned
+    group each write a column of their square."""
+    match index:
+        case Binary(
+            op=Op.ADD,
+            lhs=Binary(op=Op.MUL, lhs=row, rhs=Const(value=int(width))),
+            rhs=Binary(op=Op.MOD, lhs=rank, rhs=Const(value=int(modulus))),
+        ) if width == modulus and _ranked(rank, own):
+            if isinstance(row, Binary) and row.op is Op.ADD and _whole_widths(row.rhs):
+                row = row.lhs
+            if isinstance(row, Binary) and row.op is Op.ADD and isinstance(row.rhs, Const):
+                row = row.lhs if 0 <= int(row.rhs.value) < width else row
+            match row:
+                case Binary(
+                    op=Op.MUL,
+                    lhs=Binary(op=Op.DIV, lhs=first, rhs=Const(value=int(group))),
+                    rhs=Const(value=int(times)),
+                ) if group == times == width and _ranked(first, own):
+                    return OwnedColumn(width)
+    return None
+
+
+def _ranked(e: Expr, own: dict[str, Intrinsic]) -> bool:
+    """Whether `e` names the thread's own element by its rank in the block."""
+    owner = _owner(e, own)
+    return owner is not None and owner.name == "block.thread_rank"
 
 
 def _element(index: tuple[Expr, ...], own: dict[str, Intrinsic]) -> Element | None:
     """Return an ownership key only when threads cannot touch each other's locations."""
-    if len(index) == 1 and (row := _owned_row(index[0], own)) is not None:
-        return row
+    if len(index) == 1 and (part := _owned_row(index[0], own) or _owned_column(index[0], own)) is not None:
+        return part
     parts: list[Expr] = []
     for e in index:
         if isinstance(e, Const):

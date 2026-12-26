@@ -1,0 +1,97 @@
+operation = "Cholesky factor"
+title = "Cholesky factor of a symmetric positive definite matrix"
+# L of A = L Lᵀ, zeros above its diagonal, for the float32 A = X Xᵀ / k + I that common.py forms before timing. Its
+# condition is near (1 + sqrt(n / k))², 7 at n = 100 and 180 at n = 10,000. Only the lower triangle is read.
+topics = ["factorization", "triangular solve", "library call"]
+seed = 20261226
+
+[sizes.small]
+n = 50
+k = 64
+
+[sizes.mid]
+n = 1024
+k = 64
+
+[sizes.kb]
+n = 4096
+k = 64
+
+[inputs.x]
+dtype = "float32"
+shape = ["n", "k"]
+distribution = "normal"
+low = -6.0
+high = 6.0
+
+# common.py bounds the residual, |A - L Lᵀ| / (n eps |A|) in Frobenius norms, by 1 for every matrix. These bounds hold
+# each entry against the float64 factor.
+[tolerance]
+rtol = 0.0
+atol = 0.0005
+
+[work]
+unit = "FLOP"
+ops = "n * n * n / 3"
+bytes = "8 * n * n"
+
+[implementations]
+krn = "la.cholesky: leaves in shared memory with their inverses, everything else matrix products"
+torch = "torch.linalg.cholesky, which picks cuSOLVER or MAGMA on CUDA and its Metal kernels on MPS"
+nvmath = "cuSOLVER through nvmath's bindings: xpotrf for one matrix and spotrf_batched for a stack, in place on a copy"
+cupy = "cupy.linalg.cholesky over cuSOLVER"
+jax = "jax.lax.linalg.cholesky under jit, with symmetrize_input off"
+mlx = "mx.linalg.cholesky, which MLX runs on the CPU alone"
+numpy = "numpy.linalg.cholesky over LAPACK, on the CPU"
+
+[unsupported]
+warp = "unsupported: Warp's Cholesky is a function of one tile inside a kernel, with no call that takes an array"
+
+[provenance.krn]
+source = "la.cholesky"
+
+[provenance.torch]
+source = "torch.linalg.cholesky(A)"
+strictness = "The check for a matrix that is not positive definite is the call's own"
+
+[provenance.nvmath]
+source = "https://docs.nvidia.com/cuda/cusolver/index.html, cusolverDnXpotrf and cusolverDnSpotrfBatched"
+adapted = "The factor overwrites its input, so the timed call copies A first; the workspace is made before it. The part of A above the diagonal stays in the result, and the check reads the lower triangle"
+
+[provenance.cupy]
+source = "cupy.linalg.cholesky(A)"
+
+[provenance.jax]
+source = "jax.lax.linalg.cholesky(A, symmetrize_input=False)"
+
+[provenance.mlx]
+source = "mx.linalg.cholesky(A, stream=mx.cpu)"
+
+[problems.L2_cholesky]
+decade_axes = ["n"]
+
+[problems.L2_cholesky_stack]
+title = "Cholesky factors of a stack of 32 by 32 matrices"
+decade_axes = ["batch"]
+
+[problems.L2_cholesky_stack.sizes.small]
+batch = 3
+n = 32
+k = 32
+
+[problems.L2_cholesky_stack.sizes.mid]
+batch = 1000
+n = 32
+k = 32
+
+[problems.L2_cholesky_stack.sizes.kb]
+batch = 10000
+n = 32
+k = 32
+
+[problems.L2_cholesky_stack.inputs.x]
+shape = ["batch", "n", "k"]
+
+[problems.L2_cholesky_stack.work]
+ops = "batch * n * n * n / 3"
+bytes = "8 * batch * n * n"

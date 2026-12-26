@@ -136,6 +136,13 @@ Rows that share columns take matrix instructions together, and the device checks
 to update a dense one. `krn.la.Symmetric` keeps [only the lower half](docs/syrk.md#keeping-the-lower-half) across many
 updates.
 
+### Cholesky factors and triangular solves
+
+`krn.la.cholesky(a)` is the lower L with a = L Lᵀ of a symmetric positive definite matrix, or of each of a stack, in
+FP32 or FP64. It reads the lower triangle alone. `krn.la.solve_triangular(L, b)` solves L x = b, and
+`transpose=True` solves Lᵀ x = b, so two calls solve a x = b. A matrix that is not positive definite raises a
+ValueError that names the matrix and the pivot when its factor is read.
+
 ### Kernel arguments
 
 Use `Tensor[E, R, Storage]` to require a representation. `Tensor[E, R]` and
@@ -245,5 +252,5 @@ Time one problem against the others from the Mainboard workspace with a wall bud
 mb run --env krn krn-leaderboard --family softmax --bench-problem=exp_identity --bench-size=small --bench-languages=krn --problem-seconds=180
 ```
 
-[Contributing](CONTRIBUTING.md) · [50 families](tests/bench/families.toml) ·
+[Contributing](CONTRIBUTING.md) · [51 families](tests/bench/families.toml) ·
 [Hardware](roadmap/hardware.md) · [krn.dev data flow](roadmap/publication.md) · [License](LICENSE)

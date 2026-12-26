@@ -651,10 +651,11 @@ class Route:
 
 @node
 class WholeWarps:
-    """The warp width a block collective of the body reads its slots by.
+    """The warp width a block collective of the body reads its slots by, or the group whose squares of a shared array
+    its threads write by columns.
 
-    A block of threads that is not a multiple of `lanes` on `target` ends in a partial warp, which the collective cannot
-    read, so the launch refuses it."""
+    A block of threads that is not a multiple of `lanes` on `target` ends in a partial one, which the body cannot read,
+    so the launch refuses it."""
 
     target: str
     lanes: int

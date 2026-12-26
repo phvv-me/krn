@@ -10,6 +10,7 @@ from types import ModuleType
 from ..._internals import operation
 from ..._internals.nv import libraries
 from ...backends.addressed import Addressed
+from ...constants import RECORDED
 from ...frontend.memory import Tensor
 from ...ops.candidates import Declined
 from ...runtime.api import HostArgument, Stream
@@ -22,7 +23,7 @@ FEW = 4
 LARGE = 1 << 22
 
 type Stack = tuple[bool, int, int]
-type Problem = tuple[type[FloatingPoint], type[FloatingPoint], int, int, int, int, Stack, Stack, int]
+type Problem = tuple[type[FloatingPoint], type[FloatingPoint], int, int, int, int, Stack, Stack, Stack]
 
 
 @cache
@@ -41,7 +42,7 @@ class Session:
         api = library()
         assert api is not None
         self.handle: int = api.create()
-        self.launches: HeldMap[tuple[Stream, Problem], HeldLaunch] = HeldMap()
+        self.launches: HeldMap[tuple[Stream, Problem], HeldLaunch] = HeldMap(RECORDED)
         self.calling = threading.Lock()
         self._stream = 0
         self._finalizer = weakref.finalize(self, api.destroy, self.handle)
@@ -117,8 +118,9 @@ def _product(
     It is one strided batch call, but one gemm a matrix for `FEW` large matrices at most of a type the matrix unit
     does not multiply, which the batch's kernel runs slowly: two float32 products of 1,000 by 1,000 by 64 took an RTX
     4090 83 us as a batch and 21 one by one, and an RTX 5080 34 and 19, where 32 took 166 and 342 (December 11)."""
-    operand, result_type, batch, m, k, n, left_stack, right_stack, step = problem
+    operand, result_type, batch, m, k, n, left_stack, right_stack, stack = problem
     (left_held, columns, left_step), (right_held, rows, right_step) = left_stack, right_stack
+    _, across, step = stack
     double = operand is f64
     scalar = ctypes.c_double if double else ctypes.c_float
     input_type, output_type = libraries.data_type(operand), libraries.data_type(result_type)
@@ -147,7 +149,7 @@ def _product(
             ctypes.addressof(keep),
             result,
             output_type,
-            n,
+            across,
             step,
             batch,
             compute,
@@ -174,7 +176,7 @@ def _product(
                 ctypes.addressof(keep),
                 result + at * step * written,
                 output_type,
-                n,
+                across,
                 compute,
                 algo,
             )
@@ -191,11 +193,11 @@ def multiply(a: Tensor, b: Tensor, out: Tensor, stream: Stream, alpha: float = 1
     api = library()
     if api is None or a.shape[-1] == 0:
         raise Declined("cuBLAS strided batch needs its bindings and a nonempty contraction")
-    held, across, step = _stack(out)
-    if held or across != out.shape[-1] or step < out.shape[-2] * across:
-        raise Declined(f"a vendor product of stacks writes dense row-major matrices, and `out` of {out.shape} is not")
+    held, across, step = stack = _stack(out)
+    if held or (prod(out.shape[:-2]) > 1 and step < out.shape[-2] * across):
+        raise Declined(f"a vendor product of stacks writes row-major matrices apart, and `out` of {out.shape} is not")
     *lead, m, k = a.shape
-    problem = (a.dtype, out.dtype, prod(lead), m, k, b.shape[-1], _stack(a), _stack(b), step)
+    problem = (a.dtype, out.dtype, prod(lead), m, k, b.shape[-1], _stack(a), _stack(b), stack)
     session = _sessions()
     launch = session.launches.get((stream, problem))
     if fresh := launch is None or not launch.current():

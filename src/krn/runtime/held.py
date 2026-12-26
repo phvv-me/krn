@@ -4,6 +4,7 @@ import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable
 
+from ..constants import SPECIALIZATIONS
 from .budget import BoundedMap
 
 _HELD: weakref.WeakSet[Held] = weakref.WeakSet()
@@ -28,8 +29,8 @@ class Held(ABC):
 class HeldMap[K: Hashable, V](BoundedMap[K, V], Held):
     """A `BoundedMap` whose entries hold device memory, emptied by `krn.cache.clear`."""
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, limit: int = SPECIALIZATIONS) -> None:
+        super().__init__(limit)
         self.hold()
 
     def clear(self) -> None:

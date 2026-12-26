@@ -14,6 +14,7 @@ from .._internals import operation
 from .._internals.annotations import annotated, parts, signature
 from .._internals.forms import Form, passed_operation
 from ..compiler.dtypes import Dtype, as_dtype, is_sketch_type
+from ..constants import RECORDED
 from ..debug import Explanation
 from ..enums import Hold, Match
 from ..facts.targets import Condition, Feature, Level, Target, Vendor
@@ -27,6 +28,7 @@ from ..runtime.api import (
     place,
 )
 from ..runtime.budget import BoundedMap
+from ..runtime.held_calls import active
 from ..runtime.selectors import Bracketed, bracket_refusal
 from ..runtime.settings import current_settings, retained
 from ..types.method import Method
@@ -491,6 +493,12 @@ class Recent:
         return found if found is Match.EXACT or self.sharing == sharing(values) else None
 
 
+def _kept() -> int:
+    """How many calls of a kernel stay encoded: `RECENTS`, and every one of a library call that is being recorded
+    (`krn.ops.held`), which launches one kernel on many views and is held once each of them is."""
+    return RECENTS if active.get() is None else RECORDED
+
+
 def _is_held(held: Held, value: Keyword) -> bool:
     """Whether `value` is the very object `held` holds: the same tensor, or the same number or type. None is the
     operand a call left out, never the reference of a tensor that died or the key of a struct's."""
@@ -533,7 +541,7 @@ class Placed[**P, R]:
         arguments = (*args, *self._values(kwargs).values())
         launcher = place(arguments, self.device).launcher(self.kernel, blocks, self._types(kwargs))
         if (held := Recent.held_of(values)) is not None:
-            self.kernel.recents = (Recent(held, rest, launcher, values), *self.kernel.recents[: RECENTS - 1])
+            self.kernel.recents = (Recent(held, rest, launcher, values), *self.kernel.recents[: _kept() - 1])
         return launcher
 
     def lead(self, hot: Hot) -> None:
@@ -554,7 +562,7 @@ class Placed[**P, R]:
             return
         made = recent.launcher.hot(replay, call)
         if made is not None:
-            self.hots = (made, *self.hots[: RECENTS - 1])
+            self.hots = (made, *self.hots[: _kept() - 1])
         else:
             self._cold = (replay, *self._cold[: RECENTS - 1])
 

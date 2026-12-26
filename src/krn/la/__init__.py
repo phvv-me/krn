@@ -5,6 +5,7 @@ from .lines.functions import log_softmax, normalize, softmax
 from .lines.vector_norm import norm
 from .sparse import N2M4, NM, Coo, Rows
 from .symmetric import Symmetric
+from .triangular import cholesky, solve_triangular
 
 __all__ = [
     "N2M4",
@@ -14,6 +15,7 @@ __all__ = [
     "Rows",
     "Statistic",
     "Symmetric",
+    "cholesky",
     "log_softmax",
     "matmul",
     "norm",
@@ -22,6 +24,7 @@ __all__ = [
     "origin",
     "plan_matmul",
     "softmax",
+    "solve_triangular",
     "spmm",
     "syrk",
     "unit",

@@ -36,8 +36,9 @@ def space_text(axis: ir.Axis) -> str:
 
 
 def admit_whole_warps(kernel: ir.Kernel, threads: int) -> None:
-    """Refuse a block of threads that ends in a partial warp under `block.sum`. The reduction reads one slot per warp,
-    so the partial warp's total drops out of the sum without a sign."""
+    """Refuse a block of threads that ends in a partial warp under `block.sum`, or in a partial group of a body that
+    needs whole ones. The reduction reads one slot per warp, so the partial warp's total drops out of the sum without a
+    sign."""
     if kernel.whole_warps is None or threads % kernel.whole_warps.lanes == 0:
         return
     lanes = kernel.whole_warps.lanes

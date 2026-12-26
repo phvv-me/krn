@@ -73,8 +73,8 @@ def main(args: list[str]) -> int:
     )
     families = tomllib.loads((BENCH / "families.toml").read_text())["family"]
     folders = [name for names in families.values() for name in names]
-    if len(families) != 50 or sorted(folders) != sorted(p.parent.name for p in BENCH.glob("*/common.toml")):
-        parser.error("families.toml must assign every folder exactly once across 50 families")
+    if len(families) != 51 or sorted(folders) != sorted(p.parent.name for p in BENCH.glob("*/common.toml")):
+        parser.error("families.toml must assign every folder exactly once across 51 families")
     parser.add_argument("--family", choices=sorted(families), help="Share a single budget across this family")
     parser.add_argument("--problem-seconds", type=int, default=180, help="Wall budget per case across retries")
     parser.add_argument("--shard", help="one of N disjoint parts for a time-limited allocation, written I/N")
