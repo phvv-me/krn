@@ -157,6 +157,7 @@ class Loops(Statements):
         breaks = any(isinstance(exit_, ast.Break) for exit_ in found)
         stop = self.fresh("_leave")
         if breaks:
+            self.assigned[stop] = 2
             self.synthetic([assign_to(stop, ast.Constant(False))], node)
         return loop_exits.Leaving(skip=self.fresh("_skip"), stop=stop, breaks=breaks)
 
@@ -245,7 +246,11 @@ class Loops(Statements):
         if AS_WRITTEN in self.values:
             return body
         known, loops = {*self.locals, *self.tiles}, RowLoops(self, body, outside)
-        whole = loops.forwarded(loops.taken(body))
+        whole = loops.taken(body)
+        if not loops.shared and loops.has_rows(whole):
+            loops = RowLoops(self, whole, outside)
+            whole = loops.taken(whole)
+        whole = loops.forwarded(whole)
         used = known | {each.var.name for each in walk(whole) if isinstance(each, Assign | TileAssign)}
         self.locals = {name: var for name, var in self.locals.items() if name in used}
         self.tiles = {name: var for name, var in self.tiles.items() if name in used}
@@ -587,8 +592,9 @@ class Loops(Statements):
         counter, end = self.fresh("_index"), self.fresh("_end")
         if not (isinstance(bound := self.env.get(target), Var) and bound.name in self.locals):
             self.declare(target, dtype, node)
-        self.out.append(Assign(self.declare(counter, dtype, node), self.coerce(lo, dtype, node), span=span))
-        self.env[end] = hi
+        index = self.declare(counter, dtype, node)
+        self.out.append(Assign(index, self.coerce(lo, dtype, node), span=span))
+        self.env[end], self.passing[index.name] = hi, (lo, hi, step)
         test = ast.Compare(name_read(counter), [ast.Lt()], [name_read(end)])
         step_counter = ast.AugAssign(name_set(counter), ast.Add(), ast.Constant(step))
         body = [

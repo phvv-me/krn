@@ -30,10 +30,9 @@ from ..backends import serving
 from ..backends.phased import Phased, taking
 from ..compiler import space
 from ..compiler.artifacts import keep_launch
-from ..compiler.depth import passes
 from ..compiler.dtypes import Dtype, denominator_of, part_of, to_sketch
 from ..compiler.entry_checks import checked
-from ..compiler.heuristics import contract_row, region_rows, route_rows, space_text, step_rows
+from ..compiler.heuristics import contract_row, route_rows, space_text
 from ..compiler.heuristics import threads as default_threads
 from ..compiler.ir import ParamType, StructType, TensorType, slots
 from ..compiler.performance import warn_once
@@ -683,7 +682,6 @@ class Launcher[**P]:
         geometry = self._geometry(ir, values)
         planned = plan(ir, geometry, self.device.target)
         threads = prod(planned.grid) * planned.threads
-        depth = passes(ir, values, threads)
         scalars = _entry_scalars(ir, values)
         blocks = Blocks(*planned.grid, threads=planned.threads)
         launch = blocks if lowered.launch is None else il_path.planned_blocks(lowered.launch, scalars)
@@ -706,12 +704,8 @@ class Launcher[**P]:
                 *self.backend.decisions(lowered),
                 *trace.decision_rows,
             ),
-            steps=step_rows(ir),
-            regions=region_rows(ir),
             signature=_parameter_rows(self.kernel, ir, arguments),
             threads=threads,
-            passes=depth.count,
-            parallelism=depth.rows(threads),
             planned=trace.planned_text,
             reads=tuple(sorted(".".join(path) for path in space.reads(ir))),
             writes=tuple(sorted(".".join(path) for path in ir.written)),

@@ -12,7 +12,7 @@ from .writer import Writer
 FOLDS = frozenset({"max", "min", "sum"})
 
 
-def _extreme(name: str, node: ast.If) -> str:
+def extreme(name: str, node: ast.If) -> str:
     """`max` for `if x > name: name = x` and `min` for the other way round, nothing for any other branch."""
     match node:
         case ast.If(
@@ -36,24 +36,24 @@ def _joined(name: str, made: ast.expr) -> str:
     return way if len(others) == 1 and name not in names(others[0]) else ""
 
 
-def _unskipped(body: Sequence[ast.stmt]) -> list[ast.stmt]:
+def unskipped(body: Sequence[ast.stmt]) -> list[ast.stmt]:
     """`body` with what follows an `if` that ends in `continue` under its other branch."""
     for place, each in enumerate(body, 1):
         match each:
             case ast.If(test=test, body=[*skipped, ast.Continue()], orelse=orelse):
-                other = [*orelse, *_unskipped(body[place:])]
+                other = [*orelse, *unskipped(body[place:])]
                 branch = ast.If(test, skipped or [ast.copy_location(ast.Pass(), each)], other)
                 return [*body[: place - 1], ast.copy_location(branch, each)]
     return [*body]
 
 
-def _way_of(name: str, body: Sequence[ast.stmt]) -> str:
+def way_of(name: str, body: Sequence[ast.stmt]) -> str:
     """How the passes of a loop change a number: `sum`, `max` or `min`, nothing where their order counts."""
     found, chosen = {""} if is_read(name, body) else set[str](), set[ast.stmt]()
     for each in nodes_of(body):
         match each:
             case ast.If(test=ast.Compare(ops=[_]), body=[ast.Assign() as own], orelse=[]) if bound_by(own) == {name}:
-                found.add(_extreme(name, each))
+                found.add(extreme(name, each))
                 chosen.add(own)
             case ast.If(test=test) if name in names(test):
                 found.add("")
@@ -64,7 +64,7 @@ def _way_of(name: str, body: Sequence[ast.stmt]) -> str:
     return found.pop() if len(found) == 1 else ""
 
 
-class _Replaced(ast.NodeTransformer):
+class Replaced(ast.NodeTransformer):
     """Writes other expressions in place of the calls of the same text."""
 
     def __init__(self, found: Mapping[str, ast.expr]) -> None:
@@ -140,7 +140,7 @@ class Folds:
         if not isinstance(statement.target, ast.Name) or not any(map(self.scope.goes_over, statement.body)):
             parallel = self.scope.is_parallel(statement.iter)
             return [looped(index, f"range({counted[1]})", statement.body, statement) if parallel else statement]
-        body = [*self._starts(ways, statement), *_unskipped(statement.body)]
+        body = [*self._starts(ways, statement), *unskipped(statement.body)]
         rows = zip(ways.items(), self.writer.rows(index, counted, body, ways, statement), strict=True)
         joined = (
             f"{name} = {name} + {row}.sum()" if way == "sum" else f"{name} = {way}({name}, {row}.{way}())"
@@ -213,13 +213,13 @@ class Folds:
                 for each in free
                 if shapes.reduced(each) is not None and not shapes.extents(each)
             }
-            loop.body.append(_Replaced(found).visit(copy.deepcopy(own)) if found else own)
+            loop.body.append(Replaced(found).visit(copy.deepcopy(own)) if found else own)
         return loop
 
     def loop(self, statement: ast.For, kept: Sequence[str], rest: Sequence[ast.stmt], *, parallel: bool) -> None:
         """Add a loop that keeps numbers for later, as folds of its rows where the order allows it."""
         scope, writer = self.scope, self.writer
-        ways = {name: _way_of(name, statement.body) for name in kept}
+        ways = {name: way_of(name, statement.body) for name in kept}
         carried = exposed(statement.body, names(statement.target)) & assigned(statement)
         broken = any(isinstance(end, ast.Break) for each in statement.body for end in leaving(each))
         free = not broken and carried <= {*kept} and all(ways.values()) and not scope.stored(statement)

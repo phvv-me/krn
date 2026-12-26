@@ -1,11 +1,14 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from functools import reduce
+from math import inf
 from typing import TYPE_CHECKING
 
 from ..dtypes import I32, PY_INT, U1
 from ..ir import (
     Assign,
     Binary,
+    Cast,
     Const,
     Expr,
     Load,
@@ -18,12 +21,13 @@ from ..ir import (
     TileStore,
     Var,
 )
+from ..validity import children
 from .constants import JOINS, NEUTRAL
 from .exceptions import Kept
 from .forms import choice
 from .outcome import Outcome
 from .row import Row
-from .terms import Place, as_type, reads, swaps
+from .terms import Place, as_type, conjuncts, nodes, reads, simple, swaps
 
 if TYPE_CHECKING:
     from .loops import RowLoops
@@ -57,15 +61,30 @@ class Whole:
         leaves = self.left.leaves
         if leaves not in (None, cond):
             raise Kept
-        if reads(cond).isdisjoint(self.left.recurring):
+        if self._is_settled(cond):
             return cond, leaves is not None
+        if leaves is None and (rest := self._once(cond)) is not None:
+            return rest, True
         if leaves is not None or (contest := self.left.contest(cond, var, then)) is None:
             return None
         return self._winning(cond, var, contest), contest[3]
 
+    def _ended(self) -> Expr:
+        """What the loop counted to: its end, or the pass that left it."""
+        index, leaves = self.row.index, self.left.leaves
+        stop = as_type(index.dtype, self.left.loop.stop)
+        if leaves is None:
+            return stop
+        if not self._is_settled(leaves):
+            raise Kept
+        found, count = self._pass_where(leaves, first=True)
+        return Select(index.type, found, as_type(index.dtype, count), stop, span=self.span)
+
     def _extreme(self, var: Place) -> Expr | None:
         """The largest or smallest value of `var` in the end, None where the passes do not look for one."""
         value = self.left.after[var]
+        if (found := self._opened(value, var)) is not None:
+            return found
         if self.left.leaves is not None or (kind := self.left.extreme(value, var)) is None:
             return None
         if var not in self.tops:
@@ -80,7 +99,8 @@ class Whole:
         if var not in read:
             if self.left.leaves is not None or not read.isdisjoint(self.left.recurring):
                 raise Kept
-            return self.left.at(value, Const(self.row.index.type, self.row.first + self.row.extent - 1, span=self.span))
+            last = self.row.first + (0 if self.left.turned else self.row.extent - 1)
+            return self.left.at(value, Const(self.row.index.type, last, span=self.span))
         for found in (self._extreme, self._picked, self._total):
             if (last := found(var)) is not None:
                 return last
@@ -95,6 +115,12 @@ class Whole:
                 return self.row.missing is not None or not outside
         return False
 
+    def _is_settled(self, value: Expr) -> bool:
+        """Whether each pass knows `value`, of what the others leave the running totals alone."""
+        if id(value) in self.row.done or value in self.row.tiles:
+            return True
+        return value not in self.left.recurring and all(map(self._is_settled, children(value)))
+
     def _joined(self, kind: Reduction, var: Place, start: Expr, given: Expr) -> Expr:
         """`given`, which the passes add up to, joined to `start` where `var` does not start from nothing."""
         known = self.left.held.get(var)
@@ -102,8 +128,43 @@ class Whole:
             return given
         return Binary(given.type, JOINS[kind], start, given, span=self.span)
 
+    def _once(self, cond: Expr) -> Expr | None:
+        """The rest of `cond` where one part of it lets a pass act until the first one does, None for no such part.
+
+        That part reads a local alone which only those passes set, and to a value for which it does not hold."""
+        parts, recurring = conjuncts(cond), self.left.recurring
+        gates = [each for each in parts if not reads(each).isdisjoint(recurring)]
+        read = reads(*gates) & {*recurring}
+        if len(gates) != 1 or len(read) != 1:
+            return None
+        (gate,), (flag,) = gates, read
+        own = choice(self.left.after[flag], flag)
+        if own is None or own[0] != cond or not self._shuts(gate, flag, own[1]):
+            return None
+        opened = [swaps({flag: self._start(flag)})(gate) if each is gate else each for each in parts]
+        return reduce(lambda one, other: simple(Binary(U1, Op.LAND, one, other, span=self.span)), opened)
+
+    def _opened(self, value: Expr, var: Place) -> Expr | None:
+        """The best of what some passes find, where a flag tells the first of them, None for any other `value`."""
+        match value:
+            case Select(cond=cond, then=Select(cond=Var() as opens, then=given, orelse=other), orelse=same) if (
+                same == var and opens in self.left.recurring and reads(cond, given).isdisjoint(self.left.recurring)
+            ):
+                kind, start = self.left.extreme(other, var), self._start(opens)
+            case _:
+                return None
+        flips = choice(self.left.after[opens], opens) == (cond, Const(U1, value=False, span=self.span))
+        if kind is None or not flips or start != Const(U1, value=True, span=self.span):
+            return None
+        bits = given.dtype.bits - int(given.dtype.signed)
+        ends = (-inf, inf) if given.dtype.is_float else (-(1 << bits) if given.dtype.signed else 0, (1 << bits) - 1)
+        worst = Const(given.type, ends[kind is Reduction.MIN], span=self.span)
+        top = self.row.fold(kind, simple(Select(given.type, cond, given, worst, span=self.span)), var.dtype)
+        return Select(var.type, self._final(opens), self._start(var), top, span=self.span)
+
     def _pass_where(self, cond: Expr, *, first: bool) -> tuple[Expr, Expr]:
         """Whether `cond` holds in any pass, and the count of the first or the last where it does."""
+        first = first is not self.left.turned
         none = Const(I32, self.row.first + self.row.extent if first else self.row.first - 1, span=self.span)
         hits = Select(none.type, cond, as_type(I32, self.row.index), none, span=self.span)
         place = self.around.hold(self.row.fold(Reduction.MIN if first else Reduction.MAX, hits, I32))
@@ -133,6 +194,8 @@ class Whole:
         passing = var in beside
         if (not passing and all(each is not value for each in beside)) or (summed := self.left.summed(var)) is None:
             return
+        if self.left.turned:
+            raise Kept
         kind, term = summed
         tile = as_type(var.dtype, self.row.tile(term))
         scan = Scan(tile.type, tile, axis=0, op=SCANS[kind], exclusive=passing, span=self.span)
@@ -141,6 +204,18 @@ class Whole:
             self.row.tiles[var] = held
         else:
             self.row.done[id(value)] = value, held
+
+    def _shuts(self, gate: Expr, flag: Place, value: Expr) -> bool:
+        """Whether `gate` does not hold once a pass has set `flag` to `value`, a constant or the count itself."""
+        ends = [Const(PY_INT, self.row.first + past, span=self.span) for past in (0, self.row.extent - 1)]
+        left = [self.left.at(value, end) for end in ends]
+        if any(self.row.count(swaps({flag: each})(gate)) != 0 for each in left):
+            return self.row.missing is not None
+        match gate:
+            case Binary(op=Op.EQ, lhs=lhs, rhs=rhs) if self.row.moves(value):
+                sought = self.row.count(rhs if lhs == flag else lhs)
+                return sought is not None and not self.row.first <= sought < self.row.first + self.row.extent
+        return all(isinstance(each, Cast | Const) or each == self.row.index for each in nodes(value))
 
     def _start(self, var: Place) -> Expr:
         """What `var` holds before the loop."""
@@ -162,7 +237,7 @@ class Whole:
 
     def _total(self, var: Place) -> Expr | None:
         """The total `var` after the last pass, None where it is no total."""
-        if (summed := self.left.summed(var)) is None:
+        if self.left.leaves is not None or (summed := self.left.summed(var)) is None:
             return None
         kind, term = summed
         return self._joined(kind, var, self.left.sources.get(var, var), self.row.fold(kind, term, var.dtype))
@@ -190,6 +265,7 @@ class Whole:
             for at, value in self.left.rows.items()
         ]
         finals = {var: self._final(var) for var in self.left.wanted}
+        finals |= {self.row.index: self._ended()} if self.left.counts else {}
         if self.row.missing is not None:
             raise self.row.missing
         for load in (*self.left.replaced, *(each for each in finals if isinstance(each, Load))):

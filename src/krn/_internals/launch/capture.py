@@ -197,7 +197,7 @@ def steps_of[R](
     function, composition = _routed(function, arguments, target, type_arguments, {})
     module, own = Module.read(composition.path), operation.function_of(function.fn)
     kinds = {name: TensorType(composition.dtypes[name], rank) for name, rank in composition.ranks.items()}
-    program = split(definition_of(module, composition.name, composition.site), module, kinds)
+    program = split(definition_of(module, composition.name, composition.site), module, kinds, target)
     return None if program is None else (program, module, own)
 
 

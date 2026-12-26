@@ -169,7 +169,7 @@ compiles once for each row length. The first call with a new length takes 50 to
 
 A slice with a runtime end takes its width from `bounded(start, stop, C)`: a tile of `C` lanes whose lanes at or past `stop` are invalid, so a dot counts them as zero and a store does not write them. A plain `x[start:stop]` between places that a thread computes is such a tile by itself: as wide as the two can be apart, 5 for `x[max(0, i - 2) : i + 3]`, or as the whole axis, as `x[: i + 1]`. Its bounds mean what they do in NumPy, so one below 0 counts from the end.
 
-A chain of tile methods, `(x[r, c] * scale).exp().clip(0.0, 1.0)`, is one expression per element with no temporary in memory. `Kernel.explain` lists each step with its line and column and each region boundary with its reason, and it also says where the launch would run: the device of each argument, the winner and why it won, the stream, the backend, and whether the specialization is cached or compiles; an explicit device that cannot run the arguments is explained as a refusal.
+A chain of tile methods, `(x[r, c] * scale).exp().clip(0.0, 1.0)`, is one expression per element with no temporary in memory. `Kernel.explain` lists where each tile that is not computed at its reader is kept and why, and it also says where the launch would run: the device of each argument, the winner and why it won, the stream, the backend, and whether the specialization is cached or compiles; an explicit device that cannot run the arguments is explained as a refusal.
 
 A function a kernel calls is written with Python's own `if`, `else` and early `return`, and serves one value and a tile alike.
 On one value the `if` is a branch.

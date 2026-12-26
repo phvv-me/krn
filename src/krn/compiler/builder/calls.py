@@ -8,14 +8,14 @@ from types import FunctionType
 from typing import NoReturn, get_origin
 
 from ..._internals import operation, operation_source
-from ...errors import CaptureError, Span, UnknownName
+from ...errors import CaptureError, UnknownName
 from ...facts import catalog
 from ...types.numbers.floating import cfp
 from ...types.numbers.rational import frac
 from ..constants import COMPOSED
 from ..dtypes import F32, F64, PY_INT, Dtype, Kind, Sketch
 from ..exceptions import NeedsConstant
-from ..ir import Breakpoint, Const, Expr, Op, Print, SliceType, Step, TileType, Unary
+from ..ir import Breakpoint, Const, Expr, Op, Print, SliceType, TileType, Unary
 from ..returns import ALLOCATIONS, RETURNED_ALLOCATION
 from ..syntax import all_of, located
 from ..whole.spreads import spread
@@ -201,8 +201,6 @@ class Calls(Inlining):
         if base.dtype.kind is Kind.COMPLEX and name in COMPLEX_PARTS:
             raise self.error(node, f"`{name}` is an attribute of a complex value: write `z.{name}`")
         function = self.delegated(base, name)
-        if name == "to" or function is not None:
-            self.steps.append(Step(name, Span.of_method(self.module.file, node)))
         if method := getattr(self, f"method_{name}", None):
             return method(base, node)
         if function is not None:

@@ -18,6 +18,7 @@ from ..ir import (
     Op,
     Reduce,
     Reduction,
+    Reshape,
     Select,
     SliceExpr,
     SliceType,
@@ -88,6 +89,15 @@ class Row:
             raise Kept
         return kept if kept.bits >= WORD else I32 if kept.signed else U32
 
+    def _beside(self, value: Expr, shape: tuple[int, ...]) -> Expr:
+        """What each pass gives for `value`, an operand of a row of `shape`, in which it may stand for each element."""
+        found = self.whole(value)
+        if not self.moves(value) or value.shape == shape:
+            return found
+        if value.shape:
+            raise Kept
+        return Reshape(TileType(found.dtype, (self.extent, *(1 for _ in shape))), found, span=found.span)
+
     def _repeated(self, term: Expr, acc: Dtype, dtype: Dtype) -> Expr:
         """The sum of a `term` that every pass gives alike."""
         if isinstance(term, Const) and dtype.is_py:
@@ -137,8 +147,7 @@ class Row:
             case Reduce(operand=operand) if len(operand.shape) == 1 and not value.shape:
                 return replace(value, type=kind, operand=self.whole(operand), axis=1)
             case _ if is_elementwise(value) and not isinstance(value, Local):
-                if all(each.shape == value.shape for each in children(value) if self.moves(each)):
-                    return replace(mapped(value, self.whole), type=kind)
+                return replace(mapped(value, lambda each: self._beside(each, value.shape)), type=kind)
         raise Kept
 
     def count(self, value: Expr) -> int | None:

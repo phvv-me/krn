@@ -306,6 +306,8 @@ class Target(metaclass=Vendor):
     """The most threads of a block that scans a row: more lose to their barriers what each walks less."""
     unit_rows: ClassVar[int] = 0
     """The rows in the cache, each read by many others, that a unit folds well with a block each, 0 for any number."""
+    folded_keys: ClassVar[int] = 1024
+    """The keys up to which folding all items for each key beats one pass that updates a total for each item."""
     libraries: ClassVar[frozenset[str]] = frozenset()
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.NONE
     _wide_store_bytes: ClassVar[int] = 1
@@ -640,6 +642,7 @@ class NV(Target):
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.MMA_16X8X16
     _wide_store_bytes: ClassVar[int] = 16
     packs_groups: ClassVar[bool] = True
+    folded_keys: ClassVar[int] = 256
     unit_threads: ClassVar[int] = 48 * 32
     tensor_alignment: ClassVar[int] = 16
     grid_limits: ClassVar[tuple[int, int, int] | None] = (2**31 - 1, 65535, 65535)
@@ -864,6 +867,7 @@ class Apple(Target):
     dialect: ClassVar[str] = "air"
     _printed_matrix_unit: ClassVar[MatrixUnit] = MatrixUnit.SIMDGROUP_8X8
     _wide_store_bytes: ClassVar[int] = 32
+    folded_keys: ClassVar[int] = 32
     unit_threads: ClassVar[int] = 3072
     libraries: ClassVar[frozenset[str]] = frozenset({"mps", "mpsgraph"})
     atomic_native: ClassVar[Mapping[str, frozenset[str]]] = MappingProxyType(

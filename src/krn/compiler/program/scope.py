@@ -3,6 +3,7 @@ import copy
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Self
 
+from ...facts.targets import Target
 from ...frontend.iteration import items
 from ..binding import parameters
 from ..comprehension import substituted
@@ -29,8 +30,8 @@ class Scope:
     same: every name that may stand for the array that a name stands for, by that name.
     views: what stands for each name of a view, None where the statements before went more than one way."""
 
-    def __init__(self, fn: ast.FunctionDef, module: Module, arrays: Mapping[str, TensorType]) -> None:
-        self.arrays, self.module = dict(arrays), module
+    def __init__(self, fn: ast.FunctionDef, module: Module, arrays: Mapping[str, TensorType], target: Target) -> None:
+        self.arrays, self.module, self.target = dict(arrays), module, target
         self.bound = dict.fromkeys(each.arg for each in parameters(fn))
         self.device, self.same = set[str](), dict[str, set[str]]()
         self.light: Sequence[ast.stmt] = ()

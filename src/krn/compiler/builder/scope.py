@@ -59,7 +59,6 @@ from ..ir import (
     Raise,
     Route,
     Select,
-    Step,
     Stmt,
     StructType,
     TensorRef,
@@ -213,7 +212,6 @@ class Scope(ABC):
             name: OperationVal(function) for name, function in (inputs.get("operations") or {}).items()
         }
         self.out: list[Stmt] = []
-        self.steps: list[Step] = []
         self.routes: list[Route] = []
         self.locals: dict[str, Var] = {}
         self.tiles: dict[str, Var] = {}

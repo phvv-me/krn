@@ -27,6 +27,8 @@ from ..ir import (
 from ..validity import children
 from .constants import DEEPEST
 
+OPPOSITES = {Op.EQ: Op.NE, Op.GE: Op.LT, Op.GT: Op.LE, Op.LE: Op.GT, Op.LT: Op.GE, Op.NE: Op.EQ}
+
 type Place = Var | Load
 
 
@@ -72,6 +74,14 @@ def as_type(dtype: Dtype, value: Expr) -> Expr:
     return made(TileType(dtype, value.shape) if value.shape else dtype, value, span=value.span)
 
 
+def conjuncts(value: Expr) -> list[Expr]:
+    """The conditions that `value` joins by `and`, in their order."""
+    match value:
+        case Binary(op=Op.LAND, lhs=lhs, rhs=rhs):
+            return [*conjuncts(lhs), *conjuncts(rhs)]
+    return [value]
+
+
 def element(access: Load | Store) -> Load:
     """The element that `access` reads or stores, in the type that arithmetic takes it in."""
     return Load(access.tensor.type.dtype.widened, access.tensor, access.index, span=access.span)
@@ -84,6 +94,8 @@ def negated(value: Expr) -> Expr:
             return operand
         case Const(value=held):
             return Const(U1, not held, span=value.span)
+        case Binary(op=op, lhs=lhs) if op in OPPOSITES and not lhs.dtype.is_float:
+            return replace(value, op=OPPOSITES[op])
     return Unary(U1, Op.NOT, value, span=value.span)
 
 

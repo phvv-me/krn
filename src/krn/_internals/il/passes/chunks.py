@@ -51,6 +51,7 @@ from ..ops import (
     Unary,
     ViewDim,
     While,
+    Yield,
     is_declared,
     tile_place,
 )
@@ -62,7 +63,6 @@ from ..values import Ids, Value
 from ..verify import divergent_values
 from .collectives import Machine, SizeClass, accumulator, combine, identity
 from .exceptions import Kept
-from .loops import lifted
 from .row_order import RowOrder, tensor_of
 from .row_reads import RowReads, loaded_bytes
 from .trips import Trips
@@ -120,6 +120,15 @@ def _cloneable(op: Op) -> bool:
     It may rebuild what a chunked row is made of, the pure intrinsics, and a check of the row (an empty mean), which
     runs in the phase that holds the value it tests."""
     return isinstance(op, CLONEABLE) or (isinstance(op, Intrinsic) and pure(op)) or guard(op)
+
+
+def _may_always_run(op: Op) -> bool:
+    """Whether `op` may run on the way of a branch that is not taken.
+
+    It then reads no memory and changes none, and divides no integers, which the branch may keep from a zero."""
+    if isinstance(op, Binary) and op.op in (Arith.DIV, Arith.MOD) and element(op.results[0].type).is_int:
+        return False
+    return isinstance(op, TileRaise | Yield) or guard(op) or (pure(op) and not isinstance(op, Load | TileLoad))
 
 
 def _anchor(op: TileStore | Store | If | TileRaise) -> Value:
@@ -201,21 +210,20 @@ class _RowsLoop:
             return _RowsLoop(self._laid_flat(loop)).flatten()
         index, stop, invariant = self._rows(loop)
         b = Builder(Ids(max_id(kernel) + 1))
-        body, decisions = lifted(kernel, [op for op in loop.body.ops if not op.terminator], b.ids)
         with b.region() as made:
             count = b.const(stop, INDEX, name="rows") if isinstance(stop, int) else stop
             row = b.index(IndexKind.BLOCK_ID, Axis.X, index.type, name="row")
         indices = {index, loop.cond.args[0]} if isinstance(loop, While) else {index}
+        body = (op for op in loop.body.ops if not op.terminator)
         moved = [op.remap(lambda found: row if found in indices else found) for op in body]
         keep = {count, *kernel.launch.block}
-        ops = self._live((*kernel.body.ops[:-1], *invariant, *made.ops, *self._once(moved, b)), keep)
+        ops = self._live((*kernel.body.ops[:-1], *invariant, *made.ops, *self._once(self._straight(moved, b), b)), keep)
         if any(self._places_block(op) for op in walk(Region((), tuple(ops))) if op not in made.ops):
             raise Kept("it reads its block's place in the grid, which moving its loop onto the grid would change")
         return replace(
             kernel,
             body=Region(kernel.body.args, tuple(RowOrder(ops).ordered())),
             launch=Launch((count,), kernel.launch.block),
-            decisions=(*kernel.decisions, *decisions),
         )
 
     @staticmethod
@@ -299,6 +307,32 @@ class _RowsLoop:
             order.append(op)
             pending.extend(op.operands())
         return order[::-1]
+
+    @staticmethod
+    def _straight(ops: Sequence[Op], b: Builder) -> list[Op]:
+        """The row's operations, where a branch that reads no memory is a choice between what both its ways compute.
+
+        Its folds may then be cut into chunks with the row's others. A check in it asks for its way too."""
+        found: list[Op] = []
+        for op in ops:
+            inside = [inner for region in op.regions() for inner in region.ops]
+            if not isinstance(op, If) or guard(op) or not all(map(_may_always_run, inside)):
+                found.append(op)
+                continue
+            with b.region() as made:
+                other = b.binary(Arith.EQ, op.cond, b.const(False, op.cond.type))
+                for region, runs in ((op.then, op.cond), (op.orelse, other)):
+                    for each in region.ops:
+                        if isinstance(each, If | TileRaise):
+                            way = b.fill(runs, _tile_shape(each.cond)) if isinstance(each, TileRaise) else runs
+                            b.emit(replace(each, cond=b.binary(Arith.LAND, way, each.cond)))
+                        elif not each.terminator:
+                            b.emit(each)
+                ends = (region.ops[-1].operands() for region in op.regions())
+                for result, then, orelse in zip(op.results, *ends, strict=True):
+                    b.emit(Select(op.cond, then, orelse, results=(result,)))
+            found += made.ops
+        return found
 
     @staticmethod
     def _places_block(op: Op) -> bool:
@@ -426,7 +460,10 @@ class ChunkPass(Pass):
             try:
                 built = self._chunked(flat, reds, shape, context)
             except Kept as declined:
-                return self._reaching(flat, reds), f"{whole} per row, uncut: {declined}"
+                threads = machine.target.block_lanes(self._walk(flat).threads(machine.target, machine.rows, n))
+                uncut = self._blocked(flat, context, threads, "the threads a row that no cut fits asks for")
+                why = f"a {size} class row of {n} elements is one block of {threads} threads, uncut: {declined}"
+                return self._reaching(uncut, reds), why
             return built, "the rows of its loop are the blocks of the grid's x axis, and the chunks of a row its y axis"
         if size is SizeClass.GROUP and self.is_apart(flat, reds, shape, context):
             grouped = self._blocked(flat, context, machine.group_width, "one group a row")
@@ -848,7 +885,12 @@ class _Phases:
                     raise Kept(f"it loads and stores {self._tensor(load)}, which a later phase would read changed")
 
     def _is_late(self, op: Op, load: Load | TileLoad, store: Store | TileStore) -> bool:
-        """Whether a phase that loads `load` for `op` may find there what `store` has stored."""
+        """Whether a phase that loads `load` for `op` may find there what `store` has stored.
+
+        The thread that stores one element loads it for that itself, before."""
+        if isinstance(load, Load) and isinstance(store, Store) and op is store:
+            same = Trips(self.kernel).same
+            return store.ptr != load.ptr or same.get(store.index, store.index) != same.get(load.index, load.index)
         if not isinstance(load, TileLoad) or not isinstance(store, TileStore) or tile_place(load) != tile_place(store):
             return True
         first = next(each for each in self.kernel.body.ops if each is load or each is store)

@@ -17,7 +17,7 @@ from .. import ops
 from ..builder import Rewriter
 from ..context import Context, Pass, Refusal
 from ..ops import Axis, BarrierScope, CollectiveScope, CombineOp, IndexKind, Op
-from ..regions import Decision, Kernel, Region, walk, without_unread
+from ..regions import Decision, Kernel, Region, Workspace, walk, without_unread
 from ..size import MAX_REGISTERS, SizeClass
 from ..types import INDEX, Level, PtrType, Space, TileType, Type, element, is_shared
 from ..values import ConstValue, Provenance, Value
@@ -1082,6 +1082,7 @@ class Lowering(Rewriter):
         self.fills_threads, self.walks_rows = context.target.fills_threads, context.target.walks_rows
         self.shared_budget = context.target.shared_bytes
         self.shared_used = plan.shared_bytes
+        self.scratch: dict[Value, int] = {}
         self.hoisted: list[Op] = []
         self.consts: dict[tuple[str, Type], Value] = {}
         self.known: dict[int, ConstValue] = {}
@@ -1101,8 +1102,13 @@ class Lowering(Rewriter):
 
     def run(self, kernel: Kernel) -> Kernel:
         lowered = super().run(kernel)
-        body = Region(lowered.body.args, (*self.hoisted, *lowered.body.ops))
-        return prune(replace(lowered, body=body, decisions=(*lowered.decisions, *self.notes)))
+        b, spaces = self.builder, list[Workspace]()
+        with b.region() as sizes:
+            blocks = reduce(b.mul, [b.cast(count, I64) for count in lowered.launch.grid])
+            spaces += [Workspace(ptr, b.mul(blocks, b.const(count, I64))) for ptr, count in self.scratch.items()]
+        body = Region(lowered.body.args, (*self.hoisted, *lowered.body.ops, *(sizes.ops if spaces else ())))
+        decisions, workspaces = (*lowered.decisions, *self.notes), (*lowered.workspaces, *spaces)
+        return prune(replace(lowered, body=body, decisions=decisions, workspaces=workspaces))
 
     def visit(self, op: Op) -> None:
         if isinstance(op, ops.Const):
@@ -2851,15 +2857,24 @@ class Lowering(Rewriter):
         return made
 
     def stage(self, dtype: Dtype, count: int) -> Value:
-        self.shared_used += count * max(dtype.storage_bytes, 1)
-        if self.shared_used > self.shared_budget:
-            raise Refusal(
-                "tile",
-                f"staging needs {self.shared_used} bytes of block-shared memory, the target has {self.shared_budget}",
-            )
+        """Memory that the threads of a block share: its own, or where that is full a part of the launch's scratch."""
+        nbytes = count * max(dtype.storage_bytes, 1)
+        if self.shared_used + nbytes > self.shared_budget:
+            return self.scratch_of(dtype, count)
+        self.shared_used += nbytes
         made = self.builder.value(PtrType(Space.SHARED, dtype))
         self.hoisted.append(ops.AllocShared(dtype, count, results=(made,)))
         return made
+
+    def scratch_of(self, dtype: Dtype, count: int) -> Value:
+        """The `count` elements of this block in an array of device memory that has as many for each block."""
+        b = self.builder
+        whole = b.value(PtrType(Space.GLOBAL, dtype), f"scratch{len(self.scratch)}")
+        self.scratch[whole] = count
+        with b.region() as made:
+            own = b.ptr_add(whole, b.mul(b.cast(b.index(IndexKind.BLOCK_RANK), I64), b.const(count, I64)))
+        self.hoisted += made.ops
+        return own
 
     def note(self, op: Op, what: str, dist: Distribution) -> None:
         self.notes.append(

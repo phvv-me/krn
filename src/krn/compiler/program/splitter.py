@@ -1,27 +1,34 @@
 import ast
 import copy
 import itertools
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from functools import partial
 
 from ...errors import CaptureError
+from ...facts.targets import Target
 from ..comprehension import substituted
 from ..constants import COMPOSED, LOAD, PRIVATE
 from ..dtypes import F32
 from ..ir import TensorType
 from ..source import Module
 from ..whole.arrays import bind_names, is_placed
-from ..whole.flow import bound_by, names, nodes_of, reads_of
+from ..whole.flow import bound_by, exposed, names, nodes_of, reads_of
 from ..whole.spreads import Spreads
 from .constants import EMPTY, ONCE
 from .errors import StepError
 from .folds import Folds
+from .keyed import Keyed, Unkeyed
 from .parts import Program
 from .scope import Scope
 from .syntax import assigned, assignment, leaving, looped, needs, placed, spelled
 from .writer import Writer
 
+LAUNCH_WALK = 1024
+RAISES = (ast.Assert, ast.FloorDiv, ast.Mod, ast.Raise)
 HOLDING = (ast.For, ast.FunctionDef, ast.If, ast.While)
 FILLED = {"empty": None, "empty_like": None, "full": None, "ones": 1, "ones_like": 1, "zeros": 0, "zeros_like": 0}
+
+type Shared = tuple[ast.expr, Callable[[], None]]
 
 
 class Splitter:
@@ -36,6 +43,32 @@ class Splitter:
         self.scope, self.writer = scope, Writer(scope, fresh)
         self.folds = Folds(self.writer)
         self.around: tuple[Sequence[ast.stmt], Collection[str]] = ((), ())
+
+    def _alike(self, loop: ast.For, rest: Sequence[ast.stmt]) -> Shared | None:
+        """When a loop is faster after what each of its passes does alike, and what adds the steps of that.
+
+        None where none of it goes over an array. It runs once and before the passes, so it holds nothing that an item
+        may raise for, and nothing that may raise stands before it."""
+        scope, body, again = self.scope, loop.body, True
+        moving = {*names(loop.target), *exposed(body, names(loop.target)) & assigned(loop), *scope.stored(loop)}
+        once = [
+            each
+            for each in body
+            if isinstance(each, ast.Assign | ast.AugAssign | ast.For | ast.While)
+            and not (scope.stored(each) or any(isinstance(own, (*RAISES, ast.Expr)) for own in ast.walk(each)))
+        ]
+        while again:
+            moving = moving.union(*(assigned(each) for each in body if each not in once))
+            alike = [each for each in once if (needs(each) | assigned(each)).isdisjoint(moving)]
+            again, once = len(alike) < len(once), alike
+        last = max(map(body.index, once), default=0)
+        before = nodes_of(each for each in body[:last] if each not in once)
+        pays = self._repeats(loop, once) if any(map(self._is_long, once)) else None
+        if pays is None or any(isinstance(each, RAISES) for each in before):
+            return None
+        last = copy.copy(loop)
+        last.body = [each for each in body if each not in once]
+        return pays, partial(self.block, [*once, last], rest)
 
     def _allocate(self, name: str, how: str, made: ast.Call, statement: ast.stmt, rest: Sequence[ast.stmt]) -> None:
         """Add an array that Python allocates, and the step that fills it where it starts from a number."""
@@ -123,21 +156,71 @@ class Splitter:
             raise CaptureError(self.scope.module.span(statement), "a name is returned more than once")
         self.writer.parts.append(ast.Return(ast.Tuple(given, LOAD)))
 
-    def _inner(self, statements: Sequence[ast.stmt], after: Sequence[ast.stmt]) -> list[ast.stmt]:
-        """The steps of the body of a loop or a branch, which leave the program each value that `after` needs."""
+    def _repeats(self, loop: ast.For, once: Sequence[ast.stmt]) -> ast.expr | None:
+        """Whether the passes of a loop take longer over `once` than a launch does, None where only the device knows.
+
+        A thread each walks its arrays, one pass after another where the passes are more than the threads."""
+        scope, read = self.scope, sorted(set[str]().union(*map(needs, once)) & self.scope.arrays.keys())
+        sizes = [" * ".join(f"{each}.shape[{axis}]" for axis in range(scope.arrays[each].rank)) or "1" for each in read]
+        match loop.iter:
+            case ast.Call(func=ast.Name(id="range")):
+                count = f"len({ast.unparse(loop.iter)})"
+            case ast.Call(args=[ast.Name(id=whole)]) if whole in scope.arrays:
+                count = f"min({whole}.shape[:{len(names(loop.target))}])"
+            case ast.Call(args=[*counts]) if counts and scope.is_parallel(loop.iter):
+                count = f"min([{', '.join(map(ast.unparse, counts))}])"
+            case _:
+                return None
+        pays, slots = f"{count} > 1", scope.target.thread_slots
+        if sizes and scope.is_parallel(loop.iter):
+            pays = f"{count} > 0 and max({slots}, {count}) * max([{', '.join(sizes)}]) > {slots * LAUNCH_WALK}"
+        test = placed(ast.parse(pays, mode="eval").body, loop)
+        on_device = map(scope.runs_on_device, (test, *scope.closure(test)[0]))
+        return None if any(on_device) else test
+
+    def _inner(self, add: Callable[[], None], after: Sequence[ast.stmt]) -> list[ast.stmt]:
+        """The steps that `add` adds for a loop or a branch, which leave the program each value that `after` needs."""
         scope, writer = self.scope, self.writer
         outer, light = writer.parts, scope.light
         writer.parts = []
-        self.block(statements, after)
+        add()
         self._end(light, scope.needed(after))
         found, writer.parts = writer.parts, outer
         scope.light = [each for each in scope.light if each in light]
         return found
 
+    def _is_long(self, statement: ast.stmt) -> bool:
+        """Whether a statement goes over an array, and does not only name a part of one."""
+        made = statement.value if isinstance(statement, ast.Assign | ast.AugAssign) else statement
+        named = isinstance(made, ast.expr) and self.scope.shapes.extents(made) and self.scope.shapes.views(made)
+        return self.scope.goes_over(made) and not named
+
+    def _keyed(self, statement: ast.For, rest: Sequence[ast.stmt]) -> Shared | None:
+        """When a loop over keys is faster as passes over the items, and what adds those; None for any other loop."""
+        try:
+            keyed = Keyed(self.writer, statement)
+        except Unkeyed:
+            return None
+        return keyed.pays(), partial(keyed.add, self.block, rest)
+
     def _loop(self, statement: ast.For, rest: Sequence[ast.stmt]) -> None:
         """Add a loop: one launch, a fold of its passes, or a loop of Python around the steps in it."""
-        scope, parallel = self.scope, self.scope.is_parallel(statement.iter)
+        scope, writer = self.scope, self.writer
         kept = sorted(scope.given(statement) & scope.needed(rest))
+        plain = partial(self._plain, statement, kept, rest)
+        if kept or (found := self._alike(statement, rest) or self._keyed(statement, rest)) is None:
+            plain()
+            return
+        pays, shared = found
+        writer.settle(scope.stored(statement), [statement, *rest])
+        writer.host(pays, "it decides whether the passes share their folds")
+        then, other = self._inner(shared, rest), self._inner(plain, rest)
+        writer.folds = True
+        writer.parts.append(ast.copy_location(ast.If(pays, then, other), statement))
+
+    def _plain(self, statement: ast.For, kept: Sequence[str], rest: Sequence[ast.stmt]) -> None:
+        """Add a loop as it is written."""
+        scope, parallel = self.scope, self.scope.is_parallel(statement.iter)
         if not parallel and (scope.holds_steps(statement) or scope.gives_parts(statement, kept)):
             self._repeat(statement, rest)
         elif kept:
@@ -174,9 +257,9 @@ class Splitter:
         self.writer.host(over, "it decides how often the steps of the loop run")
         scope.enter(statement)
         views, around, self.around = scope.views, self.around, (scope.light, scope.needed(after))
-        loop.body, self.around = self._inner(statement.body, after), around
+        loop.body, self.around = self._inner(partial(self.block, statement.body, after), after), around
         scope.meet(views)
-        loop.orelse = self._inner(statement.orelse, rest)
+        loop.orelse = self._inner(partial(self.block, statement.orelse, rest), rest)
         scope.meet(views)
         self.writer.parts.append(loop)
 
@@ -316,9 +399,9 @@ class Splitter:
 
     def _ways(self, branch: ast.If, rest: Sequence[ast.stmt]) -> None:
         """Write both ways through a branch as steps, after which a view stands where both leave it."""
-        views, branch.body = self.scope.views, self._inner(branch.body, rest)
+        views, branch.body = self.scope.views, self._inner(partial(self.block, branch.body, rest), rest)
         after, self.scope.views = self.scope.views, views
-        branch.orelse = self._inner(branch.orelse, rest)
+        branch.orelse = self._inner(partial(self.block, branch.orelse, rest), rest)
         self.scope.meet(after)
 
     def block(self, statements: Sequence[ast.stmt], after: Sequence[ast.stmt] = ()) -> None:
@@ -328,13 +411,13 @@ class Splitter:
             self._statement(self._shown(statement), [*statements[position:], *after])
 
 
-def split(kernel: ast.FunctionDef, module: Module, arrays: Mapping[str, TensorType]) -> Program | None:
+def split(kernel: ast.FunctionDef, module: Module, arrays: Mapping[str, TensorType], target: Target) -> Program | None:
     """`kernel` as the steps of a program, None where it places its threads itself or launches nothing."""
     if is_placed(kernel, module):
         return None
     if any(isinstance(each, ast.Attribute) and each.attr in COMPOSED for each in ast.walk(kernel)):
         kernel = Spreads(arrays).visit(copy.deepcopy(kernel))
-    splitter = Splitter(Scope(kernel, module, arrays), itertools.count(1))
+    splitter = Splitter(Scope(kernel, module, arrays, target), itertools.count(1))
     splitter.block(kernel.body)
     if not splitter.writer.launches:
         return None

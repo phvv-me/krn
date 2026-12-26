@@ -1,6 +1,5 @@
 from collections.abc import Iterator, Mapping
 
-from .._internals import operation
 from .._internals.dataclass import value
 from ..errors import Span
 from .dtypes import PY_INT
@@ -35,11 +34,6 @@ from .ir import (
     is_elementwise,
     walk,
 )
-
-
-def lane_exchange(node: Intrinsic) -> bool:
-    """Whether an intrinsic reads the values of other lanes, which every lane of its group must reach together."""
-    return operation.is_collective(node.name)
 
 
 def bodies(statement: Stmt) -> Iterator[tuple[Stmt, ...]]:

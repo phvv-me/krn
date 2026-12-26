@@ -366,7 +366,6 @@ class Steps:
             grids=tuple(grid for each in found for grid in each.grids),
             kernel=self.launcher.kernel.name,
             planned="\n".join(each.planned for each in found),
-            regions=tuple(row for each in found for row in each.regions),
             shared_bytes=tuple(size for each in found for size in each.shared_bytes),
             space=tuple(row for each in found for row in each.space),
             steps=steps,

@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import replace
+from itertools import product
 from typing import TYPE_CHECKING
 
 from ...errors import CaptureError
@@ -55,7 +56,8 @@ class RowLoops:
     ordered: whether a sum keeps the order of its loop, since the settings fix its bits or the kernel compares them.
     outside: the locals that the kernel had before the `items` loop.
     readers: the places whose own index or known value reads a local or a tensor.
-    reads: how often the pass reads each local."""
+    reads: how often the pass reads each local.
+    shared: whether all threads of a block run the pass, so that a loop which only stores a row is taken whole too."""
 
     @staticmethod
     def _compares_totals(body: tuple[Stmt, ...]) -> bool:
@@ -75,7 +77,7 @@ class RowLoops:
         )
 
     def __init__(self, owner: Loops, body: tuple[Stmt, ...], outside: Collection[str]) -> None:
-        self.owner, self.outside, self.nested = owner, outside, False
+        self.owner, self.outside, self.nested, self.shared = owner, outside, False, owner.tiled
         self.facts, self.held = Facts(), dict[Expr, Expr]()
         self.readers: defaultdict[Place | TensorRef, set[Expr]] = defaultdict(set)
         self.reads = _reads(body)
@@ -144,7 +146,7 @@ class RowLoops:
             case (
                 For(hi=stop)
                 | While(cond=Binary(op=Op.LT, rhs=stop) | Binary(op=Op.LAND, rhs=Binary(op=Op.LT, rhs=stop)))
-            ) if any(isinstance(each, For) for each in loop.body):
+            ) if any(isinstance(each, For | While) for each in loop.body):
                 with suppress(CaptureError):
                     if self.count(stop) is None:
                         return
@@ -154,15 +156,15 @@ class RowLoops:
         self._forget(loop)
         body = self.taken(loop.body)
         self.held, self.nested = before, nested
-        if not any(isinstance(each, For) for each in walk(body)):
+        if not any(isinstance(each, For | While) for each in walk(body)):
             yield replace(loop, body=body)
 
     def _whole(self, loop: For | While) -> dict[Expr, Expr]:
         """Emit what stands for `loop`, itself where nothing does, and give the constants that it leaves."""
         mark = len(self.owner.out)
-        for way in self._ways(loop):
+        for way, turned in product(self._ways(loop), (False, True)):
             try:
-                return Whole(self, Outcome(self, way, loop)).emit()
+                return Whole(self, Outcome(self, way, loop, turned=turned)).emit()
             except Kept:
                 del self.owner.out[mark:]
         self.owner.out.append(loop)
@@ -207,6 +209,11 @@ class RowLoops:
                 last[row] = len(out)
                 out.append(replace(now, value=rows[row]))
         return tuple(each for place, each in enumerate(out) if place not in again)
+
+    @staticmethod
+    def has_rows(body: tuple[Stmt, ...]) -> bool:
+        """Whether `body` reads a whole row, which the threads of a block then share."""
+        return bool(_tensors(_roots(body), TileLoad))
 
     def hold(self, value: Expr) -> Var:
         """A new local that holds `value`."""

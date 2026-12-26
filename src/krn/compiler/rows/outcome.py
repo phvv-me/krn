@@ -1,4 +1,5 @@
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ..dtypes import PY_INT, U1
@@ -25,6 +26,7 @@ class Outcome:
     """What the loop `written` leaves, read from what one pass of it leaves as `statement` spells it.
 
     after: what a pass leaves in each local, and in each element that all passes change.
+    counts: whether something reads what the loop counted to.
     first: what the passes count from.
     held: what a local or an element is known to hold before the loop.
     leaves: whether a pass is the last one, None for a loop that runs to its end.
@@ -32,18 +34,23 @@ class Outcome:
     replaced: the elements that the statements before the loop store and the loop stores again.
     rows: what a pass stores into an element of its own.
     sources: what the first pass finds in a local that holds the element that the pass before stored.
+    turned: whether the passes are counted from the last one to the first.
     wanted: the locals and the elements whose last value matters."""
 
-    def __init__(self, around: RowLoops, statement: For | While, written: For | While) -> None:
-        self.around, self.owner, self.span = around, around.owner, statement.span
-        self.loop = loop = Counted.of(statement, around.held)
+    def __init__(self, around: RowLoops, statement: For | While, written: For | While, *, turned: bool) -> None:
+        self.around, self.owner, self.span, self.turned = around, around.owner, statement.span, turned
+        loop = Counted.of(statement, around.held)
+        self.loop = loop = loop.turned() if turned else loop
         left, self.leaves = loop.after.held, loop.leaves
         elements, set_here = [each for each in left if isinstance(each, Load)], {loop.index, *left}
         self.rows = {each: left[each] for each in elements if not reads(*each.index).isdisjoint(set_here)}
         self.after: dict[Place, Expr] = {each: left[each] for each in left if isinstance(each, Var)}
         self.after |= {each: left[each] for each in elements if each not in self.rows}
+        self.after = {each: self._left_by_last(each, value) for each, value in self.after.items()}
         self.held, self.sources = {**around.held}, dict[Place, Expr]()
-        self._settle(around.outliving((loop.index, *self.after), written))
+        needed = around.outliving((loop.index, *self.after), written)
+        self.counts = loop.index in needed
+        self._settle(needed)
 
     def _agree(self, one: Expr | None, other: Expr) -> bool:
         """Whether both are the same as far as the capture knows."""
@@ -78,12 +85,16 @@ class Outcome:
         """Keep a loop whose passes read what others leave, unless it is a total or the best so far."""
         stored = {each.tensor: each.index for each in (*self.rows, *self.after) if isinstance(each, Load)}
         crossed = any(stored.get(each.tensor, each.index) != each.index for each in self._loads())
-        values = [*self.after.values(), *self.rows.values(), *(() if self.leaves is None else (self.leaves,))]
+        values = [*self.after.values(), *self.rows.values(), *self._decides()]
         crossed |= any(isinstance(each, TileLoad) and each.tensor in stored for each in nodes(*values))
         shared = any(not self.owner.is_own(each.index) for each in self.rows if each in self.loop.after.guarded)
         found = reads(*(self.after[var] for var in self.mattering()), *self.rows.values()) & self.after.keys()
         if crossed or shared or found - {*self.recurring} or (self.rows and self.leaves is not None):
             raise Kept
+
+    def _decides(self) -> tuple[Expr, ...]:
+        """The test that tells the last pass, nothing for a loop that runs to its end."""
+        return () if self.leaves is None else (self.leaves,)
 
     def _given(self, var: Place) -> tuple[Reduction | None, Expr | None]:
         """How the passes combine into `var`, None where it is the better of two values, and what each gives."""
@@ -112,6 +123,15 @@ class Outcome:
             raise Kept
         return last
 
+    def _left_by_last(self, var: Place, value: Expr) -> Expr:
+        """What a pass leaves in `var`, which the last pass finds as it was before the loop where no other sets it."""
+        match value:
+            case Select(cond=cond, then=then, orelse=orelse) if (
+                cond == self.leaves and orelse == var and (isinstance(var, Var) and var in reads(then))
+            ):
+                return replace(value, then=swaps({var: self.around.hold(var)})(then))
+        return value
+
     def _loads(self) -> list[Load]:
         """The elements that a pass reads."""
         return [each for each in nodes(*self.after.values(), *self.rows.values()) if isinstance(each, Load)]
@@ -121,7 +141,7 @@ class Outcome:
 
         That is one less than written where that pass would find and store what the loop starts from."""
         first = self.loop.first
-        if len(self.recurring) != 1 or not isinstance(first, Const):
+        if len(self.recurring) != 1 or self.leaves is not None or not isinstance(first, Const):
             return first, []
         (var,), before = self.recurring, Const(first.type, first.value - 1, span=first.span)
         kind, given = self._given(var)
@@ -144,7 +164,8 @@ class Outcome:
 
     def _settle(self, needed: Collection[Place]) -> None:
         """Take what a pass finds of the others as what they left, and tell which locals then matter."""
-        self._carry_elements()
+        if not self.turned:
+            self._carry_elements()
         if self.around.nested:
             needed = {*needed, *(reads(*self.after.values(), *self.rows.values()) & self.after.keys())}
         self.wanted = [var for var in self.after if isinstance(var, Load) or var in needed]
@@ -152,10 +173,12 @@ class Outcome:
         self.recurring = [var for var in self.mattering() if var in reads(self.after[var])]
         stored = {each.tensor for each in self.owner.out if isinstance(each, TileStore)}
         reads_back = any(isinstance(each, Load) and each.tensor in stored for each in nodes(*self.rows.values()))
-        if self.loop.index in needed or not (self.recurring or carried or reads_back):
+        searches = self.counts and self.leaves is not None
+        found = searches or self.recurring or carried or reads_back or (self.rows and self.around.shared)
+        if not found or (self.turned and (carried or self.counts)):
             raise Kept
         self._check_places()
-        self.first, self.replaced = self._opening()
+        self.first, self.replaced = (self.loop.first, []) if self.turned else self._opening()
 
     def _write(self, taken: Mapping[Expr, Expr]) -> None:
         """Replace in all that a pass leaves the locals and the elements that `taken` names."""
@@ -170,7 +193,7 @@ class Outcome:
     def beside(self, var: Place) -> list[Expr]:
         """What the loop computes apart from the last of `var`, which is there where something reads it."""
         others = (self.after[each] for each in self.mattering() if each != var)
-        return nodes(*others, *self.rows.values(), without=self.after[var])
+        return nodes(*others, *self._decides(), *self.rows.values(), without=self.after[var])
 
     def contest(self, cond: Expr, var: Place, then: Expr) -> tuple[Expr, Expr, Reduction, bool] | None:
         """What `cond` compares, with which best, whether the largest or smallest wins, and if the first does.
@@ -202,7 +225,7 @@ class Outcome:
     def mattering(self) -> list[Place]:
         """The locals that decide what the loop leaves."""
         seen: set[Place] = set()
-        pending = {*self.wanted, *reads(*self.rows.values())}
+        pending = {*self.wanted, *reads(*self._decides(), *self.rows.values())}
         while pending:
             if (var := pending.pop()) in self.after and var not in seen:
                 seen.add(var)
@@ -221,8 +244,6 @@ class Outcome:
 
     def summed(self, var: Place) -> tuple[Reduction, Expr] | None:
         """How the passes combine into the total `var`, and what each gives it, None where it is no total."""
-        if self.leaves is not None:
-            return None
         found = [(kind, given) for kind in JOINS if (given := term(self.after[var], var, kind)) is not None]
         if not found or not self.around.ordered or var.dtype.is_int or var.dtype == PY_INT:
             return found[0] if found else None

@@ -4,7 +4,8 @@ Capture has resolved the names, checked the types and written the conversions, s
 meet: a branch is a choice between two values, and a name for a term is the term."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import reduce
 
 from ..._internals.dataclass import value
 from ..dtypes import U1
@@ -37,7 +38,7 @@ from ..ir import (
 )
 from .constants import ADDS
 from .exceptions import Kept
-from .terms import Facts, Place, element, negated, rewrite, simple
+from .terms import Facts, Place, as_type, conjuncts, element, negated, reads, rewrite, simple, swaps
 
 READS = (Arange, Const, Dim, Fill, Param, Reduce, SliceExpr, TileLoad)
 
@@ -129,29 +130,54 @@ class Counted:
 
     @classmethod
     def of(cls, loop: For | While, held: Mapping[Expr, Expr]) -> Counted:
-        """Read `loop`. A `while` starts at what `held` has for its count, and may end at a flag it sets.
+        """Read `loop`. A `while` starts at what `held` has for its count.
 
-        A pass of too many steps after one another stays as it is, since the compiler walks a value by recursion."""
-        flag, test = None, loop.cond if isinstance(loop, While) else None
-        match test:
-            case Binary(op=Op.LAND, lhs=Unary(op=Op.NOT, operand=Var() as flag), rhs=test):
+        It may end at a flag that a pass sets, or at the first pass whose own test fails, which does nothing else. A
+        pass of too many steps after one another stays as it is, since the compiler walks a value by recursion."""
+        body, span, tests = loop.body, loop.span, conjuncts(loop.cond) if isinstance(loop, While) else []
+        flag, no, yes = None, *(Const(U1, value=each, span=span) for each in (False, True))
+        bounds = [each for each in tests if isinstance(each, Binary) and each.op is Op.LT and each.lhs in held]
+        match loop, bounds:
+            case For(var=index, lo=first, hi=stop, step=1, pipelined=False), _:
                 pass
-        match loop, test:
-            case For(var=index, lo=first, hi=stop, step=1, pipelined=False), None:
-                pass
-            case While(items=None), Binary(op=Op.LT, lhs=Var() as index, rhs=stop) if index in held:
+            case While(items=None), [Binary(lhs=Var() as index, rhs=stop) as bound, *_]:
                 first = held[index]
+                tests.remove(bound)
             case _:
                 raise Kept
-        after = Pass({} if flag is None else {flag: Const(U1, value=False, span=loop.span)}).run(loop.body)
+        match tests:
+            case [Unary(op=Op.NOT, operand=Var() as flag)] if held.get(flag) == no:
+                pass
+            case [_, *_]:
+                flag = Var(U1, f"{index.name}.last", span=span)
+                goes_on = reduce(lambda one, other: Binary(U1, Op.LAND, one, other, span=span), tests)
+                body = (If(goes_on, body, (Assign(flag, yes, span=span),), span=span),)
+        after = Pass({} if flag is None else {flag: no}).run(body)
         if Facts().is_deep(*after.held.values()):
             raise Kept
         leaves = None if flag is None else after.held.pop(flag)
         if isinstance(loop, While) and not _is_by_one(after.held.pop(index, None), index, leaves):
             raise Kept
         if flag is not None and leaves is not None:
-            after.held[flag] = Select(U1, leaves, Const(U1, value=True, span=loop.span), flag, span=loop.span)
+            after.held[flag] = Select(U1, leaves, yes, flag, span=span)
         return cls(after=after, first=first, index=index, leaves=leaves, stop=stop)
+
+    def turned(self) -> Counted:
+        """The same passes counted from the last one to the first, between bounds that no pass changes."""
+        if not reads(self.first, self.stop).isdisjoint(self.after.held):
+            raise Kept
+        index, kind, span = self.index, self.index.type, self.index.span
+        ends = Binary(kind, Op.ADD, as_type(index.dtype, self.first), as_type(index.dtype, self.stop), span=span)
+        last = Binary(kind, Op.SUB, ends, Const(kind, 1, span=span), span=span)
+        turn = swaps({index: Binary(kind, Op.SUB, last, index, span=span)})
+
+        def place(at: Place) -> Place:
+            return mapped(at, turn) if isinstance(at, Load) else at
+
+        held = {place(at): turn(value) for at, value in self.after.held.items()}
+        checks = [mapped(each, turn) for each in self.after.checks]
+        after = Pass(held, checks, {*map(place, self.after.guarded)})
+        return replace(self, after=after, leaves=None if self.leaves is None else turn(self.leaves))
 
 
 def _is_by_one(step: Expr | None, index: Var, leaves: Expr | None) -> bool:

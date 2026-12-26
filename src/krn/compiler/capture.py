@@ -19,7 +19,6 @@ from .builder.operators import BINOPS, annotation_head, head_name, union_members
 from .builder.values import AUTO_VALUE, Binding, ConstValue, Inputs, OperationVal, Seq, StructVal, TensorVal, TypeVal
 from .contract import NumericContract
 from .dtypes import F32, F64, PY_BOOL, PY_FLOAT, PY_INT, U1, Dtype, from_sketch, is_sketch_type
-from .elementwise import fold_locals
 from .entry_checks import leading_checks
 from .exceptions import LocalType, ReturnedDtype
 from .exits import check_exits
@@ -143,7 +142,6 @@ class Builder(Loops):
             errors=errors if fails else None,
             checks=checks,
             captures=tuple(self.captures.values()),
-            steps=tuple(self.steps),
             routes=tuple(self.routes),
             whole_warps=self.whole_warps,
             arch=self.target.arch,
@@ -518,7 +516,7 @@ def capture(path: Path | str, name: str, **inputs: Unpack[Inputs]) -> Kernel:
     builder, kernel = _captured(Module.read(Path(path)), name, inputs)
     refuse_float64(kernel, builder.target)
     refuse_float128(kernel, builder.target)
-    return fold_locals(kernel)
+    return kernel
 
 
 @capture_sources()

@@ -9,7 +9,7 @@ from ..runtime.settings import Settings
 from . import ir
 from .contract import ReductionOrder
 from .space import spelled
-from .validity import children, lane_exchange, walk
+from .validity import walk
 
 ELEMENT_THREADS = 256
 SHOWN_PLACES = 3
@@ -77,15 +77,6 @@ def _group_a_part(kernel: ir.Kernel, target: Target) -> int:
     return WARP * max(rows * columns for rows, columns in shapes) // TILE_SIDE**2
 
 
-def step_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
-    """One row per fluent step in the order written: the method with its line and column, and how it joins the chain."""
-    ends = {node.span for node in _boundaries(kernel)}
-    return tuple(
-        (f"step {number}", f"{step.name} at {step.span.line}:{step.span.col}", _joins(step, ends))
-        for number, step in enumerate(kernel.steps, 1)
-    )
-
-
 def route_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
     """One row per function the kernel calls, in the order of their first calls: the function, the route the lowering
     table takes for it (native, built or composed), where it is called, and the table's own account of it on this
@@ -111,36 +102,6 @@ def _places(found: Counter[str]) -> str:
     return named if found.total() == 1 else f"{named} ({found.total()} calls)"
 
 
-def _joins(step: ir.Step, ends: set[Span]) -> str:
-    """How a step joins the chain. A step that ends the elementwise region is named by its region row, not as joined."""
-    if step.span in ends:
-        return "a region boundary: its region row gives why"
-    return "joins its consumer's expression"
-
-
-def _boundaries(kernel: ir.Kernel) -> list[ir.Stmt | ir.Expr]:
-    """The region boundaries in evaluation order: a named binding, a matrix product, or a step that reads other
-    elements."""
-    found: list[ir.Stmt | ir.Expr] = []
-    for statement in walk(kernel.body):
-        if isinstance(statement, ir.TileAssign | ir.Accumulate):
-            found.append(statement)
-        found.extend(node for root in children(statement) for node in ir.boundaries(root, lane_exchange))
-    return found
-
-
-def region_rows(kernel: ir.Kernel) -> tuple[tuple[str, str, str], ...]:
-    """One row per region boundary in evaluation order. Each ends its consumer's expression, so each row states why."""
-    found = _boundaries(kernel)
-    if not found:
-        return (("regions", "none", "one elementwise region: every step is one expression per element"),)
-    rows: list[tuple[str, str, str]] = []
-    for number, item in enumerate(found, 1):
-        what, why = _region(item)
-        rows.append((f"region {number}", f"{what} at {item.span.line}:{item.span.col}", why))
-    return tuple(rows)
-
-
 def contract_row(kernel: ir.Kernel) -> tuple[str, str, str]:
     """The numeric contract the kernel froze at capture, which no setting may change afterwards."""
     contract = kernel.contract
@@ -149,15 +110,3 @@ def contract_row(kernel: ir.Kernel) -> tuple[str, str, str]:
         f"reproducibility {contract.reproducibility}, reduction order {contract.reduction_order}",
         "frozen at capture: no setting changes it after the kernel is captured",
     )
-
-
-def _region(node: ir.Stmt | ir.Expr) -> tuple[str, str]:
-    """What a region boundary is, and why it ends the expression of its consumer."""
-    match node:
-        case ir.TileAssign(var=var):
-            return f"binding of tile `{var.name}`", "stages a tile variable: one block buffer and one barrier"
-        case ir.Accumulate():
-            return ir.describe(node), "stages its operands: a region of its own"
-        case ir.Reduce():
-            return ir.describe(node), "its result is staged behind a barrier, and later steps form a new region"
-    return ir.describe(node), "reads elements other than its own, so it needs a region of its own"

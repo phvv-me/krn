@@ -53,12 +53,9 @@ class Explanation:
     algorithm: str = ""
     cache: str = ""
     steps: tuple[Row, ...] = ()
-    regions: tuple[Row, ...] = ()
     placement: tuple[Row, ...] = ()
     signature: tuple[Row, ...] = ()
     threads: int = 0
-    passes: int = 0
-    parallelism: tuple[Row, ...] = ()
     planned: str = ""
     reads: tuple[str, ...] = ()
     writes: tuple[str, ...] = ()
@@ -74,6 +71,7 @@ class Explanation:
             "algorithm": self.algorithm,
             "space": "; ".join(self.space),
             "launch": self.geometry,
+            "threads": str(self.threads or ""),
             "cache": self.cache,
         }
         rows = [
@@ -81,10 +79,8 @@ class Explanation:
             *self.placement,
             *self.signature,
             *((name, text, "") for name, text in named.items() if text),
-            *self.parallelism,
             *self.decisions,
             *self.steps,
-            *self.regions,
         ]
         width = max(len(name) for name, _, _ in rows)
         table = "\n".join(f"{name:<{width}}  {value}  {why}".rstrip() for name, value, why in rows)

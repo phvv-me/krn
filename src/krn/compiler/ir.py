@@ -631,14 +631,6 @@ class Capture:
 
 
 @node
-class Step:
-    """A method of a fluent chain as written, `exp` or `exp_`, whose span names the method."""
-
-    name: str
-    span: Span
-
-
-@node
 class Route:
     """One operation call as the lowering table routes it on this target.
 
@@ -709,7 +701,6 @@ class Kernel:
     returns: tuple[str, ...] = ()
     errors: ProgramErrors | None = None
     captures: tuple[Capture, ...] = field(default=(), compare=False)
-    steps: tuple[Step, ...] = field(default=(), compare=False)
     routes: tuple[Route, ...] = field(default=(), compare=False)
     whole_warps: WholeWarps | None = field(default=None, compare=False)
     arch: str = "sm_89"
@@ -867,39 +858,6 @@ def reads_elementwise(e: Expr, name: str) -> bool:
         case Unary() | Binary() | Math() | Cast() | Bitcast() | Select() | Local():
             return all(reads_elementwise(child, name) for child in children(e))
     return not mentions(e, name)
-
-
-def boundaries(e: Expr, lane_exchange: Callable[[Intrinsic], bool]) -> Iterator[Expr]:
-    """The steps of `e` in evaluation order that end an elementwise expression.
-
-    Each reads or writes elements other than the one it is evaluated at, so it needs a region of its own, and
-    `lane_exchange` names the intrinsics that do."""
-    if isinstance(e, Reduce | Transpose | Atomic) or (isinstance(e, Intrinsic) and lane_exchange(e)):
-        yield e
-    for child in children(e):
-        yield from boundaries(child, lane_exchange)
-
-
-DESCRIPTIONS: Mapping[type[Node], str] = {
-    Accumulate: "the matrix product",
-    For: "a loop",
-    Store: "a store",
-    Sync: "a barrier",
-    Transpose: "the transpose",
-    While: "a loop",
-}
-
-
-def describe(step: Stmt | Expr) -> str:
-    """The step a refusal or a region row names, by what it does to the elements it reads or writes."""
-    match step:
-        case Reduce(op=op):
-            return f"the reduction `{op}`"
-        case Atomic(op=op):
-            return f"the atomic `{op}`"
-        case Intrinsic(name=name):
-            return f"the collective `{name}`"
-    return DESCRIPTIONS.get(type(step), "a statement")
 
 
 def substitute(e: Expr, name: str, value: Expr) -> Expr:

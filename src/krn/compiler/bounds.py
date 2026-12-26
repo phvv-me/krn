@@ -16,7 +16,7 @@ _MOVE_RULE = "the body must move the counter once per pass, at its top level, by
 def unbounded_reason(test: ast.expr, body: Sequence[ast.stmt], integers: frozenset[str]) -> str | None:
     """Why a `while` loop with this test and body may never finish, or None when one counter proves that it does."""
     stores = _stores((ast.Expr(test), *body))
-    bounds = [bound for conjunct in _conjuncts(test) if (bound := _bound(conjunct, stores, integers)) is not None]
+    bounds = [bound for conjunct in conjuncts(test) if (bound := _bound(conjunct, stores, integers)) is not None]
     if not bounds:
         return "no test compares an integer counter with a bound that the body leaves alone"
     if any(_moves(counter, op, bound, body, stores) for counter, op, bound in bounds):
@@ -36,12 +36,12 @@ def _stores(statements: Sequence[ast.stmt]) -> Counter[str]:
     )
 
 
-def _conjuncts(test: ast.expr) -> Iterator[ast.expr]:
+def conjuncts(test: ast.expr) -> Iterator[ast.expr]:
     """The operands of a chain of `and`. One that bounds the loop bounds it, whatever the others do."""
     match test:
         case ast.BoolOp(op=ast.And(), values=values):
             for value in values:
-                yield from _conjuncts(value)
+                yield from conjuncts(value)
         case _:
             yield test
 
