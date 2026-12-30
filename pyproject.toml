@@ -40,7 +40,7 @@ nvidia = [
 ]
 nvidia-libs = [
   "nvmath-python[cu13]>=1.0,<2; sys_platform == 'linux'",
-  "nvidia-cudnn-cu13>=9.28.1.4,<9.29; sys_platform == 'linux'",
+  "nvidia-cudnn-cu13>=9.28.1.4,<9.30; sys_platform == 'linux'",
 ]
 cute-refs = [
   "quack-kernels[cu13]==0.6.5; sys_platform == 'linux'",
